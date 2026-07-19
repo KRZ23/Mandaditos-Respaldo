@@ -1,0 +1,52 @@
+import React from 'react'
+import { View, Text, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { Colors } from '../theme/colors'
+
+interface OfflineBannerProps {
+  isConnected: boolean
+  pendingCount?: number
+}
+
+export const OfflineBanner = ({ isConnected, pendingCount = 0 }: OfflineBannerProps) => {
+  if (isConnected && pendingCount === 0) return null
+
+  return (
+    <View style={[styles.banner, isConnected ? styles.bannerSyncing : styles.bannerOffline]}>
+      <Ionicons
+        name={isConnected ? 'sync-outline' : 'cloud-offline-outline'}
+        size={18}
+        color={isConnected ? Colors.warning : Colors.textPrimary}
+      />
+      <Text style={[styles.text, isConnected && { color: Colors.warning }]}>
+        {isConnected
+          ? `Sincronizando ${pendingCount} cambio(s)...`
+          : 'Sin conexión — los datos se sincronizarán automáticamente'}
+      </Text>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  bannerOffline: {
+    backgroundColor: Colors.error,
+  },
+  bannerSyncing: {
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.warning + '40',
+  },
+  text: {
+    fontSize: 13,
+    color: Colors.textPrimary,
+    fontWeight: '500',
+    flex: 1,
+  },
+})

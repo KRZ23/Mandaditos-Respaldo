@@ -1,0 +1,49 @@
+graph TD
+    %% Clientes
+    subgraph Clients [Dispositivos React Native]
+        MobileApp[React Native App]
+    end
+
+    %% Entrada y Carga
+    subgraph Network [Capa de Red]
+        WAF[AWS WAF]
+        ALB[Application Load Balancer]
+    end
+
+    %% Servidor Monolito
+    subgraph BackendServer [AWS ECS Fargate]
+        subgraph ModularMonolith [Backend Monolito - NestJS]
+            AuthMod[Auth & Users Module]
+            OrderMod[Orders & Errands Module]
+            DeliveryMod[Delivery & GPS Tracking WS Module]
+            PaymentMod[Stripe Payment Module]
+            NotificationMod[Push Notification Module]
+        end
+    end
+
+    %% Bases de Datos
+    subgraph Storage [Capa de Persistencia]
+        PG[(PostgreSQL + PostGIS)]
+        Redis[(Redis Cache & Geospatial)]
+    end
+
+    %% Terceros
+    subgraph ThirdParty [Servicios Externos]
+        Stripe[Stripe API Connect]
+        FCM[Firebase Cloud Messaging]
+        GoogleMaps[Google Maps API]
+    end
+
+    %% Flujos
+    MobileApp -->|HTTPS / WSS| ALB
+    ALB --> WAF
+    ALB --> BackendServer
+
+    %% Acceso a DB
+    ModularMonolith --> PG
+    ModularMonolith --> Redis
+    
+    %% Conexiones externas
+    PaymentMod --> Stripe
+    NotificationMod --> FCM
+    DeliveryMod --> GoogleMaps

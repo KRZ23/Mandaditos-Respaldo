@@ -1,0 +1,137 @@
+import React from 'react'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
+import { useNavigation } from '@react-navigation/native'
+import { Ionicons } from '@expo/vector-icons'
+import { useAuthStore } from '../../store/authStore'
+import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
+import { OnlineToggle } from '../../components/OnlineToggle'
+import { OrderCard } from '../../components/OrderCard'
+import { EmptyState } from '../../components/EmptyState'
+import { OfflineBanner } from '../../components/OfflineBanner'
+import { useNetworkStatus } from '../../hooks/useNetworkStatus'
+import { useOfflineSync } from '../../hooks/useOfflineSync'
+import { Colors } from '../../theme/colors'
+import type { Order } from '../../types'
+import type { DriverTabParamList } from '../../types/navigation'
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+
+type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
+
+export const HomeScreen = () => {
+  const { user } = useAuthStore()
+  const availableOrders = useOrderStore(selectAvailableOrders)
+  const isLoading = useOrderStore((s) => s.isLoading)
+  const acceptOrder = useOrderStore((s) => s.acceptOrder)
+  const navigation = useNavigation<HomeNavProp>()
+  const { isConnected } = useNetworkStatus()
+  const { pendingCount } = useOfflineSync()
+
+  const [isOnline, setIsOnline] = React.useState(false)
+
+  const handleAccept = async (orderId: string) => {
+    await acceptOrder(orderId)
+    navigation.navigate('ActiveDelivery')
+  }
+
+  const renderOrder = ({ item }: { item: Order }) => (
+    <OrderCard order={item} onAccept={handleAccept} showAccept distance={item.deliveryFee} />
+  )
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
+          <Text style={styles.subtitle}>Pedidos cerca de ti</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.profileButton}
+          onPress={() => navigation.navigate('Profile')}
+        >
+          <Ionicons name="person-circle-outline" size={32} color={Colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
+
+      <OnlineToggle isOnline={isOnline} onToggle={setIsOnline} />
+
+      <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
+
+      <FlatList
+        data={availableOrders}
+        keyExtractor={(item) => item.id}
+        renderItem={renderOrder}
+        contentContainerStyle={styles.list}
+        ListEmptyComponent={
+          <EmptyState
+            icon="bicycle-outline"
+            title={isOnline ? 'Esperando pedidos...' : 'Actívate para recibir pedidos'}
+            subtitle={isOnline ? 'Te notificaremos cuando haya uno cerca' : 'Usa el interruptor de arriba para ponerte disponible'}
+          />
+        }
+      />
+
+      <TouchableOpacity
+        style={styles.earningsButton}
+        onPress={() => navigation.navigate('Earnings')}
+      >
+        <Ionicons name="wallet-outline" size={20} color={Colors.textPrimary} />
+        <Text style={styles.earningsText}>Mis Ganancias</Text>
+        <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
+      </TouchableOpacity>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 60,
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  greeting: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  profileButton: {
+    padding: 4,
+  },
+  list: {
+    padding: 16,
+    paddingBottom: 100,
+  },
+  earningsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surfaceElevated,
+    marginHorizontal: 16,
+    marginBottom: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    gap: 10,
+  },
+  earningsText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+  },
+})

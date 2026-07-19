@@ -1,0 +1,29 @@
+flowchart TB
+    Cliente["Cliente"]
+    Repartidor["Repartidor"]
+    Admin["Administrador"]
+
+    subgraph Sistema ["Sistema de Mandados & Delivery"]
+        UC1(["Solicitar Mandado (Detalle, Destino)"])
+        UC2(["Autorizar Pago (Stripe)"])
+        UC3(["Seguir Repartidor en Mapa (WS)"])
+        UC4(["Confirmar Pedido Recibido OK"])
+        UC5(["Recibir Notificación / Asignación Híbrida"])
+        UC6(["Registrar Compra y Subir Recibo"])
+        UC7(["Entregar Pedido"])
+        UC8(["Sincronizar Datos Offline (Hive)"])
+        UC9(["Gestionar Tarifas y Comisiones"])
+    end
+
+    Cliente --> UC12
+    Cliente --> UC2
+    Cliente --> UC3
+    Cliente --> UC4
+
+    Repartidor --> UC5
+    Repartidor --> UC6
+    Repartidor --> UC7
+    Repartidor --> UC8
+    Repartidor --> UC3
+
+    Admin --> UC9

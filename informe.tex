@@ -1,0 +1,224 @@
+\documentclass[12pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+    pdftitle={Informe de Arquitectura e Implementación - App de Mandados},
+    pdfpagemode=FullScreen,
+}
+
+\title{Informe de Arquitectura e Implementación:\\Plataforma de Mandados y Delivery (Errands \& Food Delivery App)}
+\author{Diseño de Software y Arquitectura de Sistemas}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este informe detalla la especificación técnica de la plataforma de mandados y encargos (``ve y tráeme'') orientada al mercado de Piura, Perú. Se plantea una arquitectura basada en un \textbf{Monolito Modular} bajo los principios de \textit{Clean Architecture} y \textit{Domain-Driven Design} (DDD). El sistema soporta una carga proyectada inicial de 10 transacciones por segundo (TPS), e incluye resiliencia de red ante desconexión para repartidores, pagos distribuidos automatizados vía Stripe Connect, y una estrategia híbrida y evolutiva para financiar compras en comercios no integrados.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Requerimientos del Sistema}
+
+El sistema ha sido diseñado tras un proceso de análisis y refinamiento de requerimientos para satisfacer tanto el modelo de negocio como las restricciones tecnológicas y geográficas de lanzamiento.
+
+\subsection{Requerimientos Funcionales (RF)}
+A continuación se detallan los casos de uso y requerimientos de negocio clave estructurados por tipo de actor:
+
+\begin{itemize}
+    \item \textbf{Clientes:}
+    \begin{itemize}
+        \item \textbf{RF-01:} Registro, login y gestión de perfil mediante JWT y OAuth2.
+        \item \textbf{RF-02:} Crear un encargo/mandado especificando la descripción de la compra, presupuesto estimado del producto, dirección de compra estimada y dirección exacta de entrega.
+        \item \textbf{RF-03:} Seguimiento en mapa en tiempo real de la ubicación del repartidor utilizando WebSockets.
+        \item \textbf{RF-04:} Confirmar recepción conforme del pedido (``Entregado Correctamente'') para liberar y capturar los fondos temporalmente retenidos en Stripe.
+        \item \textbf{RF-05:} Calificación y reseñas del servicio brindado por el repartidor asignado.
+    \end{itemize}
+    \item \textbf{Repartidores:}
+    \begin{itemize}
+        \item \textbf{RF-06:} Registro y carga de documentos de validación de identidad y estado de disponibilidad en tiempo real.
+        \item \textbf{RF-07:} Sistema híbrido de asignación de órdenes. La orden se envía primero al repartidor más cercano vía GPS. Si no es aceptada en $X$ minutos, pasa a una bolsa/lista abierta visible para cualquier repartidor activo.
+        \item \textbf{RF-08:} Registrar flujo completo del mandado: llegada al comercio, compra del producto, subida de foto del ticket/recibo de compra, actualización de costo real del producto y entrega.
+        \item \textbf{RF-09:} Funcionamiento offline. Almacenamiento local en Hive de coordenadas GPS y cambios de estado del pedido durante desconexiones, con sincronización automática en lotes al recuperar señal.
+    \end{itemize}
+    \item \textbf{Administradores:}
+    \begin{itemize}
+        \item \textbf{RF-10:} Panel web administrativo para supervisión de órdenes activas, gestión de disputas, validación de repartidores y ajuste dinámico de tarifas de envío según distancia.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Requerimientos No Funcionales (RNF)}
+Los atributos de calidad y rendimiento definidos son:
+\begin{enumerate}
+    \item \textbf{Escalabilidad y Rendimiento:} Soporte óptimo para 10 transacciones por segundo (TPS), equivalentes a aproximadamente 600 solicitudes por minuto.
+    \item \textbf{Diseño Arquitectónico:} Monolito Modular con separación clara de contextos delimitados (Bounded Contexts) para facilitar una migración gradual a microservicios sin reescritura.
+    \item \textbf{Persistencia y Consistencia:} PostgreSQL para transacciones críticas bajo consistencia ACID, PostGIS para indexación espacial de coordenadas geográficas, y Redis para caché en memoria de alta velocidad.
+    \item \textbf{Gestión de Pagos:} Integración con Stripe (Stripe Connect). Autorización de pago con retención diferida al crear el pedido, ajuste del monto real al comprar y split automático de comisiones al entregar.
+    \item \textbf{Plataforma Móvil:} Aplicación única desarrollada en React Native, optimizada con almacenamiento local ligero.
+\end{enumerate}
+
+\newpage
+\section{Flujo de Negocio y Casos de Uso}
+
+El flujo operativo del sistema está diseñado para coordinar las acciones del cliente, el repartidor y el backend administrativo de manera reactiva e intuitiva. 
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{img/casos_de_uso.png}
+    \caption{Diagrama de Casos de Uso (Sistema de Mandados y Delivery).}
+    \label{fig:casos_uso}
+\end{figure}
+
+El diagrama de la Figura \ref{fig:casos_uso} describe las interacciones clave, destacando el envío continuo de la ubicación GPS por parte del repartidor y el consumo de WebSockets por el cliente.
+
+\newpage
+\section{Modelo de Datos Entidad-Relación (E/R)}
+
+La base de datos relacional PostgreSQL está estructurada para dar soporte a mandados abiertos sin vinculación previa de comercios, permitiendo registrar la variación entre el presupuesto estimado por el cliente y el costo real facturado por el repartidor.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{img/modelo_er.png}
+    \caption{Modelo Entidad-Relación de la Base de Datos.}
+    \label{fig:modelo_er}
+\end{figure}
+
+Las entidades principales definidas en la Figura \ref{fig:modelo_er} son:
+\begin{itemize}
+    \item \textbf{USER:} Almacena datos comunes de clientes, repartidores y administradores diferenciados por el atributo \texttt{role}.
+    \item \textbf{ORDER:} Registra el mandado abierto, coordenadas aproximadas de compra (\texttt{pickup\_coordinates}), dirección exacta de entrega (\texttt{delivery\_coordinates}) e importes estimado y real (\texttt{estimated\_budget} y \texttt{actual\_product\_cost}).
+    \item \textbf{PAYMENT:} Gestiona la relación con la pasarela Stripe, guardando el identificador del PaymentIntent, el estado (AUTHORIZED, CAPTURED) y la división del pago (\texttt{platform\_commission} y \texttt{driver\_earnings}).
+    \item \textbf{DELIVERY:} Almacena el historial de asignación de la orden física, controlando los estados y tiempos clave (\texttt{assigned\_at}, \texttt{picked\_up\_at}, \texttt{delivered\_at}).
+    \item \textbf{DRIVER\_GPS\_TRACK:} Registro rápido en Redis/PostGIS de las coordenadas temporales e indicador online del repartidor.
+\end{itemize}
+
+\newpage
+\section{Arquitectura y Diagrama de Despliegue}
+
+El sistema backend se estructurará inicialmente como un \textbf{Monolito Modular} utilizando NestJS. Esto reduce drásticamente la complejidad operativa inicial y los costos de infraestructura, pero mantiene la cohesión de módulos bien aislados que representan contextos de negocio lógicos independientes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{img/diagrama_despliegue.png}
+    \caption{Diagrama de Arquitectura y Despliegue del Sistema.}
+    \label{fig:diagrama_despliegue}
+\end{figure}
+
+Como se describe en la Figura \ref{fig:diagrama_despliegue}, el flujo de despliegue se detalla como sigue:
+\begin{itemize}
+    \item \textbf{React Native App:} Aplicación móvil multiplataforma única que actúa como interfaz del cliente y del repartidor.
+    \item \textbf{AWS ECS Fargate / VPS:} Aloja la aplicación NestJS monolítica en contenedores Docker de autoescalado tras un Application Load Balancer (ALB) y AWS WAF.
+    \item \textbf{NestJS Modules:}
+    \begin{itemize}
+        \item \textit{AuthModule:} Autenticación y registro de usuarios.
+        \item \textit{OrderModule:} Registro de solicitudes, geocercas y presupuestos.
+        \item \textit{DeliveryModule:} Orquestación del motor WebSocket, tracking en tiempo real e indexación espacial.
+        \item \textit{PaymentModule:} Integración de la API de Stripe para autorizaciones y split.
+    \end{itemize}
+    \item \textbf{PostgreSQL + PostGIS:} Persistencia consistente para órdenes, pagos e historial de entregas.
+    \item \textbf{Redis Cache:} Utilizado para geolocalización rápida en tiempo real mediante comandos geoespaciales (\texttt{GEOADD}, \texttt{GEORADIUS}) y cola de mensajes para WebSockets.
+\end{itemize}
+
+\newpage
+\section{Resiliencia y Modo Offline del Repartidor}
+
+Dado que la red de telefonía móvil en la ciudad de Piura presenta zonas con cobertura inestable, la resiliencia es una propiedad crítica para garantizar la fiabilidad del servicio y evitar la pérdida de historial.
+
+\subsection{Detección y Buffer Local}
+La aplicación en React Native utiliza la librería \texttt{@react-native-community/netinfo} para detectar instantáneamente interrupciones de red. 
+\begin{enumerate}
+    \item Al detectarse el estado offline, la aplicación desvía todas las escrituras y eventos directamente a una base de datos embebida local rápida basada en clave-valor (\textbf{Hive}).
+    \item Las actualizaciones GPS tomadas en segundo plano y los cambios de estado manuales (ej. ``Producto comprado'') se guardan cronológicamente en una cola local de Hive.
+\end{enumerate}
+
+\subsection{Sincronización Transaccional}
+Al reestablecerse la conectividad, un listener activa el flujo de sincronización:
+\begin{itemize}
+    \item La aplicación consume en lotes la cola de eventos almacenada en Hive.
+    \item Se envían las coordenadas geográficas históricas en un único payload a través de WebSockets para reconstruir la ruta física recorrida.
+    \item Los cambios de estado pendientes de orden se sincronizan con el backend mediante peticiones HTTP con reintentos exponenciales y control de idempotencia para evitar duplicados.
+\end{itemize}
+
+\newpage
+\section{Estrategia de Financiamiento de Compras para Repartidores}
+
+En los servicios de mandados (compras abiertas), las tiendas no están integradas tecnológicamente en la plataforma. Por lo tanto, surge el desafío del ``Vacío de Liquidez'': si el pago del cliente está retenido en la pasarela de pagos, ¿con qué dinero compra el repartidor los productos en el comercio?
+
+\subsection{Modelo Ideal: Tarjetas de Débito Corporativas Dinámicas}
+En fases avanzadas de escala, la solución idónea consiste en proveer tarjetas de débito de marca propia a los repartidores activos:
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{img/flujo_financiamiento.png}
+    \caption{Flujo de Pago y Financiamiento Dinámico.}
+    \label{fig:flujo_financiamiento}
+\end{figure}
+
+El flujo detallado en la Figura \ref{fig:flujo_financiamiento} opera de la siguiente manera:
+\begin{enumerate}
+    \item Se autoriza la retención diferida en la tarjeta del cliente al crear la orden.
+    \item Al llegar al comercio, el repartidor carga el costo exacto del producto (\$42).
+    \item El backend de NestJS invoca la API del emisor de tarjetas (como Stripe Issuing o Pomelo en LATAM) para actualizar instantáneamente el límite de compra de la tarjeta del repartidor a exactamente \$42, permitiendo únicamente esa transacción en ese comercio físico.
+    \item El repartidor paga físicamente en el POS del comercio. La transacción se aprueba dado que el saldo fue habilitado temporalmente.
+    \item Al confirmar la entrega, el cliente autoriza la captura final de los fondos de su tarjeta de crédito/débito para reembolsar al sistema.
+\end{enumerate}
+
+\subsection{Solución para el Lanzamiento del MVP (Fase 1 - Piura, Perú)}
+Dado que Stripe Issuing no cuenta con soporte nativo en el mercado peruano para cuentas locales iniciales y la integración de proveedores fintech regionales como Pomelo requiere volúmenes transaccionales y regulaciones complejas, se implementa una estrategia híbrida y cost-efficient:
+
+\begin{enumerate}
+    \item \textbf{Límite Máximo de Presupuesto para Mandados con Tarjeta:}
+    Se restringe el presupuesto máximo permitido para compras abiertas a un límite razonablemente bajo (ej. \textbf{100 PEN}). Esto reduce el riesgo de liquidez y limita la cantidad de capital que el repartidor debe adelantar.
+    
+    \item \textbf{Esquema Híbrido de Financiamiento:}
+    \begin{itemize}
+        \item \textit{Pago por Reembolso (Out-of-Pocket):} El repartidor financia la compra en la caja con su propio dinero (efectivo o tarjeta personal). Tras completar la entrega y ser confirmada por el cliente, el sistema captura automáticamente los fondos de la retención de Stripe del cliente, transfiriendo de forma inmediata el valor del producto y el costo de envío a la cuenta del repartidor.
+        \item \textit{Pago contra entrega (Cash on Delivery):} Flujo netamente en efectivo. El repartidor compra con su efectivo y el cliente liquida la totalidad en efectivo al recibir el pedido.
+    \end{itemize}
+    
+    \item \textbf{Garantías de Cancelación para el Repartidor:}
+    Para proteger al repartidor ante fraudes o cancelaciones maliciosas del cliente tras haberse realizado la compra:
+    \begin{itemize}
+        \item Una vez que el repartidor sube la foto del ticket/recibo al backend, la plataforma garantiza el cobro.
+        \item Si el cliente cancela la orden después de este punto, el backend ejecuta una captura parcial del *PaymentIntent* diferido del cliente para cubrir el costo real del producto y una penalidad por envío.
+        \item El repartidor recibe su reembolso inmediatamente en su saldo digital, y el producto físico comprado se entrega en las oficinas de acopio administrativo de la plataforma o se asigna según políticas internas.
+    \end{itemize}
+\end{enumerate}
+
+\newpage
+\section{Plan de Verificación y Pruebas}
+
+Para validar el comportamiento del sistema bajo las especificaciones diseñadas:
+
+\subsection{Pruebas Automatizadas}
+\begin{itemize}
+    \item \textbf{Pruebas de Integración de Pagos:} Simulación (Mocking) de respuestas de la API de Stripe para validar flujos de autorización diferida, actualización de montos de retención dinámicos, cobros parciales por cancelaciones y transferencias automáticas (splits) entre cuentas Connect Express.
+    \item \textbf{Pruebas de Carga y Concurrencia:} Uso de la herramienta \textbf{K6} en el entorno de pruebas local para simular picos de carga de 10 transacciones por segundo (TPS), evaluando el tiempo de respuesta del endpoint de registro de ubicaciones y el almacenamiento geoespacial en Redis.
+\end{itemize}
+
+\subsection{Pruebas Manuales y de Campo}
+\begin{itemize}
+    \item \textbf{Simulación Offline Extrema:} En emuladores y dispositivos móviles físicos de prueba, forzar la desconexión total (modo avión) a mitad del flujo del pedido, realizar transiciones de estado, reanudar señal y verificar que la cola local de Hive se vacíe y sincronice correctamente sin pérdida de datos en base de datos.
+    \item \textbf{Pruebas de Límites de Caja:} Comprobación en frontend y backend de la denegación de pedidos por encima de los límites monetarios fijados en el MVP para evitar sobregiros del repartidor.
+\end{itemize}
+
+\end{document}

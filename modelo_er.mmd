@@ -1,0 +1,60 @@
+erDiagram
+    USER ||--o{ ORDER : "realiza"
+    USER ||--o{ DELIVERY : "conduce"
+    USER {
+        uuid id PK
+        string email UK
+        string password_hash
+        string first_name
+        string last_name
+        string phone
+        string role "CLIENT / DRIVER / PLATFORM_ADMIN"
+        timestamp created_at
+    }
+
+    ORDER ||--o| PAYMENT : "tiene"
+    ORDER ||--o| DELIVERY : "requiere"
+    ORDER {
+        uuid id PK
+        uuid client_id FK
+        string status "PENDING_ASSIGNMENT / ASSIGNED / PURCHASING / IN_TRANSIT / DELIVERED / COMPLETED_CONFIRMED / CANCELLED"
+        string item_description "Detalle de qué comprar"
+        string pickup_address "Dirección sugerida de compra"
+        point pickup_coordinates "Coordenadas aproximadas de compra"
+        string delivery_address "Dirección final de entrega"
+        point delivery_coordinates "Coordenadas exactas de entrega"
+        decimal estimated_budget "Presupuesto estimado del cliente"
+        decimal actual_product_cost "Costo real del producto ingresado por repartidor"
+        string receipt_image_url "Foto del ticket de compra"
+        decimal delivery_fee "Costo de envío dinámico por distancia"
+        timestamp created_at
+    }
+
+    PAYMENT {
+        uuid id PK
+        uuid order_id FK
+        string stripe_payment_intent_id UK
+        string status "AUTHORIZED / CAPTURED / REFUNDED / FAILED"
+        decimal total_amount "actual_product_cost + delivery_fee"
+        decimal platform_commission "Porcentaje o tarifa fija"
+        decimal driver_earnings "delivery_fee + incentivos"
+        timestamp created_at
+        timestamp captured_at
+    }
+
+    DELIVERY {
+        uuid id PK
+        uuid order_id FK
+        uuid driver_id FK
+        string status "ASSIGNED / ARRIVED_TO_STORE / IN_TRANSIT / DELIVERED"
+        timestamp assigned_at
+        timestamp picked_up_at
+        timestamp delivered_at
+    }
+
+    DRIVER_GPS_TRACK {
+        uuid driver_id PK "Relacionado con USER"
+        point last_coordinates
+        boolean is_online
+        timestamp updated_at
+    }
