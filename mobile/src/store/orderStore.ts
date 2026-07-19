@@ -22,6 +22,7 @@ interface OrderState {
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
   authorizePayment: (orderId: string) => Promise<string>
   confirmDelivery: (orderId: string) => Promise<void>
+  uploadReceipt: (orderId: string, imageUri: string, actualProductCost?: number) => Promise<boolean>
 }
 
 export const selectAvailableOrders = (state: OrderState) =>
@@ -115,9 +116,15 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
-  authorizePayment: async (_orderId) => {
+  authorizePayment: async (orderId) => {
     try {
-      return 'succeeded'
+      const { apiService } = await import('../services')
+      const result = await apiService.post<{ paymentIntentId: string }>('/payments/create-intent', {
+        orderId,
+        amount: 0, // amount calculated by backend
+        currency: 'pen',
+      })
+      return result.paymentIntentId ? 'succeeded' : 'failed'
     } catch {
       return 'failed'
     }
@@ -139,6 +146,27 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       }))
     } catch {
       set({ isLoading: false })
+    }
+  },
+
+  uploadReceipt: async (orderId, imageUri, actualProductCost) => {
+    set({ isLoading: true })
+    try {
+      const result = await orderService.uploadReceipt(orderId, imageUri, actualProductCost)
+      set((state) => ({
+        orders: state.orders.map((o) =>
+          o.id === orderId ? { ...o, receiptImageUrl: result.receiptUrl } : o
+        ),
+        activeOrder:
+          state.activeOrder?.id === orderId
+            ? { ...state.activeOrder, receiptImageUrl: result.receiptUrl }
+            : state.activeOrder,
+        isLoading: false,
+      }))
+      return true
+    } catch {
+      set({ isLoading: false })
+      return false
     }
   },
 }))

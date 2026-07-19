@@ -1,3 +1,5 @@
+import { getQueueManager, shouldQueueRequest } from '../queue/syncProcessor'
+
 const REQUEST_TIMEOUT = 15000
 
 interface ApiConfig {
@@ -8,6 +10,7 @@ interface ApiConfig {
 interface ApiError {
   status: number
   message: string
+  queued?: boolean
 }
 
 class ApiService {
@@ -55,6 +58,18 @@ class ApiService {
       if ((err as Error)?.name === 'AbortError') {
         throw { status: 408, message: 'Request timeout' } as ApiError
       }
+
+      // Network error — queue if applicable
+      if (shouldQueueRequest(path, method)) {
+        getQueueManager().enqueueRest({
+          url: path,
+          method: method as 'POST' | 'PUT' | 'DELETE',
+          body: (body ?? {}) as Record<string, unknown>,
+          headers,
+        })
+        throw { status: 0, message: 'Request queued for sync', queued: true } as ApiError
+      }
+
       throw { status: 0, message: 'Network error' } as ApiError
     } finally {
       clearTimeout(timeout)

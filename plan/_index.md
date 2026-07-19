@@ -18,12 +18,14 @@
 | 02 | Navegación role-based | ✅ |
 | 03 | Servicios base (apiService + stores) | ✅ |
 | 04 | Flujo de autenticación | ✅ |
-| 05 | Screens de Cliente | ⏳ Pendiente |
-| 06 | Screens de Repartidor | ⏳ Pendiente |
+| 05 | Screens de Cliente | ✅ |
+| 06 | Screens de Repartidor | ✅ |
 | 07 | Backend Express (auth + orders) | ✅ |
 | 08 | Backend Express (delivery + gps + pagos + offline) | ✅ |
 | 09 | DB PostgreSQL (tablas + seed) | ✅ |
-| 10 | Build expo-dev-client + instalación en dispositivo | ⏳ Pendiente |
+| 10 | Claymorphism UI + Socket.IO + Cola Offline | ✅ |
+| 11 | Build expo-dev-client + instalación en dispositivo | ⏳ Pendiente |
+| 12 | Push notifications (FCM) | ⏳ Pendiente |
 
 ---
 

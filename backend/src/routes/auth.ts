@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { queryOne } from '../db'
 import { generateToken, requireAuth } from '../middleware/auth'
+import type { DbUser } from '../types/db'
 
 const router = Router()
 
@@ -24,10 +25,7 @@ router.post('/auth/login', async (req: Request, res: Response) => {
   try {
     const { email, password } = loginSchema.parse(req.body)
 
-    const user = await queryOne<{
-      id: string; email: string; password_hash: string
-      first_name: string; last_name: string; phone: string; role: string
-    }>('SELECT * FROM users WHERE email = $1', [email])
+    const user = await queryOne<DbUser>('SELECT * FROM users WHERE email = $1', [email])
 
     if (!user) {
       res.status(401).json({ error: 'Invalid credentials' })
@@ -79,10 +77,7 @@ router.post('/auth/register', async (req: Request, res: Response) => {
 
     const password_hash = await bcrypt.hash(data.password, 10)
 
-    const user = await queryOne<{
-      id: string; email: string; first_name: string
-      last_name: string; phone: string; role: string
-    }>(
+    const user = await queryOne<DbUser>(
       `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id, email, first_name, last_name, phone, role`,
@@ -123,10 +118,7 @@ router.post('/auth/register', async (req: Request, res: Response) => {
 
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
-    const user = await queryOne<{
-      id: string; email: string; first_name: string
-      last_name: string; phone: string; role: string
-    }>('SELECT id, email, first_name, last_name, phone, role FROM users WHERE id = $1', [req.user!.userId])
+    const user = await queryOne<DbUser>('SELECT id, email, first_name, last_name, phone, role FROM users WHERE id = $1', [req.user!.userId])
 
     if (!user) {
       res.status(404).json({ error: 'User not found' })

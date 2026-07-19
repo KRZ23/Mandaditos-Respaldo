@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { query } from '../db'
 import { requireAuth } from '../middleware/auth'
+import type { DbOrder, DbPayment } from '../types/db'
 
 const router = Router()
 

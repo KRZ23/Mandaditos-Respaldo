@@ -1,6 +1,7 @@
 import React from 'react'
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native'
 import { Colors } from '../theme/colors'
+import { typography } from '../theme/claymorphism'
 
 export const SplashScreen = () => {
   return (
@@ -19,9 +20,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logo: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-    marginBottom: 20,
+    ...typography.display,
+    marginBottom: 24,
   },
 })

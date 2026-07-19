@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react'
 import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
-import { NavigationDarkTheme } from '../theme/colors'
+import { NavigationTheme } from '../theme/colors'
 import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
 import { ClientTabs } from './ClientTabs'
@@ -25,7 +25,7 @@ export const RootNavigator = () => {
   }, [restoreSession])
 
   return (
-    <NavigationContainer theme={NavigationDarkTheme}>
+    <NavigationContainer theme={NavigationTheme}>
       <NotificationGate>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isLoading ? (

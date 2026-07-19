@@ -1,4 +1,5 @@
 import { ApiService } from './api'
+import { useAuthStore } from '../store/authStore'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates } from '../types'
 
 export interface CreateOrderInput {
@@ -33,7 +34,17 @@ class OrderService {
   }
 
   async create(data: CreateOrderInput): Promise<Order> {
-    return this.api.post<Order>('/orders', data)
+    return this.api.post<Order>('/orders', {
+      itemDescription: data.itemDescription,
+      pickupAddress: data.pickupAddress,
+      pickupLat: data.pickupCoordinates?.latitude,
+      pickupLng: data.pickupCoordinates?.longitude,
+      deliveryAddress: data.deliveryAddress,
+      deliveryLat: data.deliveryCoordinates?.latitude,
+      deliveryLng: data.deliveryCoordinates?.longitude,
+      estimatedBudget: data.estimatedBudget,
+      deliveryFee: 0,
+    })
   }
 
   async list(): Promise<Order[]> {
@@ -49,7 +60,7 @@ class OrderService {
   }
 
   async updateDeliveryStatus(orderId: string, data: UpdateDeliveryStatusInput): Promise<Order> {
-    return this.api.put<Order>(`/orders/${orderId}/delivery-status`, data)
+    return this.api.put<Order>(`/orders/${orderId}/delivery-status`, { status: data.deliveryStatus })
   }
 
   async getAvailable(): Promise<Order[]> {
@@ -62,6 +73,41 @@ class OrderService {
 
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/driver-location`, data)
+  }
+
+  async uploadReceipt(orderId: string, imageUri: string, actualProductCost?: number): Promise<{ receiptUrl: string; actualProductCost?: number }> {
+    const formData = new FormData()
+    const filename = imageUri.split('/').pop() || 'receipt.jpg'
+    const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
+    const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+
+    formData.append('receipt', {
+      uri: imageUri,
+      name: filename,
+      type: mimeType,
+    } as unknown as Blob)
+
+    if (actualProductCost !== undefined) {
+      formData.append('actualProductCost', String(actualProductCost))
+    }
+
+    const token = useAuthStore.getState().token
+    const baseURL = __DEV__ ? 'http://localhost:3000' : 'https://api.mandaditos.pe'
+
+    const response = await fetch(`${baseURL}/orders/${orderId}/receipt`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    })
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ error: 'Upload failed' }))
+      throw new Error(err.error || 'Upload failed')
+    }
+
+    return response.json()
   }
 }
 

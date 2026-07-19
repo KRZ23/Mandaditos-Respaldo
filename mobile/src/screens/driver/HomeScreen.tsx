@@ -8,9 +8,11 @@ import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
+import { apiService } from '../../services'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { Colors } from '../../theme/colors'
+import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { Order } from '../../types'
 import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
@@ -27,6 +29,20 @@ export const HomeScreen = () => {
   const { pendingCount } = useOfflineSync()
 
   const [isOnline, setIsOnline] = React.useState(false)
+
+  const handleToggleOnline = async (online: boolean) => {
+    setIsOnline(online)
+    try {
+      await apiService.post('/gps/online', {
+        isOnline: online,
+        latitude: -5.1941, // default Piura center
+        longitude: -80.6327,
+      })
+    } catch (err) {
+      console.error('[GPS] online toggle error:', err)
+      setIsOnline(!online) // revert on failure
+    }
+  }
 
   const handleAccept = async (orderId: string) => {
     await acceptOrder(orderId)
@@ -52,7 +68,7 @@ export const HomeScreen = () => {
         </TouchableOpacity>
       </View>
 
-      <OnlineToggle isOnline={isOnline} onToggle={setIsOnline} />
+      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 
@@ -93,19 +109,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 20,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   greeting: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.title,
   },
   subtitle: {
-    fontSize: 14,
-    color: Colors.textSecondary,
+    ...typography.caption,
     marginTop: 2,
   },
   profileButton: {
@@ -118,20 +132,17 @@ const styles = StyleSheet.create({
   earningsButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: Colors.surface,
     marginHorizontal: 16,
     marginBottom: 16,
     paddingVertical: 14,
     paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     gap: 10,
+    ...clayShadow,
   },
   earningsText: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
-    color: Colors.textPrimary,
+    ...typography.bodyBold,
   },
 })

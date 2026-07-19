@@ -1,0 +1,68 @@
+/** TypeScript interfaces for PostgreSQL database row types (snake_case matching DB columns). */
+
+export interface DbUser {
+  id: string;
+  email: string;
+  password_hash: string;
+  first_name: string;
+  last_name: string;
+  phone?: string;
+  role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN';
+  created_at: Date;
+}
+
+export interface DbOrder {
+  id: string;
+  client_id: string;
+  status: string;
+  item_description?: string;
+  pickup_address?: string;
+  pickup_lat?: number;
+  pickup_lng?: number;
+  delivery_address?: string;
+  delivery_lat?: number;
+  delivery_lng?: number;
+  estimated_budget?: number;
+  actual_product_cost?: number;
+  receipt_image_url?: string;
+  delivery_fee?: number;
+  created_at: Date;
+}
+
+export interface DbPayment {
+  id: string;
+  order_id: string;
+  stripe_payment_intent_id?: string;
+  status: string;
+  total_amount?: number;
+  platform_commission?: number;
+  driver_earnings?: number;
+  created_at: Date;
+  captured_at?: Date;
+}
+
+export interface DbDelivery {
+  id: string;
+  order_id: string;
+  driver_id: string;
+  status: string;
+  assigned_at: Date;
+  picked_up_at?: Date;
+  delivered_at?: Date;
+}
+
+export interface DbGpsTrack {
+  driver_id: string;
+  last_lat?: number;
+  last_lng?: number;
+  is_online: boolean;
+  updated_at: Date;
+}
+
+export interface DbGpsHistory {
+  id: string;
+  driver_id: string;
+  latitude?: number;
+  longitude?: number;
+  recorded_at: Date;
+}

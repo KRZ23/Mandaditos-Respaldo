@@ -2,6 +2,7 @@ import React from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
+import { clay, radius } from '../theme/claymorphism'
 import type { DeliveryStatus } from '../types'
 
 interface Step {
@@ -91,6 +92,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 20,
     paddingHorizontal: 16,
+    ...clay.card,
+    borderRadius: radius.lg,
   },
   step: {
     alignItems: 'center',
@@ -98,9 +101,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   circle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -125,7 +128,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 2,
     backgroundColor: Colors.border,
-    marginTop: 19,
+    marginTop: 12,
     marginHorizontal: 4,
   },
   lineActive: {

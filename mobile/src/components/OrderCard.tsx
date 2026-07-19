@@ -2,6 +2,7 @@ import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
+import { clay, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
 import { formatCurrency, formatDistance } from '../utils'
 import type { Order } from '../types'
 
@@ -62,12 +63,11 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: Colors.surfaceElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 16,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
     marginBottom: 12,
+    ...clayShadow,
   },
   header: {
     flexDirection: 'row',
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     backgroundColor: Colors.mapStore + '20',
-    borderRadius: 8,
+    borderRadius: radius.sm,
   },
   badgeText: {
     fontSize: 11,
@@ -96,7 +96,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     backgroundColor: Colors.warning + '20',
-    borderRadius: 8,
+    borderRadius: radius.sm,
   },
   distanceText: {
     fontSize: 11,
@@ -159,11 +159,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: radius.md,
+    ...clayPrimaryShadow,
   },
   acceptText: {
     fontSize: 15,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: '#FFFFFF',
   },
 })

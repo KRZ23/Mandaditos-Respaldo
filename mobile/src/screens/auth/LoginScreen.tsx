@@ -12,6 +12,7 @@ import {
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
+import { clay, typography, clayShadow } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
 
@@ -107,66 +108,54 @@ const styles = StyleSheet.create({
   logoPlaceholder: {
     width: 100,
     height: 100,
-    backgroundColor: Colors.surface,
     borderRadius: 50,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 24,
+    ...clayShadow,
   },
   logoText: {
     fontSize: 50,
   },
   title: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
+    ...typography.display,
     marginBottom: 8,
   },
   subtitle: {
-    fontSize: 16,
-    color: Colors.textSecondary,
+    ...typography.caption,
     marginBottom: 40,
-    letterSpacing: 1,
   },
   input: {
+    ...clay.input,
     width: '100%',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 16,
-    color: Colors.textPrimary,
     marginBottom: 12,
   },
   button: {
-    backgroundColor: Colors.primary,
+    ...clay.buttonPrimary,
     width: '100%',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
     marginTop: 8,
   },
   buttonDisabled: {
-    opacity: 0.7,
+    opacity: 0.6,
   },
   buttonText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: 'bold',
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
   errorText: {
-    color: Colors.error,
     fontSize: 14,
+    color: Colors.error,
     marginBottom: 8,
     alignSelf: 'flex-start',
   },
   linkButton: {
-    marginTop: 20,
-    padding: 8,
+    marginTop: 24,
+    padding: 12,
   },
   linkText: {
-    color: Colors.textSecondary,
     fontSize: 14,
+    color: Colors.primary,
+    fontWeight: '600',
   },
 })

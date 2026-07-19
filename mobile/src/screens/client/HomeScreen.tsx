@@ -6,6 +6,7 @@ import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
+import { clay, typography, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { Order } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
@@ -18,7 +19,7 @@ export const HomeScreen = () => {
   const navigation = useNavigation<HomeNavProp>()
 
   const renderOrder = useCallback(({ item }: { item: Order }) => (
-    <TouchableOpacity style={styles.card}>
+    <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('Tracking')}>
       <View style={styles.cardHeader}>
         <OrderStatusBadge status={item.status} />
         <Text style={styles.amount}>{formatCurrency(item.estimatedBudget)}</Text>
@@ -68,7 +69,7 @@ export const HomeScreen = () => {
         style={styles.fab}
         onPress={() => navigation.navigate('CreateErrand')}
       >
-        <Ionicons name="add" size={28} color={Colors.textPrimary} />
+        <Ionicons name="add" size={28} color="#FFFFFF" />
       </TouchableOpacity>
     </View>
   )
@@ -82,27 +83,25 @@ const styles = StyleSheet.create({
   header: {
     paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 20,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.headline,
   },
   list: {
     padding: 16,
     paddingBottom: 100,
   },
   card: {
-    backgroundColor: Colors.surfaceElevated,
-    borderRadius: 12,
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
     padding: 16,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    ...clayShadow,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -111,8 +110,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   amount: {
-    fontSize: 16,
-    fontWeight: '700',
+    ...typography.bodyBold,
     color: Colors.primary,
   },
   cardBody: {
@@ -133,19 +131,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
+    ...clay.fab,
   },
 })

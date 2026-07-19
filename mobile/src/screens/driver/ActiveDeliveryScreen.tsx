@@ -9,6 +9,7 @@ import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
+import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { DeliveryStatus } from '../../types'
 
@@ -217,29 +218,26 @@ const styles = StyleSheet.create({
   header: {
     paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 20,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.headline,
   },
   subtitle: {
-    fontSize: 14,
-    color: Colors.textSecondary,
+    ...typography.caption,
     marginTop: 4,
   },
   mapContainer: {
     height: 240,
     marginHorizontal: 16,
     marginTop: 8,
-    borderRadius: 12,
+    borderRadius: 20,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Colors.border,
+    ...clayShadow,
   },
   map: {
     flex: 1,
@@ -251,23 +249,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.full,
     borderWidth: 1,
   },
   gpsText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...typography.small,
   },
   addressCard: {
     backgroundColor: Colors.surface,
     marginHorizontal: 16,
     marginTop: 16,
     padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
+    ...clayShadow,
   },
   addressRow: {
     flexDirection: 'row',
@@ -285,9 +281,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   addressLabel: {
-    fontSize: 12,
+    ...typography.small,
     fontWeight: '600',
-    color: Colors.textSecondary,
   },
   addressText: {
     fontSize: 14,
@@ -305,22 +300,18 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 12,
     padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    ...clayShadow,
   },
   receiptTitle: {
-    fontSize: 14,
-    color: Colors.textSecondary,
+    ...typography.caption,
     flex: 1,
   },
   receiptAmount: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.bodyBold,
   },
   photoButton: {
     flexDirection: 'row',
@@ -329,12 +320,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: radius.sm,
+    ...clayPrimaryShadow,
   },
   photoButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.textPrimary,
+    ...typography.small,
+    color: '#FFFFFF',
   },
   actionButton: {
     flexDirection: 'row',
@@ -345,12 +336,12 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 16,
     paddingVertical: 16,
-    borderRadius: 12,
+    borderRadius: radius.lg,
+    ...clayPrimaryShadow,
   },
   actionText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
   completedBanner: {
     flexDirection: 'row',
@@ -360,14 +351,12 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 16,
     paddingVertical: 16,
-    borderRadius: 12,
-    backgroundColor: Colors.success + '20',
-    borderWidth: 1,
-    borderColor: Colors.success,
+    borderRadius: radius.lg,
+    backgroundColor: '#00BFA618',
+    ...clayShadow,
   },
   completedText: {
-    fontSize: 16,
-    fontWeight: '700',
+    ...typography.bodyBold,
     color: Colors.success,
   },
 })

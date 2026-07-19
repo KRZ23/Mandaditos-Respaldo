@@ -2,10 +2,15 @@ import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
+import { useOrderStore } from '../../store/orderStore'
+import { OrderStatusBadge } from '../../components/OrderStatusBadge'
+import { formatCurrency } from '../../utils'
 import { Colors } from '../../theme/colors'
+import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
 export const ProfileScreen = () => {
   const { user, logout } = useAuthStore()
+  const { orders } = useOrderStore()
 
   if (!user) return null
 
@@ -43,6 +48,27 @@ export const ProfileScreen = () => {
         </View>
       </View>
 
+      <View style={styles.historySection}>
+        <Text style={styles.historyTitle}>Historial reciente</Text>
+        {orders.length === 0 ? (
+          <Text style={styles.emptyText}>No tienes pedidos recientes</Text>
+        ) : (
+          orders.slice(0, 5).map((order) => (
+            <View key={order.id} style={styles.historyItem}>
+              <View style={styles.historyRow}>
+                <Text style={styles.historyAddress} numberOfLines={1}>
+                  {order.deliveryAddress}
+                </Text>
+                <Text style={styles.historyAmount}>
+                  {formatCurrency(order.estimatedBudget)}
+                </Text>
+              </View>
+              <OrderStatusBadge status={order.status} />
+            </View>
+          ))
+        )}
+      </View>
+
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>
         <TouchableOpacity style={styles.logoutButton} onPress={logout}>
@@ -65,60 +91,53 @@ const styles = StyleSheet.create({
     paddingTop: 80,
     paddingBottom: 24,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   avatar: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: '#FFF1ED',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Colors.primary,
     marginBottom: 12,
+    ...clayShadow,
   },
   name: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.title,
   },
   roleBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    backgroundColor: Colors.surfaceElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    backgroundColor: '#FFF1ED',
+    borderRadius: radius.full,
+    ...clayShadow,
   },
   roleText: {
-    fontSize: 13,
+    ...typography.small,
     color: Colors.textSecondary,
-    fontWeight: '500',
   },
   section: {
     paddingHorizontal: 20,
     paddingTop: 24,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.textSecondary,
+    ...typography.small,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 12,
   },
   infoCard: {
     backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     overflow: 'hidden',
+    ...clayShadow,
   },
   infoRow: {
     flexDirection: 'row',
@@ -132,7 +151,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   infoLabel: {
-    fontSize: 12,
+    ...typography.small,
     color: Colors.textDisabled,
   },
   infoValue: {
@@ -150,16 +169,53 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     paddingVertical: 14,
     paddingHorizontal: 16,
+    ...clayShadow,
   },
   logoutText: {
     fontSize: 15,
     color: Colors.error,
     fontWeight: '600',
     flex: 1,
+  },
+  historySection: {
+    marginTop: 20,
+    paddingHorizontal: 20,
+  },
+  historyTitle: {
+    ...typography.bodyBold,
+    marginBottom: 12,
+  },
+  historyItem: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    padding: 12,
+    marginBottom: 8,
+    ...clayShadow,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  historyAddress: {
+    flex: 1,
+    fontSize: 13,
+    color: Colors.textPrimary,
+  },
+  historyAmount: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.primary,
+    marginLeft: 8,
+  },
+  emptyText: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    paddingVertical: 16,
   },
 })

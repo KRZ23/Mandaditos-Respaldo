@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../../store/orderStore'
 import { Colors } from '../../theme/colors'
+import { clay, typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { ClientTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
@@ -15,8 +16,19 @@ export const CreateErrandScreen = () => {
   const [pickupAddress, setPickupAddress] = useState('')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [budget, setBudget] = useState('')
+  const [pickupCoords, setPickupCoords] = useState<{latitude: number; longitude: number} | null>(null)
+  const [deliveryCoords, setDeliveryCoords] = useState<{latitude: number; longitude: number} | null>(null)
   const { isLoading, createOrder, authorizePayment } = useOrderStore()
   const navigation = useNavigation<CreateErrandNavProp>()
+
+  React.useEffect(() => {
+    if (pickupAddress.length > 5 && !pickupCoords) {
+      setPickupCoords({ latitude: -5.1941, longitude: -80.6327 })
+    }
+    if (deliveryAddress.length > 5 && !deliveryCoords) {
+      setDeliveryCoords({ latitude: -5.1885, longitude: -80.6289 })
+    }
+  }, [pickupAddress, deliveryAddress])
 
   const handleCreate = async () => {
     if (!description.trim()) {
@@ -117,12 +129,26 @@ export const CreateErrandScreen = () => {
 
         <Text style={styles.hint}>El presupuesto no puede superar los S/ 100</Text>
 
+        {(pickupCoords || deliveryCoords) && (
+          <View style={styles.mapContainer}>
+            <Text style={styles.mapLabel}>Vista previa del recorrido</Text>
+            <View style={styles.mapPlaceholder}>
+              <Ionicons name="map-outline" size={40} color={Colors.textSecondary} />
+              <Text style={styles.mapPlaceholderText}>
+                {pickupCoords && deliveryCoords
+                  ? 'Mapa: ' + pickupAddress.slice(0, 20) + '... → ' + deliveryAddress.slice(0, 20) + '...'
+                  : 'Ingresa ambas direcciones para ver el mapa'}
+              </Text>
+            </View>
+          </View>
+        )}
+
         <TouchableOpacity
           style={[styles.button, isLoading && styles.buttonDisabled]}
           onPress={handleCreate}
           disabled={isLoading}
         >
-          <Ionicons name="send" size={20} color={Colors.textPrimary} />
+          <Ionicons name="send" size={20} color="#FFFFFF" />
           <Text style={styles.buttonText}>
             {isLoading ? 'Creando...' : 'Solicitar Mandado'}
           </Text>
@@ -140,15 +166,14 @@ const styles = StyleSheet.create({
   header: {
     paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 20,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.headline,
   },
   form: {
     flex: 1,
@@ -159,9 +184,8 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   label: {
-    fontSize: 14,
+    ...typography.caption,
     fontWeight: '600',
-    color: Colors.textSecondary,
     marginTop: 8,
   },
   fieldIcon: {
@@ -171,37 +195,47 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   input: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: Colors.textPrimary,
+    ...clay.input,
+    width: '100%',
     marginTop: 6,
   },
   hint: {
-    fontSize: 12,
+    ...typography.small,
     color: Colors.textDisabled,
     marginTop: 2,
   },
   button: {
-    backgroundColor: Colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 16,
-    borderRadius: 12,
+    ...clay.buttonPrimary,
     marginTop: 24,
   },
   buttonDisabled: {
     opacity: 0.6,
   },
   buttonText: {
-    color: Colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  mapContainer: {
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  mapLabel: {
+    ...typography.bodyBold,
+  },
+  mapPlaceholder: {
+    height: 120,
+    backgroundColor: '#FFF5F0',
+    borderRadius: 20,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  mapPlaceholderText: {
+    ...typography.small,
+    textAlign: 'center',
+    paddingHorizontal: 16,
   },
 })

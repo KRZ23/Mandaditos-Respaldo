@@ -1,6 +1,7 @@
 import React from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { Colors } from '../theme/colors'
+import { radius } from '../theme/claymorphism'
 import type { OrderStatus } from '../types'
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -14,13 +15,13 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 }
 
 const STATUS_COLORS: Record<OrderStatus, string> = {
-  PENDING_ASSIGNMENT: Colors.textSecondary,
-  ASSIGNED: Colors.info,
-  PURCHASING: Colors.info,
-  IN_TRANSIT: Colors.warning,
-  DELIVERED: Colors.success,
-  COMPLETED_CONFIRMED: Colors.success,
-  CANCELLED: Colors.error,
+  PENDING_ASSIGNMENT: '#FFB020',
+  ASSIGNED: '#3B82F6',
+  PURCHASING: '#3B82F6',
+  IN_TRANSIT: '#FF6B40',
+  DELIVERED: '#00BFA6',
+  COMPLETED_CONFIRMED: '#00BFA6',
+  CANCELLED: '#FF4757',
 }
 
 interface OrderStatusBadgeProps {
@@ -30,7 +31,7 @@ interface OrderStatusBadgeProps {
 export const OrderStatusBadge = ({ status }: OrderStatusBadgeProps) => {
   const color = STATUS_COLORS[status]
   return (
-    <View style={[styles.badge, { backgroundColor: color + '20', borderColor: color }]}>
+    <View style={[styles.badge, { backgroundColor: color + '20' }]}>
       <View style={[styles.dot, { backgroundColor: color }]} />
       <Text style={[styles.label, { color }]}>{STATUS_LABELS[status]}</Text>
     </View>
@@ -41,10 +42,9 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
     alignSelf: 'flex-start',
   },
   dot: {

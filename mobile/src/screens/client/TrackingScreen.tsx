@@ -6,6 +6,7 @@ import { useOrderStore } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
+import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { OrderStatus } from '../../types'
 
@@ -152,9 +153,9 @@ export const TrackingScreen = () => {
                 ]}
               >
                 {index < currentStepIndex ? (
-                  <Ionicons name="checkmark" size={14} color={Colors.textPrimary} />
+                  <Ionicons name="checkmark" size={14} color="#FFFFFF" />
                 ) : (
-                  <Text style={[styles.stepNumber, { color: Colors.textPrimary }]}>
+                  <Text style={[styles.stepNumber, { color: index <= currentStepIndex ? '#FFFFFF' : Colors.textPrimary }]}>
                     {index + 1}
                   </Text>
                 )}
@@ -216,7 +217,7 @@ export const TrackingScreen = () => {
           onPress={handleConfirm}
           disabled={isLoading}
         >
-          <Ionicons name="checkmark-circle-outline" size={24} color={Colors.textPrimary} />
+          <Ionicons name="checkmark-circle-outline" size={24} color="#FFFFFF" />
           <Text style={styles.confirmButtonText}>
             {isLoading ? 'Confirmando...' : 'Confirmar Recibido'}
           </Text>
@@ -241,28 +242,25 @@ const styles = StyleSheet.create({
   header: {
     paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 20,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.headline,
   },
   subtitle: {
-    fontSize: 14,
-    color: Colors.textSecondary,
+    ...typography.caption,
     marginTop: 4,
   },
   mapContainer: {
     height: 240,
     margin: 16,
-    borderRadius: 12,
+    borderRadius: 20,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Colors.border,
+    ...clayShadow,
   },
   map: {
     flex: 1,
@@ -274,16 +272,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Colors.surface + 'E6',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    backgroundColor: '#FFFFFFE6',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.full,
+    ...clayShadow,
   },
   connectionText: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...typography.small,
   },
   connectionAgo: {
     fontSize: 11,
@@ -295,11 +291,12 @@ const styles = StyleSheet.create({
     left: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface + 'E6',
+    backgroundColor: '#FFFFFFE6',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: radius.sm,
     gap: 8,
+    ...clayShadow,
   },
   pinItem: {
     flexDirection: 'row',
@@ -310,8 +307,6 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: Colors.background,
   },
   pinLabel: {
     fontSize: 11,
@@ -331,9 +326,8 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     marginHorizontal: 16,
     backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
+    ...clayShadow,
   },
   stepContainer: {
     alignItems: 'center',
@@ -349,6 +343,7 @@ const styles = StyleSheet.create({
   stepNumber: {
     fontSize: 12,
     fontWeight: '700',
+    color: '#FFFFFF',
   },
   stepLabel: {
     fontSize: 10,
@@ -367,18 +362,14 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 8,
     padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
+    ...clayShadow,
   },
   driverName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: Colors.textPrimary,
+    ...typography.bodyBold,
   },
   driverLabel: {
-    fontSize: 12,
-    color: Colors.textSecondary,
+    ...typography.small,
     marginLeft: 'auto',
   },
   infoCard: {
@@ -386,15 +377,12 @@ const styles = StyleSheet.create({
     margin: 16,
     marginTop: 8,
     padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
+    ...clayShadow,
     gap: 10,
   },
   infoTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.bodyBold,
     marginBottom: 4,
   },
   infoRow: {
@@ -420,12 +408,12 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: 16,
     paddingVertical: 16,
-    borderRadius: 12,
+    borderRadius: radius.lg,
+    ...clayPrimaryShadow,
   },
   confirmButtonText: {
-    color: Colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
   completedBanner: {
     flexDirection: 'row',
@@ -434,14 +422,12 @@ const styles = StyleSheet.create({
     gap: 8,
     marginHorizontal: 16,
     paddingVertical: 16,
-    borderRadius: 12,
-    backgroundColor: Colors.success + '20',
-    borderWidth: 1,
-    borderColor: Colors.success,
+    borderRadius: radius.lg,
+    backgroundColor: '#00BFA618',
+    ...clayShadow,
   },
   completedText: {
+    ...typography.bodyBold,
     color: Colors.success,
-    fontSize: 16,
-    fontWeight: '700',
   },
 })

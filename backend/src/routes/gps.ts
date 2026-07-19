@@ -1,11 +1,12 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
-import { requireAuth } from '../middleware/auth'
+import { requireAuth, requireRole } from '../middleware/auth'
+import type { DbGpsTrack } from '../types/db'
 
 const router = Router()
 
-router.post('/gps/online', requireAuth, async (req: Request, res: Response) => {
+router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
     const { isOnline, latitude, longitude } = z.object({
       isOnline: z.boolean(),
@@ -34,7 +35,7 @@ router.post('/gps/online', requireAuth, async (req: Request, res: Response) => {
 
 router.get('/gps/drivers', requireAuth, async (_req: Request, res: Response) => {
   try {
-    const rows = await query<any>(
+    const rows = await query<DbGpsTrack & { first_name: string; last_name: string }>(
       `SELECT g.driver_id, g.last_lat, g.last_lng, g.is_online, g.updated_at,
               u.first_name, u.last_name
        FROM driver_gps_track g
@@ -43,7 +44,7 @@ router.get('/gps/drivers', requireAuth, async (_req: Request, res: Response) => 
        ORDER BY g.updated_at DESC`
     )
 
-    res.json(rows.map((r: any) => ({
+    res.json(rows.map((r: DbGpsTrack & { first_name: string; last_name: string }) => ({
       driverId: r.driver_id,
       latitude: Number(r.last_lat),
       longitude: Number(r.last_lng),
@@ -60,7 +61,7 @@ router.get('/gps/drivers', requireAuth, async (_req: Request, res: Response) => 
 
 router.get('/gps/track/:driverId', requireAuth, async (req: Request, res: Response) => {
   try {
-    const track = await queryOne<any>(
+    const track = await queryOne<DbGpsTrack>(
       'SELECT driver_id, last_lat, last_lng, is_online, updated_at FROM driver_gps_track WHERE driver_id = $1',
       [req.params.driverId]
     )

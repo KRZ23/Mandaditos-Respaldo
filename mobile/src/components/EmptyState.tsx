@@ -2,6 +2,7 @@ import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
+import { typography, spacing, radius, clayPrimaryShadow } from '../theme/claymorphism'
 
 interface EmptyStateProps {
   icon: keyof typeof Ionicons.glyphMap
@@ -31,30 +32,28 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 32,
+    padding: spacing.xl,
   },
   title: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-    marginTop: 16,
+    ...typography.title,
+    marginTop: spacing.md,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    marginTop: 8,
+    ...typography.caption,
+    marginTop: spacing.sm,
     textAlign: 'center',
   },
   button: {
     backgroundColor: Colors.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 8,
-    marginTop: 24,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm + 4,
+    borderRadius: radius.md,
+    marginTop: spacing.lg,
+    ...clayPrimaryShadow,
   },
   buttonText: {
-    color: Colors.textPrimary,
+    color: '#FFFFFF',
     fontWeight: '600',
     fontSize: 16,
   },

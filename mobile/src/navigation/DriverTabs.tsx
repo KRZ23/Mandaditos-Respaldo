@@ -6,6 +6,7 @@ import { ActiveDeliveryScreen } from '../screens/driver/ActiveDeliveryScreen'
 import { EarningsScreen } from '../screens/driver/EarningsScreen'
 import { ProfileScreen } from '../screens/driver/ProfileScreen'
 import { Colors } from '../theme/colors'
+import { clay } from '../theme/claymorphism'
 import type { DriverTabParamList } from '../types/navigation'
 
 const Tab = createBottomTabNavigator<DriverTabParamList>()
@@ -17,11 +18,7 @@ export const DriverTabs = () => {
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textSecondary,
-        tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
-          borderTopWidth: 1,
-        },
+        tabBarStyle: clay.tabBar,
       }}
     >
       <Tab.Screen

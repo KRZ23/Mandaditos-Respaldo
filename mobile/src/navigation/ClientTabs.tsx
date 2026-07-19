@@ -6,6 +6,7 @@ import { CreateErrandScreen } from '../screens/client/CreateErrandScreen'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ProfileScreen } from '../screens/client/ProfileScreen'
 import { Colors } from '../theme/colors'
+import { clay } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
 
 const Tab = createBottomTabNavigator<ClientTabParamList>()
@@ -17,11 +18,7 @@ export const ClientTabs = () => {
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textSecondary,
-        tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
-          borderTopWidth: 1,
-        },
+        tabBarStyle: clay.tabBar,
       }}
     >
       <Tab.Screen

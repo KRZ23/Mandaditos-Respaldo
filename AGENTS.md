@@ -7,11 +7,16 @@
 | Frontend móvil | React Native + Expo SDK 56 + TypeScript 6 + React 19 | ✅ Implementado |
 | Navegación | @react-navigation/native-stack + bottom-tabs | ✅ Implementado |
 | Estado | Zustand v5 | ✅ Implementado |
+| UI/Design | Claymorphism (NunitoSans, warm cream palette) | ✅ Implementado |
 | **Backend** | **Express 5 + TypeScript (NO NestJS)** | ✅ Implementado |
-| **DB principal** | **PostgreSQL 18.4 local** | ✅ Creada con tablas + seed |
+| **DB principal** | **PostgreSQL 18.4 local** | ✅ Creada con tablas + seed + DW |
+| **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
+| **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
 | **Pagos** | Stripe (mock, client_secret generado localmente) | ⚠️ Mock |
+| **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | react-native-maps | ⚠️ Web mock |
-| Offline | AsyncStorage (persistencia JWT) + cola en memoria | ✅ Parcial |
+| Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
+| Conectividad | @react-native-community/netinfo | ✅ Implementado |
 | Despliegue | Local (pendiente producción) | ❌ Pendiente |
 
 ---
@@ -19,59 +24,94 @@
 ## Estructura del Proyecto
 
 ```
-proyecto/
-├── Mandaditos-SAC/         # Documentación y plan
-│   ├── AGENTS.md
-│   ├── plan/               # Plan de implementación detallado
-│   ├── informe.tex/pdf     # Documento académico
-│   ├── casos_de_uso.mmd    # Diagramas Mermaid
-│   ├── modelo_er.mmd
-│   ├── diagrama_despliegue.mmd
-│   └── flujo_financiamiento.mmd
-├── backend/                 # Backend Express + TypeScript
+Mandaditos-SAC/
+├── AGENTS.md                    # Este archivo
+├── plan/                        # Plan de implementación
+│   └── _index.md
+├── informe.tex/pdf              # Documento académico
+├── casos_de_uso.mmd             # Diagramas Mermaid
+├── modelo_er.mmd
+├── diagrama_despliegue.mmd
+├── flujo_financiamiento.mmd
+├── backend/                     # Backend Express + TypeScript
 │   ├── src/
-│   │   ├── index.ts        # Entry point (puerto 3000)
-│   │   ├── db.ts           # Conexión PostgreSQL (Pool)
+│   │   ├── index.ts             # Entry point (puerto 3000 + Socket.IO)
+│   │   ├── db.ts                # Conexión PostgreSQL (Pool)
 │   │   ├── middleware/
-│   │   │   └── auth.ts     # JWT + role-based auth
-│   │   └── routes/
-│   │       ├── auth.ts     # login, register, me
-│   │       ├── orders.ts   # CRUD + delivery-status + accept
-│   │       ├── payments.ts # create-intent, capture
-│   │       ├── gps.ts      # online status, track location
-│   │       └── offline.ts  # sync offline events
+│   │   │   └── auth.ts          # JWT + role-based auth
+│   │   ├── routes/
+│   │   │   ├── auth.ts          # login, register, me
+│   │   │   ├── orders.ts        # CRUD + delivery-status + accept + receipt upload
+│   │   │   ├── payments.ts      # create-intent, capture
+│   │   │   ├── gps.ts           # online status, track location
+│   │   │   └── offline.ts       # sync offline events
+│   │   ├── ws/
+│   │   │   ├── events.ts        # Tipos compartidos Socket.IO
+│   │   │   └── tracking.ts      # Socket.IO server (rooms, auth middleware)
+│   │   ├── schema/              # SQL scripts (OLTP + DW)
+│   │   └── types/
+│   │       └── db.ts            # Tipos TypeScript para DB
+│   ├── uploads/                 # Receipt photos (multer)
+│   ├── .env / .env.example
 │   ├── package.json
 │   └── tsconfig.json
-├── mobile/                  # Frontend React Native (Expo)
+├── mobile/                      # Frontend React Native (Expo)
+│   ├── App.tsx                  # Entry: ErrorBoundary + StripeProvider + Font loading
 │   ├── src/
 │   │   ├── screens/
-│   │   │   ├── auth/LoginScreen.tsx
-│   │   │   ├── auth/RegisterScreen.tsx
-│   │   │   ├── client/     # Pendiente
-│   │   │   ├── driver/     # Pendiente
+│   │   │   ├── auth/            # LoginScreen, RegisterScreen
+│   │   │   ├── client/          # HomeScreen, CreateErrandScreen, TrackingScreen, ProfileScreen
+│   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
 │   │   │   └── SplashScreen.tsx
+│   │   ├── components/
+│   │   │   ├── ErrorBoundary.tsx
+│   │   │   ├── OrderStatusBadge.tsx
+│   │   │   ├── OrderCard.tsx
+│   │   │   ├── OnlineToggle.tsx
+│   │   │   ├── OfflineBanner.tsx
+│   │   │   ├── OfflineQueueBanner.tsx
+│   │   │   ├── EmptyState.tsx
+│   │   │   ├── DeliveryStepIndicator.tsx
+│   │   │   ├── DriverInfoCard.tsx
+│   │   │   ├── EarningsSummary.tsx
+│   │   │   └── ReceiptCapture.tsx
 │   │   ├── store/
-│   │   │   ├── authStore.ts    # JWT persistido en AsyncStorage
-│   │   │   └── orderStore.ts   # CRUD de órdenes via API
+│   │   │   ├── authStore.ts     # JWT persistido en AsyncStorage
+│   │   │   └── orderStore.ts    # CRUD de órdenes + uploadReceipt
 │   │   ├── services/
-│   │   │   ├── api.ts         # ApiService (HTTP wrapper con timeout 15s)
-│   │   │   ├── index.ts       # exporta apiService, authService, orderService
-│   │   │   ├── authService.ts # login, register, me
-│   │   │   └── orderService.ts# create, getAll, accept, updateStatus...
+│   │   │   ├── api.ts           # ApiService + QueueManager integration
+│   │   │   ├── index.ts         # exports
+│   │   │   ├── authService.ts   # login, register, me
+│   │   │   ├── orderService.ts  # CRUD + uploadReceipt (FormData)
+│   │   │   └── gpsService.ts    # GPS API service
 │   │   ├── hooks/
+│   │   │   ├── useTrackingSocket.ts   # Socket.IO hook (reemplaza useTrackingWs)
+│   │   │   ├── useOfflineQueue.ts     # Hook conectividad + sync FIFO
+│   │   │   ├── useDriverGps.ts
 │   │   │   ├── useOfflineSync.ts
 │   │   │   ├── useNetworkStatus.ts
 │   │   │   └── useNotifications.ts
-│   │   ├── theme/colors.ts
-│   │   ├── lib/offlineStorage.ts
+│   │   ├── ws/
+│   │   │   ├── types.ts         # Tipos Socket.IO + Queue
+│   │   │   └── trackingSocket.ts # Singleton Socket.IO client
+│   │   ├── queue/
+│   │   │   ├── types.ts         # Config de cola
+│   │   │   ├── QueueManager.ts  # Core FIFO queue (REST + Socket)
+│   │   │   └── syncProcessor.ts # Processor on reconnect
+│   │   ├── theme/
+│   │   │   ├── colors.ts        # Claymorphism palette
+│   │   │   └── claymorphism.ts  # Shared styles (shadows, typography, radius)
+│   │   ├── config/
+│   │   │   └── stripe.ts
+│   │   ├── utils/
+│   │   │   └── index.ts
 │   │   └── navigation/
-│   │       ├── RootNavigator.tsx  # AuthStack / ClientTabs / DriverTabs
+│   │       ├── RootNavigator.tsx
 │   │       ├── AuthStack.tsx
 │   │       ├── ClientTabs.tsx
 │   │       └── DriverTabs.tsx
-│   ├── App.tsx
 │   └── app.json
-└── img/                     # Wireframes (8 PNGs)
+└── img/                         # Wireframes
 ```
 
 ---
@@ -84,11 +124,11 @@ proyecto/
 - **Usuario:** `postgres` (sin contraseña)
 - **Pool config:** `{ host: 'localhost', port: 5432, database: 'mandaditos', user: 'postgres' }`
 
-### Tablas (6)
+### Tablas OLTP (6)
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS postgis;  -- Instalado pero sin uso actual
+CREATE EXTENSION IF NOT EXISTS postgis;
 
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -107,7 +147,11 @@ CREATE TABLE orders (
     status VARCHAR(30) NOT NULL DEFAULT 'PENDING_ASSIGNMENT',
     item_description TEXT,
     pickup_address TEXT,
+    pickup_lat DECIMAL(10,7),
+    pickup_lng DECIMAL(10,7),
     delivery_address TEXT,
+    delivery_lat DECIMAL(10,7),
+    delivery_lng DECIMAL(10,7),
     estimated_budget DECIMAL(10,2),
     actual_product_cost DECIMAL(10,2),
     receipt_image_url TEXT,
@@ -140,6 +184,8 @@ CREATE TABLE deliveries (
 CREATE TABLE driver_gps_track (
     driver_id UUID PRIMARY KEY REFERENCES users(id),
     is_online BOOLEAN DEFAULT false,
+    last_lat DECIMAL(10,7),
+    last_lng DECIMAL(10,7),
     updated_at TIMESTAMP DEFAULT now()
 );
 
@@ -152,7 +198,7 @@ CREATE TABLE driver_gps_history (
 );
 ```
 
-### Seed Data (3 usuarios demo + 1 orden)
+### Seed Data (3 usuarios demo)
 
 | Email | Rol | Password |
 |---|---|---|
@@ -178,11 +224,13 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 |---|---|---|---|
 | GET | /orders | JWT | Órdenes del cliente autenticado |
 | GET | /orders/available | JWT (opcional) | Órdenes PENDING_ASSIGNMENT |
+| GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
 | POST | /orders/:id/accept | JWT (DRIVER) | Aceptar orden |
 | PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_STORE / IN_TRANSIT / DELIVERED |
 | PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED |
 | POST | /orders/:id/driver-location | JWT (DRIVER) | Reportar ubicación GPS |
+| POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
 
 ### Payments
 | Método | Ruta | Auth | Descripción |
@@ -200,6 +248,70 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | POST | /offline/sync | JWT | Sincronizar eventos offline |
+
+---
+
+## Socket.IO — Tracking en Tiempo Real
+
+### Conexión
+- **Endpoint:** `ws://localhost:3000/tracking` (dev)
+- **Auth:** `socket.handshake.auth.token` (JWT)
+- **Rooms:** `order:{orderId}` (clientes se unen al suscribirse)
+
+### Eventos Server → Client
+| Evento | Payload | Para |
+|---|---|---|
+| `driver:location` | `{ driverId, latitude, longitude, orderId, timestamp }` | Room `order:{id}` |
+| `order:status` | `{ orderId, status, timestamp }` | Room `order:{id}` |
+| `error` | `{ message }` | Emisor |
+
+### Eventos Client → Server
+| Evento | Payload | Desde |
+|---|---|---|
+| `driver:gps` | `{ latitude, longitude, orderId? }` | Driver |
+| `client:subscribe` | `{ orderId }` | Cliente |
+| `driver:status` | `{ orderId, status }` | Driver |
+
+### Configuración
+- `pingInterval: 25000`, `pingTimeout: 10000`
+- Reconnection: backoff exponencial 1s → 10s, intentos infinitos
+- Transports: `['websocket', 'polling']`
+
+---
+
+## Cola Offline (QueueManager)
+
+### Arquitectura
+```
+Mobile App
+  ├─→ Socket.IO ──→ Tracking (GPS, status)
+  │     └── Desconectado? → Cola en memoria
+  ├─→ API REST ──→ CRUD (create, accept, status)
+  │     └── Sin conexión? → Cola en AsyncStorage
+  └─→ QueueManager
+        ├── Detecta conectividad (NetInfo + Socket.IO state)
+        ├── Al reconectar → procesa FIFO
+        └── Retry con backoff exponencial
+```
+
+### Operaciones encolables
+| Operación | Encolar | Razón |
+|---|---|---|
+| `POST /orders` | ✅ | Crear orden crítico |
+| `POST /orders/:id/accept` | ✅ | Aceptar orden crítico |
+| `PUT /orders/:id/delivery-status` | ✅ | Status update crítico |
+| `PUT /orders/:id/status` | ✅ | Confirmar/cancelar crítico |
+| `POST /gps/online` | ✅ | Toggle online importante |
+| `GET /orders` | ❌ | Lecturas se refrescan al reconectar |
+| `POST /payments/*` | ❌ | Pagos requieren conexión real-time |
+| `POST /orders/:id/driver-location` | ❌ | GPS alta frecuencia, solo último importa |
+
+### Configuración
+- **Max retries:** 3
+- **TTL:** 5 minutos (requests viejos se descartan)
+- **Backoff:** 1s → 2s → 4s → 8s (exponencial)
+- **Storage:** AsyncStorage para REST, memoria para Socket.IO
+- **Deduplicación GPS:** Solo último evento de ubicación se envía
 
 ---
 
@@ -221,6 +333,87 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 
 ---
 
+## Base de Datos — Modelo Estrella (Data Warehouse)
+
+### Arquitectura
+
+```
+                    ┌─────────────┐
+                    │ dim_tiempo  │
+                    └──────┬──────┘
+                           │
+┌─────────────┐    ┌───────┴───────┐    ┌─────────────────┐
+│dim_usuarios ├────┤ fact_pedidos  ├────┤dim_estados_pedido│
+└─────────────┘    └───────┬───────┘    └─────────────────┘
+                           │
+                    ┌──────┴──────┐
+                    │dim_ubicaciones│
+                    └─────────────┘
+```
+
+### Dimensiones
+| Dimensión | Descripción |
+|---|---|
+| `dim_usuarios` | Usuarios del sistema |
+| `dim_tiempo` | Calendario para análisis |
+| `dim_ubicaciones` | Ubicaciones normalizadas |
+| `dim_estados_pedido` | Estados de órdenes |
+| `dim_estados_pago` | Estados de pagos |
+
+### Tabla de Hechos
+| Tabla | Métricas |
+|---|---|
+| `fact_pedidos` | presupuesto_estimado, costo_real_producto, tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor |
+
+### Scripts SQL (`backend/src/schema/`)
+| Archivo | Contenido |
+|---|---|
+| `00_oltp_base.sql` | Tablas OLTP + seed |
+| `01_dimensiones.sql` | Dimensiones |
+| `02_tabla_hechos.sql` | Tabla de hechos |
+| `03_triggers.sql` | Triggers sync OLTP → DW |
+| `04_vistas_reportes.sql` | Vistas de reportes |
+| `05_migracion_datos.sql` | Migración datos existentes |
+
+---
+
+## Frontend — UI (Claymorphism)
+
+### Paleta de colores
+| Token | Valor | Uso |
+|---|---|---|
+| `background` | `#FFF5F0` | Fondo warm cream |
+| `surface` | `#FFFFFF` | Tarjetas, cards |
+| `textPrimary` | `#2D1B4E` | Texto principal (deep purple) |
+| `textSecondary` | `#6B5B7B` | Texto secundario |
+| `primary` | `#FF6B40` | CTA coral |
+| `primaryDark` | `#E85A30` | CTA pressed |
+| `success` | `#00BFA6` | Teal positivo |
+| `warning` | `#FFB020` | Ámbar |
+| `error` | `#FF4757` | Error |
+| `border` | `#F0E6F6` | Borde suave lavanda |
+
+### Tipografía (NunitoSans)
+| Nivel | Font | Size | Weight |
+|---|---|---|---|
+| display | NunitoSans_800ExtraBold | 32px | 800 |
+| headline | NunitoSans_700Bold | 24px | 700 |
+| title | NunitoSans_700Bold | 20px | 700 |
+| body | NunitoSans_400Regular | 16px | 400 |
+| bodyBold | NunitoSans_700Bold | 16px | 700 |
+| caption | NunitoSans_400Regular | 14px | 400 |
+| small | NunitoSans_500Medium | 12px | 500 |
+| metric | NunitoSans_800ExtraBold | 28px | 800 |
+
+### Componentes
+- **Cards:** White bg, borderRadius 20, soft shadow (`rgba(45,27,78,0.08)`), NO borderWidth
+- **Buttons:** Coral bg, borderRadius 20, tinted shadow (`rgba(255,107,64,0.20)`)
+- **Inputs:** White bg, borderRadius 16, borderWidth 1, borderColor `#F0E6F6`
+- **Headers:** Rounded bottom corners (24px), soft shadow
+- **Tab Bar:** Shadow-based, no border
+
+---
+
 ## Frontend — Stores
 
 ### authStore
@@ -231,12 +424,14 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 - `restoreSession()` → lee token de AsyncStorage, verifica con /auth/me
 
 ### orderStore
-- `orders: Order[]`, `isLoading: boolean`
+- `orders: Order[]`, `activeOrder: Order | null`, `isLoading: boolean`
 - `fetchOrders()` → GET /orders
 - `createOrder(data)` → POST /orders (cliente)
 - `acceptOrder(orderId)` → POST /orders/:id/accept (driver)
 - `updateDeliveryStatus(orderId, status)` → PUT /orders/:id/delivery-status (driver)
 - `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
+- `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)
+- `confirmDelivery(orderId)` → PUT /orders/:id/status COMPLETED_CONFIRMED
 
 ---
 
@@ -252,7 +447,7 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 cd backend
 npm install
 npx tsx src/index.ts
-# Escucha en http://localhost:3000
+# Escucha en http://localhost:3000 + Socket.IO en /tracking
 ```
 
 ### Frontend
@@ -277,16 +472,11 @@ Nota: react-native-maps no funciona en web (usa mock placeholder).
 
 | Tarea | Prioridad |
 |---|---|
-| Pantallas de cliente (crear orden, historial, tracking) | Alta |
-| Pantallas de driver (ver disponibles, flujo delivery) | Alta |
-| Endpoint subir foto del ticket (receipt_image_url) + actualizar actual_product_cost | Alta |
-| WebSockets para tracking en tiempo real | Media |
 | Stripe real (conectar cuenta, webhooks) | Media |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |
 | Panel admin web | Baja |
-| Modo offline completo (Hive + batch sync) | Baja |
 
 ---
 

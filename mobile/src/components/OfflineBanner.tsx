@@ -2,6 +2,7 @@ import React from 'react'
 import { View, Text, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
+import { radius } from '../theme/claymorphism'
 
 interface OfflineBannerProps {
   isConnected: boolean
@@ -34,14 +35,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 8,
     paddingHorizontal: 16,
+    borderRadius: radius.md,
   },
   bannerOffline: {
     backgroundColor: Colors.error,
   },
   bannerSyncing: {
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.warning + '40',
+    backgroundColor: Colors.warning + '15',
   },
   text: {
     fontSize: 13,

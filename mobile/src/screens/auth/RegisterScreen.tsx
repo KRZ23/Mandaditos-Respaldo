@@ -13,6 +13,7 @@ import {
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
+import { clay, typography, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { isValidEmail, isValidPeruPhone } from '../../utils'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
@@ -166,83 +167,67 @@ const styles = StyleSheet.create({
   scrollContent: {
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: 24,
     flexGrow: 1,
   },
   title: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
+    ...typography.headline,
     marginBottom: 8,
   },
   subtitle: {
-    fontSize: 16,
-    color: Colors.textSecondary,
+    ...typography.caption,
     marginBottom: 32,
   },
   input: {
+    ...clay.input,
     width: '100%',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 16,
-    color: Colors.textPrimary,
     marginBottom: 12,
   },
   roleLabel: {
+    ...typography.caption,
     alignSelf: 'flex-start',
-    color: Colors.textSecondary,
-    fontSize: 14,
     marginBottom: 8,
   },
   roleContainer: {
     flexDirection: 'row',
     width: '100%',
-    marginBottom: 12,
-    gap: 8,
+    marginBottom: 16,
+    gap: 12,
   },
   roleButton: {
     flex: 1,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
+    ...clay.cardCompact,
     alignItems: 'center',
+    padding: 14,
+    borderWidth: 0,
   },
   roleButtonActive: {
     backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
+    ...clayPrimaryShadow,
   },
   roleText: {
-    color: Colors.textSecondary,
     fontSize: 15,
     fontWeight: '600',
+    color: Colors.textSecondary,
   },
   roleTextActive: {
-    color: '#FFF',
+    color: '#FFFFFF',
   },
   button: {
-    backgroundColor: Colors.primary,
+    ...clay.buttonPrimary,
     width: '100%',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
     marginTop: 8,
   },
   buttonDisabled: {
-    opacity: 0.7,
+    opacity: 0.6,
   },
   buttonText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: 'bold',
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
   errorText: {
-    color: Colors.error,
     fontSize: 14,
+    color: Colors.error,
     marginBottom: 8,
     alignSelf: 'flex-start',
   },

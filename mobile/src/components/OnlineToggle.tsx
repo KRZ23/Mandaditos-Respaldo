@@ -1,6 +1,7 @@
 import React from 'react'
 import { View, Text, Switch, StyleSheet } from 'react-native'
 import { Colors } from '../theme/colors'
+import { clay, clayShadow, radius } from '../theme/claymorphism'
 
 interface OnlineToggleProps {
   isOnline: boolean
@@ -31,18 +32,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: radius.lg,
     marginHorizontal: 16,
     marginTop: 12,
-    borderWidth: 1,
+    ...clayShadow,
   },
   onlineBg: {
     backgroundColor: Colors.success + '15',
-    borderColor: Colors.success + '40',
   },
   offlineBg: {
     backgroundColor: Colors.surface,
-    borderColor: Colors.border,
   },
   left: {
     flexDirection: 'row',

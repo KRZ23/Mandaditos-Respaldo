@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
+import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 
 export const ProfileScreen = () => {
   const { user, logout } = useAuthStore()
@@ -43,6 +44,24 @@ export const ProfileScreen = () => {
         </View>
       </View>
 
+      <View style={styles.statsSection}>
+        <Text style={styles.statsTitle}>Estadísticas</Text>
+        <View style={styles.statsGrid}>
+          <View style={styles.statCard}>
+            <Text style={styles.statValue}>--</Text>
+            <Text style={styles.statLabel}>Entregas</Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statValue}>--</Text>
+            <Text style={styles.statLabel}>Calificación</Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statValue}>--</Text>
+            <Text style={styles.statLabel}>Días activo</Text>
+          </View>
+        </View>
+      </View>
+
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>
         <TouchableOpacity style={styles.logoutButton} onPress={logout}>
@@ -65,60 +84,53 @@ const styles = StyleSheet.create({
     paddingTop: 80,
     paddingBottom: 24,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   avatar: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: '#FFF1ED',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Colors.primary,
     marginBottom: 12,
+    ...clayShadow,
   },
   name: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.title,
   },
   roleBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    backgroundColor: Colors.surfaceElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    backgroundColor: '#FFF1ED',
+    borderRadius: radius.full,
+    ...clayShadow,
   },
   roleText: {
-    fontSize: 13,
+    ...typography.small,
     color: Colors.warning,
-    fontWeight: '500',
   },
   section: {
     paddingHorizontal: 20,
     paddingTop: 24,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.textSecondary,
+    ...typography.small,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: 12,
   },
   infoCard: {
     backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     overflow: 'hidden',
+    ...clayShadow,
   },
   infoRow: {
     flexDirection: 'row',
@@ -132,7 +144,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   infoLabel: {
-    fontSize: 12,
+    ...typography.small,
     color: Colors.textDisabled,
   },
   infoValue: {
@@ -150,16 +162,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     paddingVertical: 14,
     paddingHorizontal: 16,
+    ...clayShadow,
   },
   logoutText: {
     fontSize: 15,
     color: Colors.error,
     fontWeight: '600',
     flex: 1,
+  },
+  statsSection: {
+    marginTop: 20,
+    paddingHorizontal: 20,
+  },
+  statsTitle: {
+    ...typography.bodyBold,
+    marginBottom: 12,
+  },
+  statsGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    padding: 12,
+    alignItems: 'center',
+    ...clayShadow,
+  },
+  statValue: {
+    ...typography.metric,
+    fontSize: 20,
+    color: Colors.primary,
+  },
+  statLabel: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 4,
   },
 })

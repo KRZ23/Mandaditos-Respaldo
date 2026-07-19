@@ -2,6 +2,7 @@ import React from 'react'
 import { View, Text, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../../theme/colors'
+import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 
 interface CompletedDelivery {
@@ -71,24 +72,22 @@ const styles = StyleSheet.create({
   header: {
     paddingTop: 60,
     paddingHorizontal: 20,
-    paddingBottom: 16,
+    paddingBottom: 20,
     backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: Colors.textPrimary,
+    ...typography.headline,
   },
   summaryCard: {
     backgroundColor: Colors.surface,
     marginHorizontal: 16,
     marginTop: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderRadius: radius.lg,
     overflow: 'hidden',
+    ...clayShadow,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -100,13 +99,11 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   summaryLabel: {
-    fontSize: 13,
-    color: Colors.textSecondary,
+    ...typography.small,
   },
   summaryValue: {
+    ...typography.metric,
     fontSize: 24,
-    fontWeight: '700',
-    color: Colors.textPrimary,
   },
   summaryDivider: {
     width: 1,
@@ -117,13 +114,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: Colors.warning + '15',
+    backgroundColor: '#FFB02012',
     marginHorizontal: 16,
     marginTop: 12,
     padding: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: Colors.warning + '30',
+    borderRadius: radius.md,
+    ...clayShadow,
   },
   infoText: {
     fontSize: 13,
@@ -137,13 +133,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: Colors.textPrimary,
+    ...typography.bodyBold,
   },
   emptySubtitle: {
-    fontSize: 14,
-    color: Colors.textSecondary,
+    ...typography.caption,
     textAlign: 'center',
     paddingHorizontal: 32,
   },
