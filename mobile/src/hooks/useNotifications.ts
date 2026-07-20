@@ -19,6 +19,7 @@ export function useNotifications() {
 
     const responseSub = notificationService.getResponseListener()
     const foregroundSub = notificationService.getForegroundListener()
+    const tokenSub = notificationService.getTokenListener()
 
     const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (appState.current.match(/inactive|background/) && nextState === 'active') {
@@ -30,6 +31,7 @@ export function useNotifications() {
     return () => {
       responseSub.remove()
       foregroundSub.remove()
+      tokenSub.remove()
       appStateSub.remove()
     }
   }, [])

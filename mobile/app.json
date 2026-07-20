@@ -29,7 +29,15 @@
           "enableGooglePay": false
         }
       ],
-      "expo-splash-screen"
+      "expo-splash-screen",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#FF6B40",
+          "defaultChannel": "default"
+        }
+      ]
     ]
   }
 }

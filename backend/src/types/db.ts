@@ -66,3 +66,12 @@ export interface DbGpsHistory {
   longitude?: number;
   recorded_at: Date;
 }
+
+export interface DbPushToken {
+  id: string;
+  user_id: string;
+  token: string;
+  platform: 'ios' | 'android';
+  created_at: Date;
+  updated_at: Date;
+}

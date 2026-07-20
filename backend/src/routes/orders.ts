@@ -4,6 +4,7 @@ import path from 'path'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder, DbDelivery } from '../types/db'
 
 const router = Router()
@@ -126,6 +127,19 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
        data.deliveryFee]
     )
 
+    // Notify all online drivers of new order
+    const drivers = await query<{ user_id: string }>(
+      "SELECT user_id FROM driver_gps_track WHERE is_online = true"
+    )
+    if (drivers.length > 0) {
+      notifyUsers(
+        drivers.map((d) => d.user_id),
+        'Nueva orden disponible',
+        `${data.itemDescription.slice(0, 50)} — S/. ${data.estimatedBudget}`,
+        { type: 'new_order', orderId: row.id }
+      ).catch(() => {})
+    }
+
     res.status(201).json({ ...mapOrder(row), paymentId: payment?.id })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -151,6 +165,14 @@ router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req
       `INSERT INTO deliveries (order_id, driver_id) VALUES ($1, $2) RETURNING *`,
       [req.params.id, req.user!.userId]
     )
+
+    // Notify client that their order was accepted
+    notifyUser(
+      order.client_id,
+      'Orden aceptada',
+      `Un conductor ha aceptado tu orden #${req.params.id.slice(0, 8)}`,
+      { type: 'status_change', orderId: req.params.id }
+    ).catch(() => {})
 
     res.json({ orderId: req.params.id, deliveryId: delivery?.id })
   } catch (err) {
@@ -186,6 +208,25 @@ router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res:
       await query('UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1', [req.params.id])
     }
 
+    // Notify client of delivery status change
+    const statusMessages: Record<string, string> = {
+      ARRIVED_TO_STORE: 'El conductor llegó a la tienda',
+      IN_TRANSIT: 'Tu pedido está en camino',
+      DELIVERED: 'Tu pedido fue entregado',
+    }
+    const msg = statusMessages[status]
+    if (msg) {
+      const order = await queryOne<DbOrder>('SELECT client_id FROM orders WHERE id = $1', [req.params.id])
+      if (order) {
+        notifyUser(
+          order.client_id,
+          'Actualización de pedido',
+          msg,
+          { type: 'status_change', orderId: req.params.id }
+        ).catch(() => {})
+      }
+    }
+
     res.json({ success: true })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -201,7 +242,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
   try {
     const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
 
-    const order = await queryOne<DbOrder>('SELECT client_id FROM orders WHERE id = $1', [req.params.id])
+    const order = await queryOne<DbOrder & { driver_id?: string }>(
+      'SELECT client_id, driver_id FROM orders WHERE id = $1', [req.params.id]
+    )
     if (!order) {
       res.status(404).json({ error: 'Order not found' })
       return
@@ -219,12 +262,30 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
          WHERE order_id = $1`,
         [req.params.id]
       )
+      // Notify driver that payment was captured
+      if (order.driver_id) {
+        notifyUser(
+          order.driver_id,
+          'Pago capturado',
+          `El cliente confirmó la entrega. Pago procesado.`,
+          { type: 'payment_received', orderId: req.params.id }
+        ).catch(() => {})
+      }
     }
     if (status === 'CANCELLED') {
       await query(
         `UPDATE payments SET status = 'REFUNDED' WHERE order_id = $1`,
         [req.params.id]
       )
+      // Notify driver of cancellation
+      if (order.driver_id) {
+        notifyUser(
+          order.driver_id,
+          'Orden cancelada',
+          `La orden #${req.params.id.slice(0, 8)} fue cancelada.`,
+          { type: 'order_cancelled', orderId: req.params.id }
+        ).catch(() => {})
+      }
     }
 
     res.json({ success: true })

@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import * as Device from 'expo-device'
+import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { apiService } from './index'
 
@@ -51,12 +52,21 @@ class NotificationService {
     if (!granted) return null
 
     try {
-      const tokenData = await Notifications.getExpoPushTokenAsync()
+      const projectId =
+        Constants?.expoConfig?.extra?.eas?.projectId ??
+        Constants?.easConfig?.projectId
+
+      if (!projectId) {
+        console.warn('[Push] No projectId found in expo-constants')
+        return null
+      }
+
+      const tokenData = await Notifications.getExpoPushTokenAsync({ projectId })
       this.pushToken = tokenData.data
 
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync('default', {
-          name: 'default',
+          name: 'Mandaditos',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
           lightColor: '#FF6B40',
@@ -64,8 +74,8 @@ class NotificationService {
       }
 
       return this.pushToken
-    } catch {
-      console.warn('[Push] Failed to get push token')
+    } catch (e) {
+      console.warn('[Push] Failed to get push token:', e)
       return null
     }
   }
@@ -75,6 +85,14 @@ class NotificationService {
       await apiService.post('/push/register', { token, platform: Platform.OS })
     } catch {
       console.warn('[Push] Failed to register token')
+    }
+  }
+
+  async unregisterToken(token: string): Promise<void> {
+    try {
+      await apiService.post('/push/unregister', { token })
+    } catch {
+      console.warn('[Push] Failed to unregister token')
     }
   }
 
@@ -99,6 +117,13 @@ class NotificationService {
   getForegroundListener() {
     return Notifications.addNotificationReceivedListener((notification) => {
       return notification.request.content.data as PushNotificationData | undefined
+    })
+  }
+
+  getTokenListener() {
+    return Notifications.addPushTokenListener(async (token) => {
+      this.pushToken = token.data
+      await this.registerToken(token.data)
     })
   }
 }
