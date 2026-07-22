@@ -5,9 +5,11 @@ import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps'
 import { useOrderStore } from '../../store/orderStore'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
+import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
+import { ReceiptCapture } from '../../components/ReceiptCapture'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
@@ -27,23 +29,32 @@ const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof 
 ]
 
 export const ActiveDeliveryScreen = () => {
-  const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
+  const { activeOrder, isLoading, updateDeliveryStatus, uploadReceipt } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
   const order = activeOrder
 
   const gpsActive = !!order && order.status !== 'DELIVERED' && order.status !== 'COMPLETED_CONFIRMED' && order.status !== 'CANCELLED'
 
+  const { reportLocation, reportStatus } = useTrackingSocket({ orderId: order?.id, enabled: gpsActive })
+
   const handleLocationChange = useCallback((coords: { latitude: number; longitude: number }) => {
+    if (isConnected) return
     enqueue('GPS_COORDINATE', {
       latitude: coords.latitude,
       longitude: coords.longitude,
       timestamp: new Date().toISOString(),
     })
-  }, [enqueue])
+  }, [enqueue, isConnected])
+
+  const handleSendLocation = useCallback((coords: { latitude: number; longitude: number }) => {
+    reportLocation(coords.latitude, coords.longitude)
+  }, [reportLocation])
 
   const { currentLocation, status: gpsStatus, route } = useDriverGps({
     isActive: gpsActive,
+    orderId: order?.id,
     onLocationChange: handleLocationChange,
+    sendLocation: handleSendLocation,
   })
 
   if (!order) {
@@ -76,8 +87,18 @@ export const ActiveDeliveryScreen = () => {
   const needsPhoto = deliveryStatus === 'ARRIVED_TO_STORE'
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
 
-  const storeCoords = { latitude: -5.1941, longitude: -80.6327 }
-  const deliveryCoords = { latitude: -5.2015, longitude: -80.6420 }
+  const storeCoords = {
+    latitude: order.pickupLat ?? PIURA_REGION.latitude,
+    longitude: order.pickupLng ?? PIURA_REGION.longitude,
+  }
+  const deliveryCoords = {
+    latitude: order.deliveryLat ?? PIURA_REGION.latitude,
+    longitude: order.deliveryLng ?? PIURA_REGION.longitude,
+  }
+
+  const handleReceiptCaptured = (uri: string) => {
+    uploadReceipt(order.id, uri)
+  }
 
   const handleNext = () => {
     if (!currentAction) return
@@ -85,13 +106,14 @@ export const ActiveDeliveryScreen = () => {
     if (!isConnected) {
       enqueue('STATUS_CHANGE', {
         orderId: order.id,
-        newStatus: currentAction.status,
+        status: currentAction.status,
         timestamp: new Date().toISOString(),
       })
       return
     }
 
     updateDeliveryStatus(order.id, currentAction.status)
+    reportStatus(currentAction.status)
   }
 
   return (
@@ -177,10 +199,11 @@ export const ActiveDeliveryScreen = () => {
         <Text style={styles.receiptTitle}>Ticket de compra</Text>
         <Text style={styles.receiptAmount}>{formatCurrency(order.actualProductCost || order.estimatedBudget)}</Text>
         {needsPhoto && (
-          <TouchableOpacity style={styles.photoButton}>
-            <Ionicons name="camera-outline" size={20} color={Colors.textPrimary} />
-            <Text style={styles.photoButtonText}>Subir foto</Text>
-          </TouchableOpacity>
+          <ReceiptCapture
+            onImageSelected={handleReceiptCaptured}
+            hasImage={!!order.receiptImageUrl}
+            imageUri={order.receiptImageUrl ?? undefined}
+          />
         )}
       </View>
 
@@ -312,20 +335,6 @@ const styles = StyleSheet.create({
   },
   receiptAmount: {
     ...typography.bodyBold,
-  },
-  photoButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-    ...clayPrimaryShadow,
-  },
-  photoButtonText: {
-    ...typography.small,
-    color: '#FFFFFF',
   },
   actionButton: {
     flexDirection: 'row',

@@ -1,5 +1,4 @@
 import { ApiService } from './api'
-import { useAuthStore } from '../store/authStore'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates } from '../types'
 
 export interface CreateOrderInput {
@@ -9,6 +8,7 @@ export interface CreateOrderInput {
   deliveryAddress: string
   deliveryCoordinates?: Coordinates
   estimatedBudget: number
+  deliveryFee: number
 }
 
 export interface UpdateOrderStatusInput {
@@ -24,6 +24,13 @@ export interface DriverLocationInput {
   latitude: number
   longitude: number
   timestamp: string
+}
+
+export interface CompletedDelivery {
+  id: string
+  description: string
+  date: string
+  earnings: number
 }
 
 class OrderService {
@@ -43,7 +50,7 @@ class OrderService {
       deliveryLat: data.deliveryCoordinates?.latitude,
       deliveryLng: data.deliveryCoordinates?.longitude,
       estimatedBudget: data.estimatedBudget,
-      deliveryFee: 0,
+      deliveryFee: data.deliveryFee,
     })
   }
 
@@ -71,11 +78,15 @@ class OrderService {
     return this.api.post<Order>(`/orders/${orderId}/accept`, {})
   }
 
+  async getDriverEarnings(): Promise<CompletedDelivery[]> {
+    return this.api.get<CompletedDelivery[]>('/orders/driver/earnings')
+  }
+
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/driver-location`, data)
   }
 
-  async uploadReceipt(orderId: string, imageUri: string, actualProductCost?: number): Promise<{ receiptUrl: string; actualProductCost?: number }> {
+  async uploadReceipt(orderId: string, imageUri: string, actualProductCost?: number, token?: string): Promise<{ receiptUrl: string; actualProductCost?: number }> {
     const formData = new FormData()
     const filename = imageUri.split('/').pop() || 'receipt.jpg'
     const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
@@ -91,8 +102,7 @@ class OrderService {
       formData.append('actualProductCost', String(actualProductCost))
     }
 
-    const token = useAuthStore.getState().token
-    const baseURL = __DEV__ ? 'http://localhost:3000' : 'https://api.mandaditos.pe'
+    const baseURL = __DEV__ ? 'http://192.168.1.8:3000' : 'https://api.mandaditos.pe'
 
     const response = await fetch(`${baseURL}/orders/${orderId}/receipt`, {
       method: 'POST',

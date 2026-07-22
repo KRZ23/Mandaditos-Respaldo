@@ -55,11 +55,7 @@ class ApiService {
       if (err && typeof err === 'object' && 'status' in err && 'message' in err) {
         throw err
       }
-      if ((err as Error)?.name === 'AbortError') {
-        throw { status: 408, message: 'Request timeout' } as ApiError
-      }
-
-      // Network error — queue if applicable
+      // Timeout or network error — queue if applicable
       if (shouldQueueRequest(path, method)) {
         getQueueManager().enqueueRest({
           url: path,

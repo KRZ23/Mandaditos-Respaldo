@@ -1,6 +1,7 @@
 import React from 'react'
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import * as ImagePicker from 'expo-image-picker'
 import { Colors } from '../theme/colors'
 import { clay, clayShadow, radius } from '../theme/claymorphism'
 
@@ -15,9 +16,22 @@ export const ReceiptCapture = ({
   hasImage = false,
   imageUri,
 }: ReceiptCaptureProps) => {
-  const handlePress = () => {
-    // Mock URI — real camera/picker integration later
-    onImageSelected('mock://receipt-photo.jpg')
+  const handlePress = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync()
+    if (status !== 'granted') {
+      Alert.alert('Permiso requerido', 'Habilita el acceso a la cámara para fotografiar el ticket')
+      return
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+      allowsEditing: true,
+    })
+
+    if (!result.canceled && result.assets[0]) {
+      onImageSelected(result.assets[0].uri)
+    }
   }
 
   if (hasImage && imageUri) {

@@ -24,11 +24,18 @@ export interface Order {
   status: OrderStatus
   itemDescription: string
   pickupAddress: string
+  pickupLat?: number | null
+  pickupLng?: number | null
   deliveryAddress: string
+  deliveryLat?: number | null
+  deliveryLng?: number | null
   estimatedBudget: number
   actualProductCost?: number
   deliveryFee: number
+  receiptImageUrl?: string | null
   createdAt: string
+  driverId?: string
+  driverName?: string
   paymentStatus?: PaymentStatus
 }
 

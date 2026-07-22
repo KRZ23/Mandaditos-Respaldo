@@ -42,7 +42,7 @@ export function useOfflineSync() {
 
         for (let attempt = 0; !success && attempt < 5; attempt++) {
           try {
-            await apiService.post('/offline/sync', event)
+            await apiService.post('/offline/sync', [event])
             await markAsSynced([event.id])
             success = true
             retryRef.current = 0

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus } from '../types'
 import { orderService } from '../services'
+import { stripeService } from '../services/stripe'
 
 interface CreateOrderInput {
   itemDescription: string
@@ -20,7 +21,7 @@ interface OrderState {
   acceptOrder: (orderId: string) => Promise<void>
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
-  authorizePayment: (orderId: string) => Promise<string>
+  authorizePayment: (orderId: string) => Promise<'succeeded' | 'canceled' | 'failed'>
   confirmDelivery: (orderId: string) => Promise<void>
   uploadReceipt: (orderId: string, imageUri: string, actualProductCost?: number) => Promise<boolean>
 }
@@ -51,6 +52,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         pickupAddress: data.pickupAddress,
         deliveryAddress: data.deliveryAddress,
         estimatedBudget: data.estimatedBudget,
+        deliveryFee: data.deliveryFee,
       })
 
       set((state) => ({
@@ -118,13 +120,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
 
   authorizePayment: async (orderId) => {
     try {
-      const { apiService } = await import('../services')
-      const result = await apiService.post<{ paymentIntentId: string }>('/payments/create-intent', {
-        orderId,
-        amount: 0, // amount calculated by backend
-        currency: 'pen',
-      })
-      return result.paymentIntentId ? 'succeeded' : 'failed'
+      const { clientSecret } = await stripeService.createPaymentIntent(orderId, 0)
+      await stripeService.preparePaymentSheet(clientSecret, 'Mandaditos SAC')
+      return await stripeService.presentPaymentSheet()
     } catch {
       return 'failed'
     }
@@ -133,7 +131,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   confirmDelivery: async (orderId) => {
     set({ isLoading: true })
     try {
-      await orderService.updateStatus(orderId, { status: 'COMPLETED_CONFIRMED' })
+      await stripeService.confirmDelivery(orderId)
       set((state) => ({
         orders: state.orders.map((o) =>
           o.id === orderId ? { ...o, status: 'COMPLETED_CONFIRMED' } : o
@@ -152,7 +150,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   uploadReceipt: async (orderId, imageUri, actualProductCost) => {
     set({ isLoading: true })
     try {
-      const result = await orderService.uploadReceipt(orderId, imageUri, actualProductCost)
+      const { useAuthStore } = await import('./authStore')
+      const token = useAuthStore.getState().token
+      const result = await orderService.uploadReceipt(orderId, imageUri, actualProductCost, token ?? undefined)
       set((state) => ({
         orders: state.orders.map((o) =>
           o.id === orderId ? { ...o, receiptImageUrl: result.receiptUrl } : o

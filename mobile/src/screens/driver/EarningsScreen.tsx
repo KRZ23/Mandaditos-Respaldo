@@ -1,25 +1,44 @@
-import React from 'react'
-import { View, Text, ScrollView, StyleSheet } from 'react-native'
+import React, { useEffect, useState, useCallback } from 'react'
+import { View, Text, ScrollView, StyleSheet, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-
-interface CompletedDelivery {
-  id: string
-  description: string
-  date: string
-  earnings: number
-}
-
-const MOCK_DELIVERIES: CompletedDelivery[] = []
+import { orderService } from '../../services'
+import type { CompletedDelivery } from '../../services/orderService'
 
 export const EarningsScreen = () => {
-  const totalEarnings = MOCK_DELIVERIES.reduce((sum, d) => sum + d.earnings, 0)
-  const deliveryCount = MOCK_DELIVERIES.length
+  const [deliveries, setDeliveries] = useState<CompletedDelivery[]>([])
+  const [isRefreshing, setIsRefreshing] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const data = await orderService.getDriverEarnings()
+      setDeliveries(data)
+    } catch {
+      // keep previous data on failure
+    }
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const onRefresh = async () => {
+    setIsRefreshing(true)
+    await load()
+    setIsRefreshing(false)
+  }
+
+  const totalEarnings = deliveries.reduce((sum, d) => sum + d.earnings, 0)
+  const deliveryCount = deliveries.length
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+    >
       <View style={styles.header}>
         <Text style={styles.title}>Mis Ganancias</Text>
       </View>

@@ -25,7 +25,7 @@
 | 09 | DB PostgreSQL (tablas + seed) | ✅ |
 | 10 | Claymorphism UI + Socket.IO + Cola Offline | ✅ |
 | 11 | Build expo-dev-client + instalación en dispositivo | ⏳ Pendiente |
-| 12 | Push notifications (FCM) | ⏳ Pendiente |
+| 12 | Push notifications (FCM) | ✅ |
 
 ---
 

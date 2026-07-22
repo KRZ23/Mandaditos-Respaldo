@@ -1,7 +1,7 @@
 import { useEffect, useCallback, useState, useRef } from 'react'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import type { Socket } from 'socket.io-client'
-import type { ServerToClientEvents, ClientToServerEvents } from '../ws/types'
+import type { ServerToClientEvents, ClientToServerEvents, DriverLocationEvent, OrderStatusEvent } from '../ws/types'
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
@@ -31,34 +31,36 @@ export function useTrackingSocket({
 
     setIsConnected(socket.connected)
 
-    socket.on('connect', () => {
+    const handleConnect = () => {
       setIsConnected(true)
       if (orderId) {
         socket.emit('client:subscribe', { orderId })
       }
-    })
-
-    socket.on('disconnect', () => {
+    }
+    const handleDisconnect = () => {
       setIsConnected(false)
-    })
-
-    socket.on('driver:location', (data) => {
+    }
+    const handleDriverLocation = (data: DriverLocationEvent) => {
       callbacksRef.current.onDriverLocation?.(data.latitude, data.longitude)
-    })
-
-    socket.on('order:status', (data) => {
+    }
+    const handleOrderStatus = (data: OrderStatusEvent) => {
       callbacksRef.current.onOrderStatus?.(data.status)
-    })
+    }
+
+    socket.on('connect', handleConnect)
+    socket.on('disconnect', handleDisconnect)
+    socket.on('driver:location', handleDriverLocation)
+    socket.on('order:status', handleOrderStatus)
 
     if (orderId && socket.connected) {
       socket.emit('client:subscribe', { orderId })
     }
 
     return () => {
-      socket.off('connect')
-      socket.off('disconnect')
-      socket.off('driver:location')
-      socket.off('order:status')
+      socket.off('connect', handleConnect)
+      socket.off('disconnect', handleDisconnect)
+      socket.off('driver:location', handleDriverLocation)
+      socket.off('order:status', handleOrderStatus)
     }
   }, [orderId, enabled])
 

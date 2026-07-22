@@ -96,6 +96,12 @@ class NotificationService {
     }
   }
 
+  async unregisterCurrentToken(): Promise<void> {
+    if (!this.pushToken) return
+    await this.unregisterToken(this.pushToken)
+    this.pushToken = null
+  }
+
   async sendLocalNotification(title: string, body: string, data?: PushNotificationData) {
     await Notifications.scheduleNotificationAsync({
       content: {

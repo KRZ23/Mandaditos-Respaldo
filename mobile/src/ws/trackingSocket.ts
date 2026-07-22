@@ -15,7 +15,8 @@ export function getTrackingSocket(): TypedSocket {
 
   const token = useAuthStore.getState().token
 
-  socket = io(`${WS_URL}/tracking`, {
+  socket = io(WS_URL, {
+    path: '/tracking',
     auth: { token: token || '' },
     autoConnect: true,
     reconnection: true,

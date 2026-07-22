@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { User } from '../types'
 import { authService } from '../services'
 import { apiService } from '../services'
+import { notificationService } from '../services/notifications'
 
 const TOKEN_KEY = 'mandaditos_token'
 
@@ -48,6 +49,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
+    await notificationService.unregisterCurrentToken()
     apiService.setToken(null)
     await AsyncStorage.removeItem(TOKEN_KEY)
     set({ user: null, token: null })

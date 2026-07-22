@@ -7,12 +7,13 @@ import { AuthStack } from './AuthStack'
 import { ClientTabs } from './ClientTabs'
 import { DriverTabs } from './DriverTabs'
 import { useAuthStore } from '../store/authStore'
-import { useNotificationNavigator } from '../hooks/useNotifications'
+import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import type { RootStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
 function NotificationGate({ children }: { children: React.ReactNode }) {
+  useNotifications()
   useNotificationNavigator()
   return <>{children}</>
 }

@@ -6,7 +6,6 @@ import { StripeProvider } from '@stripe/stripe-react-native'
 import { RootNavigator } from './src/navigation/RootNavigator'
 import { ErrorBoundary } from './src/components/ErrorBoundary'
 import { STRIPE_CONFIG } from './src/config/stripe'
-import { useNotifications, useNotificationNavigator } from './src/hooks/useNotifications'
 import {
   NunitoSans_400Regular,
   NunitoSans_500Medium,
@@ -15,12 +14,6 @@ import {
 } from '@expo-google-fonts/nunito-sans'
 
 SplashScreen.preventAutoHideAsync()
-
-function AppContent() {
-  useNotifications()
-  useNotificationNavigator()
-  return <RootNavigator />
-}
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -48,7 +41,7 @@ export default function App() {
         urlScheme={STRIPE_CONFIG.urlScheme}
       >
         <StatusBar style="dark" />
-        <AppContent />
+        <RootNavigator />
       </StripeProvider>
     </ErrorBoundary>
   )

@@ -63,6 +63,29 @@ router.get('/orders/available', requireAuth, async (_req: Request, res: Response
   }
 })
 
+router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const rows = await query<{ id: string; item_description: string; delivered_at: string | null; created_at: string; driver_earnings: number | null }>(
+      `SELECT o.id, o.item_description, d.delivered_at, o.created_at, p.driver_earnings
+       FROM deliveries d
+       JOIN orders o ON o.id = d.order_id
+       LEFT JOIN payments p ON p.order_id = o.id
+       WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED'
+       ORDER BY d.delivered_at DESC NULLS LAST`,
+      [req.user!.userId]
+    )
+    res.json(rows.map((r) => ({
+      id: r.id,
+      description: r.item_description,
+      date: r.delivered_at ?? r.created_at,
+      earnings: Number(r.driver_earnings ?? 0),
+    })))
+  } catch (err) {
+    console.error('[Orders] driver earnings error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
   try {
     const row = await queryOne<DbOrder & { delivery_status?: string; driver_id?: string; driver_first_name?: string; driver_last_name?: string }>(
@@ -128,12 +151,12 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
     )
 
     // Notify all online drivers of new order
-    const drivers = await query<{ user_id: string }>(
-      "SELECT user_id FROM driver_gps_track WHERE is_online = true"
+    const drivers = await query<{ driver_id: string }>(
+      "SELECT driver_id FROM driver_gps_track WHERE is_online = true"
     )
     if (drivers.length > 0) {
       notifyUsers(
-        drivers.map((d) => d.user_id),
+        drivers.map((d) => d.driver_id),
         'Nueva orden disponible',
         `${data.itemDescription.slice(0, 50)} — S/. ${data.estimatedBudget}`,
         { type: 'new_order', orderId: row.id }
@@ -243,7 +266,11 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
-      'SELECT client_id, driver_id FROM orders WHERE id = $1', [req.params.id]
+      `SELECT o.client_id, d.driver_id
+       FROM orders o
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       WHERE o.id = $1`,
+      [req.params.id]
     )
     if (!order) {
       res.status(404).json({ error: 'Order not found' })

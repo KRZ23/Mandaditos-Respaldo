@@ -11,6 +11,8 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 type CreateErrandNavProp = BottomTabNavigationProp<ClientTabParamList, 'CreateErrand'>
 
+const DELIVERY_FEE = 5.0
+
 export const CreateErrandScreen = () => {
   const [description, setDescription] = useState('')
   const [pickupAddress, setPickupAddress] = useState('')
@@ -58,7 +60,7 @@ export const CreateErrandScreen = () => {
       pickupAddress: pickupAddress.trim(),
       deliveryAddress: deliveryAddress.trim(),
       estimatedBudget: budgetNum,
-      deliveryFee: 0,
+      deliveryFee: DELIVERY_FEE,
     })
 
     if (!orderId) {
@@ -128,6 +130,17 @@ export const CreateErrandScreen = () => {
         />
 
         <Text style={styles.hint}>El presupuesto no puede superar los S/ 100</Text>
+
+        <View style={styles.feeRow}>
+          <Text style={styles.feeLabel}>Tarifa de envío</Text>
+          <Text style={styles.feeValue}>{formatCurrency(DELIVERY_FEE)}</Text>
+        </View>
+        {budget.length > 0 && !isNaN(parseFloat(budget)) && (
+          <View style={styles.feeRow}>
+            <Text style={styles.feeLabelBold}>Total a autorizar</Text>
+            <Text style={styles.feeValueBold}>{formatCurrency(parseFloat(budget) + DELIVERY_FEE)}</Text>
+          </View>
+        )}
 
         {(pickupCoords || deliveryCoords) && (
           <View style={styles.mapContainer}>
@@ -203,6 +216,25 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textDisabled,
     marginTop: 2,
+  },
+  feeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  feeLabel: {
+    ...typography.caption,
+  },
+  feeValue: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  feeLabelBold: {
+    ...typography.bodyBold,
+  },
+  feeValueBold: {
+    ...typography.bodyBold,
+    color: Colors.primary,
   },
   button: {
     ...clay.buttonPrimary,

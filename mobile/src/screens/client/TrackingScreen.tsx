@@ -37,13 +37,10 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 }
 
 export const TrackingScreen = () => {
-  const { activeOrder, updateOrderStatus, isLoading, orders } = useOrderStore()
+  const { activeOrder, confirmDelivery, isLoading, orders } = useOrderStore()
   const order = activeOrder || orders[orders.length - 1]
 
-  const { driverLocation, driverInfo, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(
-    !!order && order.status !== 'COMPLETED_CONFIRMED' && order.status !== 'CANCELLED',
-    order?.status ?? 'PENDING_ASSIGNMENT',
-  )
+  const { driverLocation, driverInfo, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
   if (!order) {
     return (
@@ -64,7 +61,7 @@ export const TrackingScreen = () => {
   const hasDriver = currentStepIndex >= 1 && !isCompleted
 
   const handleConfirm = () => {
-    updateOrderStatus(order.id, 'COMPLETED_CONFIRMED')
+    confirmDelivery(order.id)
   }
 
   return (
@@ -88,16 +85,16 @@ export const TrackingScreen = () => {
         >
           <Marker
             coordinate={{
-              latitude: order.pickupAddress.includes('Mercado') ? -5.1941 : -5.1945,
-              longitude: order.pickupAddress.includes('Mercado') ? -80.6327 : -80.6330,
+              latitude: order.pickupLat ?? PIURA_REGION.latitude,
+              longitude: order.pickupLng ?? PIURA_REGION.longitude,
             }}
             title="Compra"
             pinColor={Colors.mapStore}
           />
           <Marker
             coordinate={{
-              latitude: order.deliveryAddress.includes('Calle') ? -5.2015 : -5.2000,
-              longitude: order.deliveryAddress.includes('Calle') ? -80.6420 : -80.6400,
+              latitude: order.deliveryLat ?? PIURA_REGION.latitude,
+              longitude: order.deliveryLng ?? PIURA_REGION.longitude,
             }}
             title="Entrega"
             pinColor={Colors.mapDelivery}
