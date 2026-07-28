@@ -17,7 +17,9 @@ export function isValidEmail(email: string): boolean {
 }
 
 export function isValidPeruPhone(phone: string): boolean {
-  return /^\+51\s?9\d{2}\s?\d{3}\s?\d{3}$/.test(phone)
+  // Accept: +51999999999, +51 999 999 999, 999999999, 999 999 999, 51999999999
+  const digits = phone.replace(/\s|-/g, '')
+  return /^(\+51)?9\d{8}$/.test(digits)
 }
 
 export function formatDistance(meters: number): string {

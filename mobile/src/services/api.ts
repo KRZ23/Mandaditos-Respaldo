@@ -35,11 +35,14 @@ class ApiService {
       headers['Authorization'] = `Bearer ${this.token}`
     }
 
+    const url = `${this.baseURL}${path}`
+    console.log(`[API] ${method} ${url}`)
+
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
 
     try {
-      const response = await fetch(`${this.baseURL}${path}`, {
+      const response = await fetch(url, {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
@@ -52,6 +55,7 @@ class ApiService {
 
       return (await response.json()) as T
     } catch (err) {
+      console.error(`[API] ${method} ${path} error:`, err)
       if (err && typeof err === 'object' && 'status' in err && 'message' in err) {
         throw err
       }

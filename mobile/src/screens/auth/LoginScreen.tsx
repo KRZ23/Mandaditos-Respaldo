@@ -11,9 +11,11 @@ import {
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { SvgXml } from 'react-native-svg'
 import { Colors } from '../../theme/colors'
 import { clay, typography, clayShadow } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
+import { LOGO_ICON_XML } from '../../assets/brandSvg'
 import type { AuthStackParamList } from '../../types/navigation'
 
 export const LoginScreen = () => {
@@ -34,8 +36,13 @@ export const LoginScreen = () => {
     setIsSubmitting(true)
     try {
       await login(email, password)
-    } catch {
-      setError('Credenciales inválidas. Intenta de nuevo.')
+    } catch (err: any) {
+      const msg = err?.message || ''
+      if (msg.includes('Network error') || msg.includes('queued') || err?.status === 0) {
+        setError('Sin conexión a internet. Verifica tu red.')
+      } else {
+        setError('Credenciales inválidas. Verifica tu email y contraseña.')
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -46,8 +53,8 @@ export const LoginScreen = () => {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.logoPlaceholder}>
-        <Text style={styles.logoText}>🏃</Text>
+      <View style={styles.logoContainer}>
+        <SvgXml xml={LOGO_ICON_XML} width={100} height={100} />
       </View>
 
       <Text style={styles.title}>Mandaditos</Text>
@@ -105,18 +112,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
-  logoPlaceholder: {
+  logoContainer: {
     width: 100,
     height: 100,
-    borderRadius: 50,
-    backgroundColor: Colors.surface,
+    borderRadius: 22,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 24,
     ...clayShadow,
-  },
-  logoText: {
-    fontSize: 50,
   },
   title: {
     ...typography.display,

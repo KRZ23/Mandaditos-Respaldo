@@ -3,6 +3,7 @@
     "name": "Mandaditos",
     "slug": "mandaditos",
     "version": "1.0.0",
+    "scheme": "mandaditos",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,7 +13,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1B2430",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -26,13 +27,14 @@
     },
     "plugins": [
       [
-        "@stripe/stripe-react-native",
+        "expo-splash-screen",
         {
-          "merchantIdentifier": "merchant.mandaditos.pe",
-          "enableGooglePay": false
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#1B2430"
         }
       ],
-      "expo-splash-screen",
       [
         "expo-notifications",
         {

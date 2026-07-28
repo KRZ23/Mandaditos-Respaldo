@@ -3,6 +3,7 @@ export type RootStackParamList = {
   AuthStack: undefined
   ClientTabs: undefined
   DriverTabs: undefined
+  Payment: undefined
 }
 
 export type AuthStackParamList = {

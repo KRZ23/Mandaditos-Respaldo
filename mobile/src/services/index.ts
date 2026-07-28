@@ -4,7 +4,7 @@ import { OrderService } from './orderService'
 import { GpsService } from './gpsService'
 import { mapsService } from './maps'
 
-const API_BASE_URL = __DEV__ ? 'http://192.168.1.8:3000' : 'https://api.mandaditos.pe'
+export const API_BASE_URL = __DEV__ ? 'http://192.168.1.8:3000' : 'https://api.mandaditos.pe'
 
 export const apiService = new ApiService({ baseURL: API_BASE_URL })
 export const authService = new AuthService(apiService)

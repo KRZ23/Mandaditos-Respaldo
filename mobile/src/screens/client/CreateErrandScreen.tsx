@@ -1,8 +1,10 @@
-import React, { useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, StyleSheet } from 'react-native'
+import React, { useState, useCallback } from 'react'
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, StyleSheet, ActivityIndicator } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
+import { useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../../store/orderStore'
+import { usePayment } from '../../context/PaymentContext'
 import { Colors } from '../../theme/colors'
 import { clay, typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
@@ -20,8 +22,18 @@ export const CreateErrandScreen = () => {
   const [budget, setBudget] = useState('')
   const [pickupCoords, setPickupCoords] = useState<{latitude: number; longitude: number} | null>(null)
   const [deliveryCoords, setDeliveryCoords] = useState<{latitude: number; longitude: number} | null>(null)
-  const { isLoading, createOrder, authorizePayment } = useOrderStore()
+  const { isLoading, createOrder } = useOrderStore()
+  const { paying, paymentError, onConfirm, clearError } = usePayment()
   const navigation = useNavigation<CreateErrandNavProp>()
+
+  useFocusEffect(
+    useCallback(() => {
+      if (paymentError) {
+        Alert.alert('Error', paymentError)
+        clearError()
+      }
+    }, [paymentError, clearError])
+  )
 
   React.useEffect(() => {
     if (pickupAddress.length > 5 && !pickupCoords) {
@@ -68,14 +80,8 @@ export const CreateErrandScreen = () => {
       return
     }
 
-    const result = await authorizePayment(orderId)
-    if (result === 'failed') {
-      Alert.alert('Error', 'El pago fue rechazado')
-      return
-    }
-    if (result === 'canceled') return
-
-    navigation.navigate('Tracking')
+    await onConfirm(orderId)
+    navigation.navigate('Payment')
   }
 
   return (
@@ -157,13 +163,17 @@ export const CreateErrandScreen = () => {
         )}
 
         <TouchableOpacity
-          style={[styles.button, isLoading && styles.buttonDisabled]}
+          style={[styles.button, (isLoading || paying) && styles.buttonDisabled]}
           onPress={handleCreate}
-          disabled={isLoading}
+          disabled={isLoading || paying}
         >
-          <Ionicons name="send" size={20} color="#FFFFFF" />
+          {(isLoading || paying) ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="send" size={20} color="#FFFFFF" />
+          )}
           <Text style={styles.buttonText}>
-            {isLoading ? 'Creando...' : 'Solicitar Mandado'}
+            {paying ? 'Abriendo pago...' : isLoading ? 'Creando...' : 'Solicitar Mandado'}
           </Text>
         </TouchableOpacity>
       </ScrollView>

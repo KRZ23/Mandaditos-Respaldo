@@ -12,7 +12,6 @@ interface SocketData {
 
 export function initTrackingWs(server: HttpServer) {
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
-    path: '/tracking',
     cors: { origin: '*', methods: ['GET', 'POST'] },
     pingInterval: 25000,
     pingTimeout: 10000,
@@ -84,5 +83,5 @@ export function initTrackingWs(server: HttpServer) {
     })
   })
 
-  console.log('[WS] Socket.IO tracking ready on /tracking')
+  console.log('[WS] Socket.IO tracking ready')
 }

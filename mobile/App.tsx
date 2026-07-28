@@ -1,11 +1,12 @@
+import 'react-native-url-polyfill/auto'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
-import { StripeProvider } from '@stripe/stripe-react-native'
 import { RootNavigator } from './src/navigation/RootNavigator'
 import { ErrorBoundary } from './src/components/ErrorBoundary'
-import { STRIPE_CONFIG } from './src/config/stripe'
+import { PaymentProvider } from './src/context/PaymentContext'
+import { useAutoQueueSync } from './src/hooks/useAutoQueueSync'
 import {
   NunitoSans_400Regular,
   NunitoSans_500Medium,
@@ -29,20 +30,18 @@ export default function App() {
     }
   }, [fontsLoaded])
 
+  useAutoQueueSync()
+
   if (!fontsLoaded) {
     return null
   }
 
   return (
     <ErrorBoundary>
-      <StripeProvider
-        publishableKey={STRIPE_CONFIG.publishableKey}
-        merchantIdentifier={STRIPE_CONFIG.merchantIdentifier}
-        urlScheme={STRIPE_CONFIG.urlScheme}
-      >
+      <PaymentProvider>
         <StatusBar style="dark" />
         <RootNavigator />
-      </StripeProvider>
+      </PaymentProvider>
     </ErrorBoundary>
   )
 }

@@ -6,6 +6,7 @@ import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
 import { ClientTabs } from './ClientTabs'
 import { DriverTabs } from './DriverTabs'
+import { PaymentScreen } from '../screens/PaymentScreen'
 import { useAuthStore } from '../store/authStore'
 import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import type { RootStackParamList } from '../types/navigation'
@@ -36,7 +37,14 @@ export const RootNavigator = () => {
         ) : user.role === 'DRIVER' ? (
           <Stack.Screen name="DriverTabs" component={DriverTabs} />
         ) : (
-          <Stack.Screen name="ClientTabs" component={ClientTabs} />
+          <>
+            <Stack.Screen name="ClientTabs" component={ClientTabs} />
+            <Stack.Screen
+              name="Payment"
+              component={PaymentScreen}
+              options={{ presentation: 'fullScreenModal', headerShown: false }}
+            />
+          </>
         )}
       </Stack.Navigator>
       </NotificationGate>

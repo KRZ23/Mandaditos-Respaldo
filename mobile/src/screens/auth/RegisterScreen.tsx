@@ -20,9 +20,31 @@ import type { AuthStackParamList } from '../../types/navigation'
 import type { UserRole } from '../../types'
 type RegisterRole = 'CLIENT' | 'DRIVER'
 
+function mapRegisterError(err: any): string {
+  const status = err?.status
+  const msg = err?.message || ''
+  if (status === 409 || msg.includes('409') || msg.toLowerCase().includes('already registered')) {
+    return 'Este email ya está registrado. Intenta con otro.'
+  }
+  if (status === 400 || msg.includes('400')) {
+    return 'Datos inválidos. Verifica la información ingresada.'
+  }
+  if (status === 0 || msg.includes('Network error') || msg.includes('queued')) {
+    return 'Sin conexión a internet. Verifica tu red e intenta de nuevo.'
+  }
+  if (msg.includes('timeout') || msg.includes('Timeout')) {
+    return 'La conexión tardó demasiado. Intenta de nuevo.'
+  }
+  if (status === 500 || msg.includes('500')) {
+    return 'Error del servidor. Intenta más tarde.'
+  }
+  return msg || 'Error al crear la cuenta. Intenta de nuevo.'
+}
+
 export const RegisterScreen = () => {
   const { navigate } = useNavigation<NativeStackNavigationProp<AuthStackParamList>>()
   const register = useAuthStore((s) => s.register)
+  const completeRegistration = useAuthStore((s) => s.completeRegistration)
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -31,10 +53,12 @@ export const RegisterScreen = () => {
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<RegisterRole>('CLIENT')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleRegister = async () => {
     setError('')
+    setSuccess(false)
     if (!firstName.trim() || !lastName.trim()) {
       setError('Ingresa tus nombres y apellidos')
       return
@@ -44,7 +68,7 @@ export const RegisterScreen = () => {
       return
     }
     if (!isValidPeruPhone(phone.trim())) {
-      setError('Ingresa un teléfono peruano válido (+51 9...)')
+      setError('Ingresa un teléfono peruano válido (9XXXXXXXX)')
       return
     }
     if (password.length < 6) {
@@ -53,7 +77,7 @@ export const RegisterScreen = () => {
     }
     setIsSubmitting(true)
     try {
-      await register({
+      const res = await register({
         email: email.trim(),
         password,
         firstName: firstName.trim(),
@@ -61,8 +85,12 @@ export const RegisterScreen = () => {
         phone: phone.trim(),
         role,
       })
+      setSuccess(true)
+      setTimeout(() => {
+        completeRegistration(res.user, res.token)
+      }, 1500)
     } catch (err: any) {
-      setError(err?.message || 'Error al registrarse')
+      setError(mapRegisterError(err))
     } finally {
       setIsSubmitting(false)
     }
@@ -114,7 +142,7 @@ export const RegisterScreen = () => {
         />
         <TextInput
           style={styles.input}
-          placeholder="Contraseña (mín. 8 caracteres)"
+          placeholder="Contraseña (mín. 6 caracteres)"
           placeholderTextColor={Colors.textDisabled}
           value={password}
           onChangeText={setPassword}
@@ -142,11 +170,12 @@ export const RegisterScreen = () => {
         </View>
 
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {success ? <Text style={styles.successText}>✅ Cuenta creada correctamente. Redirigiendo...</Text> : null}
 
         <TouchableOpacity
-          style={[styles.button, isSubmitting && styles.buttonDisabled]}
+          style={[styles.button, (isSubmitting || success) && styles.buttonDisabled]}
           onPress={handleRegister}
-          disabled={isSubmitting}
+          disabled={isSubmitting || success}
         >
           {isSubmitting ? (
             <ActivityIndicator color="#FFF" />
@@ -230,5 +259,12 @@ const styles = StyleSheet.create({
     color: Colors.error,
     marginBottom: 8,
     alignSelf: 'flex-start',
+  },
+  successText: {
+    fontSize: 14,
+    color: Colors.success,
+    marginBottom: 8,
+    alignSelf: 'flex-start',
+    fontWeight: '600',
   },
 })

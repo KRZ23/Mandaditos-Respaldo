@@ -1,7 +1,7 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps'
+import { MAPS_ENABLED, MapFallback } from '../../components/MapViewSafe'
 import { useOrderStore } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
@@ -9,6 +9,13 @@ import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { OrderStatus } from '../../types'
+
+const MapView = MAPS_ENABLED
+  ? require('react-native-maps').default
+  : null
+const Marker = MAPS_ENABLED ? require('react-native-maps').Marker : null
+const Polyline = MAPS_ENABLED ? require('react-native-maps').Polyline : null
+const PROVIDER_GOOGLE = MAPS_ENABLED ? require('react-native-maps').PROVIDER_GOOGLE : null
 
 const PIURA_REGION = {
   latitude: -5.1941,
@@ -72,49 +79,53 @@ export const TrackingScreen = () => {
       </View>
 
       <View style={styles.mapContainer}>
-        <MapView
-          style={styles.map}
-          provider={PROVIDER_GOOGLE}
-          initialRegion={PIURA_REGION}
-          region={driverLocation ? {
-            latitude: driverLocation.latitude,
-            longitude: driverLocation.longitude,
-            latitudeDelta: 0.015,
-            longitudeDelta: 0.015,
-          } : PIURA_REGION}
-        >
-          <Marker
-            coordinate={{
-              latitude: order.pickupLat ?? PIURA_REGION.latitude,
-              longitude: order.pickupLng ?? PIURA_REGION.longitude,
-            }}
-            title="Compra"
-            pinColor={Colors.mapStore}
-          />
-          <Marker
-            coordinate={{
-              latitude: order.deliveryLat ?? PIURA_REGION.latitude,
-              longitude: order.deliveryLng ?? PIURA_REGION.longitude,
-            }}
-            title="Entrega"
-            pinColor={Colors.mapDelivery}
-          />
-          {driverLocation && (
+        {MapView && Marker ? (
+          <MapView
+            style={styles.map}
+            provider={PROVIDER_GOOGLE}
+            initialRegion={PIURA_REGION}
+            region={driverLocation ? {
+              latitude: driverLocation.latitude,
+              longitude: driverLocation.longitude,
+              latitudeDelta: 0.015,
+              longitudeDelta: 0.015,
+            } : PIURA_REGION}
+          >
             <Marker
-              coordinate={driverLocation}
-              title={`${driverInfo?.firstName ?? 'Repartidor'} ${driverInfo?.lastName ?? ''}`}
-              description="En camino"
-              pinColor={Colors.primary}
+              coordinate={{
+                latitude: order.pickupLat ?? PIURA_REGION.latitude,
+                longitude: order.pickupLng ?? PIURA_REGION.longitude,
+              }}
+              title="Compra"
+              pinColor={Colors.mapStore}
             />
-          )}
-          {route.length > 0 && currentStep > 0 && (
-            <Polyline
-              coordinates={route.slice(0, currentStep + 1)}
-              strokeColor={Colors.primary}
-              strokeWidth={3}
+            <Marker
+              coordinate={{
+                latitude: order.deliveryLat ?? PIURA_REGION.latitude,
+                longitude: order.deliveryLng ?? PIURA_REGION.longitude,
+              }}
+              title="Entrega"
+              pinColor={Colors.mapDelivery}
             />
-          )}
-        </MapView>
+            {driverLocation && (
+              <Marker
+                coordinate={driverLocation}
+                title={`${driverInfo?.firstName ?? 'Repartidor'} ${driverInfo?.lastName ?? ''}`}
+                description="En camino"
+                pinColor={Colors.primary}
+              />
+            )}
+            {route.length > 0 && currentStep > 0 && Polyline && (
+              <Polyline
+                coordinates={route.slice(0, currentStep + 1)}
+                strokeColor={Colors.primary}
+                strokeWidth={3}
+              />
+            )}
+          </MapView>
+        ) : (
+          <MapFallback style={styles.map} />
+        )}
 
         <View style={styles.connectionBadge}>
           <Ionicons name={connInfo.icon} size={14} color={connInfo.color} />

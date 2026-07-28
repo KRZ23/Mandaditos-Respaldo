@@ -45,7 +45,7 @@ export type DeliveryStatus =
   | 'IN_TRANSIT'
   | 'DELIVERED'
 
-export type PaymentStatus = 'AUTHORIZED' | 'CAPTURED' | 'REFUNDED' | 'FAILED'
+export type PaymentStatus = 'pending' | 'paid' | 'failed'
 
 export interface Coordinates {
   latitude: number

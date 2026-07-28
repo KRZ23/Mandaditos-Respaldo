@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps'
+import { MAPS_ENABLED, MapFallback } from '../../components/MapViewSafe'
 import { useOrderStore } from '../../store/orderStore'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
@@ -14,6 +14,13 @@ import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { DeliveryStatus } from '../../types'
+
+const MapView = MAPS_ENABLED
+  ? require('react-native-maps').default
+  : null
+const Marker = MAPS_ENABLED ? require('react-native-maps').Marker : null
+const Polyline = MAPS_ENABLED ? require('react-native-maps').Polyline : null
+const PROVIDER_GOOGLE = MAPS_ENABLED ? require('react-native-maps').PROVIDER_GOOGLE : null
 
 const PIURA_REGION = {
   latitude: -5.1941,
@@ -128,42 +135,46 @@ export const ActiveDeliveryScreen = () => {
       <DeliveryStepIndicator currentStatus={deliveryStatus} />
 
       <View style={styles.mapContainer}>
-        <MapView
-          style={styles.map}
-          provider={PROVIDER_GOOGLE}
-          initialRegion={PIURA_REGION}
-          region={currentLocation ? {
-            latitude: currentLocation.latitude,
-            longitude: currentLocation.longitude,
-            latitudeDelta: 0.015,
-            longitudeDelta: 0.015,
-          } : PIURA_REGION}
-        >
-          <Marker
-            coordinate={storeCoords}
-            title="Compra"
-            pinColor={Colors.mapStore}
-          />
-          <Marker
-            coordinate={deliveryCoords}
-            title="Entrega"
-            pinColor={Colors.mapDelivery}
-          />
-          {currentLocation && (
+        {MapView && Marker ? (
+          <MapView
+            style={styles.map}
+            provider={PROVIDER_GOOGLE}
+            initialRegion={PIURA_REGION}
+            region={currentLocation ? {
+              latitude: currentLocation.latitude,
+              longitude: currentLocation.longitude,
+              latitudeDelta: 0.015,
+              longitudeDelta: 0.015,
+            } : PIURA_REGION}
+          >
             <Marker
-              coordinate={currentLocation}
-              title="Mi ubicación"
-              pinColor={Colors.primary}
+              coordinate={storeCoords}
+              title="Compra"
+              pinColor={Colors.mapStore}
             />
-          )}
-          {route.length > 0 && (
-            <Polyline
-              coordinates={route}
-              strokeColor={Colors.primary}
-              strokeWidth={3}
+            <Marker
+              coordinate={deliveryCoords}
+              title="Entrega"
+              pinColor={Colors.mapDelivery}
             />
-          )}
-        </MapView>
+            {currentLocation && (
+              <Marker
+                coordinate={currentLocation}
+                title="Mi ubicación"
+                pinColor={Colors.primary}
+              />
+            )}
+            {route.length > 0 && Polyline && (
+              <Polyline
+                coordinates={route}
+                strokeColor={Colors.primary}
+                strokeWidth={3}
+              />
+            )}
+          </MapView>
+        ) : (
+          <MapFallback style={styles.map} />
+        )}
 
         <View style={[styles.gpsBadge, { backgroundColor: gpsStatus === 'connected' ? Colors.success + '20' : Colors.surface + 'E6', borderColor: gpsStatus === 'connected' ? Colors.success : Colors.border }]}>
           <Ionicons

@@ -12,7 +12,7 @@
 | **DB principal** | **PostgreSQL 18.4 local** | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | Stripe (mock, client_secret generado localmente) | ⚠️ Mock |
+| **Pagos** | Stripe Checkout via Supabase Edge Functions + WebView | ✅ Implementado |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | react-native-maps | ⚠️ Web mock |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -42,9 +42,10 @@ Mandaditos-SAC/
 │   │   ├── routes/
 │   │   │   ├── auth.ts          # login, register, me
 │   │   │   ├── orders.ts        # CRUD + delivery-status + accept + receipt upload
-│   │   │   ├── payments.ts      # create-intent, capture
 │   │   │   ├── gps.ts           # online status, track location
-│   │   │   └── offline.ts       # sync offline events
+│   │   │   ├── offline.ts       # sync offline events
+│   │   │   ├── push.ts          # Push notifications (FCM)
+│   │   │   └── admin.ts         # Admin routes
 │   │   ├── ws/
 │   │   │   ├── events.ts        # Tipos compartidos Socket.IO
 │   │   │   └── tracking.ts      # Socket.IO server (rooms, auth middleware)
@@ -56,12 +57,13 @@ Mandaditos-SAC/
 │   ├── package.json
 │   └── tsconfig.json
 ├── mobile/                      # Frontend React Native (Expo)
-│   ├── App.tsx                  # Entry: ErrorBoundary + StripeProvider + Font loading
+│   ├── App.tsx                  # Entry: ErrorBoundary + PaymentProvider + Font loading
 │   ├── src/
 │   │   ├── screens/
 │   │   │   ├── auth/            # LoginScreen, RegisterScreen
 │   │   │   ├── client/          # HomeScreen, CreateErrandScreen, TrackingScreen, ProfileScreen
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
+│   │   │   ├── PaymentScreen.tsx # WebView Stripe Checkout
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
 │   │   │   ├── ErrorBoundary.tsx
@@ -98,11 +100,13 @@ Mandaditos-SAC/
 │   │   │   ├── types.ts         # Config de cola
 │   │   │   ├── QueueManager.ts  # Core FIFO queue (REST + Socket)
 │   │   │   └── syncProcessor.ts # Processor on reconnect
+│   │   ├── context/
+│   │   │   └── PaymentContext.tsx # Estado de pago + Edge Function invoke
 │   │   ├── theme/
 │   │   │   ├── colors.ts        # Claymorphism palette
 │   │   │   └── claymorphism.ts  # Shared styles (shadows, typography, radius)
 │   │   ├── config/
-│   │   │   └── stripe.ts
+│   │   │   └── supabase.ts      # Cliente Supabase (Edge Functions + DB)
 │   │   ├── utils/
 │   │   │   └── index.ts
 │   │   └── navigation/
@@ -111,6 +115,12 @@ Mandaditos-SAC/
 │   │       ├── ClientTabs.tsx
 │   │       └── DriverTabs.tsx
 │   └── app.json
+├── supabase/                    # Supabase Edge Functions (pagos)
+│   └── functions/
+│       ├── stripe-checkout/     # Crea Checkout Session con monto real desde DB
+│       │   └── index.ts
+│       └── stripe-webhook/      # Webhook handler: checkout.session.completed → payment_status
+│           └── index.ts
 └── img/                         # Wireframes
 ```
 
@@ -232,11 +242,11 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /orders/:id/driver-location | JWT (DRIVER) | Reportar ubicación GPS |
 | POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
 
-### Payments
+### Payments (Supabase Edge Functions — fuera del backend)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /payments/create-intent | JWT | Crear PaymentIntent (mock) |
-| POST | /payments/capture | JWT | Capturar pago (mock) |
+| POST | /functions/v1/stripe-checkout | Anon Key | Crea Checkout Session (monto real desde DB) |
+| POST | /functions/v1/stripe-webhook | Webhook signature | Webhook handler: checkout.session.completed → payment_status |
 
 ### GPS
 | Método | Ruta | Auth | Descripción |
@@ -303,7 +313,7 @@ Mobile App
 | `PUT /orders/:id/status` | ✅ | Confirmar/cancelar crítico |
 | `POST /gps/online` | ✅ | Toggle online importante |
 | `GET /orders` | ❌ | Lecturas se refrescan al reconectar |
-| `POST /payments/*` | ❌ | Pagos requieren conexión real-time |
+| `POST /payments/*` | ❌ | Pagos se manejan via Supabase Edge Functions, no encolables |
 | `POST /orders/:id/driver-location` | ❌ | GPS alta frecuencia, solo último importa |
 
 ### Configuración
@@ -432,7 +442,6 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 - `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
 - `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)
 - `confirmDelivery(orderId)` → PUT /orders/:id/status COMPLETED_CONFIRMED
-
 ---
 
 ## Cómo correr el proyecto
@@ -472,7 +481,7 @@ Nota: react-native-maps no funciona en web (usa mock placeholder).
 
 | Tarea | Prioridad |
 |---|---|
-| Stripe real (conectar cuenta, webhooks) | Media |
+| Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |

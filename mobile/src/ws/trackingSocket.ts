@@ -1,8 +1,7 @@
 import { io, Socket } from 'socket.io-client'
 import type { ServerToClientEvents, ClientToServerEvents } from './types'
 import { useAuthStore } from '../store/authStore'
-
-const WS_URL = __DEV__ ? 'http://localhost:3000' : 'https://api.mandaditos.pe'
+import { API_BASE_URL } from '../services'
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
@@ -15,16 +14,15 @@ export function getTrackingSocket(): TypedSocket {
 
   const token = useAuthStore.getState().token
 
-  socket = io(WS_URL, {
-    path: '/tracking',
+  socket = io(API_BASE_URL, {
     auth: { token: token || '' },
     autoConnect: true,
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10000,
-    timeout: 10000,
-    transports: ['websocket', 'polling'],
+    timeout: 20000,
+    transports: ['polling', 'websocket'],
   })
 
   socket.on('connect', () => {

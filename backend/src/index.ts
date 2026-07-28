@@ -5,7 +5,6 @@ import path from 'path'
 import { createServer } from 'http'
 import authRoutes from './routes/auth'
 import orderRoutes from './routes/orders'
-import paymentRoutes, { webhookRouter } from './routes/payments'
 import gpsRoutes from './routes/gps'
 import offlineRoutes from './routes/offline'
 import pushRoutes from './routes/push'
@@ -17,15 +16,11 @@ const PORT = Number(process.env.PORT) || 3000
 
 app.use(cors({ origin: '*' }))
 
-// Webhook route MUST come before express.json() to receive raw body
-app.use(webhookRouter)
-
 app.use(express.json())
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')))
 
 app.use(authRoutes)
 app.use(orderRoutes)
-app.use(paymentRoutes)
 app.use(gpsRoutes)
 app.use(offlineRoutes)
 app.use(pushRoutes)

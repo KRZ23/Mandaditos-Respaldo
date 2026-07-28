@@ -15,6 +15,7 @@ export interface DbOrder {
   id: string;
   client_id: string;
   status: string;
+  payment_status?: string;
   item_description?: string;
   pickup_address?: string;
   pickup_lat?: number;
