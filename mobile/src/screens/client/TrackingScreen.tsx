@@ -1,27 +1,29 @@
-import React from 'react'
+import React, { useRef, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { MAPS_ENABLED, MapFallback } from '../../components/MapViewSafe'
+import {
+  MAPS_ENABLED,
+  MapFallback,
+  MapView,
+  Camera,
+  Marker,
+  MapPin,
+  RoutePolyline,
+  MAP_STYLE_URL,
+  toLngLat,
+  type CameraRef,
+} from '../../components/MapViewSafe'
 import { useOrderStore } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { OrderStatus } from '../../types'
+import type { OrderStatus, Coordinates } from '../../types'
 
-const MapView = MAPS_ENABLED
-  ? require('react-native-maps').default
-  : null
-const Marker = MAPS_ENABLED ? require('react-native-maps').Marker : null
-const Polyline = MAPS_ENABLED ? require('react-native-maps').Polyline : null
-const PROVIDER_GOOGLE = MAPS_ENABLED ? require('react-native-maps').PROVIDER_GOOGLE : null
-
-const PIURA_REGION = {
+const PIURA_REGION: Coordinates = {
   latitude: -5.1941,
   longitude: -80.6327,
-  latitudeDelta: 0.02,
-  longitudeDelta: 0.02,
 }
 
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
@@ -48,6 +50,14 @@ export const TrackingScreen = () => {
   const order = activeOrder || orders[orders.length - 1]
 
   const { driverLocation, driverInfo, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
+
+  const cameraRef = useRef<CameraRef>(null)
+
+  useEffect(() => {
+    if (driverLocation) {
+      cameraRef.current?.easeTo({ center: toLngLat(driverLocation), duration: 500 })
+    }
+  }, [driverLocation])
 
   if (!order) {
     return (
@@ -79,48 +89,32 @@ export const TrackingScreen = () => {
       </View>
 
       <View style={styles.mapContainer}>
-        {MapView && Marker ? (
-          <MapView
-            style={styles.map}
-            provider={PROVIDER_GOOGLE}
-            initialRegion={PIURA_REGION}
-            region={driverLocation ? {
-              latitude: driverLocation.latitude,
-              longitude: driverLocation.longitude,
-              latitudeDelta: 0.015,
-              longitudeDelta: 0.015,
-            } : PIURA_REGION}
-          >
+        {MAPS_ENABLED ? (
+          <MapView style={styles.map} mapStyle={MAP_STYLE_URL}>
+            <Camera ref={cameraRef} initialViewState={{ center: toLngLat(PIURA_REGION), zoom: 15 }} />
             <Marker
-              coordinate={{
+              lngLat={toLngLat({
                 latitude: order.pickupLat ?? PIURA_REGION.latitude,
                 longitude: order.pickupLng ?? PIURA_REGION.longitude,
-              }}
-              title="Compra"
-              pinColor={Colors.mapStore}
-            />
+              })}
+            >
+              <MapPin color={Colors.mapStore} />
+            </Marker>
             <Marker
-              coordinate={{
+              lngLat={toLngLat({
                 latitude: order.deliveryLat ?? PIURA_REGION.latitude,
                 longitude: order.deliveryLng ?? PIURA_REGION.longitude,
-              }}
-              title="Entrega"
-              pinColor={Colors.mapDelivery}
-            />
+              })}
+            >
+              <MapPin color={Colors.mapDelivery} />
+            </Marker>
             {driverLocation && (
-              <Marker
-                coordinate={driverLocation}
-                title={`${driverInfo?.firstName ?? 'Repartidor'} ${driverInfo?.lastName ?? ''}`}
-                description="En camino"
-                pinColor={Colors.primary}
-              />
+              <Marker lngLat={toLngLat(driverLocation)}>
+                <MapPin color={Colors.primary} />
+              </Marker>
             )}
-            {route.length > 0 && currentStep > 0 && Polyline && (
-              <Polyline
-                coordinates={route.slice(0, currentStep + 1)}
-                strokeColor={Colors.primary}
-                strokeWidth={3}
-              />
+            {route.length > 0 && currentStep > 0 && (
+              <RoutePolyline coordinates={route.slice(0, currentStep + 1)} color={Colors.mapRoute} />
             )}
           </MapView>
         ) : (

@@ -1,6 +1,8 @@
 import { ApiService } from './api'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates } from '../types'
 
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
+
 export interface CreateOrderInput {
   itemDescription: string
   pickupAddress: string
@@ -102,12 +104,11 @@ class OrderService {
       formData.append('actualProductCost', String(actualProductCost))
     }
 
-    const baseURL = __DEV__ ? 'http://192.168.1.8:3000' : 'https://api.mandaditos.pe'
-
-    const response = await fetch(`${baseURL}/orders/${orderId}/receipt`, {
+    const response = await fetch(`${API_BASE_URL}/orders/${orderId}/receipt`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
+        'ngrok-skip-browser-warning': 'true',
       },
       body: formData,
     })

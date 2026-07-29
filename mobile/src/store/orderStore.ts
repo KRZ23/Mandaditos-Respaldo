@@ -1,11 +1,13 @@
 import { create } from 'zustand'
-import type { Order, OrderStatus, DeliveryStatus } from '../types'
+import type { Order, OrderStatus, DeliveryStatus, Coordinates } from '../types'
 import { orderService } from '../services'
 
 interface CreateOrderInput {
   itemDescription: string
   pickupAddress: string
+  pickupCoordinates?: Coordinates
   deliveryAddress: string
+  deliveryCoordinates?: Coordinates
   estimatedBudget: number
   deliveryFee: number
 }
@@ -48,7 +50,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       const order = await orderService.create({
         itemDescription: data.itemDescription,
         pickupAddress: data.pickupAddress,
+        pickupCoordinates: data.pickupCoordinates,
         deliveryAddress: data.deliveryAddress,
+        deliveryCoordinates: data.deliveryCoordinates,
         estimatedBudget: data.estimatedBudget,
         deliveryFee: data.deliveryFee,
       })

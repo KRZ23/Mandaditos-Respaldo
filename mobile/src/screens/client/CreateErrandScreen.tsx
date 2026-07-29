@@ -5,13 +5,23 @@ import { useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../../store/orderStore'
 import { usePayment } from '../../context/PaymentContext'
+import { AutocompleteInput } from '../../components/AutocompleteInput'
+import { MapPreview } from '../../components/MapPreview'
 import { Colors } from '../../theme/colors'
 import { clay, typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { ClientTabParamList } from '../../types/navigation'
+import type { ClientTabParamList, RootStackParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import type { CompositeNavigationProp } from '@react-navigation/native'
+import type { Coordinates } from '../../types'
 
-type CreateErrandNavProp = BottomTabNavigationProp<ClientTabParamList, 'CreateErrand'>
+// CreateErrand vive dentro de ClientTabs, pero navega a "Payment" que es hermano
+// de ClientTabs en el stack raíz — necesita el prop compuesto de ambos navigators.
+type CreateErrandNavProp = CompositeNavigationProp<
+  BottomTabNavigationProp<ClientTabParamList, 'CreateErrand'>,
+  NativeStackNavigationProp<RootStackParamList>
+>
 
 const DELIVERY_FEE = 5.0
 
@@ -20,8 +30,8 @@ export const CreateErrandScreen = () => {
   const [pickupAddress, setPickupAddress] = useState('')
   const [deliveryAddress, setDeliveryAddress] = useState('')
   const [budget, setBudget] = useState('')
-  const [pickupCoords, setPickupCoords] = useState<{latitude: number; longitude: number} | null>(null)
-  const [deliveryCoords, setDeliveryCoords] = useState<{latitude: number; longitude: number} | null>(null)
+  const [pickupCoords, setPickupCoords] = useState<Coordinates | null>(null)
+  const [deliveryCoords, setDeliveryCoords] = useState<Coordinates | null>(null)
   const { isLoading, createOrder } = useOrderStore()
   const { paying, paymentError, onConfirm, clearError } = usePayment()
   const navigation = useNavigation<CreateErrandNavProp>()
@@ -35,14 +45,15 @@ export const CreateErrandScreen = () => {
     }, [paymentError, clearError])
   )
 
-  React.useEffect(() => {
-    if (pickupAddress.length > 5 && !pickupCoords) {
-      setPickupCoords({ latitude: -5.1941, longitude: -80.6327 })
-    }
-    if (deliveryAddress.length > 5 && !deliveryCoords) {
-      setDeliveryCoords({ latitude: -5.1885, longitude: -80.6289 })
-    }
-  }, [pickupAddress, deliveryAddress])
+  const handleSelectPickup = (address: string, coords: Coordinates) => {
+    setPickupAddress(address)
+    setPickupCoords(coords)
+  }
+
+  const handleSelectDelivery = (address: string, coords: Coordinates) => {
+    setDeliveryAddress(address)
+    setDeliveryCoords(coords)
+  }
 
   const handleCreate = async () => {
     if (!description.trim()) {
@@ -70,7 +81,9 @@ export const CreateErrandScreen = () => {
     const orderId = await createOrder({
       itemDescription: description.trim(),
       pickupAddress: pickupAddress.trim(),
+      pickupCoordinates: pickupCoords ?? undefined,
       deliveryAddress: deliveryAddress.trim(),
+      deliveryCoordinates: deliveryCoords ?? undefined,
       estimatedBudget: budgetNum,
       deliveryFee: DELIVERY_FEE,
     })
@@ -105,24 +118,22 @@ export const CreateErrandScreen = () => {
           <Ionicons name="storefront-outline" size={18} color={Colors.mapStore} />
           <Text style={styles.label}>Dirección de compra</Text>
         </View>
-        <TextInput
-          style={styles.input}
+        <AutocompleteInput
           value={pickupAddress}
-          onChangeText={setPickupAddress}
+          onChangeText={(text) => { setPickupAddress(text); setPickupCoords(null) }}
+          onSelectAddress={handleSelectPickup}
           placeholder="Ej: Mercado Central, Av. Principal 123"
-          placeholderTextColor={Colors.textDisabled}
         />
 
         <View style={styles.fieldIcon}>
           <Ionicons name="home-outline" size={18} color={Colors.mapDelivery} />
           <Text style={styles.label}>Dirección de entrega</Text>
         </View>
-        <TextInput
-          style={styles.input}
+        <AutocompleteInput
           value={deliveryAddress}
-          onChangeText={setDeliveryAddress}
+          onChangeText={(text) => { setDeliveryAddress(text); setDeliveryCoords(null) }}
+          onSelectAddress={handleSelectDelivery}
           placeholder="Ej: Calle Los Olivos 456"
-          placeholderTextColor={Colors.textDisabled}
         />
 
         <Text style={styles.label}>Presupuesto máximo (S/)</Text>
@@ -148,17 +159,10 @@ export const CreateErrandScreen = () => {
           </View>
         )}
 
-        {(pickupCoords || deliveryCoords) && (
+        {pickupCoords && deliveryCoords && (
           <View style={styles.mapContainer}>
             <Text style={styles.mapLabel}>Vista previa del recorrido</Text>
-            <View style={styles.mapPlaceholder}>
-              <Ionicons name="map-outline" size={40} color={Colors.textSecondary} />
-              <Text style={styles.mapPlaceholderText}>
-                {pickupCoords && deliveryCoords
-                  ? 'Mapa: ' + pickupAddress.slice(0, 20) + '... → ' + deliveryAddress.slice(0, 20) + '...'
-                  : 'Ingresa ambas direcciones para ver el mapa'}
-              </Text>
-            </View>
+            <MapPreview pickup={pickupCoords} delivery={deliveryCoords} />
           </View>
         )}
 
@@ -263,21 +267,6 @@ const styles = StyleSheet.create({
   },
   mapLabel: {
     ...typography.bodyBold,
-  },
-  mapPlaceholder: {
-    height: 120,
-    backgroundColor: '#FFF5F0',
-    borderRadius: 20,
-    borderStyle: 'dashed',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  mapPlaceholderText: {
-    ...typography.small,
-    textAlign: 'center',
-    paddingHorizontal: 16,
+    marginBottom: 8,
   },
 })

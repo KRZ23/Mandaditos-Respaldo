@@ -26,6 +26,8 @@
 | 10 | Claymorphism UI + Socket.IO + Cola Offline | ✅ |
 | 11 | Build expo-dev-client + instalación en dispositivo | ⏳ Pendiente |
 | 12 | Push notifications (FCM) | ✅ |
+| 13 | Deploy y configuración de entornos (env vars, sin URLs hardcodeadas) | ✅ |
+| 14 | Migración de mapas: Google Maps → MapLibre + OpenFreeMap | ⏳ Pendiente (falta dev-client build) |
 
 ---
 

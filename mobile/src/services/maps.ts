@@ -1,3 +1,4 @@
+import polyline from '@mapbox/polyline'
 import type { Coordinates } from '../types'
 
 export interface RouteInfo {
@@ -10,6 +11,7 @@ export interface AddressResult {
   placeId: string
   mainText: string
   secondaryText: string
+  coords: Coordinates
 }
 
 export interface IMapsService {
@@ -20,31 +22,92 @@ export interface IMapsService {
   autocomplete(query: string): Promise<AddressResult[]>
 }
 
-class GoogleMapsService implements IMapsService {
+// Nominatim (OpenStreetMap) exige un User-Agent identificable — bloquea el default de las libs HTTP.
+const NOMINATIM_USER_AGENT = 'Mandaditos/1.0 (contact: cloudtecnologies67@gmail.com)'
+const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org'
+// Demo público de OSRM: solo para desarrollo (política "non-commercial use-cases", sin SLA).
+// Migrar a OpenRouteService (openrouteservice.org, free tier 2000 req/día) antes de producción.
+const OSRM_BASE = 'https://router.project-osrm.org'
+
+interface NominatimResult {
+  place_id: number
+  lat: string
+  lon: string
+  display_name: string
+}
+
+function haversineMeters(a: Coordinates, b: Coordinates): number {
+  const R = 6371000
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(b.latitude - a.latitude)
+  const dLon = toRad(b.longitude - a.longitude)
+  const lat1 = toRad(a.latitude)
+  const lat2 = toRad(b.latitude)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+class FreeMapsService implements IMapsService {
   async geocode(address: string): Promise<Coordinates> {
-    console.warn('[Maps] geocode stub — replace with real Google Geocoding')
-    return { latitude: -5.1941, longitude: -80.6327 }
+    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(address)}&format=json&limit=1&countrycodes=pe`
+    const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
+    const results = (await res.json()) as NominatimResult[]
+    if (results.length === 0) {
+      throw new Error(`No se encontró la dirección: ${address}`)
+    }
+    return { latitude: parseFloat(results[0].lat), longitude: parseFloat(results[0].lon) }
   }
 
   async reverseGeocode(coords: Coordinates): Promise<string> {
-    console.warn('[Maps] reverseGeocode stub')
-    return `${coords.latitude}, ${coords.longitude}`
+    const url = `${NOMINATIM_BASE}/reverse?lat=${coords.latitude}&lon=${coords.longitude}&format=json&addressdetails=1`
+    const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
+    const result = (await res.json()) as NominatimResult
+    return result.display_name ?? `${coords.latitude}, ${coords.longitude}`
   }
 
   async calculateRoute(origin: Coordinates, dest: Coordinates): Promise<RouteInfo> {
-    console.warn('[Maps] calculateRoute stub')
-    return { distanceMeters: 1000, durationSeconds: 300, polyline: '' }
+    const coords = `${origin.longitude},${origin.latitude};${dest.longitude},${dest.latitude}`
+    const url = `${OSRM_BASE}/route/v1/driving/${coords}?overview=full&geometries=polyline`
+    const res = await fetch(url)
+    const data = await res.json()
+    if (data.code !== 'Ok' || !data.routes?.length) {
+      throw new Error('No se pudo calcular la ruta')
+    }
+    const route = data.routes[0]
+    return {
+      distanceMeters: route.distance,
+      durationSeconds: route.duration,
+      polyline: route.geometry,
+    }
   }
 
   async calculateDistance(points: Coordinates[]): Promise<number> {
-    console.warn('[Maps] calculateDistance stub')
-    return 1000
+    let total = 0
+    for (let i = 0; i < points.length - 1; i++) {
+      total += haversineMeters(points[i], points[i + 1])
+    }
+    return total
   }
 
   async autocomplete(query: string): Promise<AddressResult[]> {
-    console.warn('[Maps] autocomplete stub')
-    return []
+    if (query.trim().length === 0) return []
+    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(query)}&format=json&limit=5&countrycodes=pe&addressdetails=1`
+    const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
+    const results = (await res.json()) as NominatimResult[]
+    return results.map((r) => {
+      const [mainText, ...rest] = r.display_name.split(',')
+      return {
+        placeId: String(r.place_id),
+        mainText: mainText.trim(),
+        secondaryText: rest.join(',').trim(),
+        coords: { latitude: parseFloat(r.lat), longitude: parseFloat(r.lon) },
+      }
+    })
   }
 }
 
-export const mapsService: IMapsService = new GoogleMapsService()
+export function decodePolyline(encoded: string): Coordinates[] {
+  return polyline.decode(encoded).map(([latitude, longitude]) => ({ latitude, longitude }))
+}
+
+export const mapsService: IMapsService = new FreeMapsService()

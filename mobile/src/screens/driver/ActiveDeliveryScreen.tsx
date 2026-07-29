@@ -1,7 +1,18 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useRef, useEffect } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { MAPS_ENABLED, MapFallback } from '../../components/MapViewSafe'
+import {
+  MAPS_ENABLED,
+  MapFallback,
+  MapView,
+  Camera,
+  Marker,
+  MapPin,
+  RoutePolyline,
+  MAP_STYLE_URL,
+  toLngLat,
+  type CameraRef,
+} from '../../components/MapViewSafe'
 import { useOrderStore } from '../../store/orderStore'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
@@ -13,20 +24,11 @@ import { ReceiptCapture } from '../../components/ReceiptCapture'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { DeliveryStatus } from '../../types'
+import type { DeliveryStatus, Coordinates } from '../../types'
 
-const MapView = MAPS_ENABLED
-  ? require('react-native-maps').default
-  : null
-const Marker = MAPS_ENABLED ? require('react-native-maps').Marker : null
-const Polyline = MAPS_ENABLED ? require('react-native-maps').Polyline : null
-const PROVIDER_GOOGLE = MAPS_ENABLED ? require('react-native-maps').PROVIDER_GOOGLE : null
-
-const PIURA_REGION = {
+const PIURA_REGION: Coordinates = {
   latitude: -5.1941,
   longitude: -80.6327,
-  latitudeDelta: 0.02,
-  longitudeDelta: 0.02,
 }
 
 const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -63,6 +65,14 @@ export const ActiveDeliveryScreen = () => {
     onLocationChange: handleLocationChange,
     sendLocation: handleSendLocation,
   })
+
+  const cameraRef = useRef<CameraRef>(null)
+
+  useEffect(() => {
+    if (currentLocation) {
+      cameraRef.current?.easeTo({ center: toLngLat(currentLocation), duration: 500 })
+    }
+  }, [currentLocation])
 
   if (!order) {
     return (
@@ -135,42 +145,21 @@ export const ActiveDeliveryScreen = () => {
       <DeliveryStepIndicator currentStatus={deliveryStatus} />
 
       <View style={styles.mapContainer}>
-        {MapView && Marker ? (
-          <MapView
-            style={styles.map}
-            provider={PROVIDER_GOOGLE}
-            initialRegion={PIURA_REGION}
-            region={currentLocation ? {
-              latitude: currentLocation.latitude,
-              longitude: currentLocation.longitude,
-              latitudeDelta: 0.015,
-              longitudeDelta: 0.015,
-            } : PIURA_REGION}
-          >
-            <Marker
-              coordinate={storeCoords}
-              title="Compra"
-              pinColor={Colors.mapStore}
-            />
-            <Marker
-              coordinate={deliveryCoords}
-              title="Entrega"
-              pinColor={Colors.mapDelivery}
-            />
+        {MAPS_ENABLED ? (
+          <MapView style={styles.map} mapStyle={MAP_STYLE_URL}>
+            <Camera ref={cameraRef} initialViewState={{ center: toLngLat(PIURA_REGION), zoom: 15 }} />
+            <Marker lngLat={toLngLat(storeCoords)}>
+              <MapPin color={Colors.mapStore} />
+            </Marker>
+            <Marker lngLat={toLngLat(deliveryCoords)}>
+              <MapPin color={Colors.mapDelivery} />
+            </Marker>
             {currentLocation && (
-              <Marker
-                coordinate={currentLocation}
-                title="Mi ubicación"
-                pinColor={Colors.primary}
-              />
+              <Marker lngLat={toLngLat(currentLocation)}>
+                <MapPin color={Colors.primary} />
+              </Marker>
             )}
-            {route.length > 0 && Polyline && (
-              <Polyline
-                coordinates={route}
-                strokeColor={Colors.primary}
-                strokeWidth={3}
-              />
-            )}
+            {route.length > 0 && <RoutePolyline coordinates={route} color={Colors.mapRoute} />}
           </MapView>
         ) : (
           <MapFallback style={styles.map} />

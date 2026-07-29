@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:tunnel": "concurrently -k -n API,NGROK -c blue,green \"tsx watch src/index.ts\" \"ngrok http 3000\"",
     "build": "tsc",
     "start": "node dist/index.js"
   },
@@ -25,6 +26,7 @@
     "@types/jsonwebtoken": "^9.0.0",
     "@types/multer": "^2.2.0",
     "@types/pg": "^8.11.0",
+    "concurrently": "^10.0.4",
     "tsx": "^4.19.0",
     "typescript": "~6.0.3"
   }
