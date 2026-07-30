@@ -58,9 +58,16 @@ export const MapPin = ({ color }: { color: string }) => (
 export const RoutePolyline = ({
   coordinates,
   color = Colors.mapRoute,
+  id = 'route',
+  width = 3,
+  dashed = false,
 }: {
   coordinates: Coordinates[]
   color?: string
+  /** Debe ser único por mapa: MapLibre indexa sources y layers por id. */
+  id?: string
+  width?: number
+  dashed?: boolean
 }) => {
   // Un LineString de GeoJSON exige 2+ puntos; con menos, MapLibre nativo tira
   // "A line string must have two or more coordinate points".
@@ -68,14 +75,22 @@ export const RoutePolyline = ({
 
   return (
     <GeoJSONSource
-      id="route-source"
+      id={`${id}-source`}
       data={{
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: coordinates.map(toLngLat) },
         properties: {},
       }}
     >
-      <Layer id="route-line" type="line" paint={{ 'line-color': color, 'line-width': 3 }} />
+      <Layer
+        id={`${id}-line`}
+        type="line"
+        paint={{
+          'line-color': color,
+          'line-width': width,
+          ...(dashed ? { 'line-dasharray': [2, 2] } : {}),
+        }}
+      />
     </GeoJSONSource>
   )
 }

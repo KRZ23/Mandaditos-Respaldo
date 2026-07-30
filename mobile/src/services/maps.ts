@@ -36,7 +36,7 @@ interface NominatimResult {
   display_name: string
 }
 
-function haversineMeters(a: Coordinates, b: Coordinates): number {
+export function haversineMeters(a: Coordinates, b: Coordinates): number {
   const R = 6371000
   const toRad = (deg: number) => (deg * Math.PI) / 180
   const dLat = toRad(b.latitude - a.latitude)

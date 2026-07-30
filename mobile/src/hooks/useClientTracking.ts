@@ -1,8 +1,20 @@
 import { useState, useEffect, useRef } from 'react'
-import type { Coordinates, Order } from '../types'
+import type { Coordinates, Order, OrderStatus } from '../types'
 import { useTrackingSocket } from './useTrackingSocket'
+import { useOrderStore } from '../store/orderStore'
+import { gpsService } from '../services'
 
 type ConnectionStatus = 'connected' | 'disconnected'
+
+// El repartidor emite su DeliveryStatus por socket, pero el pedido se guarda
+// con OrderStatus. Mismo mapeo que aplica el backend en
+// PUT /orders/:id/delivery-status.
+const DELIVERY_TO_ORDER_STATUS: Record<string, OrderStatus> = {
+  ASSIGNED: 'ASSIGNED',
+  ARRIVED_TO_STORE: 'PURCHASING',
+  IN_TRANSIT: 'IN_TRANSIT',
+  DELIVERED: 'DELIVERED',
+}
 
 interface DriverInfo {
   driverId: string
@@ -26,8 +38,10 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
   const [lastUpdateAgo, setLastUpdateAgo] = useState<number | null>(null)
   const lastUpdateRef = useRef<number | null>(null)
 
+  const orderId = order?.id
+
   const { isConnected } = useTrackingSocket({
-    orderId: order?.id,
+    orderId,
     enabled: isActive,
     onDriverLocation: (latitude, longitude) => {
       const coord = { latitude, longitude }
@@ -35,6 +49,14 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
       setRoute((prev) => [...prev, coord])
       lastUpdateRef.current = Date.now()
       setLastUpdateAgo(0)
+    },
+    // Sin esto el cliente recibía el cambio de estado y lo descartaba: la barra
+    // de progreso quedaba congelada hasta un refresh manual.
+    onOrderStatus: (status) => {
+      const mapped = DELIVERY_TO_ORDER_STATUS[status]
+      if (orderId && mapped) {
+        useOrderStore.getState().applyRemoteStatus(orderId, mapped)
+      }
     },
   })
 
@@ -46,6 +68,31 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
       setLastUpdateAgo(null)
     }
   }, [isActive])
+
+  // Semilla: el socket solo trae posiciones nuevas, así que al abrir el
+  // seguimiento mostramos la última conocida en vez de un mapa sin repartidor.
+  const driverId = order?.driverId
+  useEffect(() => {
+    if (!isActive || !driverId) return
+
+    let cancelled = false
+    gpsService
+      .trackDriver(driverId)
+      .then((track) => {
+        // Si ya llegó una posición por socket, esa es más fresca: no la pisamos.
+        if (cancelled || lastUpdateRef.current) return
+        const coord = { latitude: track.latitude, longitude: track.longitude }
+        setDriverLocation(coord)
+        setLastUpdateAgo(Math.floor((Date.now() - new Date(track.updatedAt).getTime()) / 1000))
+      })
+      .catch(() => {
+        // Sin registro previo (repartidor recién asignado): esperamos el socket.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [isActive, driverId])
 
   useEffect(() => {
     const id = setInterval(() => {

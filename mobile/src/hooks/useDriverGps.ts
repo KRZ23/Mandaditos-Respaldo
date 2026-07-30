@@ -20,6 +20,11 @@ interface UseDriverGpsResult {
 
 const GPS_INTERVAL_MS = 7000
 
+// watchPositionAsync dispara por tiempo O por distancia (cada 10 m), así que en
+// moto puede emitir varias veces por segundo. El histórico no necesita ese
+// detalle: un punto cada 30 s alcanza para reconstruir el recorrido.
+const HISTORY_INTERVAL_MS = 30000
+
 // Fallback location: Piura center — solo si se niega el permiso o falla el GPS del dispositivo
 const PIURA_CENTER: Coordinates = { latitude: -5.1945, longitude: -80.6328 }
 
@@ -29,12 +34,15 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
   const [route, setRoute] = useState<Coordinates[]>([])
   const orderIdRef = useRef(orderId)
   orderIdRef.current = orderId
+  const lastHistoryAt = useRef(0)
 
   useEffect(() => {
     if (!isActive) {
       setStatus('disconnected')
       setCurrentLocation(null)
       setRoute([])
+      // Así el primer punto de la próxima entrega se registra sin esperar.
+      lastHistoryAt.current = 0
       gpsService.setOnlineStatus(false, PIURA_CENTER).catch(() => {})
       return
     }
@@ -57,12 +65,14 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
         setCurrentLocation(coord)
         setRoute((prev) => [...prev, coord])
         onLocationChange?.(coord)
+        // El socket ya persiste la última posición del lado del servidor
+        // (throttleada), así que no hace falta un POST /gps/online por tick.
         sendLocation?.(coord)
 
-        gpsService.setOnlineStatus(true, coord).catch(() => {})
-
         const currentOrderId = orderIdRef.current
-        if (currentOrderId) {
+        const now = Date.now()
+        if (currentOrderId && now - lastHistoryAt.current >= HISTORY_INTERVAL_MS) {
+          lastHistoryAt.current = now
           gpsService
             .reportLocation(currentOrderId, coord, new Date().toISOString())
             .catch(() => {})

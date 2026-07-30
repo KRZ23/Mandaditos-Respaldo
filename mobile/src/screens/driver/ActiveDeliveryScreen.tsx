@@ -1,23 +1,12 @@
-import React, { useCallback, useRef, useEffect } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import React, { useCallback, useState } from 'react'
+import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import {
-  MAPS_ENABLED,
-  MapFallback,
-  MapView,
-  Camera,
-  Marker,
-  MapPin,
-  RoutePolyline,
-  MAP_STYLE_URL,
-  toLngLat,
-  fitCameraToPoints,
-  type CameraRef,
-} from '../../components/MapViewSafe'
+import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
+import { useNavigationRoute } from '../../hooks/useNavigationRoute'
 import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
@@ -26,11 +15,6 @@ import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { DeliveryStatus, Coordinates } from '../../types'
-
-const PIURA_REGION: Coordinates = {
-  latitude: -5.1941,
-  longitude: -80.6327,
-}
 
 const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { status: 'ASSIGNED', label: 'Llegué a la tienda', icon: 'storefront-outline' },
@@ -67,7 +51,7 @@ export const ActiveDeliveryScreen = () => {
     sendLocation: handleSendLocation,
   })
 
-  const cameraRef = useRef<CameraRef>(null)
+  const [mapExpanded, setMapExpanded] = useState(false)
 
   const storeCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
@@ -78,23 +62,31 @@ export const ActiveDeliveryScreen = () => {
       ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
       : null
 
-  // Con GPS activo seguimos la posición del repartidor; si no, encuadramos el
-  // trayecto completo (compra → entrega) en vez de quedarnos en un punto fijo.
-  useEffect(() => {
-    if (currentLocation) {
-      cameraRef.current?.easeTo({ center: toLngLat(currentLocation), duration: 500 })
-      return
-    }
+  // Antes de pasar por la tienda el repartidor va a comprar; después, a entregar.
+  const headingToStore = order?.status === 'ASSIGNED' || order?.status === 'PENDING_ASSIGNMENT'
 
-    const points = [storeCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
-    fitCameraToPoints(cameraRef.current, points)
-  }, [
+  // Tramo hacia la compra (ámbar): solo mientras no haya llegado a la tienda.
+  const routeToStore = useNavigationRoute(
+    headingToStore ? currentLocation : null,
+    headingToStore ? storeCoords : null,
+  )
+  // Tramo hacia la entrega (teal): parte de la tienda mientras va a comprar, y
+  // de la posición del repartidor una vez que ya salió con el producto.
+  const routeToDelivery = useNavigationRoute(
+    headingToStore ? storeCoords : currentLocation,
+    deliveryCoords,
+  )
+
+  const mapProps = {
+    storeCoords,
+    deliveryCoords,
     currentLocation,
-    storeCoords?.latitude,
-    storeCoords?.longitude,
-    deliveryCoords?.latitude,
-    deliveryCoords?.longitude,
-  ])
+    trail: route,
+    // Atenuado: acá lo importante son los tramos que faltan por recorrer.
+    trailStyle: { color: Colors.textDisabled, width: 2, dashed: true },
+    routeToStore,
+    routeToDelivery,
+  }
 
   if (!order) {
     return (
@@ -158,32 +150,15 @@ export const ActiveDeliveryScreen = () => {
       <DeliveryStepIndicator currentStatus={deliveryStatus} />
 
       <View style={styles.mapContainer}>
-        {MAPS_ENABLED ? (
-          <MapView style={styles.map} mapStyle={MAP_STYLE_URL}>
-            <Camera
-              ref={cameraRef}
-              initialViewState={{ center: toLngLat(storeCoords ?? PIURA_REGION), zoom: 14 }}
-            />
-            {storeCoords && (
-              <Marker lngLat={toLngLat(storeCoords)}>
-                <MapPin color={Colors.mapStore} />
-              </Marker>
-            )}
-            {deliveryCoords && (
-              <Marker lngLat={toLngLat(deliveryCoords)}>
-                <MapPin color={Colors.mapDelivery} />
-              </Marker>
-            )}
-            {currentLocation && (
-              <Marker lngLat={toLngLat(currentLocation)}>
-                <MapPin color={Colors.primary} />
-              </Marker>
-            )}
-            {route.length > 0 && <RoutePolyline coordinates={route} color={Colors.mapRoute} />}
-          </MapView>
-        ) : (
-          <MapFallback style={styles.map} />
-        )}
+        <DeliveryMap {...mapProps} />
+
+        <TouchableOpacity
+          style={styles.expandButton}
+          onPress={() => setMapExpanded(true)}
+          accessibilityLabel="Ver mapa en pantalla completa"
+        >
+          <Ionicons name="expand-outline" size={18} color={Colors.textPrimary} />
+        </TouchableOpacity>
 
         <View style={[styles.gpsBadge, { backgroundColor: gpsStatus === 'connected' ? Colors.success + '20' : Colors.surface + 'E6', borderColor: gpsStatus === 'connected' ? Colors.success : Colors.border }]}>
           <Ionicons
@@ -196,6 +171,23 @@ export const ActiveDeliveryScreen = () => {
           </Text>
         </View>
       </View>
+
+      <Modal
+        visible={mapExpanded}
+        animationType="slide"
+        onRequestClose={() => setMapExpanded(false)}
+      >
+        <View style={styles.fullscreenMap}>
+          <DeliveryMap {...mapProps} />
+          <TouchableOpacity
+            style={styles.collapseButton}
+            onPress={() => setMapExpanded(false)}
+            accessibilityLabel="Cerrar mapa"
+          >
+            <Ionicons name="close" size={24} color={Colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
+      </Modal>
 
       <View style={styles.addressCard}>
         <View style={styles.addressRow}>
@@ -282,8 +274,33 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...clayShadow,
   },
-  map: {
+  expandButton: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: '#FFFFFFE6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
+  fullscreenMap: {
     flex: 1,
+    backgroundColor: Colors.background,
+  },
+  collapseButton: {
+    position: 'absolute',
+    top: 50,
+    left: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFFF2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
   },
   gpsBadge: {
     position: 'absolute',

@@ -1,20 +1,8 @@
-import React, { useRef, useEffect } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import React, { useState } from 'react'
+import { View, Text, TouchableOpacity, Modal, StyleSheet } from 'react-native'
 import { useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
-import {
-  MAPS_ENABLED,
-  MapFallback,
-  MapView,
-  Camera,
-  Marker,
-  MapPin,
-  RoutePolyline,
-  MAP_STYLE_URL,
-  toLngLat,
-  fitCameraToPoints,
-  type CameraRef,
-} from '../../components/MapViewSafe'
+import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
@@ -25,11 +13,6 @@ import type { OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
-
-const PIURA_REGION: Coordinates = {
-  latitude: -5.1941,
-  longitude: -80.6327,
-}
 
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
 
@@ -58,7 +41,7 @@ export const TrackingScreen = () => {
 
   const { driverLocation, driverInfo, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
-  const cameraRef = useRef<CameraRef>(null)
+  const [mapExpanded, setMapExpanded] = useState(false)
 
   const pickupCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
@@ -69,23 +52,12 @@ export const TrackingScreen = () => {
       ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
       : null
 
-  // Con repartidor en vivo seguimos su posición; si no, encuadramos el
-  // trayecto completo (compra → entrega) en vez de quedarnos en un punto fijo.
-  useEffect(() => {
-    if (driverLocation) {
-      cameraRef.current?.easeTo({ center: toLngLat(driverLocation), duration: 500 })
-      return
-    }
-
-    const points = [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
-    fitCameraToPoints(cameraRef.current, points)
-  }, [
-    driverLocation,
-    pickupCoords?.latitude,
-    pickupCoords?.longitude,
-    deliveryCoords?.latitude,
-    deliveryCoords?.longitude,
-  ])
+  const mapProps = {
+    storeCoords: pickupCoords,
+    deliveryCoords,
+    currentLocation: driverLocation,
+    trail: currentStep > 0 ? route.slice(0, currentStep + 1) : [],
+  }
 
   if (!order) {
     return (
@@ -117,34 +89,15 @@ export const TrackingScreen = () => {
       </View>
 
       <View style={styles.mapContainer}>
-        {MAPS_ENABLED ? (
-          <MapView style={styles.map} mapStyle={MAP_STYLE_URL}>
-            <Camera
-              ref={cameraRef}
-              initialViewState={{ center: toLngLat(pickupCoords ?? PIURA_REGION), zoom: 14 }}
-            />
-            {pickupCoords && (
-              <Marker lngLat={toLngLat(pickupCoords)}>
-                <MapPin color={Colors.mapStore} />
-              </Marker>
-            )}
-            {deliveryCoords && (
-              <Marker lngLat={toLngLat(deliveryCoords)}>
-                <MapPin color={Colors.mapDelivery} />
-              </Marker>
-            )}
-            {driverLocation && (
-              <Marker lngLat={toLngLat(driverLocation)}>
-                <MapPin color={Colors.primary} />
-              </Marker>
-            )}
-            {route.length > 0 && currentStep > 0 && (
-              <RoutePolyline coordinates={route.slice(0, currentStep + 1)} color={Colors.mapRoute} />
-            )}
-          </MapView>
-        ) : (
-          <MapFallback style={styles.map} />
-        )}
+        <DeliveryMap {...mapProps} />
+
+        <TouchableOpacity
+          style={styles.expandButton}
+          onPress={() => setMapExpanded(true)}
+          accessibilityLabel="Ver mapa en pantalla completa"
+        >
+          <Ionicons name="expand-outline" size={18} color={Colors.textPrimary} />
+        </TouchableOpacity>
 
         <View style={styles.connectionBadge}>
           <Ionicons name={connInfo.icon} size={14} color={connInfo.color} />
@@ -166,6 +119,23 @@ export const TrackingScreen = () => {
           </View>
         </View>
       </View>
+
+      <Modal
+        visible={mapExpanded}
+        animationType="slide"
+        onRequestClose={() => setMapExpanded(false)}
+      >
+        <View style={styles.fullscreenMap}>
+          <DeliveryMap {...mapProps} />
+          <TouchableOpacity
+            style={styles.collapseButton}
+            onPress={() => setMapExpanded(false)}
+            accessibilityLabel="Cerrar mapa"
+          >
+            <Ionicons name="close" size={24} color={Colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
+      </Modal>
 
       <View style={styles.statusBar}>
         {STEPS.map((step, index) => (
@@ -289,8 +259,33 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...clayShadow,
   },
-  map: {
+  expandButton: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: '#FFFFFFE6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
+  fullscreenMap: {
     flex: 1,
+    backgroundColor: Colors.background,
+  },
+  collapseButton: {
+    position: 'absolute',
+    top: 50,
+    left: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFFF2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
   },
   connectionBadge: {
     position: 'absolute',

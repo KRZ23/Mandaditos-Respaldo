@@ -1,6 +1,7 @@
 import { Server as HttpServer } from 'http'
 import { Server } from 'socket.io'
 import jwt from 'jsonwebtoken'
+import { query } from '../db'
 import type { ServerToClientEvents, ClientToServerEvents } from './events'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mandaditos-dev-secret'
@@ -9,6 +10,14 @@ interface SocketData {
   userId: string
   role: string
 }
+
+// El GPS del repartidor llega cada 7s o cada 10 metros — en moto eso puede ser
+// más de una vez por segundo. Persistir cada tick sería un UPDATE constante
+// sobre la misma fila (bloat de MVCC + WAL + conexiones del pool). Para que un
+// cliente vea al repartidor al abrir el seguimiento alcanza con una posición
+// de hace unos segundos.
+const GPS_PERSIST_INTERVAL_MS = 15000
+const lastPersistedAt = new Map<string, number>()
 
 export function initTrackingWs(server: HttpServer) {
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
@@ -55,6 +64,21 @@ export function initTrackingWs(server: HttpServer) {
       } else {
         socket.broadcast.emit('driver:location', payload)
       }
+
+      // Persistimos la última posición (throttleada) para que un cliente que
+      // abra el seguimiento vea al repartidor sin esperar el próximo tick.
+      const now = Date.now()
+      const lastWrite = lastPersistedAt.get(userId) ?? 0
+      if (now - lastWrite >= GPS_PERSIST_INTERVAL_MS) {
+        lastPersistedAt.set(userId, now)
+        query(
+          `INSERT INTO driver_gps_track (driver_id, last_lat, last_lng, is_online, updated_at)
+           VALUES ($1, $2, $3, true, now())
+           ON CONFLICT (driver_id)
+           DO UPDATE SET last_lat = $2, last_lng = $3, updated_at = now()`,
+          [userId, latitude, longitude]
+        ).catch((err) => console.error('[WS] gps track upsert error:', err))
+      }
     })
 
     // ── Client: Subscribe to order tracking ──
@@ -79,6 +103,7 @@ export function initTrackingWs(server: HttpServer) {
     })
 
     socket.on('disconnect', (reason) => {
+      lastPersistedAt.delete(userId)
       console.log(`[WS] Disconnected: ${userId} (${reason})`)
     })
   })

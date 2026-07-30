@@ -22,6 +22,7 @@ interface OrderState {
   createOrder: (data: CreateOrderInput) => Promise<string | null>
   acceptOrder: (orderId: string) => Promise<void>
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>
+  applyRemoteStatus: (orderId: string, status: OrderStatus) => void
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
   confirmDelivery: (orderId: string) => Promise<void>
   uploadReceipt: (orderId: string, imageUri: string, actualProductCost?: number) => Promise<boolean>
@@ -116,6 +117,18 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     } catch {
       set({ isLoading: false })
     }
+  },
+
+  // El estado ya cambió en el servidor y nos llegó por socket: solo reflejarlo
+  // en local, sin volver a llamar al backend.
+  applyRemoteStatus: (orderId, status) => {
+    set((state) => ({
+      orders: state.orders.map((o) => (o.id === orderId ? { ...o, status } : o)),
+      activeOrder:
+        state.activeOrder?.id === orderId
+          ? { ...state.activeOrder, status }
+          : state.activeOrder,
+    }))
   },
 
   updateDeliveryStatus: async (orderId, deliveryStatus) => {
