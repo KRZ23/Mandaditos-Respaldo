@@ -20,6 +20,37 @@ export function toLngLat(coord: Coordinates): [number, number] {
   return [coord.longitude, coord.latitude]
 }
 
+/**
+ * Encuadra la cámara sobre todos los puntos dados (trayecto completo).
+ * Si los puntos están (casi) en el mismo lugar, `fitBounds` daría un zoom
+ * degenerado — en ese caso centra con un zoom fijo.
+ */
+export function fitCameraToPoints(
+  camera: CameraRef | null,
+  points: Coordinates[],
+  duration = 500,
+): void {
+  if (!camera || points.length === 0) return
+
+  const lngs = points.map((p) => p.longitude)
+  const lats = points.map((p) => p.latitude)
+  const west = Math.min(...lngs)
+  const east = Math.max(...lngs)
+  const south = Math.min(...lats)
+  const north = Math.max(...lats)
+
+  const MIN_SPAN_DEG = 0.002
+  if (east - west < MIN_SPAN_DEG && north - south < MIN_SPAN_DEG) {
+    camera.easeTo({ center: [(west + east) / 2, (south + north) / 2], zoom: 15, duration })
+    return
+  }
+
+  camera.fitBounds([west, south, east, north], {
+    padding: { top: 40, right: 40, bottom: 40, left: 40 },
+    duration,
+  })
+}
+
 export const MapPin = ({ color }: { color: string }) => (
   <View style={[styles.pin, { backgroundColor: color }]} />
 )

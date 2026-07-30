@@ -103,6 +103,22 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
       return
     }
 
+    // El cliente dueño lo ve siempre; el repartidor solo si lo tiene asignado
+    // o si aún está sin asignar (para ver el detalle antes de aceptarlo).
+    const user = req.user!
+    const isOwner = row.client_id === user.userId
+    const isAssignedDriver = row.driver_id === user.userId
+    const isUnassigned = row.status === 'PENDING_ASSIGNMENT'
+    const canView =
+      user.role === 'PLATFORM_ADMIN' ||
+      isOwner ||
+      (user.role === 'DRIVER' && (isAssignedDriver || isUnassigned))
+
+    if (!canView) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
     res.json(mapOrder(row))
   } catch (err) {
     console.error('[Orders] get error:', err)
@@ -402,14 +418,15 @@ function mapOrder(row: DbOrder & { delivery_status?: string; driver_id?: string;
     status: row.status,
     itemDescription: row.item_description,
     pickupAddress: row.pickup_address,
-    pickupLat: row.pickup_lat,
-    pickupLng: row.pickup_lng,
+    pickupLat: row.pickup_lat != null ? Number(row.pickup_lat) : null,
+    pickupLng: row.pickup_lng != null ? Number(row.pickup_lng) : null,
     deliveryAddress: row.delivery_address,
-    deliveryLat: row.delivery_lat,
-    deliveryLng: row.delivery_lng,
+    deliveryLat: row.delivery_lat != null ? Number(row.delivery_lat) : null,
+    deliveryLng: row.delivery_lng != null ? Number(row.delivery_lng) : null,
     estimatedBudget: Number(row.estimated_budget),
     actualProductCost: row.actual_product_cost ? Number(row.actual_product_cost) : undefined,
     deliveryFee: Number(row.delivery_fee),
+    paymentStatus: row.payment_status,
     receiptImageUrl: row.receipt_image_url,
     createdAt: row.created_at,
     driverId: row.driver_id,

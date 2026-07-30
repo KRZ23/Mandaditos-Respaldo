@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback } from 'react'
 import { supabase } from '../config/supabase'
+import { orderService } from '../services'
 
 const RETURN_URL = 'mandaditos://payment-return'
 
@@ -7,6 +8,7 @@ interface PaymentState {
   paying: boolean
   paymentError: string | null
   checkoutUrl: string | null
+  currentOrderId: string | null
 }
 
 interface PaymentContextType extends PaymentState {
@@ -22,10 +24,11 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
     paying: false,
     paymentError: null,
     checkoutUrl: null,
+    currentOrderId: null,
   })
 
   const onConfirm = useCallback(async (orderId: string) => {
-    setState({ paying: true, paymentError: null, checkoutUrl: null })
+    setState({ paying: true, paymentError: null, checkoutUrl: null, currentOrderId: orderId })
 
     try {
       const { data, error } = await supabase.functions.invoke('stripe-checkout', {
@@ -34,13 +37,14 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
 
       if (error) throw new Error(error.message)
 
-      setState({ paying: false, paymentError: null, checkoutUrl: data.url })
+      setState((prev) => ({ ...prev, paying: false, paymentError: null, checkoutUrl: data.url }))
     } catch {
-      setState({
+      setState((prev) => ({
+        ...prev,
         paying: false,
         paymentError: 'No se pudo iniciar el pago.',
         checkoutUrl: null,
-      })
+      }))
     }
   }, [])
 
@@ -52,27 +56,30 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
       return false
     }
 
-    // Wait for webhook to propagate (up to 3s)
-    for (let i = 0; i < 6; i++) {
-      const { data } = await supabase
-        .from('orders')
-        .select('payment_status')
-        .eq('id', orderId)
-        .single()
-
-      if (data?.payment_status === 'paid') {
-        setState({ paying: false, paymentError: null, checkoutUrl: null })
-        return true
+    // El estado del pago se lee vía el backend Express (JWT propio), no con
+    // supabase-js: la tabla orders tiene RLS activo y la app no usa Supabase
+    // Auth, así que una lectura con la anon key siempre devuelve vacío.
+    // Espera a que el webhook propague (hasta 15s — cold starts + cola de Stripe).
+    for (let i = 0; i < 20; i++) {
+      try {
+        const order = await orderService.getById(orderId)
+        if (order.paymentStatus === 'paid') {
+          setState((prev) => ({ ...prev, paying: false, paymentError: null, checkoutUrl: null }))
+          return true
+        }
+      } catch {
+        // reintenta en la siguiente vuelta
       }
 
-      await new Promise((r) => setTimeout(r, 500))
+      await new Promise((r) => setTimeout(r, 750))
     }
 
-    setState({
+    setState((prev) => ({
+      ...prev,
       paying: false,
       paymentError: 'El pago no se completó. Intenta de nuevo.',
       checkoutUrl: null,
-    })
+    }))
     return false
   }, [])
 

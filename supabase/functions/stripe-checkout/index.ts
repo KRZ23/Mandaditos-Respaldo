@@ -59,8 +59,12 @@ serve(async (req) => {
           quantity: 1,
         },
       ],
-      success_url: `${return_url}?status=success&order=${order_id}`,
-      cancel_url: `${return_url}?status=cancel&order=${order_id}`,
+      // success_url/cancel_url van a un bridge HTTPS propio (no directo al
+      // esquema custom mandaditos://) — Stripe Checkout hosted no siempre
+      // redirige automático a esquemas custom, a veces muestra un
+      // intersticial "Return to app" que el WebView no intercepta bien.
+      success_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/payment-redirect?status=success&order=${order_id}`,
+      cancel_url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/payment-redirect?status=cancel&order=${order_id}`,
       client_reference_id: order_id,
       metadata: { order_id },
     })

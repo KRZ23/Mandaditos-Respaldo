@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import {
   MAPS_ENABLED,
@@ -11,6 +12,7 @@ import {
   RoutePolyline,
   MAP_STYLE_URL,
   toLngLat,
+  fitCameraToPoints,
   type CameraRef,
 } from '../../components/MapViewSafe'
 import { useOrderStore } from '../../store/orderStore'
@@ -20,6 +22,9 @@ import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { OrderStatus, Coordinates } from '../../types'
+import type { ClientTabParamList } from '../../types/navigation'
+
+type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
 
 const PIURA_REGION: Coordinates = {
   latitude: -5.1941,
@@ -47,17 +52,40 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 
 export const TrackingScreen = () => {
   const { activeOrder, confirmDelivery, isLoading, orders } = useOrderStore()
-  const order = activeOrder || orders[orders.length - 1]
+  const navRoute = useRoute<TrackingRouteProp>()
+  const requestedOrderId = navRoute.params?.orderId
+  const order = (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) || activeOrder || orders[orders.length - 1]
 
   const { driverLocation, driverInfo, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
   const cameraRef = useRef<CameraRef>(null)
 
+  const pickupCoords: Coordinates | null =
+    order?.pickupLat != null && order?.pickupLng != null
+      ? { latitude: order.pickupLat, longitude: order.pickupLng }
+      : null
+  const deliveryCoords: Coordinates | null =
+    order?.deliveryLat != null && order?.deliveryLng != null
+      ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
+      : null
+
+  // Con repartidor en vivo seguimos su posición; si no, encuadramos el
+  // trayecto completo (compra → entrega) en vez de quedarnos en un punto fijo.
   useEffect(() => {
     if (driverLocation) {
       cameraRef.current?.easeTo({ center: toLngLat(driverLocation), duration: 500 })
+      return
     }
-  }, [driverLocation])
+
+    const points = [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
+    fitCameraToPoints(cameraRef.current, points)
+  }, [
+    driverLocation,
+    pickupCoords?.latitude,
+    pickupCoords?.longitude,
+    deliveryCoords?.latitude,
+    deliveryCoords?.longitude,
+  ])
 
   if (!order) {
     return (
@@ -91,23 +119,20 @@ export const TrackingScreen = () => {
       <View style={styles.mapContainer}>
         {MAPS_ENABLED ? (
           <MapView style={styles.map} mapStyle={MAP_STYLE_URL}>
-            <Camera ref={cameraRef} initialViewState={{ center: toLngLat(PIURA_REGION), zoom: 15 }} />
-            <Marker
-              lngLat={toLngLat({
-                latitude: order.pickupLat ?? PIURA_REGION.latitude,
-                longitude: order.pickupLng ?? PIURA_REGION.longitude,
-              })}
-            >
-              <MapPin color={Colors.mapStore} />
-            </Marker>
-            <Marker
-              lngLat={toLngLat({
-                latitude: order.deliveryLat ?? PIURA_REGION.latitude,
-                longitude: order.deliveryLng ?? PIURA_REGION.longitude,
-              })}
-            >
-              <MapPin color={Colors.mapDelivery} />
-            </Marker>
+            <Camera
+              ref={cameraRef}
+              initialViewState={{ center: toLngLat(pickupCoords ?? PIURA_REGION), zoom: 14 }}
+            />
+            {pickupCoords && (
+              <Marker lngLat={toLngLat(pickupCoords)}>
+                <MapPin color={Colors.mapStore} />
+              </Marker>
+            )}
+            {deliveryCoords && (
+              <Marker lngLat={toLngLat(deliveryCoords)}>
+                <MapPin color={Colors.mapDelivery} />
+              </Marker>
+            )}
             {driverLocation && (
               <Marker lngLat={toLngLat(driverLocation)}>
                 <MapPin color={Colors.primary} />

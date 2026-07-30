@@ -11,6 +11,7 @@ import {
   RoutePolyline,
   MAP_STYLE_URL,
   toLngLat,
+  fitCameraToPoints,
   type CameraRef,
 } from '../../components/MapViewSafe'
 import { useOrderStore } from '../../store/orderStore'
@@ -68,11 +69,32 @@ export const ActiveDeliveryScreen = () => {
 
   const cameraRef = useRef<CameraRef>(null)
 
+  const storeCoords: Coordinates | null =
+    order?.pickupLat != null && order?.pickupLng != null
+      ? { latitude: order.pickupLat, longitude: order.pickupLng }
+      : null
+  const deliveryCoords: Coordinates | null =
+    order?.deliveryLat != null && order?.deliveryLng != null
+      ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
+      : null
+
+  // Con GPS activo seguimos la posición del repartidor; si no, encuadramos el
+  // trayecto completo (compra → entrega) en vez de quedarnos en un punto fijo.
   useEffect(() => {
     if (currentLocation) {
       cameraRef.current?.easeTo({ center: toLngLat(currentLocation), duration: 500 })
+      return
     }
-  }, [currentLocation])
+
+    const points = [storeCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
+    fitCameraToPoints(cameraRef.current, points)
+  }, [
+    currentLocation,
+    storeCoords?.latitude,
+    storeCoords?.longitude,
+    deliveryCoords?.latitude,
+    deliveryCoords?.longitude,
+  ])
 
   if (!order) {
     return (
@@ -103,15 +125,6 @@ export const ActiveDeliveryScreen = () => {
   const currentAction = NEXT_ACTIONS[currentStepIndex]
   const needsPhoto = deliveryStatus === 'ARRIVED_TO_STORE'
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
-
-  const storeCoords = {
-    latitude: order.pickupLat ?? PIURA_REGION.latitude,
-    longitude: order.pickupLng ?? PIURA_REGION.longitude,
-  }
-  const deliveryCoords = {
-    latitude: order.deliveryLat ?? PIURA_REGION.latitude,
-    longitude: order.deliveryLng ?? PIURA_REGION.longitude,
-  }
 
   const handleReceiptCaptured = (uri: string) => {
     uploadReceipt(order.id, uri)
@@ -147,13 +160,20 @@ export const ActiveDeliveryScreen = () => {
       <View style={styles.mapContainer}>
         {MAPS_ENABLED ? (
           <MapView style={styles.map} mapStyle={MAP_STYLE_URL}>
-            <Camera ref={cameraRef} initialViewState={{ center: toLngLat(PIURA_REGION), zoom: 15 }} />
-            <Marker lngLat={toLngLat(storeCoords)}>
-              <MapPin color={Colors.mapStore} />
-            </Marker>
-            <Marker lngLat={toLngLat(deliveryCoords)}>
-              <MapPin color={Colors.mapDelivery} />
-            </Marker>
+            <Camera
+              ref={cameraRef}
+              initialViewState={{ center: toLngLat(storeCoords ?? PIURA_REGION), zoom: 14 }}
+            />
+            {storeCoords && (
+              <Marker lngLat={toLngLat(storeCoords)}>
+                <MapPin color={Colors.mapStore} />
+              </Marker>
+            )}
+            {deliveryCoords && (
+              <Marker lngLat={toLngLat(deliveryCoords)}>
+                <MapPin color={Colors.mapDelivery} />
+              </Marker>
+            )}
             {currentLocation && (
               <Marker lngLat={toLngLat(currentLocation)}>
                 <MapPin color={Colors.primary} />

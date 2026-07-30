@@ -45,6 +45,15 @@ export const CreateErrandScreen = () => {
     }, [paymentError, clearError])
   )
 
+  const resetForm = () => {
+    setDescription('')
+    setPickupAddress('')
+    setDeliveryAddress('')
+    setBudget('')
+    setPickupCoords(null)
+    setDeliveryCoords(null)
+  }
+
   const handleSelectPickup = (address: string, coords: Coordinates) => {
     setPickupAddress(address)
     setPickupCoords(coords)
@@ -92,6 +101,10 @@ export const CreateErrandScreen = () => {
       Alert.alert('Error', 'No se pudo crear el pedido')
       return
     }
+
+    // El pedido ya existe en el backend — limpiamos para no dejar los datos
+    // cargados al volver (reenviarlos crearía un pedido duplicado).
+    resetForm()
 
     await onConfirm(orderId)
     navigation.navigate('Payment')

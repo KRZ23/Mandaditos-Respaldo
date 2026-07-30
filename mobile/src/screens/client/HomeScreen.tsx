@@ -1,6 +1,6 @@
 import React, { useCallback } from 'react'
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
@@ -18,13 +18,31 @@ export const HomeScreen = () => {
   const { orders, isLoading, fetchOrders } = useOrderStore()
   const navigation = useNavigation<HomeNavProp>()
 
+  useFocusEffect(
+    useCallback(() => {
+      fetchOrders()
+    }, [])
+  )
+
   const renderOrder = useCallback(({ item }: { item: Order }) => (
-    <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('Tracking')}>
+    <TouchableOpacity
+      style={styles.card}
+      onPress={() => navigation.navigate('Tracking', { orderId: item.id })}
+    >
       <View style={styles.cardHeader}>
-        <OrderStatusBadge status={item.status} />
+        <View style={styles.badgeRow}>
+          <OrderStatusBadge status={item.status} />
+          {item.paymentStatus !== 'paid' && (
+            <View style={styles.paymentBadge}>
+              <Ionicons name="card-outline" size={12} color={Colors.error} />
+              <Text style={styles.paymentBadgeText}>Pago pendiente</Text>
+            </View>
+          )}
+        </View>
         <Text style={styles.amount}>{formatCurrency(item.estimatedBudget)}</Text>
       </View>
       <View style={styles.cardBody}>
+        <Text style={styles.itemDescription} numberOfLines={1}>{item.itemDescription}</Text>
         <View style={styles.row}>
           <Ionicons name="location-outline" size={16} color={Colors.mapDelivery} />
           <Text style={styles.address}>{item.deliveryAddress}</Text>
@@ -109,12 +127,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  paymentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.error + '20',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  paymentBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.error,
+  },
   amount: {
     ...typography.bodyBold,
     color: Colors.primary,
   },
   cardBody: {
     gap: 8,
+  },
+  itemDescription: {
+    ...typography.bodyBold,
   },
   row: {
     flexDirection: 'row',

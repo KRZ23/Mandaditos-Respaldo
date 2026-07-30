@@ -1,7 +1,9 @@
+import type { NavigatorScreenParams } from '@react-navigation/native'
+
 export type RootStackParamList = {
   Splash: undefined
   AuthStack: undefined
-  ClientTabs: undefined
+  ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
   DriverTabs: undefined
   Payment: undefined
 }
@@ -14,7 +16,7 @@ export type AuthStackParamList = {
 export type ClientTabParamList = {
   Home: undefined
   CreateErrand: undefined
-  Tracking: undefined
+  Tracking: { orderId?: string } | undefined
   Profile: undefined
 }
 

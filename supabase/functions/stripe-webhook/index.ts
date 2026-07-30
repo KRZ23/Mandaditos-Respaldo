@@ -1,10 +1,16 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import Stripe from "https://esm.sh/stripe@14"
+import Stripe from "https://esm.sh/stripe@14?target=deno"
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-12-18.acacia",
+  httpClient: Stripe.createFetchHttpClient(),
 })
+
+// Deno no tiene el módulo `crypto` de Node que usa constructEvent (síncrono) —
+// hay que usar la variante async con SubtleCrypto, según la guía oficial de
+// Stripe para Deno/Supabase Edge Functions.
+const cryptoProvider = Stripe.createSubtleCryptoProvider()
 
 serve(async (req) => {
   try {
@@ -25,7 +31,13 @@ serve(async (req) => {
 
     const body = await req.text()
     const webhookSecret = Deno.env.get("STRIPE_WEBHOOK_SECRET")!
-    const event = stripe.webhooks.constructEvent(body, signature, webhookSecret)
+    const event = await stripe.webhooks.constructEventAsync(
+      body,
+      signature,
+      webhookSecret,
+      undefined,
+      cryptoProvider,
+    )
 
     if (event.type === "checkout.session.completed") {
       const session = event.data.object
