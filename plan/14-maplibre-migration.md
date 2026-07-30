@@ -54,17 +54,77 @@ self-hosting = cambiar `.env`, no código (mismo principio del Ciclo 13).
 
 ## `src/components/MapViewSafe.tsx`
 
-Sigue siendo el único wrapper que ambas pantallas importan. Exporta:
+Primitivas de bajo nivel. Exporta:
 - `MAPS_ENABLED` (`Platform.OS !== 'web'` — MapLibre no tiene renderer web)
 - `MAP_STYLE_URL`
 - `MapView`/`Camera`/`Marker` (re-exportados de la librería)
 - `MapPin` (reemplaza `pinColor`), `RoutePolyline` (reemplaza `Polyline`)
 - `toLngLat(coord)` — MapLibre usa `[longitude, latitude]`, al revés del tipo `Coordinates` de la app
+- `fitCameraToPoints(camera, points, duration)` — encuadra varios puntos con `fitBounds`
 - `MapFallback` (se mantiene, para el target `web`)
 
-La cámara ya no tiene un prop `region` reactivo — `TrackingScreen`/`ActiveDeliveryScreen` usan un
-`cameraRef` + `useEffect` que llama `cameraRef.current?.easeTo({ center, duration })` cuando cambia
-`driverLocation`/`currentLocation`.
+Detalles que MapLibre impone y hay que respetar:
+- **`RoutePolyline` recibe `id` obligatoriamente único por mapa.** MapLibre indexa sources y layers
+  por id; con los ids hardcodeados, dos polilíneas en el mismo mapa colisionaban.
+- **Descarta trazados de menos de 2 puntos.** Un LineString de GeoJSON exige 2+; con uno solo,
+  MapLibre nativo tira `A line string must have two or more coordinate points` (pasaba con la
+  primera coordenada GPS del repartidor).
+- **La cámara no tiene prop `region` reactivo.** Se mueve por ref: `easeTo` para seguir al
+  repartidor, `fitBounds` para encuadrar el trayecto. `fitCameraToPoints` cae a `easeTo` con zoom
+  fijo cuando los puntos casi coinciden, porque `fitBounds` sobre un rectángulo degenerado da un
+  zoom inservible.
+
+## `src/components/DeliveryMap.tsx`
+
+Mapa de negocio, compartido por `TrackingScreen` (cliente) y `ActiveDeliveryScreen` (driver), que
+antes duplicaban el JSX, el `cameraRef` y el effect de encuadre. Encapsula cámara, pines y
+polilíneas.
+
+Comportamiento de la cámara: con posición del repartidor la sigue; sin ella encuadra el trayecto
+compra → entrega (antes quedaba fija en Piura, y un pedido en Trujillo se veía fuera de cuadro).
+
+Los pines solo se renderizan si el pedido tiene coordenadas — antes caían a `?? PIURA_REGION` y
+dibujaban pines falsos en Piura.
+
+| Prop | Uso |
+|---|---|
+| `storeCoords` / `deliveryCoords` / `currentLocation` | pines; `null` = no se dibuja |
+| `trail` | rastro GPS ya recorrido |
+| `trailStyle` | el rastro es protagonista para el cliente (coral sólido, default) y contexto para el driver, que pasa `{ color: textDisabled, dashed: true }` para que no compita con las rutas |
+| `routeToStore` / `routeToDelivery` | tramos navegables (solo los usa el driver) |
+
+Ambas pantallas tienen un botón para abrirlo a pantalla completa en un `Modal` — el mapa del driver
+vive dentro de un `ScrollView` y quedaba cortado, difícil de manipular.
+
+## Rutas navegables del repartidor
+
+`useNavigationRoute(origin, destination)` (`src/hooks/useNavigationRoute.ts`) calcula el trazado con
+`mapsService.calculateRoute` y lo mantiene al día mientras el origen se mueve.
+
+**Recalcula solo si cambia el destino o si el origen se movió más de 150 m.** El demo server de OSRM
+admite ~1 req/s y el GPS emite cada 7 s o cada 10 m (varias veces por segundo en moto); sin ese
+throttle lo estaríamos abusando.
+
+Dos tramos, con los mismos colores que los pines y la tarjeta de direcciones:
+
+| Tramo | Color | Origen → destino |
+|---|---|---|
+| hacia la compra | ámbar (`mapStore`) | repartidor → tienda, solo antes de llegar a la tienda |
+| hacia la entrega | teal (`mapDelivery`) | tienda → entrega mientras va a comprar; repartidor → entrega una vez que salió con el producto |
+
+El cliente no calcula rutas navegables: serían llamadas extra a OSRM por cada cliente mirando su
+pedido, y ya ve la posición del repartidor en vivo.
+
+### La ruta no es la más corta
+
+OSRM optimiza por `weight_name: "routability"` — tiempo de viaje ajustado por tipo de vía, no
+distancia. Y **el demo server ignora el perfil de la URL**: `/driving/`, `/bike/` y `/foot/`
+devuelven resultado idéntico (verificado), porque solo tiene cargado el perfil de auto. Para una app
+de delivery en moto eso importa: puede evitar pasajes o vías peatonales que una moto sí usaría.
+Tampoco hay tráfico en tiempo real (velocidades estáticas de OSM) ni rutas alternativas.
+
+Perfiles reales de moto/bici requieren salir del demo server — ver el camino de upgrade a
+OpenRouteService más abajo.
 
 ## `src/services/maps.ts` — reemplazo de los 5 stubs
 
@@ -76,8 +136,13 @@ La cámara ya no tiene un prop `region` reactivo — `TrackingScreen`/`ActiveDel
 | `calculateRoute` | OSRM demo server | `GET https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=polyline` |
 | `calculateDistance` | cálculo local (Haversine) | sin red |
 
-Interfaces `IMapsService`/`RouteInfo`/`AddressResult`/`Coordinates` **no cambiaron** — solo la
-implementación interna (clase renombrada a `FreeMapsService`).
+Interfaces `IMapsService`/`RouteInfo`/`AddressResult` **conservan su forma original**; a
+`AddressResult` se le agregó `coords` para no geocodificar de nuevo al elegir una sugerencia
+(Nominatim ya devuelve lat/lon en el mismo request de autocomplete). La clase pasó a
+`FreeMapsService`.
+
+También exporta `decodePolyline(encoded)` (OSRM devuelve polyline codificado, precisión 5) y
+`haversineMeters(a, b)`, que usa el throttle por distancia de `useNavigationRoute`.
 
 ### Límites y advertencias (verificados contra las políticas oficiales)
 
@@ -102,4 +167,9 @@ implementación interna (clase renombrada a `FreeMapsService`).
 - `mapsService.geocode('Plaza de Armas, Piura')` devuelve coordenadas reales de Piura (no un hardcode
   fijo).
 - `npm ls react-native-maps` no devuelve resultados.
+- Un pedido fuera de Piura (ej. Trujillo) se ve encuadrado, no con la cámara fija en Piura.
+- El repartidor ve dos tramos de distinto color (ámbar hacia la compra, teal hacia la entrega) y
+  puede abrir el mapa a pantalla completa desde el botón de la esquina superior izquierda.
+- Con una sola coordenada GPS no aparece `A line string must have two or more coordinate points` en
+  los logs de MapLibre.
 - iOS: build vía EAS (no local, sin Mac disponible) renderiza el mismo estilo de mapa que Android.

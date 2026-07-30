@@ -51,3 +51,16 @@
 | Login | `mobile/src/screens/auth/LoginScreen.tsx` |
 | Register | `mobile/src/screens/auth/RegisterScreen.tsx` |
 | Credenciales demo | `Mandaditos-SAC/AGENTS.md` (seed) |
+
+> Los números de la tabla de ciclos son históricos y **no** coinciden con los
+> nombres de archivo (`07` en la tabla es backend; `07-websocket-tracking.md` es
+> tiempo real). Guiarse por esta tabla de temas:
+
+| Tema | Doc |
+|---|---|
+| Contrato de eventos Socket.IO, mapeo de estados, throttling de GPS | [`07-websocket-tracking.md`](07-websocket-tracking.md) |
+| Autocomplete de direcciones y preview de mapa en el alta de pedido | [`05-cliente.md`](05-cliente.md) |
+| Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
+| Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
+| Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
+| Diagnóstico de Socket.IO en React Native (URL polyfill) | [`../DEBUG_SOCKET_IO.md`](../DEBUG_SOCKET_IO.md) |
