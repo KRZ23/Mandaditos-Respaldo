@@ -61,18 +61,24 @@ export const RoutePolyline = ({
 }: {
   coordinates: Coordinates[]
   color?: string
-}) => (
-  <GeoJSONSource
-    id="route-source"
-    data={{
-      type: 'Feature',
-      geometry: { type: 'LineString', coordinates: coordinates.map(toLngLat) },
-      properties: {},
-    }}
-  >
-    <Layer id="route-line" type="line" paint={{ 'line-color': color, 'line-width': 3 }} />
-  </GeoJSONSource>
-)
+}) => {
+  // Un LineString de GeoJSON exige 2+ puntos; con menos, MapLibre nativo tira
+  // "A line string must have two or more coordinate points".
+  if (coordinates.length < 2) return null
+
+  return (
+    <GeoJSONSource
+      id="route-source"
+      data={{
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: coordinates.map(toLngLat) },
+        properties: {},
+      }}
+    >
+      <Layer id="route-line" type="line" paint={{ 'line-color': color, 'line-width': 3 }} />
+    </GeoJSONSource>
+  )
+}
 
 export const MapFallback = ({ style }: { style?: any }) => (
   <View style={[styles.fallback, style]}>

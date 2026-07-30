@@ -1,7 +1,8 @@
 import React from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
 import { OnlineToggle } from '../../components/OnlineToggle'
@@ -21,14 +22,24 @@ type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
 
 export const HomeScreen = () => {
   const { user } = useAuthStore()
-  const availableOrders = useOrderStore(selectAvailableOrders)
+  // useShallow: selectAvailableOrders devuelve un array nuevo en cada llamada
+  // (usa .filter()), y sin comparación shallow Zustand lo ve siempre distinto
+  // y entra en un bucle de renders.
+  const availableOrders = useOrderStore(useShallow(selectAvailableOrders))
   const isLoading = useOrderStore((s) => s.isLoading)
   const acceptOrder = useOrderStore((s) => s.acceptOrder)
+  const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
 
   const [isOnline, setIsOnline] = React.useState(false)
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchAvailableOrders()
+    }, [])
+  )
 
   const handleToggleOnline = async (online: boolean) => {
     setIsOnline(online)

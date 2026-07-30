@@ -18,6 +18,7 @@ interface OrderState {
   isLoading: boolean
 
   fetchOrders: () => Promise<void>
+  fetchAvailableOrders: () => Promise<void>
   createOrder: (data: CreateOrderInput) => Promise<string | null>
   acceptOrder: (orderId: string) => Promise<void>
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>
@@ -38,6 +39,18 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     set({ isLoading: true })
     try {
       const orders = await orderService.list()
+      set({ orders, isLoading: false })
+    } catch {
+      set({ isLoading: false })
+    }
+  },
+
+  // El repartidor no es dueño de ningún pedido, así que GET /orders (filtrado
+  // por client_id) le devuelve vacío — necesita el listado de disponibles.
+  fetchAvailableOrders: async () => {
+    set({ isLoading: true })
+    try {
+      const orders = await orderService.getAvailable()
       set({ orders, isLoading: false })
     } catch {
       set({ isLoading: false })

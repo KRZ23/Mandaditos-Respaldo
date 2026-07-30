@@ -1,11 +1,10 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useRef } from 'react'
 import { AppState, AppStateStatus } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import * as Notifications from 'expo-notifications'
 import { notificationService, type PushNotificationData } from '../services/notifications'
 
 export function useNotifications() {
-  const navigation = useNavigation()
   const appState = useRef(AppState.currentState)
 
   useEffect(() => {
@@ -35,16 +34,6 @@ export function useNotifications() {
       appStateSub.remove()
     }
   }, [])
-
-  const notifySyncComplete = useCallback(async () => {
-    await notificationService.sendLocalNotification(
-      'Sincronización completada',
-      'Tus datos se han sincronizado correctamente',
-      { type: 'sync_complete', message: 'Sincronización completada' },
-    )
-  }, [])
-
-  return { notifySyncComplete }
 }
 
 export function useNotificationNavigator() {

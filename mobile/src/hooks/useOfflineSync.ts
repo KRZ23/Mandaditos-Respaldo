@@ -14,6 +14,10 @@ interface SyncState {
 const BASE_DELAY = 1000
 const MAX_DELAY = 30000
 
+// El hook se usa en varias pantallas a la vez; el guard tiene que ser de módulo
+// y no de instancia, o cada copia sincroniza (y notifica) por su cuenta.
+let syncInFlight = false
+
 async function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -30,12 +34,19 @@ export function useOfflineSync() {
   }, [])
 
   const sync = useCallback(async () => {
-    if (syncingRef.current || !isConnected) return
+    if (syncInFlight || syncingRef.current || !isConnected) return
+    syncInFlight = true
     syncingRef.current = true
     setSyncState((prev) => ({ ...prev, isSyncing: true }))
 
     try {
       const pendingEvents = await getPendingEvents()
+
+      // Nada en la cola: no hay nada que sincronizar ni que anunciar.
+      if (pendingEvents.length === 0) {
+        await updateCounts()
+        return
+      }
 
       for (const event of pendingEvents) {
         let success = false
@@ -64,6 +75,7 @@ export function useOfflineSync() {
         )
       }
     } finally {
+      syncInFlight = false
       syncingRef.current = false
       setSyncState((prev) => ({ ...prev, isSyncing: false }))
     }
