@@ -1,0 +1,117 @@
+# Ciclo 15 — Pedido sobre el mapa (estilo inDrive)
+
+**Depende de:** Ciclo 14 (MapLibre + OpenFreeMap) y, para poder verlo, del Ciclo 11 (build de dev-client).
+
+## Motivo
+
+La paleta y el lenguaje claymorphism estaban bien; lo que fallaba era la disposición. El cliente entraba al tab
+**Inicio** y veía una lista de pedidos; para pedir algo tenía que ir al tab **Pedir**, un formulario con scroll
+donde el mapa era una tarjeta de 140 px que **solo aparecía después** de haber elegido ambas direcciones
+escribiéndolas. El mapa era el resultado del formulario, no la herramienta para llenarlo: no existía forma de
+tocar el mapa para elegir un punto (cero `onPress`/`onRegionChange`/`draggable` en todo `mobile/src`).
+
+Además, si el cliente escribía una dirección sin elegir una sugerencia del autocompletado, el pedido se creaba
+**sin coordenadas** (`pickupLat`/`pickupLng` nulos), porque cada tecla hacía `setPickupCoords(null)`.
+
+Ahora el cliente abre la app y ya está sobre el mapa eligiendo el punto de compra.
+
+## El pin no se arrastra: se arrastra el mapa
+
+`Marker` de `@maplibre/maplibre-react-native@11.3.6` **no tiene `draggable`** (props reales: `lngLat`, `anchor`,
+`offset`, `onPress`, `selected`). El arrastre solo existe en `ViewAnnotation`, que en Android rasteriza la vista
+a un bitmap.
+
+Se implementó el patrón que usan inDrive, Uber y Yango: **el pin queda clavado al centro y el mapa se mueve por
+debajo**. Se siente igual que arrastrar el punto, no depende del hit-test de una vista chica y el dedo nunca tapa
+el lugar exacto que se está eligiendo.
+
+## Flujo
+
+Tres pasos sobre el mismo mapa, sin cambiar de pantalla:
+
+| Paso | Pin | Qué pide la hoja inferior |
+|---|---|---|
+| `pickup` | ámbar (`mapStore`) | dirección de compra (autocompletado + arrastre del mapa) |
+| `delivery` | teal (`mapDelivery`) | dirección de entrega; arriba, la compra ya fijada y tocable para corregir |
+| `details` | sin pin | descripción, presupuesto, tarifa y total, con la ruta OSRM dibujada |
+
+Al abrir, el punto de compra ya está en la ubicación del dispositivo con su dirección resuelta: pedir un mandado
+en el mismo sitio donde uno está no requiere tocar nada más que el CTA.
+
+## Autocompletado: sigue vivo, ahora en los dos sentidos
+
+- **mapa → texto**: al soltar el mapa, `useReverseGeocode` resuelve la dirección del punto y rellena el campo.
+- **texto → mapa**: al elegir una sugerencia, la cámara vuela a `AddressResult.coords` (Nominatim ya las
+  devuelve en el mismo request del autocomplete, sin geocodificar de nuevo).
+
+El bucle entre ambos se corta con el flag `userInteraction` de `ViewStateChangeEvent`: `onCenterSettled` solo
+emite cuando el mapa lo movió el usuario, nunca cuando lo movimos nosotros. Sin eso, elegir una sugerencia
+disparaba una geocodificación inversa que pisaba la etiqueta elegida con el `display_name` crudo de Nominatim.
+
+`AutocompleteInput` solo busca **mientras el campo está enfocado**, si no cada arrastre del mapa habría gastado
+también un request de búsqueda. El desplegable se cierra con 150 ms de gracia tras el blur: sin ese margen, el
+toque sobre una sugerencia se perdía porque la fila desaparecía antes de que llegara el `onPress`.
+
+## Límites de Nominatim y OSRM
+
+Los mismos del ciclo 14, y este flujo los toca mucho más seguido:
+
+- Geocodificación inversa con **debounce de 600 ms** y **omitida si el punto se movió menos de 15 m**. Arrastrar
+  el mapa emite coordenadas a ritmo de frame; sin ese filtro sería bulk geocoding.
+- La ruta (OSRM) se calcula **solo en el paso de detalles**, con los dos puntos ya fijos — nunca durante el
+  arrastre.
+- Atribución de OpenStreetMap reposicionada a la esquina superior derecha (`attributionPosition`): por defecto
+  caía debajo de la hoja inferior, o sea invisible.
+
+## Archivos
+
+| Archivo | Acción |
+|---|---|
+| `src/components/CenterPinMap.tsx` | nuevo — mapa a pantalla completa con pin fijo al centro |
+| `src/hooks/useReverseGeocode.ts` | nuevo — punto → dirección, con debounce y filtro por distancia |
+| `src/hooks/useDeviceLocation.ts` | nuevo — permiso + posición del **cliente** (antes solo la pedía el repartidor) |
+| `src/hooks/useRoutePreview.ts` | nuevo — trazado e info de OSRM (extraído de `MapPreview`) |
+| `src/store/errandDraftStore.ts` | nuevo — borrador del mandado |
+| `src/components/ErrandDetailsSheet.tsx` | nuevo — absorbe el formulario de `CreateErrandScreen` |
+| `src/screens/client/HomeScreen.tsx` | reescrito — es el mapa |
+| `src/screens/client/MyErrandsScreen.tsx` | nuevo — la lista que estaba en `HomeScreen` |
+| `src/components/AutocompleteInput.tsx` | búsqueda condicionada al foco, icono opcional |
+| `src/components/MapViewSafe.tsx` | expone `PIURA_CENTER`, `fromLngLat`, tipo `MapRef` |
+| `src/screens/client/CreateErrandScreen.tsx` | eliminado |
+| `src/components/MapPreview.tsx` | eliminado (sin consumidores) |
+| `web/mapsMock.js` + alias de `metro.config.js` | eliminados (código muerto desde el ciclo 14) |
+
+Tabs del cliente: **Pedir** (el mapa) · **Mis Mandados** · **Seguimiento** · **Perfil**. La clave
+`CreateErrand` de `ClientTabParamList` pasó a `MyErrands`.
+
+### Detalles que hay que respetar si se toca esto
+
+- El overlay del pin va con **`pointerEvents="none"`**. Si recibe toques, el mapa deja de arrastrarse justo donde
+  el usuario está apuntando.
+- La hoja tapa la parte de abajo, así que el centro de la pantalla **no** es el centro visible del mapa. El alto
+  real de la hoja se mide con `onLayout` y se pasa como `contentInset={{ bottom }}`, que es lo que alinea el
+  "centro" de MapLibre con el pin. Si en algún dispositivo no cuadrara, la salida garantizada es
+  `MapRef.unproject([x, y])` sobre el píxel exacto del pin.
+- El borrador vive en un store, no en la pantalla: con el mapa como tab de inicio, ir a mirar los pedidos y
+  volver no puede borrar el punto recién elegido.
+- **El pin manda sobre las coordenadas.** El texto del campo es una etiqueta; escribir a mano ya no anula las
+  coordenadas (que era el origen de los pedidos sin `pickupLat`).
+
+## Web
+
+MapLibre no tiene renderer web (`MAPS_ENABLED === false`). En ese target la hoja se despliega a pantalla
+completa sobre `MapFallback` y el pedido se completa solo con el autocompletado — sin mapa no hay pin, pero
+tampoco hay pantalla muerta.
+
+## Criterio de aceptación
+
+- Al abrir la app como cliente, el mapa ocupa la pantalla, centrado en la ubicación del dispositivo (Piura si se
+  niega el permiso), con el pin ámbar al centro y la hoja pidiendo la dirección de compra.
+- Arrastrar el mapa levanta el pin y, al soltar, el campo se rellena solo. Varios arrastres seguidos producen
+  **un** request a Nominatim, no uno por frame.
+- Elegir una sugerencia del autocompletado mueve la cámara **y el texto elegido no se sobrescribe** con la
+  geocodificación inversa.
+- El pedido creado llega al backend con `pickupLat`/`pickupLng`/`deliveryLat`/`deliveryLng` pobladas, incluso si
+  el cliente nunca escribió una dirección.
+- Cambiar de tab y volver conserva paso, direcciones y coordenadas.
+- `npx tsc --noEmit` sin errores; `npm ls react-native-maps` sin resultados.

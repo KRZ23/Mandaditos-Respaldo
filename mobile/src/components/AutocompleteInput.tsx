@@ -9,23 +9,43 @@ import type { Coordinates } from '../types'
 // Nominatim pide fair-use: no bombardear con requests por cada tecla.
 const DEBOUNCE_MS = 450
 
+// Al tocar una sugerencia el TextInput pierde el foco un instante antes de que
+// se dispare el onPress de la fila. Si cerramos el desplegable de inmediato, el
+// toque cae al vacío y la sugerencia nunca se elige.
+const BLUR_GRACE_MS = 150
+
 interface AutocompleteInputProps {
   value: string
   onChangeText: (text: string) => void
   onSelectAddress: (address: string, coords: Coordinates) => void
   placeholder?: string
+  /** Icono a la izquierda, para distinguir compra de entrega de un vistazo. */
+  icon?: keyof typeof Ionicons.glyphMap
+  iconColor?: string
 }
 
-export const AutocompleteInput = ({ value, onChangeText, onSelectAddress, placeholder }: AutocompleteInputProps) => {
+export const AutocompleteInput = ({
+  value,
+  onChangeText,
+  onSelectAddress,
+  placeholder,
+  icon,
+  iconColor,
+}: AutocompleteInputProps) => {
   const [results, setResults] = useState<AddressResult[]>([])
   const [isSearching, setIsSearching] = useState(false)
+  const [isFocused, setIsFocused] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const blurRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const requestIdRef = useRef(0)
 
   useEffect(() => {
     clearTimeout(debounceRef.current)
 
-    if (value.trim().length < 3) {
+    // Solo buscamos mientras el usuario escribe en este campo. El texto también
+    // llega por geocodificación inversa del punto elegido en el mapa, y eso no
+    // debe gastar un request ni abrir el desplegable encima del mapa.
+    if (!isFocused || value.trim().length < 3) {
       setResults([])
       setIsSearching(false)
       return
@@ -48,9 +68,22 @@ export const AutocompleteInput = ({ value, onChangeText, onSelectAddress, placeh
     }, DEBOUNCE_MS)
 
     return () => clearTimeout(debounceRef.current)
-  }, [value])
+  }, [value, isFocused])
+
+  useEffect(() => () => clearTimeout(blurRef.current), [])
+
+  const handleFocus = useCallback(() => {
+    clearTimeout(blurRef.current)
+    setIsFocused(true)
+  }, [])
+
+  const handleBlur = useCallback(() => {
+    blurRef.current = setTimeout(() => setIsFocused(false), BLUR_GRACE_MS)
+  }, [])
 
   const handleSelect = useCallback((result: AddressResult) => {
+    clearTimeout(blurRef.current)
+    setIsFocused(false)
     setResults([])
     onSelectAddress(`${result.mainText}, ${result.secondaryText}`, result.coords)
   }, [onSelectAddress])
@@ -58,10 +91,20 @@ export const AutocompleteInput = ({ value, onChangeText, onSelectAddress, placeh
   return (
     <View>
       <View style={styles.inputWrapper}>
+        {icon && (
+          <Ionicons
+            name={icon}
+            size={18}
+            color={iconColor ?? Colors.textSecondary}
+            style={styles.leadingIcon}
+          />
+        )}
         <TextInput
-          style={styles.input}
+          style={[styles.input, icon ? styles.inputWithIcon : null]}
           value={value}
           onChangeText={onChangeText}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
           placeholder={placeholder}
           placeholderTextColor={Colors.textDisabled}
         />
@@ -96,6 +139,14 @@ const styles = StyleSheet.create({
   input: {
     ...clay.input,
     width: '100%',
+  },
+  inputWithIcon: {
+    paddingLeft: 42,
+  },
+  leadingIcon: {
+    position: 'absolute',
+    left: 16,
+    zIndex: 1,
   },
   spinner: {
     position: 'absolute',

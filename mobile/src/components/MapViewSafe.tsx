@@ -2,7 +2,7 @@ import React from 'react'
 import { Platform, View, Text, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Map, Camera, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
-import type { CameraRef } from '@maplibre/maplibre-react-native'
+import type { CameraRef, MapRef } from '@maplibre/maplibre-react-native'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
 import type { Coordinates } from '../types'
@@ -13,11 +13,23 @@ export const MAPS_ENABLED = Platform.OS !== 'web'
 export const MAP_STYLE_URL =
   process.env.EXPO_PUBLIC_MAP_STYLE_URL ?? 'https://tiles.openfreemap.org/styles/liberty'
 
+/**
+ * Centro por defecto de la app: Plaza de Armas de Piura. Se usa cuando todavía
+ * no hay ninguna coordenada real (mapa recién montado, permiso de ubicación
+ * denegado, GPS del dispositivo caído).
+ */
+export const PIURA_CENTER: Coordinates = { latitude: -5.1941, longitude: -80.6327 }
+
 export { Map as MapView, Camera, Marker }
-export type { CameraRef }
+export type { CameraRef, MapRef }
 
 export function toLngLat(coord: Coordinates): [number, number] {
   return [coord.longitude, coord.latitude]
+}
+
+/** Inversa de `toLngLat`: los eventos de MapLibre devuelven `[lng, lat]`. */
+export function fromLngLat([longitude, latitude]: [number, number]): Coordinates {
+  return { latitude, longitude }
 }
 
 /**

@@ -29,6 +29,7 @@
 | 13 | Deploy y configuración de entornos (env vars, sin URLs hardcodeadas) | ✅ |
 | 14 | Migración de mapas: Google Maps → MapLibre + OpenFreeMap | ⏳ Pendiente (falta dev-client build) |
 | 15 | Contacto (teléfono) y chat E2EE cliente ↔ repartidor | 📋 Planificado |
+| 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
 
 ---
 
@@ -61,6 +62,7 @@
 |---|---|
 | Contrato de eventos Socket.IO, mapeo de estados, throttling de GPS | [`07-websocket-tracking.md`](07-websocket-tracking.md) |
 | Autocomplete de direcciones y preview de mapa en el alta de pedido | [`05-cliente.md`](05-cliente.md) |
+| Elegir compra y entrega arrastrando el mapa bajo un pin fijo | [`16-mapa-indrive.md`](16-mapa-indrive.md) |
 | Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |

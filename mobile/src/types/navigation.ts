@@ -14,8 +14,9 @@ export type AuthStackParamList = {
 }
 
 export type ClientTabParamList = {
+  /** Mapa a pantalla completa: es donde se pide un mandado. */
   Home: undefined
-  CreateErrand: undefined
+  MyErrands: undefined
   Tracking: { orderId?: string } | undefined
   Profile: undefined
 }

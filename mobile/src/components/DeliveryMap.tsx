@@ -9,14 +9,13 @@ import {
   MapPin,
   RoutePolyline,
   MAP_STYLE_URL,
+  PIURA_CENTER,
   toLngLat,
   fitCameraToPoints,
   type CameraRef,
 } from './MapViewSafe'
 import { Colors } from '../theme/colors'
 import type { Coordinates } from '../types'
-
-const PIURA_CENTER: Coordinates = { latitude: -5.1941, longitude: -80.6327 }
 
 interface DeliveryMapProps {
   storeCoords: Coordinates | null

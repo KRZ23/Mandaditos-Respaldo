@@ -2,7 +2,7 @@ import React from 'react'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
 import { HomeScreen } from '../screens/client/HomeScreen'
-import { CreateErrandScreen } from '../screens/client/CreateErrandScreen'
+import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ProfileScreen } from '../screens/client/ProfileScreen'
 import { Colors } from '../theme/colors'
@@ -25,19 +25,19 @@ export const ClientTabs = () => {
         name="Home"
         component={HomeScreen}
         options={{
-          tabBarLabel: 'Inicio',
+          tabBarLabel: 'Pedir',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+            <Ionicons name="map-outline" size={size} color={color} />
           ),
         }}
       />
       <Tab.Screen
-        name="CreateErrand"
-        component={CreateErrandScreen}
+        name="MyErrands"
+        component={MyErrandsScreen}
         options={{
-          tabBarLabel: 'Pedir',
+          tabBarLabel: 'Mis Mandados',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="add-circle-outline" size={size} color={color} />
+            <Ionicons name="list-outline" size={size} color={color} />
           ),
         }}
       />

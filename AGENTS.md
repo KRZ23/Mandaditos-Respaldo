@@ -14,7 +14,7 @@
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
 | **Pagos** | Stripe Checkout via Supabase Edge Functions + WebView | ✅ Implementado |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
-| Mapas | react-native-maps | ⚠️ Web mock |
+| Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
 | Conectividad | @react-native-community/netinfo | ✅ Implementado |
 | Despliegue | Local (pendiente producción) | ❌ Pendiente |
@@ -61,11 +61,16 @@ Mandaditos-SAC/
 │   ├── src/
 │   │   ├── screens/
 │   │   │   ├── auth/            # LoginScreen, RegisterScreen
-│   │   │   ├── client/          # HomeScreen, CreateErrandScreen, TrackingScreen, ProfileScreen
+│   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
 │   │   │   ├── PaymentScreen.tsx # WebView Stripe Checkout
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
+│   │   │   ├── MapViewSafe.tsx        # Primitivas MapLibre + MAPS_ENABLED + PIURA_CENTER
+│   │   │   ├── CenterPinMap.tsx       # Mapa full-screen con pin fijo al centro (elegir punto)
+│   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
+│   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
+│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + presupuesto + crear pedido + pago
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -78,8 +83,9 @@ Mandaditos-SAC/
 │   │   │   ├── EarningsSummary.tsx
 │   │   │   └── ReceiptCapture.tsx
 │   │   ├── store/
-│   │   │   ├── authStore.ts     # JWT persistido en AsyncStorage
-│   │   │   └── orderStore.ts    # CRUD de órdenes + uploadReceipt
+│   │   │   ├── authStore.ts        # JWT persistido en AsyncStorage
+│   │   │   ├── orderStore.ts       # CRUD de órdenes + uploadReceipt
+│   │   │   └── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords)
 │   │   ├── services/
 │   │   │   ├── api.ts           # ApiService + QueueManager integration
 │   │   │   ├── index.ts         # exports
@@ -90,6 +96,9 @@ Mandaditos-SAC/
 │   │   │   ├── useTrackingSocket.ts   # Socket.IO hook (reemplaza useTrackingWs)
 │   │   │   ├── useOfflineQueue.ts     # Hook conectividad + sync FIFO
 │   │   │   ├── useDriverGps.ts
+│   │   │   ├── useDeviceLocation.ts   # Ubicación del cliente (one-shot + refresh)
+│   │   │   ├── useReverseGeocode.ts   # Punto del mapa → dirección (debounce + filtro 15 m)
+│   │   │   ├── useRoutePreview.ts     # Trazado OSRM compra → entrega
 │   │   │   ├── useOfflineSync.ts
 │   │   │   ├── useNetworkStatus.ts
 │   │   │   └── useNotifications.ts
@@ -473,7 +482,8 @@ cd mobile
 npx expo start --web
 # Abre http://localhost:8081
 ```
-Nota: react-native-maps no funciona en web (usa mock placeholder).
+Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las pantallas con mapa caen a
+`MapFallback` y el alta de pedido se completa solo con el autocompletado de direcciones.
 
 ---
 

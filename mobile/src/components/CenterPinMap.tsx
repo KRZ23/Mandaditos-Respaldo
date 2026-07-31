@@ -1,0 +1,215 @@
+import React, { useRef, useEffect, useCallback } from 'react'
+import { View, Animated, StyleSheet, type NativeSyntheticEvent } from 'react-native'
+import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
+import {
+  MAPS_ENABLED,
+  MapFallback,
+  MapView,
+  Camera,
+  Marker,
+  MapPin,
+  RoutePolyline,
+  MAP_STYLE_URL,
+  PIURA_CENTER,
+  toLngLat,
+  fromLngLat,
+  fitCameraToPoints,
+  type CameraRef,
+} from './MapViewSafe'
+import { Colors } from '../theme/colors'
+import type { Coordinates } from '../types'
+
+/** Alto total del pin: cabeza + tallo + sombra. El vértice queda en el centro del mapa. */
+const PIN_HEIGHT = 42
+/** Cuánto se levanta el pin mientras el mapa se mueve por debajo. */
+const PIN_LIFT = 10
+
+interface PinMarker {
+  coords: Coordinates
+  color: string
+}
+
+interface CenterPinMapProps {
+  /** Centro con el que se monta la cámara. Solo se lee una vez. */
+  initialCenter?: Coordinates | null
+  /** Color del pin fijo (ámbar para la compra, teal para la entrega). */
+  pinColor?: string
+  /** En el paso de detalles el pin sobra: ya no se está eligiendo nada. */
+  showPin?: boolean
+  /**
+   * Punto que quedó bajo el pin cuando el usuario soltó el mapa.
+   *
+   * Solo se dispara con gestos del usuario, nunca con movimientos de cámara
+   * hechos por código: al elegir una sugerencia del autocompletado movemos la
+   * cámara nosotros, y reaccionar a eso pisaría la dirección elegida con la
+   * geocodificación inversa del mismo punto.
+   */
+  onCenterSettled?: (coords: Coordinates) => void
+  /** Alto de la hoja inferior: el pin se centra en el área que queda libre. */
+  bottomInset?: number
+  markers?: PinMarker[]
+  route?: Coordinates[]
+  /** Encuadra estos puntos cuando cambian (recorrido completo). */
+  fitPoints?: Coordinates[]
+  /** Cámara compartida con el padre, para saltar a una dirección buscada. */
+  cameraRef?: React.RefObject<CameraRef | null>
+  style?: any
+}
+
+export const CenterPinMap = ({
+  initialCenter,
+  pinColor = Colors.primary,
+  showPin = true,
+  onCenterSettled,
+  bottomInset = 0,
+  markers = [],
+  route = [],
+  fitPoints = [],
+  cameraRef,
+  style,
+}: CenterPinMapProps) => {
+  const ownCameraRef = useRef<CameraRef>(null)
+  const camera = cameraRef ?? ownCameraRef
+  const lift = useRef(new Animated.Value(0)).current
+  const isMovingRef = useRef(false)
+  // El centro inicial solo puede leerse al montar: `initialViewState` no es reactivo.
+  const initialCenterRef = useRef(initialCenter ?? PIURA_CENTER)
+
+  const animateLift = useCallback(
+    (moving: boolean) => {
+      if (isMovingRef.current === moving) return
+      isMovingRef.current = moving
+      Animated.timing(lift, {
+        toValue: moving ? 1 : 0,
+        duration: 140,
+        useNativeDriver: true,
+      }).start()
+    },
+    [lift],
+  )
+
+  const handleRegionIsChanging = useCallback(() => {
+    animateLift(true)
+  }, [animateLift])
+
+  const handleRegionDidChange = useCallback(
+    (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+      animateLift(false)
+      const { center, userInteraction } = event.nativeEvent
+      if (!userInteraction) return
+      onCenterSettled?.(fromLngLat(center))
+    },
+    [animateLift, onCenterSettled],
+  )
+
+  const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
+  useEffect(() => {
+    if (fitPoints.length === 0) return
+    fitCameraToPoints(camera.current, fitPoints, 500)
+  }, [fitKey])
+
+  if (!MAPS_ENABLED) {
+    return <MapFallback style={[styles.map, style]} />
+  }
+
+  return (
+    <View style={[styles.map, style]}>
+      <MapView
+        style={StyleSheet.absoluteFill}
+        mapStyle={MAP_STYLE_URL}
+        // Con la hoja tapando la parte de abajo, el centro de la ventana no es
+        // el centro de la pantalla: este padding alinea lo que MapLibre llama
+        // "centro" con el punto donde dibujamos el pin.
+        contentInset={{ bottom: bottomInset }}
+        // Nominatim y OpenStreetMap exigen atribución visible; por defecto cae
+        // justo debajo de la hoja.
+        attributionPosition={{ top: 12, right: 12 }}
+        onRegionIsChanging={handleRegionIsChanging}
+        onRegionDidChange={handleRegionDidChange}
+      >
+        <Camera
+          ref={camera}
+          initialViewState={{ center: toLngLat(initialCenterRef.current), zoom: 15 }}
+        />
+        {route.length > 0 && (
+          <RoutePolyline id="draft-route" coordinates={route} color={Colors.mapRoute} width={4} />
+        )}
+        {markers.map((marker) => (
+          <Marker
+            key={`${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
+            lngLat={toLngLat(marker.coords)}
+          >
+            <MapPin color={marker.color} />
+          </Marker>
+        ))}
+      </MapView>
+
+      {showPin && (
+        // `pointerEvents="none"` es obligatorio: si el overlay recibe toques,
+        // el mapa deja de arrastrarse justo donde el usuario apunta.
+        <View style={[styles.pinLayer, { bottom: bottomInset }]} pointerEvents="none">
+          <Animated.View
+            style={[
+              styles.pin,
+              {
+                transform: [
+                  // Sube el pin media altura para que su vértice caiga en el centro…
+                  { translateY: -PIN_HEIGHT / 2 },
+                  // …y lo levanta un poco más mientras el mapa se mueve.
+                  { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [0, -PIN_LIFT] }) },
+                ],
+              },
+            ]}
+          >
+            <View style={[styles.pinHead, { backgroundColor: pinColor }]} />
+            <View style={[styles.pinStem, { backgroundColor: pinColor }]} />
+          </Animated.View>
+          <View style={styles.pinAnchor} />
+        </View>
+      )}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  map: {
+    flex: 1,
+  },
+  pinLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pin: {
+    alignItems: 'center',
+  },
+  pinHead: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 4,
+    borderColor: Colors.surface,
+    shadowColor: '#2D1B4E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 5,
+  },
+  pinStem: {
+    width: 3,
+    height: PIN_HEIGHT - 24,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+  },
+  // Marca el punto exacto que se está eligiendo; queda fijo aunque el pin se levante.
+  pinAnchor: {
+    position: 'absolute',
+    width: 10,
+    height: 5,
+    borderRadius: 5,
+    backgroundColor: 'rgba(45, 27, 78, 0.25)',
+  },
+})

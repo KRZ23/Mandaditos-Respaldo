@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import * as Location from 'expo-location'
 import type { Coordinates } from '../types'
 import { gpsService } from '../services'
+import { PIURA_CENTER } from '../components/MapViewSafe'
 
 type ConnectionStatus = 'connected' | 'disconnected'
 
@@ -25,8 +26,8 @@ const GPS_INTERVAL_MS = 7000
 // detalle: un punto cada 30 s alcanza para reconstruir el recorrido.
 const HISTORY_INTERVAL_MS = 30000
 
-// Fallback location: Piura center — solo si se niega el permiso o falla el GPS del dispositivo
-const PIURA_CENTER: Coordinates = { latitude: -5.1945, longitude: -80.6328 }
+// El fallback (`PIURA_CENTER`) solo entra si se niega el permiso o falla el GPS
+// del dispositivo.
 
 export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation }: UseDriverGpsOptions): UseDriverGpsResult {
   const [currentLocation, setCurrentLocation] = useState<Coordinates | null>(null)
