@@ -1,14 +1,16 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Dimensions,
 } from 'react-native'
+import BottomSheet, {
+  BottomSheetView,
+  BottomSheetScrollView,
+  BottomSheetTextInput,
+} from '@gorhom/bottom-sheet'
 import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
@@ -22,7 +24,10 @@ import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { Coordinates } from '../../types'
 
-const SHEET_MAX_HEIGHT = Dimensions.get('window').height * 0.58
+// Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
+// vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
+const PICKING_SNAP_POINTS = ['32%', '62%']
+const DETAILS_SNAP_POINTS = ['48%', '88%']
 
 const STEP_COPY = {
   pickup: {
@@ -60,8 +65,10 @@ export const HomeScreen = () => {
 
   const { location, refresh } = useDeviceLocation()
   const cameraRef = useRef<CameraRef>(null)
+  const sheetRef = useRef<BottomSheet>(null)
   const seededRef = useRef(false)
   const [sheetHeight, setSheetHeight] = useState(260)
+  const [containerHeight, setContainerHeight] = useState(0)
 
   const isPicking = step !== 'details'
   const activeCoords = step === 'delivery' ? deliveryCoords : pickupCoords
@@ -165,6 +172,40 @@ export const HomeScreen = () => {
     }
   }, [setStep, moveCameraTo])
 
+  const snapPoints = useMemo(
+    () => (step === 'details' ? DETAILS_SNAP_POINTS : PICKING_SNAP_POINTS),
+    [step],
+  )
+
+  // Cada paso tiene su propio par de posiciones: al cambiar, la hoja vuelve a
+  // la baja para que el mapa quede despejado.
+  useEffect(() => {
+    sheetRef.current?.snapToIndex(0)
+  }, [step])
+
+  // `position` es la coordenada Y del borde superior de la hoja dentro del
+  // contenedor; de ahí sale el alto real que tapa del mapa.
+  const sheetPositionRef = useRef<number | null>(null)
+  const handleSheetChange = useCallback((_index: number, position: number) => {
+    sheetPositionRef.current = position
+    if (containerHeight > 0) setSheetHeight(Math.max(0, containerHeight - position))
+  }, [containerHeight])
+
+  // El primer `onChange` puede llegar antes de que midamos el contenedor; sin
+  // esto el `contentInset` del mapa se quedaría con el valor por defecto.
+  useEffect(() => {
+    const position = sheetPositionRef.current
+    if (containerHeight > 0 && position !== null) {
+      setSheetHeight(Math.max(0, containerHeight - position))
+    }
+  }, [containerHeight])
+
+  // Al escribir una dirección aparecen las sugerencias: la hoja sube para que
+  // no queden cortadas.
+  const handleSearchFocusChange = useCallback((focused: boolean) => {
+    if (focused) sheetRef.current?.snapToIndex(1)
+  }, [])
+
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
@@ -180,10 +221,51 @@ export const HomeScreen = () => {
         : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
       : []
 
+  const pickingContent = (
+    <>
+      {step === 'delivery' && (
+        <TouchableOpacity style={styles.fixedRow} onPress={handleBack}>
+          <Ionicons name="storefront" size={16} color={Colors.mapStore} />
+          <Text style={styles.fixedRowText} numberOfLines={1}>{pickupAddress}</Text>
+          <Ionicons name="create-outline" size={16} color={Colors.textDisabled} />
+        </TouchableOpacity>
+      )}
+
+      <AutocompleteInput
+        value={activeAddress}
+        onChangeText={handleChangeText}
+        onSelectAddress={handleSelectSuggestion}
+        placeholder={step === 'pickup' ? 'Busca la tienda o mueve el mapa' : 'Busca la dirección o mueve el mapa'}
+        icon={copy.icon}
+        iconColor={copy.color}
+        InputComponent={MAPS_ENABLED ? BottomSheetTextInput : undefined}
+        onFocusChange={MAPS_ENABLED ? handleSearchFocusChange : undefined}
+      />
+
+      {isResolving && (
+        <View style={styles.resolvingRow}>
+          <ActivityIndicator size="small" color={Colors.textDisabled} />
+          <Text style={styles.resolvingText}>Buscando la dirección del punto...</Text>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={[styles.button, { backgroundColor: copy.color }, !canConfirm && styles.buttonDisabled]}
+        onPress={handleConfirm}
+        disabled={!canConfirm}
+      >
+        <Text style={styles.buttonText}>{copy.cta}</Text>
+        <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+      </TouchableOpacity>
+    </>
+  )
+
   return (
-    <KeyboardAvoidingView
+    // Sin KeyboardAvoidingView a propósito: la hoja ya maneja el teclado con
+    // `keyboardBehavior`, y las dos cosas juntas desplazan el contenido doble.
+    <View
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      onLayout={(e) => setContainerHeight(e.nativeEvent.layout.height)}
     >
       <CenterPinMap
         style={StyleSheet.absoluteFill}
@@ -231,50 +313,50 @@ export const HomeScreen = () => {
         </TouchableOpacity>
       )}
 
-      <View
-        style={[styles.sheet, !MAPS_ENABLED && styles.sheetNoMap]}
-        onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
-      >
-        {step === 'details' ? (
-          <ErrandDetailsSheet routeInfo={info} onBack={handleBack} />
-        ) : (
-          <>
-            {step === 'delivery' && (
-              <TouchableOpacity style={styles.fixedRow} onPress={handleBack}>
-                <Ionicons name="storefront" size={16} color={Colors.mapStore} />
-                <Text style={styles.fixedRowText} numberOfLines={1}>{pickupAddress}</Text>
-                <Ionicons name="create-outline" size={16} color={Colors.textDisabled} />
-              </TouchableOpacity>
-            )}
-
-            <AutocompleteInput
-              value={activeAddress}
-              onChangeText={handleChangeText}
-              onSelectAddress={handleSelectSuggestion}
-              placeholder={step === 'pickup' ? 'Busca la tienda o mueve el mapa' : 'Busca la dirección o mueve el mapa'}
-              icon={copy.icon}
-              iconColor={copy.color}
-            />
-
-            {isResolving && (
-              <View style={styles.resolvingRow}>
-                <ActivityIndicator size="small" color={Colors.textDisabled} />
-                <Text style={styles.resolvingText}>Buscando la dirección del punto...</Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={[styles.button, { backgroundColor: copy.color }, !canConfirm && styles.buttonDisabled]}
-              onPress={handleConfirm}
-              disabled={!canConfirm}
+      {MAPS_ENABLED ? (
+        <BottomSheet
+          ref={sheetRef}
+          index={0}
+          snapPoints={snapPoints}
+          // Nunca se cierra del todo: sin hoja no hay forma de seguir el flujo.
+          enablePanDownToClose={false}
+          // Con snap points explícitos, el dimensionado automático solo añadiría
+          // una posición extra que no controlamos.
+          enableDynamicSizing={false}
+          keyboardBehavior="interactive"
+          keyboardBlurBehavior="restore"
+          android_keyboardInputMode="adjustResize"
+          onChange={handleSheetChange}
+          backgroundStyle={styles.sheetBackground}
+          handleIndicatorStyle={styles.sheetHandleIndicator}
+        >
+          {step === 'details' ? (
+            <BottomSheetScrollView
+              contentContainerStyle={styles.sheetContent}
+              keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.buttonText}>{copy.cta}</Text>
-              <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
-    </KeyboardAvoidingView>
+              <ErrandDetailsSheet
+                routeInfo={info}
+                onBack={handleBack}
+                InputComponent={BottomSheetTextInput}
+              />
+            </BottomSheetScrollView>
+          ) : (
+            <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
+          )}
+        </BottomSheet>
+      ) : (
+        // Sin mapa (web) una hoja arrastrable no tiene sentido: no hay nada
+        // debajo que despejar.
+        <View style={styles.sheetNoMap}>
+          {step === 'details' ? (
+            <ErrandDetailsSheet routeInfo={info} onBack={handleBack} />
+          ) : (
+            pickingContent
+          )}
+        </View>
+      )}
+    </View>
   )
 }
 
@@ -340,12 +422,30 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     ...clayShadow,
   },
-  sheet: {
+  sheetBackground: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    ...clayShadow,
+  },
+  sheetHandleIndicator: {
+    backgroundColor: Colors.border,
+    width: 44,
+  },
+  sheetContent: {
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 24,
+    gap: 10,
+  },
+  // Sin mapa (web) la hoja es la pantalla entera: el pedido tiene que poder
+  // completarse solo con el autocompletado.
+  sheetNoMap: {
     position: 'absolute',
     left: 0,
     right: 0,
+    top: 120,
     bottom: 0,
-    maxHeight: SHEET_MAX_HEIGHT,
     backgroundColor: Colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
@@ -354,12 +454,6 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 10,
     ...clayShadow,
-  },
-  // Sin mapa (web) la hoja es la pantalla entera: el pedido tiene que poder
-  // completarse solo con el autocompletado.
-  sheetNoMap: {
-    top: 120,
-    maxHeight: undefined,
   },
   fixedRow: {
     flexDirection: 'row',

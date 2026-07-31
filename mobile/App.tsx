@@ -1,4 +1,5 @@
 import 'react-native-url-polyfill/auto'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
@@ -37,11 +38,15 @@ export default function App() {
   }
 
   return (
-    <ErrorBoundary>
-      <PaymentProvider>
-        <StatusBar style="dark" />
-        <RootNavigator />
-      </PaymentProvider>
-    </ErrorBoundary>
+    // react-native-gesture-handler exige envolver la raíz: sin esto la hoja
+    // inferior arrastrable del mapa no recibe gestos en Android.
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ErrorBoundary>
+        <PaymentProvider>
+          <StatusBar style="dark" />
+          <RootNavigator />
+        </PaymentProvider>
+      </ErrorBoundary>
+    </GestureHandlerRootView>
   )
 }

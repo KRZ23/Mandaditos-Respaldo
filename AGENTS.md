@@ -8,6 +8,7 @@
 | Navegación | @react-navigation/native-stack + bottom-tabs | ✅ Implementado |
 | Estado | Zustand v5 | ✅ Implementado |
 | UI/Design | Claymorphism (NunitoSans, warm cream palette) | ✅ Implementado |
+| Hoja inferior | @gorhom/bottom-sheet v5 + gesture-handler + Reanimated 4 | ✅ Implementado (requiere dev-client) |
 | **Backend** | **Express 5 + TypeScript (NO NestJS)** | ✅ Implementado |
 | **DB principal** | **PostgreSQL 18.4 local** | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |

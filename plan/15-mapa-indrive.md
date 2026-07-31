@@ -25,6 +25,34 @@ Se implementó el patrón que usan inDrive, Uber y Yango: **el pin queda clavado
 debajo**. Se siente igual que arrastrar el punto, no depende del hit-test de una vista chica y el dedo nunca tapa
 el lugar exacto que se está eligiendo.
 
+## Hoja inferior arrastrable
+
+`@gorhom/bottom-sheet` v5, con dos posiciones de reposo por paso (`32%`/`62%` al elegir punto, `48%`/`88%` en
+detalles): se baja para ver el mapa completo y se sube para las sugerencias o el formulario. Al enfocar el
+buscador sube sola, para que el desplegable no quede cortado.
+
+Paquetes nuevos, con las versiones que el SDK 56 declara en `bundledNativeModules.json`:
+
+| Paquete | Versión | Por qué |
+|---|---|---|
+| `@gorhom/bottom-sheet` | `^5.2.14` | la hoja |
+| `react-native-gesture-handler` | `~2.31.1` | gestos (peer de la hoja) |
+| `react-native-reanimated` | `4.3.1` | animación en el hilo de UI (peer de la hoja) |
+| `react-native-worklets` | `0.8.3` | requerido por Reanimated 4 |
+
+Notas de instalación:
+
+- **No hace falta `babel.config.js`.** `babel-preset-expo` del SDK 56 agrega `react-native-worklets/plugin`
+  solo por detectar el paquete instalado (`configs/expo.js`).
+- **No hace falta tocar `newArchEnabled`.** RN 0.85 ya no trae arquitectura legacy, que es lo único que
+  Reanimated 4 no soporta.
+- `App.tsx` se envuelve en `GestureHandlerRootView`; sin eso la hoja no recibe gestos en Android.
+- Son dos módulos nativos más: exigen `expo prebuild` y un dev-client nuevo — el mismo que ya pedía MapLibre.
+- La hoja **no** maneja el teclado con `KeyboardAvoidingView`: lo hace ella con `keyboardBehavior="interactive"`,
+  y poner las dos cosas desplaza el contenido doble. Por eso los campos de texto de dentro se renderizan con
+  `BottomSheetTextInput` (`AutocompleteInput` y `ErrandDetailsSheet` reciben el componente por prop
+  `InputComponent`, para seguir sirviendo también fuera de una hoja).
+
 ## Flujo
 
 Tres pasos sobre el mismo mapa, sin cambiar de pantalla:
@@ -75,7 +103,8 @@ Los mismos del ciclo 14, y este flujo los toca mucho más seguido:
 | `src/components/ErrandDetailsSheet.tsx` | nuevo — absorbe el formulario de `CreateErrandScreen` |
 | `src/screens/client/HomeScreen.tsx` | reescrito — es el mapa |
 | `src/screens/client/MyErrandsScreen.tsx` | nuevo — la lista que estaba en `HomeScreen` |
-| `src/components/AutocompleteInput.tsx` | búsqueda condicionada al foco, icono opcional |
+| `src/components/AutocompleteInput.tsx` | búsqueda condicionada al foco, icono e `InputComponent` opcionales |
+| `App.tsx` | envuelto en `GestureHandlerRootView` |
 | `src/components/MapViewSafe.tsx` | expone `PIURA_CENTER`, `fromLngLat`, tipo `MapRef` |
 | `src/screens/client/CreateErrandScreen.tsx` | eliminado |
 | `src/components/MapPreview.tsx` | eliminado (sin consumidores) |
@@ -89,9 +118,11 @@ Tabs del cliente: **Pedir** (el mapa) · **Mis Mandados** · **Seguimiento** · 
 - El overlay del pin va con **`pointerEvents="none"`**. Si recibe toques, el mapa deja de arrastrarse justo donde
   el usuario está apuntando.
 - La hoja tapa la parte de abajo, así que el centro de la pantalla **no** es el centro visible del mapa. El alto
-  real de la hoja se mide con `onLayout` y se pasa como `contentInset={{ bottom }}`, que es lo que alinea el
-  "centro" de MapLibre con el pin. Si en algún dispositivo no cuadrara, la salida garantizada es
-  `MapRef.unproject([x, y])` sobre el píxel exacto del pin.
+  que tapa sale del `onChange` de la hoja (`containerHeight - position`, donde `position` es la Y de su borde
+  superior) y se pasa como `contentInset={{ bottom }}`, que es lo que alinea el "centro" de MapLibre con el pin.
+  Se recalcula al soltar la hoja, no durante el arrastre: seguir el gesto frame a frame sería sacudir el mapa
+  para nada, porque nadie coloca el pin mientras arrastra la hoja. Si en algún dispositivo no cuadrara, la
+  salida garantizada es `MapRef.unproject([x, y])` sobre el píxel exacto del pin.
 - El borrador vive en un store, no en la pantalla: con el mapa como tab de inicio, ir a mirar los pedidos y
   volver no puede borrar el punto recién elegido.
 - **El pin manda sobre las coordenadas.** El texto del campo es una etiqueta; escribir a mano ya no anula las
@@ -99,9 +130,9 @@ Tabs del cliente: **Pedir** (el mapa) · **Mis Mandados** · **Seguimiento** · 
 
 ## Web
 
-MapLibre no tiene renderer web (`MAPS_ENABLED === false`). En ese target la hoja se despliega a pantalla
-completa sobre `MapFallback` y el pedido se completa solo con el autocompletado — sin mapa no hay pin, pero
-tampoco hay pantalla muerta.
+MapLibre no tiene renderer web (`MAPS_ENABLED === false`). En ese target no se monta la hoja arrastrable —sin
+mapa debajo no hay nada que despejar— sino un panel fijo a pantalla completa sobre `MapFallback`, y el pedido se
+completa solo con el autocompletado.
 
 ## Criterio de aceptación
 
@@ -114,4 +145,7 @@ tampoco hay pantalla muerta.
 - El pedido creado llega al backend con `pickupLat`/`pickupLng`/`deliveryLat`/`deliveryLng` pobladas, incluso si
   el cliente nunca escribió una dirección.
 - Cambiar de tab y volver conserva paso, direcciones y coordenadas.
+- La hoja se arrastra entre sus dos posiciones y, al soltarla abajo, el pin se recentra en el área de mapa que
+  quedó libre (no se queda apuntando al centro geométrico de la pantalla).
+- Al tocar el buscador la hoja sube sola y el teclado no tapa el campo — sin doble desplazamiento.
 - `npx tsc --noEmit` sin errores; `npm ls react-native-maps` sin resultados.

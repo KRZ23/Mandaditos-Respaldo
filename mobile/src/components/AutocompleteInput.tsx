@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, type TextInputProps } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { mapsService, type AddressResult } from '../services/maps'
 import { Colors } from '../theme/colors'
@@ -22,6 +22,14 @@ interface AutocompleteInputProps {
   /** Icono a la izquierda, para distinguir compra de entrega de un vistazo. */
   icon?: keyof typeof Ionicons.glyphMap
   iconColor?: string
+  /**
+   * Campo a renderizar. Dentro de una hoja arrastrable hay que pasar
+   * `BottomSheetTextInput`, si no la hoja no sabe que hay un input enfocado y
+   * no se levanta con el teclado.
+   */
+  InputComponent?: React.ComponentType<TextInputProps>
+  /** Para que el contenedor pueda hacerle sitio al desplegable de sugerencias. */
+  onFocusChange?: (focused: boolean) => void
 }
 
 export const AutocompleteInput = ({
@@ -31,6 +39,8 @@ export const AutocompleteInput = ({
   placeholder,
   icon,
   iconColor,
+  InputComponent = TextInput,
+  onFocusChange,
 }: AutocompleteInputProps) => {
   const [results, setResults] = useState<AddressResult[]>([])
   const [isSearching, setIsSearching] = useState(false)
@@ -75,18 +85,23 @@ export const AutocompleteInput = ({
   const handleFocus = useCallback(() => {
     clearTimeout(blurRef.current)
     setIsFocused(true)
-  }, [])
+    onFocusChange?.(true)
+  }, [onFocusChange])
 
   const handleBlur = useCallback(() => {
-    blurRef.current = setTimeout(() => setIsFocused(false), BLUR_GRACE_MS)
-  }, [])
+    blurRef.current = setTimeout(() => {
+      setIsFocused(false)
+      onFocusChange?.(false)
+    }, BLUR_GRACE_MS)
+  }, [onFocusChange])
 
   const handleSelect = useCallback((result: AddressResult) => {
     clearTimeout(blurRef.current)
     setIsFocused(false)
+    onFocusChange?.(false)
     setResults([])
     onSelectAddress(`${result.mainText}, ${result.secondaryText}`, result.coords)
-  }, [onSelectAddress])
+  }, [onSelectAddress, onFocusChange])
 
   return (
     <View>
@@ -99,7 +114,7 @@ export const AutocompleteInput = ({
             style={styles.leadingIcon}
           />
         )}
-        <TextInput
+        <InputComponent
           style={[styles.input, icon ? styles.inputWithIcon : null]}
           value={value}
           onChangeText={onChangeText}

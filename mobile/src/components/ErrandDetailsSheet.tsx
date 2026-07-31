@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react'
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Alert, StyleSheet, ActivityIndicator } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityIndicator, type TextInputProps } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
@@ -29,9 +29,18 @@ interface ErrandDetailsSheetProps {
   routeInfo: RouteInfo | null
   /** Volver a elegir el punto de entrega. */
   onBack: () => void
+  /**
+   * Campo a renderizar. Dentro de la hoja arrastrable hay que pasar
+   * `BottomSheetTextInput` para que la hoja se levante con el teclado.
+   */
+  InputComponent?: React.ComponentType<TextInputProps>
 }
 
-export const ErrandDetailsSheet = ({ routeInfo, onBack }: ErrandDetailsSheetProps) => {
+export const ErrandDetailsSheet = ({
+  routeInfo,
+  onBack,
+  InputComponent = TextInput,
+}: ErrandDetailsSheetProps) => {
   const {
     description,
     budget,
@@ -105,11 +114,8 @@ export const ErrandDetailsSheet = ({ routeInfo, onBack }: ErrandDetailsSheetProp
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
+    // Sin scroll propio: el contenedor (la hoja arrastrable) es el que scrollea.
+    <View style={styles.content}>
       <TouchableOpacity style={styles.backRow} onPress={onBack}>
         <Ionicons name="chevron-back" size={18} color={Colors.textSecondary} />
         <Text style={styles.backText}>Cambiar direcciones</Text>
@@ -132,7 +138,7 @@ export const ErrandDetailsSheet = ({ routeInfo, onBack }: ErrandDetailsSheetProp
       </View>
 
       <Text style={styles.label}>¿Qué necesitas comprar?</Text>
-      <TextInput
+      <InputComponent
         style={styles.input}
         value={description}
         onChangeText={setDescription}
@@ -142,7 +148,7 @@ export const ErrandDetailsSheet = ({ routeInfo, onBack }: ErrandDetailsSheetProp
       />
 
       <Text style={styles.label}>Presupuesto máximo (S/)</Text>
-      <TextInput
+      <InputComponent
         style={styles.input}
         value={budget}
         onChangeText={setBudget}
@@ -177,17 +183,13 @@ export const ErrandDetailsSheet = ({ routeInfo, onBack }: ErrandDetailsSheetProp
           {paying ? 'Abriendo pago...' : isLoading ? 'Creando...' : 'Solicitar Mandado'}
         </Text>
       </TouchableOpacity>
-    </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   content: {
     gap: 6,
-    paddingBottom: 24,
   },
   backRow: {
     flexDirection: 'row',
