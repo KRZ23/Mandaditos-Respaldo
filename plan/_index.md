@@ -28,6 +28,7 @@
 | 12 | Push notifications (FCM) | ✅ |
 | 13 | Deploy y configuración de entornos (env vars, sin URLs hardcodeadas) | ✅ |
 | 14 | Migración de mapas: Google Maps → MapLibre + OpenFreeMap | ⏳ Pendiente (falta dev-client build) |
+| 15 | Contacto (teléfono) y chat E2EE cliente ↔ repartidor | 📋 Planificado |
 
 ---
 
@@ -63,4 +64,5 @@
 | Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
+| Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
 | Diagnóstico de Socket.IO en React Native (URL polyfill) | [`../DEBUG_SOCKET_IO.md`](../DEBUG_SOCKET_IO.md) |
