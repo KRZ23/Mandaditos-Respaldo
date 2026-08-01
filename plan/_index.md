@@ -70,6 +70,7 @@
 | Pagos Yape/Plin con TAYPI (QR interoperable) | [`17-pagos-yape-plin.md`](17-pagos-yape-plin.md) |
 | Historial solo completadas, cancelación audita y borra, tarifa editable | [`18-historial-cancelacion.md`](18-historial-cancelacion.md) |
 | Modelo de recojo: sin presupuesto de producto, solo la tarifa; rename de estados y DW | [`19-modelo-recojo.md`](19-modelo-recojo.md) |
+| Espera en el mapa: ondas, repartidores cerca, precio sugerido | [`20-espera-indrive.md`](20-espera-indrive.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
