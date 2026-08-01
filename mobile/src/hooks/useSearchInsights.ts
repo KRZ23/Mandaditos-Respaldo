@@ -46,8 +46,27 @@ export function useSearchInsights(
         orderService.getFeeSuggestion(orderId),
       ])
       if (cancelled) return
-      if (nearbyResult.status === 'fulfilled') setNearby(nearbyResult.value)
-      if (suggestionResult.status === 'fulfilled') setSuggestion(suggestionResult.value)
+
+      // Los fallos no rompen la pantalla, pero sí se registran: descartarlos en
+      // silencio dejaba la hoja mostrando el texto genérico sin ninguna pista
+      // de por qué, que es exactamente lo que costó diagnosticar la primera vez.
+      if (nearbyResult.status === 'fulfilled') {
+        setNearby(nearbyResult.value)
+      } else {
+        console.warn('[SearchInsights] nearby-drivers falló:', nearbyResult.reason)
+      }
+
+      if (suggestionResult.status === 'fulfilled') {
+        setSuggestion(suggestionResult.value)
+        console.log(
+          `[SearchInsights] reason=${suggestionResult.value.reason} ` +
+            `nearby=${suggestionResult.value.nearbyCount} ` +
+            `avg=${suggestionResult.value.acceptedAverage} ` +
+            `sample=${suggestionResult.value.sampleSize}`,
+        )
+      } else {
+        console.warn('[SearchInsights] fee-suggestion falló:', suggestionResult.reason)
+      }
     }
 
     void poll()
