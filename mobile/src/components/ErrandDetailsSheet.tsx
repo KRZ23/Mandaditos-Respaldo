@@ -55,7 +55,7 @@ export const ErrandDetailsSheet = ({
     setDescription,
     fee,
     setFee,
-    reset,
+    startSearching,
   } = useErrandDraftStore()
   const { isLoading, createOrder } = useOrderStore()
   const { onConfirm, paying, clearError } = usePayment()
@@ -97,28 +97,26 @@ export const ErrandDetailsSheet = ({
       return
     }
 
-    // El pedido ya existe en el backend — limpiamos el borrador para no dejar
-    // los datos cargados al volver (reenviarlos crearía un pedido duplicado).
-    reset()
+    // El pedido ya existe en el backend. El borrador NO se limpia acá: la
+    // espera en el mapa necesita los dos puntos para dibujar el recorrido y
+    // las ondas. `startSearching` bloquea el paso de detalles, así que no hay
+    // forma de reenviarlo y duplicar el mandado; el reset va al salir.
+    startSearching(orderId)
 
     // Solo tarjeta tiene pasarela activa (Stripe). Yape/Plin quedan registrados
     // en el pedido y se cobran fuera de la app mientras TAYPI siga en standby.
     const gateway = gatewayForMethod(paymentMethod)
-    if (!gateway) {
-      navigation.navigate('MyErrands')
-      return
-    }
+    if (!gateway) return
 
-    // Si la pasarela no abre, quedarse acá: navegar igual mostraba un parpadeo
-    // a Payment y una vuelta sin explicación, con el pedido ya creado.
+    // Si la pasarela no abre, quedarse en la espera: el mandado existe y ya
+    // está buscando repartidor.
     const opened = await onConfirm(orderId, gateway)
     if (!opened) {
       Alert.alert(
         'No se pudo iniciar el pago',
-        'El mandado quedó creado. Puedes reintentar el pago desde Mis Mandados.',
+        'El mandado quedó creado y ya está buscando repartidor. Puedes reintentar el pago desde Mis Mandados.',
       )
       clearError()
-      navigation.navigate('MyErrands')
       return
     }
 

@@ -16,6 +16,7 @@ import {
   fitCameraToPoints,
   type CameraRef,
 } from './MapViewSafe'
+import { PulseRings } from './PulseRings'
 import { Colors } from '../theme/colors'
 import type { Coordinates } from '../types'
 
@@ -48,6 +49,8 @@ interface CenterPinMapProps {
   /** Alto de la hoja inferior: el pin se centra en el área que queda libre. */
   bottomInset?: number
   markers?: PinMarker[]
+  /** Ondas expansivas sobre este punto mientras se busca repartidor. */
+  pulseAt?: Coordinates | null
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
@@ -63,6 +66,7 @@ export const CenterPinMap = ({
   onCenterSettled,
   bottomInset = 0,
   markers = [],
+  pulseAt = null,
   route = [],
   fitPoints = [],
   cameraRef,
@@ -166,6 +170,11 @@ export const CenterPinMap = ({
         />
         {route.length > 0 && (
           <RoutePolyline id="draft-route" coordinates={route} color={Colors.mapRoute} width={4} />
+        )}
+        {pulseAt && (
+          <Marker key="pulse" lngLat={toLngLat(pulseAt)}>
+            <PulseRings color={Colors.primary} />
+          </Marker>
         )}
         {markers.map((marker) => (
           <Marker

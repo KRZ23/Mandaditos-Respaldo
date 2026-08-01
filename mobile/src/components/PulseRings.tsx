@@ -1,0 +1,111 @@
+import React, { useEffect, useRef } from 'react'
+import { Animated, Easing, StyleSheet, View } from 'react-native'
+import { Colors } from '../theme/colors'
+
+/** Diámetro máximo de la onda, en píxeles. */
+const SIZE = 160
+/** Duración de un ciclo completo de una onda. */
+const DURATION = 2400
+const RING_COUNT = 3
+
+interface PulseRingsProps {
+  color?: string
+  /** Detiene la animación sin desmontar (p. ej. al perder conexión). */
+  paused?: boolean
+}
+
+/**
+ * Ondas expansivas para el estado "buscando repartidor", estilo inDrive.
+ *
+ * Tres anillos desfasados un tercio de ciclo cada uno, así siempre hay una onda
+ * a media expansión y el efecto se lee como continuo en vez de como pulsos
+ * sueltos.
+ *
+ * `useNativeDriver: true`: la animación corre en el hilo de UI, que es lo que
+ * hace que no se entrecorte mientras el mapa procesa gestos o llegan eventos de
+ * socket. Por eso anima solo `transform` y `opacity` — las únicas propiedades
+ * que el driver nativo admite.
+ */
+export const PulseRings = ({ color = Colors.primary, paused = false }: PulseRingsProps) => {
+  // Un valor por anillo, creado una sola vez.
+  const progress = useRef(
+    Array.from({ length: RING_COUNT }, () => new Animated.Value(0)),
+  ).current
+
+  useEffect(() => {
+    if (paused) return
+
+    const animations = progress.map((value, index) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay((DURATION / RING_COUNT) * index),
+          Animated.timing(value, {
+            toValue: 1,
+            duration: DURATION,
+            easing: Easing.out(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
+      ),
+    )
+    animations.forEach((a) => a.start())
+
+    return () => {
+      animations.forEach((a) => a.stop())
+      progress.forEach((v) => v.setValue(0))
+    }
+  }, [paused, progress])
+
+  return (
+    // `pointerEvents="none"`: el overlay no debe robarle los gestos al mapa.
+    <View style={styles.container} pointerEvents="none">
+      {progress.map((value, index) => (
+        <Animated.View
+          key={index}
+          style={[
+            styles.ring,
+            {
+              borderColor: color,
+              opacity: value.interpolate({
+                inputRange: [0, 0.15, 1],
+                outputRange: [0, 0.45, 0],
+              }),
+              transform: [
+                {
+                  scale: value.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.25, 1],
+                  }),
+                },
+              ],
+            },
+          ]}
+        />
+      ))}
+      <View style={[styles.core, { backgroundColor: color }]} />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    width: SIZE,
+    height: SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ring: {
+    position: 'absolute',
+    width: SIZE,
+    height: SIZE,
+    borderRadius: SIZE / 2,
+    borderWidth: 2,
+  },
+  core: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 3,
+    borderColor: Colors.surface,
+  },
+})

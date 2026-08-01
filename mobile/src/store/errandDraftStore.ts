@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 import type { Coordinates } from '../types'
 
-/** Paso del flujo de pedido: primero dónde recoger, luego dónde entregar, luego el detalle. */
-export type ErrandStep = 'pickup' | 'delivery' | 'details'
+/**
+ * Paso del flujo de pedido: dónde recoger, dónde entregar, el detalle, y
+ * —una vez creado— la espera en el mapa hasta que un repartidor lo tome.
+ */
+export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'searching'
 
 interface ErrandDraftState {
   step: ErrandStep
@@ -12,12 +15,16 @@ interface ErrandDraftState {
   deliveryCoords: Coordinates | null
   description: string
   fee: number
+  /** Pedido ya creado que espera repartidor. Solo se usa en el paso `searching`. */
+  searchingOrderId: string | null
 
   setStep: (step: ErrandStep) => void
   setPickup: (address: string, coords: Coordinates | null) => void
   setDelivery: (address: string, coords: Coordinates | null) => void
   setDescription: (description: string) => void
   setFee: (fee: number) => void
+  /** Pasa a la espera en el mapa conservando los puntos, para poder dibujarlos. */
+  startSearching: (orderId: string) => void
   reset: () => void
 }
 
@@ -43,6 +50,7 @@ const EMPTY_DRAFT = {
   deliveryCoords: null,
   description: '',
   fee: DEFAULT_FEE,
+  searchingOrderId: null,
 }
 
 /**
@@ -60,5 +68,6 @@ export const useErrandDraftStore = create<ErrandDraftState>((set) => ({
   setDelivery: (deliveryAddress, deliveryCoords) => set({ deliveryAddress, deliveryCoords }),
   setDescription: (description) => set({ description }),
   setFee: (fee) => set({ fee }),
+  startSearching: (orderId) => set({ step: 'searching', searchingOrderId: orderId }),
   reset: () => set(EMPTY_DRAFT),
 }))

@@ -230,6 +230,15 @@ router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req
       [req.params.id, req.user!.userId]
     )
 
+    // El cliente está esperando en el mapa: sin este evento solo se enteraba
+    // por la notificación push, que ni llega en el simulador ni si tiene la app
+    // abierta. Mismo contrato que emite `driver:status` por socket.
+    getIo().to(`order:${req.params.id}`).emit('order:status', {
+      orderId: String(req.params.id),
+      status: 'ASSIGNED',
+      timestamp: new Date().toISOString(),
+    })
+
     // Notify client that their order was accepted
     notifyUser(
       order.client_id,

@@ -16,11 +16,18 @@ import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
 import { ErrandDetailsSheet } from '../../components/ErrandDetailsSheet'
+import { SearchingSheet } from '../../components/SearchingSheet'
 import { MAPS_ENABLED, toLngLat, type CameraRef } from '../../components/MapViewSafe'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
+import { useOrderStore } from '../../store/orderStore'
+import { orderService } from '../../services'
+import { useTrackingSocket } from '../../hooks/useTrackingSocket'
+import { useNavigation } from '@react-navigation/native'
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { ClientTabParamList } from '../../types/navigation'
 import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { Coordinates } from '../../types'
@@ -29,6 +36,9 @@ import type { Coordinates } from '../../types'
 // vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
 const PICKING_SNAP_POINTS = ['32%', '62%']
 const DETAILS_SNAP_POINTS = ['48%', '88%']
+// La espera no tiene campos ni teclado: una sola posición, y baja, para dejar
+// las ondas a la vista.
+const SEARCHING_SNAP_POINTS = ['42%']
 
 const STEP_COPY = {
   pickup: {
@@ -52,6 +62,13 @@ const STEP_COPY = {
     icon: 'receipt-outline' as const,
     color: Colors.primary,
   },
+  searching: {
+    title: 'Buscando repartidor',
+    subtitle: 'Te avisamos apenas alguien tome tu mandado',
+    cta: '',
+    icon: 'radio-outline' as const,
+    color: Colors.primary,
+  },
 }
 
 export const HomeScreen = () => {
@@ -63,6 +80,13 @@ export const HomeScreen = () => {
   const setStep = useErrandDraftStore((s) => s.setStep)
   const setPickup = useErrandDraftStore((s) => s.setPickup)
   const setDelivery = useErrandDraftStore((s) => s.setDelivery)
+  const fee = useErrandDraftStore((s) => s.fee)
+  const setFee = useErrandDraftStore((s) => s.setFee)
+  const searchingOrderId = useErrandDraftStore((s) => s.searchingOrderId)
+
+  const updateDeliveryFee = useOrderStore((s) => s.updateDeliveryFee)
+  const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
+  const navigation = useNavigation<BottomTabNavigationProp<ClientTabParamList, 'Home'>>()
 
   const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
@@ -72,7 +96,8 @@ export const HomeScreen = () => {
   const [sheetHeight, setSheetHeight] = useState(260)
   const [containerHeight, setContainerHeight] = useState(0)
 
-  const isPicking = step !== 'details'
+  const isSearching = step === 'searching'
+  const isPicking = step !== 'details' && !isSearching
   const activeCoords = step === 'delivery' ? deliveryCoords : pickupCoords
   const activeAddress = step === 'delivery' ? deliveryAddress : pickupAddress
 
@@ -82,9 +107,10 @@ export const HomeScreen = () => {
 
   // OSRM solo se consulta al final, con los dos puntos fijos — no en cada
   // arrastre (el demo server admite ~1 req/s).
+  const showsRoute = step === 'details' || step === 'searching'
   const { route, info } = useRoutePreview(
-    step === 'details' ? pickupCoords : null,
-    step === 'details' ? deliveryCoords : null,
+    showsRoute ? pickupCoords : null,
+    showsRoute ? deliveryCoords : null,
   )
 
   const moveCameraTo = useCallback((coords: Coordinates) => {
@@ -174,8 +200,99 @@ export const HomeScreen = () => {
     }
   }, [setStep, moveCameraTo])
 
+  // ── Espera en el mapa (paso `searching`) ──
+  //
+  // El pedido ya existe; acá solo se espera a que alguien lo tome. El aviso
+  // llega por socket: `POST /orders/:id/accept` emite `order:status` a la room
+  // del pedido. El push no sirve como único canal — no llega con la app en
+  // primer plano ni en el simulador.
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [searchBusy, setSearchBusy] = useState(false)
+  const searchStartedAtRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!isSearching) {
+      searchStartedAtRef.current = null
+      setElapsedSeconds(0)
+      return
+    }
+    searchStartedAtRef.current = Date.now()
+    const id = setInterval(() => {
+      const startedAt = searchStartedAtRef.current
+      if (startedAt) setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+    return () => clearInterval(id)
+  }, [isSearching])
+
+  const leaveSearching = useCallback(() => {
+    // El borrador se limpia recién acá: durante la espera lo necesitábamos
+    // para dibujar los puntos y el recorrido.
+    useErrandDraftStore.getState().reset()
+  }, [])
+
+  const handleDriverFound = useCallback(() => {
+    leaveSearching()
+    navigation.navigate('Tracking', { orderId: searchingOrderId ?? undefined })
+  }, [leaveSearching, navigation, searchingOrderId])
+
+  const { isConnected } = useTrackingSocket({
+    orderId: searchingOrderId ?? undefined,
+    enabled: isSearching && !!searchingOrderId,
+    onOrderStatus: (status) => {
+      // Cualquier estado distinto de la espera significa que ya hay repartidor.
+      if (status && status !== 'PENDING_ASSIGNMENT') handleDriverFound()
+    },
+    // Cancelado desde otro lado (o expirado): volver al inicio, no dejar la
+    // pantalla girando sobre un pedido que ya no existe.
+    onOrderDeleted: () => leaveSearching(),
+  })
+
+  // Red de seguridad: si el repartidor acepta con la app en segundo plano o sin
+  // señal, el evento de socket no llega a nadie y la espera se queda girando
+  // para siempre. Al (re)conectar preguntamos el estado real una vez.
+  useEffect(() => {
+    if (!isSearching || !searchingOrderId || !isConnected) return
+    let cancelled = false
+    orderService
+      .getById(searchingOrderId)
+      .then((order) => {
+        if (cancelled) return
+        if (order.status === 'CANCELLED') leaveSearching()
+        else if (order.status !== 'PENDING_ASSIGNMENT') handleDriverFound()
+      })
+      // Un fallo acá no es grave: el socket sigue siendo el canal principal.
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isSearching, searchingOrderId, isConnected, handleDriverFound, leaveSearching])
+
+  const handleRaiseFee = useCallback(
+    async (nextFee: number) => {
+      if (!searchingOrderId) return
+      setSearchBusy(true)
+      const ok = await updateDeliveryFee(searchingOrderId, nextFee)
+      if (ok) setFee(nextFee)
+      setSearchBusy(false)
+    },
+    [searchingOrderId, updateDeliveryFee, setFee],
+  )
+
+  const handleCancelSearch = useCallback(async () => {
+    if (!searchingOrderId) return
+    setSearchBusy(true)
+    const ok = await updateOrderStatus(searchingOrderId, 'CANCELLED')
+    setSearchBusy(false)
+    if (ok) leaveSearching()
+  }, [searchingOrderId, updateOrderStatus, leaveSearching])
+
   const snapPoints = useMemo(
-    () => (step === 'details' ? DETAILS_SNAP_POINTS : PICKING_SNAP_POINTS),
+    () =>
+      step === 'details'
+        ? DETAILS_SNAP_POINTS
+        : step === 'searching'
+          ? SEARCHING_SNAP_POINTS
+          : PICKING_SNAP_POINTS,
     [step],
   )
 
@@ -222,12 +339,17 @@ export const HomeScreen = () => {
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
   const markers = [
-    step !== 'pickup' && pickupCoords ? { coords: pickupCoords, color: Colors.mapStore } : null,
-    step === 'details' && deliveryCoords ? { coords: deliveryCoords, color: Colors.mapDelivery } : null,
+    // En la espera el punto de recojo lo marcan las ondas, no un pin.
+    step !== 'pickup' && !isSearching && pickupCoords
+      ? { coords: pickupCoords, color: Colors.mapStore }
+      : null,
+    (step === 'details' || isSearching) && deliveryCoords
+      ? { coords: deliveryCoords, color: Colors.mapDelivery }
+      : null,
   ].filter((m): m is { coords: Coordinates; color: string } => m !== null)
 
   const fitPoints =
-    step === 'details'
+    step === 'details' || isSearching
       ? route.length > 0
         ? route
         : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
@@ -289,6 +411,7 @@ export const HomeScreen = () => {
         onCenterSettled={handleCenterSettled}
         bottomInset={mapInset}
         markers={markers}
+        pulseAt={isSearching ? pickupCoords : null}
         route={route}
         fitPoints={fitPoints}
         cameraRef={cameraRef}
@@ -298,7 +421,7 @@ export const HomeScreen = () => {
           barra de estado: el inset real evita que quede debajo del notch. */}
       <View style={[styles.topCard, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
         <View style={styles.topCardInner}>
-          {step !== 'pickup' && (
+          {step !== 'pickup' && !isSearching && (
             <TouchableOpacity style={styles.backButton} onPress={handleBack}>
               <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
             </TouchableOpacity>
@@ -308,7 +431,7 @@ export const HomeScreen = () => {
             <Text style={styles.topSubtitle}>{copy.subtitle}</Text>
           </View>
           <View style={styles.steps}>
-            {(['pickup', 'delivery', 'details'] as const).map((s) => (
+            {(isSearching ? [] : (['pickup', 'delivery', 'details'] as const)).map((s) => (
               <View
                 key={s}
                 style={[styles.stepDot, step === s && { backgroundColor: copy.color, width: 18 }]}
@@ -344,7 +467,19 @@ export const HomeScreen = () => {
           backgroundStyle={styles.sheetBackground}
           handleIndicatorStyle={styles.sheetHandleIndicator}
         >
-          {step === 'details' ? (
+          {isSearching ? (
+            <BottomSheetView style={styles.sheetContent}>
+              <SearchingSheet
+                fee={fee}
+                pickupAddress={pickupAddress}
+                deliveryAddress={deliveryAddress}
+                elapsedSeconds={elapsedSeconds}
+                onRaiseFee={handleRaiseFee}
+                onCancel={handleCancelSearch}
+                busy={searchBusy}
+              />
+            </BottomSheetView>
+          ) : step === 'details' ? (
             <BottomSheetScrollView
               contentContainerStyle={styles.sheetContent}
               keyboardShouldPersistTaps="handled"
