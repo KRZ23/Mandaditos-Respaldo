@@ -83,6 +83,7 @@ export const HomeScreen = () => {
   const fee = useErrandDraftStore((s) => s.fee)
   const setFee = useErrandDraftStore((s) => s.setFee)
   const searchingOrderId = useErrandDraftStore((s) => s.searchingOrderId)
+  const searchingStartedAt = useErrandDraftStore((s) => s.searchingStartedAt)
 
   const updateDeliveryFee = useOrderStore((s) => s.updateDeliveryFee)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
@@ -208,21 +209,21 @@ export const HomeScreen = () => {
   // primer plano ni en el simulador.
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [searchBusy, setSearchBusy] = useState(false)
-  const searchStartedAtRef = useRef<number | null>(null)
 
+  // El inicio viene del store persistido, no de cuando se montó la pantalla:
+  // si la app se cerró durante la espera, el cronómetro sigue contando desde
+  // que se creó el mandado en vez de reiniciarse en cero.
   useEffect(() => {
-    if (!isSearching) {
-      searchStartedAtRef.current = null
+    if (!isSearching || !searchingStartedAt) {
       setElapsedSeconds(0)
       return
     }
-    searchStartedAtRef.current = Date.now()
-    const id = setInterval(() => {
-      const startedAt = searchStartedAtRef.current
-      if (startedAt) setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
-    }, 1000)
+    const tick = () =>
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - searchingStartedAt) / 1000)))
+    tick()
+    const id = setInterval(tick, 1000)
     return () => clearInterval(id)
-  }, [isSearching])
+  }, [isSearching, searchingStartedAt])
 
   const leaveSearching = useCallback(() => {
     // El borrador se limpia recién acá: durante la espera lo necesitábamos
@@ -247,11 +248,17 @@ export const HomeScreen = () => {
     onOrderDeleted: () => leaveSearching(),
   })
 
-  // Red de seguridad: si el repartidor acepta con la app en segundo plano o sin
-  // señal, el evento de socket no llega a nadie y la espera se queda girando
-  // para siempre. Al (re)conectar preguntamos el estado real una vez.
+  // Red de seguridad para todo lo que el socket no puede contar:
+  //
+  //   · Aceptaron con la app en segundo plano o sin señal — el evento no llegó
+  //     a nadie y la espera se quedaría girando para siempre.
+  //   · La app se cerró durante la espera. El borrador se rehidrata desde
+  //     AsyncStorage, pero lo guardado no es la fuente de verdad: el mandado
+  //     pudo haberse aceptado, entregado o cancelado mientras tanto.
+  //
+  // Corre al entrar en la espera y otra vez en cada (re)conexión.
   useEffect(() => {
-    if (!isSearching || !searchingOrderId || !isConnected) return
+    if (!isSearching || !searchingOrderId) return
     let cancelled = false
     orderService
       .getById(searchingOrderId)
@@ -260,8 +267,14 @@ export const HomeScreen = () => {
         if (order.status === 'CANCELLED') leaveSearching()
         else if (order.status !== 'PENDING_ASSIGNMENT') handleDriverFound()
       })
-      // Un fallo acá no es grave: el socket sigue siendo el canal principal.
-      .catch(() => {})
+      .catch((err: unknown) => {
+        if (cancelled) return
+        // 404: cancelado y borrado del servidor. Cualquier otro error (red,
+        // 5xx) no dice nada del pedido — el socket sigue siendo el canal
+        // principal, así que se deja la espera como está.
+        const status = (err as { status?: number } | null)?.status
+        if (status === 404) leaveSearching()
+      })
     return () => {
       cancelled = true
     }
