@@ -59,8 +59,12 @@ export function useTrackingSocket({
       !orderId || eventOrderId === orderId
 
     const handleDriverLocation = (data: DriverLocationEvent) => {
-      // `orderId: null` es GPS suelto del repartidor, sin pedido asociado.
-      if (data.orderId != null && !isForThisOrder(data.orderId)) return
+      // `orderId: null` es GPS de un repartidor sin pedido asignado. Antes se
+      // dejaba pasar, y como el servidor lo difundía a todos, el mapa del
+      // cliente podía terminar pintando a un repartidor que no era el suyo.
+      // El servidor ya no lo difunde; acá se descarta igual, porque quien mira
+      // un pedido concreto no tiene nada que hacer con la posición de otro.
+      if (!isForThisOrder(data.orderId)) return
       callbacksRef.current.onDriverLocation?.(data.latitude, data.longitude)
     }
     const handleOrderStatus = (data: OrderStatusEvent) => {

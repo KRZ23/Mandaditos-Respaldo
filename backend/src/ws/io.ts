@@ -5,6 +5,16 @@ export type TypedIo = Server<ClientToServerEvents, ServerToClientEvents>
 
 let io: TypedIo | null = null
 
+/**
+ * Repartidores conectados, sin importar qué pedido miran.
+ *
+ * Existe para los avisos sobre pedidos que todavía no tienen repartidor: no
+ * pueden viajar por `order:${id}` porque nadie está suscrito ahí hasta que
+ * alguien acepta. La alternativa que había —`io.emit` a todo el mundo— también
+ * se los mandaba a los clientes.
+ */
+export const DRIVERS_ROOM = 'drivers'
+
 export function setIo(server: TypedIo): void {
   io = server
 }

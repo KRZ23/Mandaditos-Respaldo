@@ -6,7 +6,7 @@ import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder, DbDelivery } from '../types/db'
-import { getIo } from '../ws/io'
+import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
 import {
@@ -422,11 +422,19 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
       [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, req.params.id]
     )
 
-    getIo().emit('order:fee', {
+    // A los repartidores (que ven el pedido en su lista de disponibles) y a la
+    // room del pedido (el propio cliente, por si tiene la app en otro
+    // dispositivo). Antes era un `getIo().emit` a todos los sockets conectados:
+    // le contaba a cada cliente de la plataforma el id y la tarifa de un pedido
+    // ajeno, y era el mismo patrón de "emitir sin destinatario" que provocó el
+    // bug de la pantalla de espera.
+    const feePayload = {
       orderId: String(req.params.id),
       deliveryFee: fee,
       timestamp: new Date().toISOString(),
-    })
+    }
+    getIo().to(DRIVERS_ROOM).emit('order:fee', feePayload)
+    getIo().to(`order:${req.params.id}`).emit('order:fee', feePayload)
 
     res.json({ success: true, deliveryFee: fee })
   } catch (err) {
