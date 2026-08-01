@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityIndicator, type TextInputProps } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
@@ -75,6 +75,29 @@ export const ErrandDetailsSheet = ({
   // Sin tope (D2): solo se limita hacia abajo.
   const handleFeeStep = (delta: number) => {
     setFee(Math.max(MIN_FEE, Math.round((fee + delta) * 2) / 2))
+  }
+
+  // El monto también se escribe a mano: con solo el stepper, pasar de 5 a 20
+  // eran treinta toques.
+  const [feeInput, setFeeInput] = useState(() => fee.toFixed(2))
+  const [feeInputFocused, setFeeInputFocused] = useState(false)
+
+  // Mientras el campo tiene el foco manda lo que el usuario escribe; fuera de
+  // eso, refleja la tarifa (los toques del stepper la mueven por su cuenta).
+  useEffect(() => {
+    if (!feeInputFocused) setFeeInput(fee.toFixed(2))
+  }, [fee, feeInputFocused])
+
+  const commitFee = () => {
+    // Coma decimal: el teclado numérico de Android la ofrece según la región.
+    const parsed = Number.parseFloat(feeInput.replace(',', '.'))
+    if (!Number.isFinite(parsed)) {
+      setFeeInput(fee.toFixed(2))
+      return
+    }
+    const next = Math.round(Math.max(MIN_FEE, parsed) * 2) / 2
+    setFeeInput(next.toFixed(2))
+    if (next !== fee) setFee(next)
   }
 
   const handleCreate = async () => {
@@ -167,34 +190,63 @@ export const ErrandDetailsSheet = ({
         multiline
       />
 
-      <View style={styles.feeRow}>
-        <Text style={styles.feeLabel}>¿Cuánto pagas por el mandado?</Text>
-        <Text style={styles.feeValue}>{formatCurrency(fee)}</Text>
-      </View>
-      <View style={styles.stepperRow}>
-        <TouchableOpacity
-          style={[styles.stepperButton, fee <= MIN_FEE && styles.stepperButtonDisabled]}
-          onPress={() => handleFeeStep(-FEE_STEP)}
-          disabled={fee <= MIN_FEE}
-        >
-          <Ionicons name="remove" size={22} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.feeValueBold}>{formatCurrency(fee)}</Text>
-        <TouchableOpacity
-          style={styles.stepperButton}
-          onPress={() => handleFeeStep(FEE_STEP)}
-        >
-          <Ionicons name="add" size={22} color={Colors.textPrimary} />
-        </TouchableOpacity>
-      </View>
-      <View style={styles.feeTrack}>
-        {/* La barra satura en FEE_BAR_MAX; la tarifa en sí no tiene tope. */}
-        <View style={[styles.feeFill, { width: `${Math.min(100, ((fee - MIN_FEE) / (FEE_BAR_MAX - MIN_FEE)) * 100)}%` }]} />
-      </View>
-      <Text style={styles.feeHint}>S/ 0.50 por toque · Sube la tarifa para que un repartidor la acepte más rápido</Text>
-      <View style={styles.feeRow}>
-        <Text style={styles.feeLabelBold}>Total a pagar</Text>
-        <Text style={styles.feeValueBold}>{formatCurrency(fee)}</Text>
+      <View style={styles.feeCard}>
+        <View style={styles.feeCardRow}>
+          <Text style={styles.feeCardTitle}>Precio del mandado</Text>
+          <Text style={styles.feeValueBig}>{formatCurrency(fee)}</Text>
+        </View>
+        <Text style={styles.feeHint}>Sube la tarifa para que un repartidor la acepte más rápido</Text>
+        <View style={styles.feeStepperRow}>
+          <TouchableOpacity
+            style={[styles.feeStepperButton, fee <= MIN_FEE && styles.feeStepperButtonDisabled]}
+            onPress={() => handleFeeStep(-FEE_STEP)}
+            disabled={fee <= MIN_FEE}
+            accessibilityLabel={`Reducir tarifa en ${FEE_STEP.toFixed(2)} soles`}
+          >
+            <Ionicons
+              name="remove"
+              size={14}
+              color={fee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary}
+            />
+            <Text style={[styles.feeStepperLabel, fee <= MIN_FEE && { color: Colors.textDisabled }]}>
+              -{FEE_STEP.toFixed(2)}
+            </Text>
+          </TouchableOpacity>
+          {/* Mismo `InputComponent` que la descripción: dentro de la hoja
+              arrastrable tiene que ser el de Bottom Sheet para que suba con el
+              teclado en vez de quedar tapado. */}
+          <InputComponent
+            style={styles.feeInput}
+            value={feeInput}
+            onChangeText={setFeeInput}
+            onFocus={() => {
+              setFeeInputFocused(true)
+              onInputFocus?.()
+            }}
+            onBlur={() => {
+              setFeeInputFocused(false)
+              commitFee()
+            }}
+            onSubmitEditing={commitFee}
+            returnKeyType="done"
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            accessibilityLabel="Precio del mandado, editable"
+          />
+          {/* Sin tope (D2): subir siempre está habilitado. */}
+          <TouchableOpacity
+            style={styles.feeStepperButton}
+            onPress={() => handleFeeStep(FEE_STEP)}
+            accessibilityLabel={`Aumentar tarifa en ${FEE_STEP.toFixed(2)} soles`}
+          >
+            <Ionicons name="add" size={14} color={Colors.textPrimary} />
+            <Text style={styles.feeStepperLabel}>+{FEE_STEP.toFixed(2)}</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.feeTrack}>
+          {/* La barra satura en FEE_BAR_MAX; la tarifa en sí no tiene tope. */}
+          <View style={[styles.feeFill, { width: `${Math.min(100, ((fee - MIN_FEE) / (FEE_BAR_MAX - MIN_FEE)) * 100)}%` }]} />
+        </View>
       </View>
 
       <Text style={styles.label}>Método de pago</Text>
@@ -282,53 +334,64 @@ const styles = StyleSheet.create({
     color: Colors.textDisabled,
     marginTop: 2,
   },
-  feeRow: {
+  feeCard: {
+    backgroundColor: Colors.background,
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 20,
+    gap: 10,
+  },
+  feeCardRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
   },
-  feeLabel: {
-    ...typography.caption,
-  },
-  feeValue: {
-    ...typography.caption,
-    fontWeight: '600',
-  },
-  feeLabelBold: {
+  feeCardTitle: {
     ...typography.bodyBold,
   },
-  feeValueBold: {
-    ...typography.bodyBold,
+  feeValueBig: {
+    ...typography.title,
     color: Colors.primary,
   },
-  feeEditorRow: {
+  feeHint: {
+    ...typography.small,
+    color: Colors.textDisabled,
+  },
+  feeStepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
   },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-  },
-  stepperButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  feeStepperButton: {
+    width: 56,
+    height: 50,
+    borderRadius: 16,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 1,
     ...clayShadow,
   },
-  stepperButtonDisabled: {
+  feeStepperButtonDisabled: {
     opacity: 0.4,
   },
+  feeStepperLabel: {
+    ...typography.small,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  feeInput: {
+    ...typography.title,
+    color: Colors.primary,
+    minWidth: 110,
+    textAlign: 'center',
+    paddingVertical: 4,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Colors.border,
+  },
   feeTrack: {
-    marginTop: 12,
     height: 8,
     borderRadius: 4,
     backgroundColor: Colors.border,
@@ -338,11 +401,6 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 4,
     backgroundColor: Colors.primary,
-  },
-  feeHint: {
-    ...typography.small,
-    color: Colors.textDisabled,
-    marginTop: 6,
   },
   button: {
     ...clay.buttonPrimary,
