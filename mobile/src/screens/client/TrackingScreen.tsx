@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from 'react'
-import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native'
+import React, { useState } from 'react'
+import { View, Text, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore, isTrackable } from '../../store/orderStore'
-import { MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../../store/errandDraftStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
@@ -47,7 +46,7 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
-  const { activeOrder, confirmDelivery, isLoading, orders, updateDeliveryFee, updateOrderStatus } = useOrderStore()
+  const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
   const navRoute = useRoute<TrackingRouteProp>()
   const navigation = useNavigation<TrackingNavProp>()
   const requestedOrderId = navRoute.params?.orderId
@@ -70,17 +69,10 @@ export const TrackingScreen = () => {
   const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
-  // Todos los hooks van ANTES del early return de "sin pedido activo": estos
-  // tres estaban debajo, así que al pasar de tener pedido a no tenerlo React
-  // veía menos hooks que en el render anterior y reventaba con "Rendered fewer
-  // hooks than expected". `order` puede ser undefined acá — de ahí el `?.`.
-  const [feeInput, setFeeInput] = useState(() => (order?.deliveryFee ?? 0).toFixed(2))
-  const [feeInputFocused, setFeeInputFocused] = useState(false)
-
-  // Sincroniza el input cuando la tarifa cambia (stepper, socket, optimista).
-  useEffect(() => {
-    if (order && !feeInputFocused) setFeeInput(order.deliveryFee.toFixed(2))
-  }, [order?.deliveryFee, feeInputFocused])
+  // Todos los hooks van ANTES del early return de "sin pedido activo": si
+  // alguno queda debajo, al pasar de tener pedido a no tenerlo React ve menos
+  // hooks que en el render anterior y revienta con "Rendered fewer hooks than
+  // expected". `order` puede ser undefined acá — de ahí los `?.`.
 
   const pickupCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
@@ -123,7 +115,6 @@ export const TrackingScreen = () => {
   const connInfo = CONNECTION_MESSAGES[connectionStatus]
   const hasDriver = currentStepIndex >= 1 && !isCompleted
   const canCancel = order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED'
-  const canEditFee = order.status === 'PENDING_ASSIGNMENT'
   const isCancelled = order.status === 'CANCELLED'
 
   const handleConfirm = () => {
@@ -140,24 +131,6 @@ export const TrackingScreen = () => {
     } else {
       setCancelError('No se pudo cancelar. Verifica tu conexión y reintenta.')
     }
-  }
-
-  const handleFeeStep = (delta: number) => {
-    const next = Math.max(MIN_FEE, Math.round((order.deliveryFee + delta) * 2) / 2)
-    if (next === order.deliveryFee) return
-    void updateDeliveryFee(order.id, next)
-  }
-
-  const commitFee = () => {
-    const parsed = Number.parseFloat(feeInput.replace(',', '.'))
-    if (!Number.isFinite(parsed)) {
-      setFeeInput(order.deliveryFee.toFixed(2))
-      return
-    }
-    const clamped = Math.max(MIN_FEE, parsed)
-    const fee = Math.round(clamped * 2) / 2
-    setFeeInput(fee.toFixed(2))
-    if (fee !== order.deliveryFee) void updateDeliveryFee(order.id, fee)
   }
 
   return (
@@ -273,68 +246,6 @@ export const TrackingScreen = () => {
           <Text style={styles.infoValue}>{formatCurrency(order.deliveryFee)}</Text>
         </View>
       </View>
-
-      {canEditFee && (
-        <View style={styles.feeCard}>
-          <View style={styles.feeCardRow}>
-            <Text style={styles.feeCardTitle}>Precio del mandado</Text>
-            <Text style={styles.feeValueBig}>{formatCurrency(order.deliveryFee)}</Text>
-          </View>
-          <Text style={styles.feeHint}>Aumenta la tarifa para que un repartidor la acepte más rápido</Text>
-          <View style={styles.feeStepperRow}>
-            <TouchableOpacity
-              style={[styles.feeStepperButton, order.deliveryFee <= MIN_FEE && styles.feeStepperButtonDisabled]}
-              onPress={() => handleFeeStep(-FEE_STEP)}
-              disabled={order.deliveryFee <= MIN_FEE}
-              accessibilityLabel={`Reducir tarifa en ${FEE_STEP.toFixed(2)} soles`}
-            >
-              <Ionicons
-                name="remove"
-                size={14}
-                color={order.deliveryFee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary}
-              />
-              <Text
-                style={[styles.feeStepperLabel, order.deliveryFee <= MIN_FEE && { color: Colors.textDisabled }]}
-              >
-                -{FEE_STEP.toFixed(2)}
-              </Text>
-            </TouchableOpacity>
-            <TextInput
-              style={styles.feeInput}
-              value={feeInput}
-              onChangeText={setFeeInput}
-              onFocus={() => setFeeInputFocused(true)}
-              onBlur={() => {
-                setFeeInputFocused(false)
-                commitFee()
-              }}
-              onSubmitEditing={commitFee}
-              returnKeyType="done"
-              keyboardType="decimal-pad"
-              selectTextOnFocus
-              accessibilityLabel="Precio del mandado, editable"
-            />
-            {/* Sin tope (D2): subir siempre está habilitado. */}
-            <TouchableOpacity
-              style={styles.feeStepperButton}
-              onPress={() => handleFeeStep(FEE_STEP)}
-              accessibilityLabel={`Aumentar tarifa en ${FEE_STEP.toFixed(2)} soles`}
-            >
-              <Ionicons name="add" size={14} color={Colors.textPrimary} />
-              <Text style={styles.feeStepperLabel}>+{FEE_STEP.toFixed(2)}</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.feeTrack}>
-            <View
-              style={[
-                styles.feeFill,
-                // La barra satura en FEE_BAR_MAX; la tarifa en sí no tiene tope.
-                { width: `${Math.min(100, ((order.deliveryFee - MIN_FEE) / (FEE_BAR_MAX - MIN_FEE)) * 100)}%` },
-              ]}
-            />
-          </View>
-        </View>
-      )}
 
       {canCancel && (
         <TouchableOpacity
@@ -587,76 +498,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: Colors.textPrimary,
-  },
-  feeCard: {
-    backgroundColor: Colors.surface,
-    margin: 16,
-    marginTop: 8,
-    padding: 16,
-    borderRadius: radius.lg,
-    ...clayShadow,
-    gap: 10,
-  },
-  feeCardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  feeCardTitle: {
-    ...typography.bodyBold,
-  },
-  feeValueBig: {
-    ...typography.title,
-    color: Colors.primary,
-  },
-  feeHint: {
-    ...typography.small,
-    color: Colors.textDisabled,
-  },
-  feeStepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  feeStepperButton: {
-    width: 56,
-    height: 50,
-    borderRadius: 16,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 1,
-    ...clayShadow,
-  },
-  feeStepperLabel: {
-    ...typography.small,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  feeInput: {
-    ...typography.title,
-    color: Colors.primary,
-    minWidth: 110,
-    textAlign: 'center',
-    paddingVertical: 4,
-    borderBottomWidth: 1.5,
-    borderBottomColor: Colors.border,
-  },
-  feeStepperButtonDisabled: {
-    opacity: 0.4,
-  },
-  feeTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.border,
-    overflow: 'hidden',
-  },
-  feeFill: {
-    height: '100%',
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
   },
   confirmButton: {
     backgroundColor: Colors.success,
