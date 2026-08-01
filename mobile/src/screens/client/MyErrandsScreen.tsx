@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
-import { useOrderStore, selectVisibleOrders } from '../../store/orderStore'
+import { useOrderStore, selectVisibleOrders, isTrackable } from '../../store/orderStore'
+import { useChatStore } from '../../store/chatStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
@@ -24,6 +25,9 @@ export const MyErrandsScreen = () => {
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navigation = useNavigation<MyErrandsNavProp>()
+  // El objeto del store, no un derivado: `useShallow` compara sus claves y solo
+  // re-renderiza cuando cambia algún contador.
+  const unreadByOrder = useChatStore(useShallow((s) => s.unreadByOrder))
 
   useFocusEffect(
     useCallback(() => {
@@ -61,8 +65,28 @@ export const MyErrandsScreen = () => {
           <Text style={styles.costText}>Tarifa: {formatCurrency(item.deliveryFee)}</Text>
         </View>
       </View>
+      {/* Tocar la tarjeta siempre abrió el seguimiento, pero nada lo decía.
+          Ahora que el seguimiento no tiene pestaña, esta es una de las dos
+          formas de volver a él: tiene que verse. */}
+      {isTrackable(item) && (
+        <View style={styles.trackRow}>
+          <Ionicons name="locate-outline" size={16} color={Colors.primary} />
+          <Text style={styles.trackText}>Seguir en vivo</Text>
+          {/* El contador de mensajes vivía en la pestaña de Seguimiento, que ya
+              no existe. Sin esto, un mensaje del repartidor no se anunciaba en
+              ningún lado hasta abrir el chat. */}
+          {(unreadByOrder[item.id] ?? 0) > 0 && (
+            <View style={styles.unreadBadge}>
+              <Text style={styles.unreadText}>
+                {unreadByOrder[item.id] > 9 ? '9+' : unreadByOrder[item.id]}
+              </Text>
+            </View>
+          )}
+          <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+        </View>
+      )}
     </TouchableOpacity>
-  ), [])
+  ), [unreadByOrder])
 
   return (
     <View style={styles.container}>
@@ -171,5 +195,34 @@ const styles = StyleSheet.create({
   costText: {
     fontSize: 13,
     color: Colors.textSecondary,
+  },
+  trackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  trackText: {
+    ...typography.bodyBold,
+    flex: 1,
+    color: Colors.primary,
+  },
+  unreadBadge: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.error,
+  },
+  unreadText: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    color: Colors.surface,
   },
 })

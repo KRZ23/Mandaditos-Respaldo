@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect } from 'react'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
 import { HomeScreen } from '../screens/client/HomeScreen'
 import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ProfileScreen } from '../screens/client/ProfileScreen'
-import { useChatStore } from '../store/chatStore'
-import { useOrderStore, selectHasTrackableOrder } from '../store/orderStore'
+import { useOrderStore } from '../store/orderStore'
 import { Colors } from '../theme/colors'
 import { clay } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
@@ -14,28 +13,9 @@ import type { ClientTabParamList } from '../types/navigation'
 const Tab = createBottomTabNavigator<ClientTabParamList>()
 
 export const ClientTabs = () => {
-  // Primitivo (número), no objeto nuevo por render: sin useShallow (ver R2
-  // en HomeScreen del driver, que causó bucle de renders).
-  const unreadTotal = useChatStore((s) =>
-    Object.values(s.unreadByOrder).reduce((a, b) => a + b, 0),
-  )
-
-  // Estilo inDrive: el seguimiento no es un destino permanente. Mientras el
-  // pedido busca repartidor no hay nada en vivo que mostrar, así que la
-  // pestaña solo aparece cuando alguien aceptó. La ruta sigue registrada: se
-  // entra desde "Mis Mandados" para ver el estado o cancelar.
-  const hasTrackable = useOrderStore(selectHasTrackableOrder)
-
-  // Carga inicial de pedidos. Sin esto el store arranca vacío y solo lo llenaba
-  // "Mis Mandados" al enfocarse: al abrir la app con un mandado en curso, la
-  // pestaña de Seguimiento no aparecía —y si se entraba por otra vía, quedaba
-  // sin contenido— hasta pasar por la otra pestaña.
-  // El tab se oculta en cuanto no hay nada que seguir, pero si el usuario está
-  // parado dentro —por ejemplo al confirmar la entrega, que deja el pedido en
-  // COMPLETED_CONFIRMED— desaparecería bajo sus pies. Se mantiene mientras la
-  // pantalla esté abierta y se va al salir de ella.
-  const [trackingFocused, setTrackingFocused] = useState(false)
-
+  // Carga inicial de pedidos: el store arranca vacío y, sin esto, solo lo
+  // llenaba "Mis Mandados" al enfocarse. Abrir la app con un mandado en curso
+  // dejaba el seguimiento sin contenido hasta pasar por esa pestaña.
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   useEffect(() => {
     void fetchOrders()
@@ -70,6 +50,16 @@ export const ClientTabs = () => {
           ),
         }}
       />
+      {/*
+        El seguimiento no es una pestaña, es a dónde te lleva tu mandado.
+        Aparecer y desaparecer del menú según el estado del pedido movía el
+        resto de los botones bajo el dedo; y como pestaña fija tampoco servía,
+        porque la mayor parte del tiempo no hay nada que seguir.
+
+        La ruta sigue registrada, sin botón: se entra sola cuando un repartidor
+        acepta, y se vuelve desde la tarjeta en "Mis Mandados" o desde el aviso
+        de mandado en curso que aparece en "Pedir".
+      */}
       <Tab.Screen
         name="Tracking"
         component={TrackingScreen}
@@ -78,14 +68,10 @@ export const ClientTabs = () => {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="locate-outline" size={size} color={color} />
           ),
-          tabBarBadge: unreadTotal > 0 ? unreadTotal : undefined,
-          // `tabBarButton: () => null` esconde el botón sin desregistrar la
-          // ruta, que se sigue necesitando para navegar desde la lista.
-          ...(hasTrackable || trackingFocused ? {} : { tabBarButton: () => null }),
-        }}
-        listeners={{
-          focus: () => setTrackingFocused(true),
-          blur: () => setTrackingFocused(false),
+          // Sin `tabBarBadge`: en un botón oculto no se ve. El contador de
+          // mensajes va en el aviso de "Pedir" y en la tarjeta de "Mis
+          // Mandados", que son las dos entradas al seguimiento.
+          tabBarButton: () => null,
         }}
       />
       <Tab.Screen

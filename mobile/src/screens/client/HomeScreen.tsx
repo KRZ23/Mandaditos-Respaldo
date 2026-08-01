@@ -22,7 +22,9 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
-import { useOrderStore } from '../../store/orderStore'
+import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
+import { useChatStore } from '../../store/chatStore'
+import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
 import { orderService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
@@ -97,6 +99,13 @@ export const HomeScreen = () => {
   const seededRef = useRef(false)
   const [sheetHeight, setSheetHeight] = useState(260)
   const [containerHeight, setContainerHeight] = useState(0)
+
+  // El mandado en curso, para ofrecer la vuelta a su seguimiento: sin pestaña
+  // propia, este aviso y la lista de "Mis Mandados" son los dos caminos.
+  const trackableOrder = useOrderStore(selectTrackableOrder)
+  const unreadForTrackable = useChatStore((s) =>
+    trackableOrder ? (s.unreadByOrder[trackableOrder.id] ?? 0) : 0,
+  )
 
   const isSearching = step === 'searching'
   const isPicking = step !== 'details' && !isSearching
@@ -513,6 +522,19 @@ export const HomeScreen = () => {
             ))}
           </View>
         </View>
+
+        {/* La vuelta al seguimiento, ahora que no es una pestaña. Durante la
+            espera no se muestra: ahí la tarjeta de arriba ya habla de este
+            mandado y dos avisos apilados tapan medio mapa. */}
+        {trackableOrder && !isSearching && (
+          <View style={styles.activeBanner}>
+            <ActiveOrderBanner
+              order={trackableOrder}
+              unreadCount={unreadForTrackable}
+              onPress={() => navigation.navigate('Tracking', { orderId: trackableOrder.id })}
+            />
+          </View>
+        )}
       </View>
 
       {isPicking && MAPS_ENABLED && (
@@ -607,6 +629,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     ...clayShadow,
+  },
+  activeBanner: {
+    marginTop: 10,
   },
   backButton: {
     width: 32,

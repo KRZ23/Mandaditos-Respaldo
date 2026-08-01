@@ -73,13 +73,19 @@ export const isTrackable = (order: Order | null | undefined): boolean =>
   !!order && TRACKABLE.includes(order.status)
 
 /**
- * Hay algo que seguir en vivo. Mientras el pedido espera repartidor no hay
- * posición que mostrar, así que el seguimiento no se ofrece como destino fijo.
+ * El mandado en curso al que se vuelve desde el aviso de "Pedir".
  *
- * Devuelve un booleano, no una colección: se consume sin `useShallow`.
+ * Devuelve una referencia del array, no un objeto nuevo, así que se consume sin
+ * `useShallow`. El más reciente si hay varios: es el que el usuario acaba de
+ * dejar.
  */
-export const selectHasTrackableOrder = (state: OrderState) =>
-  state.orders.some(isTrackable) || isTrackable(state.activeOrder)
+export const selectTrackableOrder = (state: OrderState): Order | null => {
+  if (isTrackable(state.activeOrder)) return state.activeOrder
+  for (let i = state.orders.length - 1; i >= 0; i--) {
+    if (isTrackable(state.orders[i])) return state.orders[i]
+  }
+  return null
+}
 
 export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
