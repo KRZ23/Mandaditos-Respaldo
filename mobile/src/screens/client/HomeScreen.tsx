@@ -91,7 +91,7 @@ export const HomeScreen = () => {
     cameraRef.current?.easeTo({ center: toLngLat(coords), zoom: 16, duration: 500 })
   }, [])
 
-  // Arranque estilo inDrive: al abrir, el punto de compra ya está donde el
+  // Arranque estilo inDrive: al abrir, el punto de recojo ya está donde el
   // usuario está parado, con su dirección resuelta, sin tocar nada.
   useEffect(() => {
     if (!location || seededRef.current) return
@@ -237,7 +237,7 @@ export const HomeScreen = () => {
     <>
       {step === 'delivery' && (
         <TouchableOpacity style={styles.fixedRow} onPress={handleBack}>
-          <Ionicons name="storefront" size={16} color={Colors.mapStore} />
+          <Ionicons name="cube" size={16} color={Colors.mapStore} />
           <Text style={styles.fixedRowText} numberOfLines={1}>{pickupAddress}</Text>
           <Ionicons name="create-outline" size={16} color={Colors.textDisabled} />
         </TouchableOpacity>
@@ -247,7 +247,7 @@ export const HomeScreen = () => {
         value={activeAddress}
         onChangeText={handleChangeText}
         onSelectAddress={handleSelectSuggestion}
-        placeholder={step === 'pickup' ? 'Busca la tienda o mueve el mapa' : 'Busca la dirección o mueve el mapa'}
+        placeholder={step === 'pickup' ? 'Busca el punto de recojo o mueve el mapa' : 'Busca la dirección o mueve el mapa'}
         icon={copy.icon}
         iconColor={copy.color}
         InputComponent={MAPS_ENABLED ? BottomSheetTextInput : undefined}

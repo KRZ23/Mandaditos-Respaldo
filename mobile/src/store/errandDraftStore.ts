@@ -23,7 +23,7 @@ interface ErrandDraftState {
 
 /**
  * Ciclo 19: la tarifa es el precio TOTAL del mandado, lo único que paga el
- * cliente. Ya no es un extra sobre el producto.
+ * cliente. Ya no es un extra sobre el precio de un producto.
  *
  * Sin tope (D2): el cliente puede ofrecer lo que quiera por un encargo urgente
  * o pesado, pero nunca bajar del mínimo. Debe coincidir con

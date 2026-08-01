@@ -28,7 +28,7 @@ interface DeliveryMapProps {
    * que no compita con ellos (`{ color: Colors.textDisabled, dashed: true }`).
    */
   trailStyle?: { color?: string; width?: number; dashed?: boolean }
-  /** Tramo navegable hacia la tienda. */
+  /** Tramo navegable hacia el punto de recojo. */
   routeToStore?: Coordinates[]
   /** Tramo navegable hacia la entrega. */
   routeToDelivery?: Coordinates[]
@@ -48,7 +48,7 @@ export const DeliveryMap = ({
   const cameraRef = useRef<CameraRef>(null)
 
   // Con GPS activo seguimos la posición del repartidor; si no, encuadramos el
-  // trayecto completo (compra → entrega) en vez de quedarnos en un punto fijo.
+  // trayecto completo (recojo → entrega) en vez de quedarnos en un punto fijo.
   useEffect(() => {
     if (currentLocation) {
       cameraRef.current?.easeTo({ center: toLngLat(currentLocation), duration: 500 })
@@ -83,7 +83,7 @@ export const DeliveryMap = ({
         width={trailStyle?.width ?? 3}
         dashed={trailStyle?.dashed ?? false}
       />
-      {/* Tramo hacia la compra */}
+      {/* Tramo hacia el recojo */}
       <RoutePolyline id="to-store" coordinates={routeToStore} color={Colors.mapStore} width={4} />
       {/* Tramo hacia la entrega */}
       <RoutePolyline id="to-delivery" coordinates={routeToDelivery} color={Colors.mapDelivery} width={4} />

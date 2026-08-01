@@ -32,7 +32,7 @@ interface PinMarker {
 interface CenterPinMapProps {
   /** Centro con el que se monta la cámara. Solo se lee una vez. */
   initialCenter?: Coordinates | null
-  /** Color del pin fijo (ámbar para la compra, teal para la entrega). */
+  /** Color del pin fijo (ámbar para el recojo, teal para la entrega). */
   pinColor?: string
   /** En el paso de detalles el pin sobra: ya no se está eligiendo nada. */
   showPin?: boolean
