@@ -11,10 +11,12 @@ import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
 import {
   NEARBY_RADIUS_KM,
-  NEARBY_MAX_POINTS,
-  DRIVER_STALE_MINUTES,
+  MIN_SAMPLE_FOR_AVERAGE,
+  SLOW_WAIT_SECONDS,
+  SLOW_WAIT_BUMP,
   blurCoordinate,
 } from '../config/nearby'
+import { findNearbyDrivers } from '../services/nearby'
 
 const router = Router()
 
@@ -574,25 +576,7 @@ router.get('/orders/:id/nearby-drivers', requireAuth, async (req: Request, res: 
     const lat = Number(order.pickup_lat)
     const lng = Number(order.pickup_lng)
 
-    // Haversine en SQL: la base no tiene PostGIS. Con decenas de repartidores
-    // sobra; si algún día pesa, acotar antes con un recuadro de lat/lng.
-    // LEAST/GREATEST evitan que un error de coma flotante saque el argumento
-    // de acos() fuera de [-1, 1] y la consulta devuelva NaN.
-    const rows = await query<{ driver_id: string; last_lat: string; last_lng: string }>(
-      `SELECT driver_id, last_lat, last_lng
-         FROM driver_gps_track
-        WHERE is_online = true
-          AND last_lat IS NOT NULL
-          AND last_lng IS NOT NULL
-          AND updated_at > now() - ($4 || ' minutes')::interval
-          AND 6371 * acos(LEAST(1, GREATEST(-1,
-                cos(radians($1)) * cos(radians(last_lat)) * cos(radians(last_lng) - radians($2))
-                + sin(radians($1)) * sin(radians(last_lat))
-              ))) <= $3
-        ORDER BY updated_at DESC
-        LIMIT $5`,
-      [lat, lng, NEARBY_RADIUS_KM, String(DRIVER_STALE_MINUTES), NEARBY_MAX_POINTS]
-    )
+    const rows = await findNearbyDrivers(lat, lng)
 
     res.json({
       // El conteo es real; los puntos son ilustrativos por el difuminado. No
@@ -605,6 +589,95 @@ router.get('/orders/:id/nearby-drivers', requireAuth, async (req: Request, res: 
     })
   } catch (err) {
     console.error('[Orders] nearby-drivers error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Precio sugerido durante la espera (ciclo 20) ──
+// Reemplaza los textos por tiempo, que no miraban nada real.
+router.get('/orders/:id/fee-suggestion', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{
+      client_id: string
+      status: string
+      delivery_fee: string
+      created_at: Date
+      pickup_lat: string | null
+      pickup_lng: string | null
+    }>(
+      'SELECT client_id, status, delivery_fee, created_at, pickup_lat, pickup_lng FROM orders WHERE id = $1',
+      [req.params.id]
+    )
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    if (order.status !== 'PENDING_ASSIGNMENT' || order.pickup_lat == null || order.pickup_lng == null) {
+      res.json({ suggested: null, reason: 'ok', acceptedAverage: null, sampleSize: 0, nearbyCount: 0 })
+      return
+    }
+
+    const lat = Number(order.pickup_lat)
+    const lng = Number(order.pickup_lng)
+    const fee = Number(order.delivery_fee)
+
+    const nearbyCount = (await findNearbyDrivers(lat, lng)).length
+
+    // Promedio de lo que SÍ se aceptó cerca, en los últimos 14 días.
+    const stats = await queryOne<{ avg_fee: string | null; sample: string }>(
+      `SELECT avg(o.delivery_fee) AS avg_fee, count(*) AS sample
+         FROM orders o
+         JOIN deliveries d ON d.order_id = o.id
+        WHERE o.id <> $3
+          AND o.created_at > now() - interval '14 days'
+          AND o.pickup_lat IS NOT NULL
+          AND o.pickup_lng IS NOT NULL
+          AND 6371 * acos(LEAST(1, GREATEST(-1,
+                cos(radians($1)) * cos(radians(o.pickup_lat)) * cos(radians(o.pickup_lng) - radians($2))
+                + sin(radians($1)) * sin(radians(o.pickup_lat))
+              ))) <= $4`,
+      [lat, lng, req.params.id, NEARBY_RADIUS_KM]
+    )
+
+    const sampleSize = Number(stats?.sample ?? 0)
+    // Con menos de 5 datos el promedio no significa nada: una recomendación
+    // construida sobre tres pedidos es peor que ninguna.
+    const acceptedAverage =
+      sampleSize >= MIN_SAMPLE_FOR_AVERAGE && stats?.avg_fee != null
+        ? roundFee(Number(stats.avg_fee))
+        : null
+
+    const waitedSeconds = (Date.now() - new Date(order.created_at).getTime()) / 1000
+    const base = { acceptedAverage, sampleSize, nearbyCount }
+
+    // 1. Sin repartidores cerca, subir el precio no cambia nada. Decirlo es más
+    //    honesto que empujar una subida que no va a mejorar el resultado.
+    if (nearbyCount === 0) {
+      res.json({ suggested: null, reason: 'no_drivers', ...base })
+      return
+    }
+
+    // 2. La tarifa está por debajo de lo que se acepta en la zona.
+    if (acceptedAverage != null && fee < acceptedAverage) {
+      res.json({ suggested: acceptedAverage, reason: 'below_average', ...base })
+      return
+    }
+
+    // 3. Hay gente cerca, la tarifa no está baja, y sigue sin tomarse.
+    if (waitedSeconds > SLOW_WAIT_SECONDS) {
+      res.json({ suggested: roundFee(fee + SLOW_WAIT_BUMP), reason: 'waiting_too_long', ...base })
+      return
+    }
+
+    res.json({ suggested: null, reason: 'ok', ...base })
+  } catch (err) {
+    console.error('[Orders] fee-suggestion error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

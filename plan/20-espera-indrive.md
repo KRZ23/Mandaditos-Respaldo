@@ -2,8 +2,12 @@
 
 **Depende de:** Ciclo 16 (alta sobre el mapa), Ciclo 19 (modelo de recojo, paso `searching`)
 
-> **ESTADO: PROPUESTO.** Los dos bugs que motivaron el ciclo ya están corregidos
-> (commit `6570fe4`); lo que sigue es la funcionalidad nueva.
+> **ESTADO: IMPLEMENTADO** (fases 1–5). D1–D4 resueltas con las propuestas de §5.
+>
+> Cambio sobre el plan original: en vez de reposicionar las ondas cuando el mapa se mueve, **el mapa
+> se bloquea durante la espera** (`dragPan`, `touchZoom`, `touchRotate`, `touchPitch` y los dos de
+> doble toque en `false`). Idea del usuario, y es mejor: si nada se mueve, el overlay centrado
+> coincide siempre con el punto de recojo, sin proyección de coordenadas ni sincronización.
 
 ## Motivo
 

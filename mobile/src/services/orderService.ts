@@ -28,6 +28,26 @@ export interface DriverLocationInput {
   timestamp: string
 }
 
+export interface NearbyDrivers {
+  /** Conteo real de repartidores dentro del radio. */
+  count: number
+  /** Posiciones difuminadas, solo para dibujar. Máx. 12. */
+  points: { lat: number; lng: number }[]
+  radiusKm: number
+}
+
+export type FeeSuggestionReason = 'no_drivers' | 'below_average' | 'waiting_too_long' | 'ok'
+
+export interface FeeSuggestion {
+  /** Tarifa recomendada, ya redondeada. `null` si no hay nada que sugerir. */
+  suggested: number | null
+  reason: FeeSuggestionReason
+  /** Promedio aceptado en la zona; `null` con muestra insuficiente. */
+  acceptedAverage: number | null
+  sampleSize: number
+  nearbyCount: number
+}
+
 export interface CompletedDelivery {
   id: string
   description: string
@@ -62,6 +82,20 @@ class OrderService {
 
   async getById(orderId: string): Promise<Order> {
     return this.api.get<Order>(`/orders/${orderId}`)
+  }
+
+  /**
+   * Repartidores cerca del punto de recojo, para pintarlos mientras se espera.
+   * Los puntos vienen anónimos y difuminados desde el servidor: no hay id ni
+   * nombre, y la coordenada no es la real.
+   */
+  async getNearbyDrivers(orderId: string): Promise<NearbyDrivers> {
+    return this.api.get<NearbyDrivers>(`/orders/${orderId}/nearby-drivers`)
+  }
+
+  /** Recomendación de tarifa basada en repartidores cerca y precios de la zona. */
+  async getFeeSuggestion(orderId: string): Promise<FeeSuggestion> {
+    return this.api.get<FeeSuggestion>(`/orders/${orderId}/fee-suggestion`)
   }
 
   async updateStatus(orderId: string, data: UpdateOrderStatusInput): Promise<Order> {

@@ -61,6 +61,11 @@ interface CenterPinMapProps {
    * punto de recojo. Con el mapa quieto, coinciden siempre.
    */
   gesturesEnabled?: boolean
+  /**
+   * Repartidores cerca, mientras se busca. Vienen ya difuminados del servidor:
+   * no son la posición real de nadie.
+   */
+  nearbyPoints?: Coordinates[]
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
@@ -78,6 +83,7 @@ export const CenterPinMap = ({
   markers = [],
   pulse = false,
   gesturesEnabled = true,
+  nearbyPoints = [],
   route = [],
   fitPoints = [],
   cameraRef,
@@ -188,6 +194,20 @@ export const CenterPinMap = ({
         {route.length > 0 && (
           <RoutePolyline id="draft-route" coordinates={route} color={Colors.mapRoute} width={4} />
         )}
+        {/*
+          Puntos anónimos, sin animación: cualquier cosa con `useNativeDriver`
+          dentro de un `Marker` deja de verse cuando MapLibre reconstruye sus
+          hijos. Se mueven porque cambian de coordenada entre consultas, no
+          porque haya una animación corriendo.
+        */}
+        {nearbyPoints.map((point) => (
+          <Marker
+            key={`nearby-${point.latitude}-${point.longitude}`}
+            lngLat={toLngLat(point)}
+          >
+            <View style={styles.nearbyDot} />
+          </Marker>
+        ))}
         {markers.map((marker) => (
           <Marker
             key={`${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
@@ -254,6 +274,13 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  nearbyDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primary,
+    opacity: 0.6,
   },
   // Mismo encuadre que `pinLayer`: el centro del área que la hoja deja libre.
   pulseLayer: {

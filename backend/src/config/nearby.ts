@@ -61,3 +61,16 @@ export function blurCoordinate(
     lng: Math.round((longitude + offsetLng * JITTER_MAX_DEG) * factor) / factor,
   }
 }
+
+/**
+ * Muestras mínimas para usar el promedio de tarifas aceptadas de la zona.
+ * Con menos, el promedio no significa nada y una recomendación construida
+ * sobre tres pedidos es peor que ninguna.
+ */
+export const MIN_SAMPLE_FOR_AVERAGE = 5
+
+/** A partir de acá la espera se considera lenta. */
+export const SLOW_WAIT_SECONDS = 120
+
+/** Cuánto se sugiere subir cuando la espera se hace larga. */
+export const SLOW_WAIT_BUMP = 1

@@ -25,6 +25,7 @@ import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useOrderStore } from '../../store/orderStore'
 import { orderService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
+import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useNavigation } from '@react-navigation/native'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import type { ClientTabParamList } from '../../types/navigation'
@@ -209,6 +210,12 @@ export const HomeScreen = () => {
   // primer plano ni en el simulador.
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [searchBusy, setSearchBusy] = useState(false)
+
+  // Repartidores cerca y recomendación de tarifa, ambos del servidor.
+  const { nearbyPoints, nearbyCount, suggestion } = useSearchInsights(
+    searchingOrderId,
+    isSearching,
+  )
 
   // El inicio viene del store persistido, no de cuando se montó la pantalla:
   // si la app se cerró durante la espera, el cronómetro sigue contando desde
@@ -445,6 +452,7 @@ export const HomeScreen = () => {
         bottomInset={mapInset}
         markers={markers}
         pulse={isSearching}
+        nearbyPoints={isSearching ? nearbyPoints : []}
         // Mapa quieto mientras espera: el overlay de las ondas está centrado,
         // así que moverlo las despegaría del punto de recojo.
         gesturesEnabled={!isSearching}
@@ -510,6 +518,8 @@ export const HomeScreen = () => {
                 pickupAddress={pickupAddress}
                 deliveryAddress={deliveryAddress}
                 elapsedSeconds={elapsedSeconds}
+                nearbyCount={nearbyCount}
+                suggestion={suggestion}
                 onRaiseFee={handleRaiseFee}
                 onCancel={handleCancelSearch}
                 busy={searchBusy}

@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, radius } from '../theme/claymorphism'
 import { formatCurrency } from '../utils'
 import { MIN_FEE, FEE_STEP } from '../store/errandDraftStore'
+import type { FeeSuggestion } from '../services/orderService'
 
 interface SearchingSheetProps {
   fee: number
@@ -12,6 +13,10 @@ interface SearchingSheetProps {
   deliveryAddress: string
   /** Segundos desde que se creó el mandado. */
   elapsedSeconds: number
+  /** Repartidores dentro del radio. Conteo real, no estimado. */
+  nearbyCount: number
+  /** Recomendación del servidor; `null` mientras no haya respuesta todavía. */
+  suggestion: FeeSuggestion | null
   /** Sube la tarifa sin salir de la espera; el cambio va en vivo a los repartidores. */
   onRaiseFee: (fee: number) => void
   onCancel: () => void
@@ -32,23 +37,71 @@ function formatElapsed(totalSeconds: number): string {
  * viendo su punto de recojo con las ondas, con la tarifa a mano por si nadie
  * pica.
  */
+interface Advice {
+  text: string
+  /** Tarifa a la que invita a subir, si corresponde. */
+  raiseTo: number | null
+}
+
+/**
+ * Traduce la recomendación del servidor a lo que ve el usuario.
+ *
+ * Dos reglas que no hay que romper:
+ *
+ *   · Sin repartidores cerca NO se ofrece subir. Subir el precio no hace
+ *     aparecer gente, y empujar una subida que no va a cambiar el resultado es
+ *     venderle humo a alguien que está esperando.
+ *   · Solo se dice que alguien "lo está viendo" cuando de verdad hay gente
+ *     cerca a la que se le notificó. Si eso cambia, este texto cambia con ello.
+ */
+function describeSuggestion(
+  suggestion: FeeSuggestion | null,
+  nearbyCount: number,
+  fee: number,
+): Advice {
+  if (!suggestion) {
+    return { text: 'Avisamos a los repartidores cerca del punto de recojo', raiseTo: null }
+  }
+
+  switch (suggestion.reason) {
+    case 'no_drivers':
+      return { text: 'No hay repartidores cerca en este momento', raiseTo: null }
+    case 'below_average':
+      return {
+        text: suggestion.acceptedAverage
+          ? `Los mandados de esta zona se toman en promedio por ${formatCurrency(suggestion.acceptedAverage)}`
+          : 'Una tarifa más alta se toma antes',
+        raiseTo: suggestion.suggested,
+      }
+    case 'waiting_too_long':
+      return { text: 'Está tardando. Subir la tarifa suele acelerarlo', raiseTo: suggestion.suggested }
+    case 'ok':
+    default:
+      return {
+        text:
+          nearbyCount > 0
+            ? `${nearbyCount} ${nearbyCount === 1 ? 'repartidor' : 'repartidores'} cerca ya lo ${nearbyCount === 1 ? 'está viendo' : 'están viendo'}`
+            : 'Avisamos a los repartidores cerca del punto de recojo',
+        raiseTo: null,
+      }
+  }
+}
+
 export const SearchingSheet = ({
   fee,
   pickupAddress,
   deliveryAddress,
   elapsedSeconds,
+  nearbyCount,
+  suggestion,
   onRaiseFee,
   onCancel,
   busy = false,
 }: SearchingSheetProps) => {
-  // El mensaje sube de tono con el tiempo: a los dos minutos sin repartidor,
-  // sugerir subir la tarifa es más útil que repetir "buscando".
-  const [hint, setHint] = useState<string>('')
-  useEffect(() => {
-    if (elapsedSeconds < 45) setHint('Avisamos a los repartidores cerca del punto de recojo')
-    else if (elapsedSeconds < 120) setHint('Seguimos buscando. Los mandados con mejor tarifa se toman primero')
-    else setHint('Está tardando. Sube la tarifa para que alguien lo tome antes')
-  }, [elapsedSeconds])
+  // El mensaje sale de datos reales —cuánta gente hay cerca y a qué precio se
+  // toman los mandados en la zona—, no de un cronómetro. Mientras el servidor
+  // no responda se dice lo único que se sabe con certeza.
+  const advice = describeSuggestion(suggestion, nearbyCount, fee)
 
   return (
     <View style={styles.content}>
@@ -58,7 +111,18 @@ export const SearchingSheet = ({
         <Text style={styles.timer}>{formatElapsed(elapsedSeconds)}</Text>
       </View>
 
-      <Text style={styles.hint}>{hint}</Text>
+      <Text style={styles.hint}>{advice.text}</Text>
+
+      {advice.raiseTo != null && (
+        <TouchableOpacity
+          style={styles.suggestionButton}
+          onPress={() => onRaiseFee(advice.raiseTo!)}
+          disabled={busy}
+        >
+          <Ionicons name="trending-up" size={16} color={Colors.surface} />
+          <Text style={styles.suggestionText}>Subir a {formatCurrency(advice.raiseTo)}</Text>
+        </TouchableOpacity>
+      )}
 
       <View style={styles.tripCard}>
         <View style={styles.tripRow}>
@@ -118,6 +182,19 @@ const styles = StyleSheet.create({
   },
   hint: {
     ...typography.caption,
+  },
+  suggestionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: Colors.primary,
+  },
+  suggestionText: {
+    ...typography.bodyBold,
+    color: Colors.surface,
   },
   tripCard: {
     backgroundColor: Colors.background,

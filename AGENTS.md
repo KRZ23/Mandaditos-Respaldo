@@ -536,6 +536,16 @@ Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las p
 
 ### Teléfono
 - `GET /orders/:id/contact` (JWT, participante): `{ counterpartRole, counterpartId, name, phone, canCall }`
+- `GET /orders/:id/nearby-drivers` (JWT, **solo el dueño**): `{ count, points: [{lat,lng}], radiusKm }`.
+  Alimenta los puntos de la pantalla de espera. Los puntos son **anónimos y difuminados**: sin
+  `driverId` ni nombre, y con un desplazamiento derivado de `hash(driver_id + order_id)` —estable
+  dentro del pedido, distinto en otro—. `GET /gps/drivers`, que devuelve nombre y coordenada exacta
+  de todos los repartidores online, **no debe usarse desde el cliente**: sería un rastreador de
+  personas.
+- `GET /orders/:id/fee-suggestion` (JWT, solo el dueño): `{ suggested, reason, acceptedAverage,
+  sampleSize, nearbyCount }`. `reason` ∈ `no_drivers | below_average | waiting_too_long | ok`.
+  Con `no_drivers` **no se sugiere subir**: subir el precio no hace aparecer repartidores. El
+  promedio de la zona se omite (`null`) con menos de 5 muestras.
 - Visible solo en `ASSIGNED`…`IN_TRANSIT`; el servidor corta, la UI esconde
 - `ContactCard` en `TrackingScreen` (cliente) y `ActiveDeliveryScreen` (driver)
 
