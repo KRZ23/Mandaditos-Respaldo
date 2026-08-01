@@ -52,6 +52,18 @@ export const TrackingScreen = () => {
   const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
+  // Todos los hooks van ANTES del early return de "sin pedido activo": estos
+  // tres estaban debajo, así que al pasar de tener pedido a no tenerlo React
+  // veía menos hooks que en el render anterior y reventaba con "Rendered fewer
+  // hooks than expected". `order` puede ser undefined acá — de ahí el `?.`.
+  const [feeInput, setFeeInput] = useState(() => (order?.deliveryFee ?? 0).toFixed(2))
+  const [feeInputFocused, setFeeInputFocused] = useState(false)
+
+  // Sincroniza el input cuando la tarifa cambia (stepper, socket, optimista).
+  useEffect(() => {
+    if (order && !feeInputFocused) setFeeInput(order.deliveryFee.toFixed(2))
+  }, [order?.deliveryFee, feeInputFocused])
+
   const pickupCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
       ? { latitude: order.pickupLat, longitude: order.pickupLng }
@@ -111,14 +123,6 @@ export const TrackingScreen = () => {
     if (next === order.deliveryFee) return
     void updateDeliveryFee(order.id, next)
   }
-
-  const [feeInput, setFeeInput] = useState(() => order.deliveryFee.toFixed(2))
-  const [feeInputFocused, setFeeInputFocused] = useState(false)
-
-  // Sincroniza el input cuando la tarifa cambia (stepper, socket, optimista).
-  useEffect(() => {
-    if (!feeInputFocused) setFeeInput(order.deliveryFee.toFixed(2))
-  }, [order.deliveryFee, feeInputFocused])
 
   const commitFee = () => {
     const parsed = Number.parseFloat(feeInput.replace(',', '.'))
