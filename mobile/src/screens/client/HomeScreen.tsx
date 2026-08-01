@@ -31,7 +31,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import type { ClientTabParamList } from '../../types/navigation'
 import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
-import type { Coordinates } from '../../types'
+import type { Coordinates, Order } from '../../types'
 
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
 // vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
@@ -246,10 +246,39 @@ export const HomeScreen = () => {
     useErrandDraftStore.getState().reset()
   }, [])
 
-  const handleDriverFound = useCallback(() => {
-    leaveSearching()
-    navigation.navigate('Tracking', { orderId: searchingOrderId ?? undefined })
-  }, [leaveSearching, navigation, searchingOrderId])
+  /**
+   * Ya hay repartidor: sale de la espera y abre el seguimiento.
+   *
+   * Antes de navegar hay que dejar el pedido al día en el store, porque nadie
+   * más lo hacía: se quedaba en `PENDING_ASSIGNMENT` y sin `driverId` hasta el
+   * próximo `fetchOrders`. Con eso, la pestaña de Seguimiento —que aparece solo
+   * si hay algo que seguir— se esfumaba en cuanto salías de ella, aunque el
+   * mandado ya tuviera repartidor, y el mapa arrancaba sin la última posición
+   * conocida.
+   *
+   * Si el refresco falla se navega igual con el estado aplicado a mano: lo que
+   * no puede pasar es quedarse girando en la espera de un mandado ya aceptado.
+   */
+  const handleDriverFound = useCallback(
+    (order?: Order) => {
+      const orderId = order?.id ?? searchingOrderId ?? undefined
+      leaveSearching()
+
+      if (order) {
+        useOrderStore.getState().setActiveOrder(order)
+        navigation.navigate('Tracking', { orderId })
+        return
+      }
+
+      if (!orderId) return
+      orderService
+        .getById(orderId)
+        .then((fresh) => useOrderStore.getState().setActiveOrder(fresh))
+        .catch(() => useOrderStore.getState().applyRemoteStatus(orderId, 'ASSIGNED'))
+        .finally(() => navigation.navigate('Tracking', { orderId }))
+    },
+    [leaveSearching, navigation, searchingOrderId],
+  )
 
   const { isConnected } = useTrackingSocket({
     orderId: searchingOrderId ?? undefined,
@@ -280,7 +309,8 @@ export const HomeScreen = () => {
       .then((order) => {
         if (cancelled) return
         if (order.status === 'CANCELLED') leaveSearching()
-        else if (order.status !== 'PENDING_ASSIGNMENT') handleDriverFound()
+        // Ya lo tenemos entero: se lo pasamos para ahorrarle el refresco.
+        else if (order.status !== 'PENDING_ASSIGNMENT') handleDriverFound(order)
       })
       .catch((err: unknown) => {
         if (cancelled) return
