@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { View, Text, ScrollView, StyleSheet, RefreshControl } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
@@ -8,6 +9,7 @@ import { orderService } from '../../services'
 import type { CompletedDelivery } from '../../services/orderService'
 
 export const EarningsScreen = () => {
+  const insets = useSafeAreaInsets()
   const [deliveries, setDeliveries] = useState<CompletedDelivery[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
 
@@ -39,7 +41,7 @@ export const EarningsScreen = () => {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
     >
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Mis Ganancias</Text>
       </View>
 
@@ -89,7 +91,6 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   header: {
-    paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 20,
     backgroundColor: Colors.surface,

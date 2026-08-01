@@ -204,6 +204,17 @@ Dado que Stripe Issuing no cuenta con soporte nativo en el mercado peruano para 
     \end{itemize}
 \end{enumerate}
 
+\subsection{Pagos QR Interoperables (Yape/Plin) — Diseño Evaluado y Flujo Actual}
+Para el mercado peruano, la tarjeta no es el medio de pago predominante: Yape y Plin concentran la mayor parte de los pagos digitales de bajo monto. Dado que Stripe no opera como país comerciante en Perú ni soporta estas billeteras, se evaluó incorporar una pasarela local de pagos QR interoperables (TAYPI), conectada a la Cámara de Compensación Electrónica (CCE) del BCRP:
+
+\begin{itemize}
+    \item \textbf{QR interoperable:} un único código QR por cobro, pagable con Yape, Plin, BIM o cualquier billetera bancaria conectada a la CCE. Cada QR vence a los 15 minutos y lleva monto y referencia fijos.
+    \item \textbf{Confirmación directa con la entidad del cliente:} TAYPI verifica el pago contra el banco del cliente y notifica por webhook con firma HMAC-SHA256; la plataforma contrasta el monto recibido con el total de la orden antes de marcarla como pagada. Esto elimina el fraude por capturas de pantalla falsas.
+    \item \textbf{Impacto en la liquidez del repartidor:} el pago del cliente quedaría autorizado desde la creación de la orden; al confirmarse la entrega se captura y el repartidor recibe su reembolso (producto + tarifa), manteniendo el esquema híbrido descrito en la sección anterior.
+\end{itemize}
+
+\paragraph{Estado actual:} la pasarela TAYPI no superó la validación KYB (el RUC 10 del emprendimiento no es admitido), por lo que queda \textbf{en standby} sin exponerse en la app. El flujo vigente del MVP registra únicamente el \textbf{método de pago elegido por el cliente} —\texttt{YAPE}, \texttt{PLIN}, \texttt{TARJETA} o \texttt{EFECTIVO}— en \texttt{orders.payment\_method} al crear el mandado; el cobro se gestiona externamente entre el repartidor y quien recibe el pedido. La integración con pasarelas queda implementada y documentada para habilitarse cuando exista una entidad comercial que supere la validación.
+
 \newpage
 \section{Plan de Verificación y Pruebas}
 

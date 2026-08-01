@@ -1,14 +1,30 @@
 import { Server as HttpServer } from 'http'
-import { Server } from 'socket.io'
+import { Server, Socket } from 'socket.io'
 import jwt from 'jsonwebtoken'
+import { z } from 'zod'
 import { query } from '../db'
 import type { ServerToClientEvents, ClientToServerEvents } from './events'
+import { setIo, setActiveChat, clearActiveChat } from './io'
+import {
+  assertCanChat,
+  checkRateLimit,
+  clearRateLimit,
+  chatSendSchema,
+  deliverMessage,
+  getSenderName,
+  markRead,
+  persistMessage,
+  toChatMessage,
+  ChatError,
+} from '../services/chat'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'mandaditos-dev-secret'
 
 interface SocketData {
   userId: string
   role: string
+  /** Cache de pedidos autorizados (Fase 0): obligatorio en driver:gps, son varios eventos por segundo. */
+  orderIds?: Set<string>
 }
 
 // El GPS del repartidor llega cada 7s o cada 10 metros — en moto eso puede ser
@@ -19,12 +35,43 @@ interface SocketData {
 const GPS_PERSIST_INTERVAL_MS = 15000
 const lastPersistedAt = new Map<string, number>()
 
+/**
+ * Fase 0 (fix de seguridad): valida que el socket pertenezca al pedido antes de
+ * tocar su room. El resultado se cachea en socket.data.orderIds — obligatorio
+ * en driver:gps, donde no puede haber una query por tick.
+ */
+async function authorizeOrder(socket: ServerSocket, orderId: string): Promise<boolean> {
+  const data = socket.data as SocketData
+  const cache = data.orderIds ?? new Set<string>()
+  data.orderIds = cache
+
+  if (cache.has(orderId)) return true
+
+  const row = await query<{ client_id: string; driver_id: string | null }>(
+    `SELECT o.client_id, d.driver_id
+     FROM orders o
+     LEFT JOIN deliveries d ON d.order_id = o.id
+     WHERE o.id = $1`,
+    [orderId]
+  ).catch(() => [])
+
+  const membership = row[0]
+  const authorized =
+    !!membership && (membership.client_id === data.userId || membership.driver_id === data.userId)
+
+  if (authorized) cache.add(orderId)
+  return authorized
+}
+
+type ServerSocket = Socket<ClientToServerEvents, ServerToClientEvents>
+
 export function initTrackingWs(server: HttpServer) {
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
     cors: { origin: '*', methods: ['GET', 'POST'] },
     pingInterval: 25000,
     pingTimeout: 10000,
   })
+  setIo(io)
 
   // ── Auth Middleware ──
   io.use((socket, next) => {
@@ -46,10 +93,20 @@ export function initTrackingWs(server: HttpServer) {
     const { userId, role } = socket.data as SocketData
     console.log(`[WS] Connected: ${userId} (${role})`)
 
+    // Room de usuario: el chat rutea por acá (Parte 4), nunca por la room del pedido.
+    socket.join(`user:${userId}`)
+
     // ── Driver: GPS Update ──
-    socket.on('driver:gps', (data) => {
+    socket.on('driver:gps', async (data) => {
       const { latitude, longitude, orderId } = data
       if (typeof latitude !== 'number' || typeof longitude !== 'number') return
+
+      // Fase 0: si declara un pedido, tiene que ser uno asignado a él. Si no lo
+      // es, no toca su room (el cache evita la query en los ticks normales).
+      if (orderId) {
+        const authorized = await authorizeOrder(socket, orderId)
+        if (!authorized) return
+      }
 
       const payload = {
         driverId: userId,
@@ -82,18 +139,30 @@ export function initTrackingWs(server: HttpServer) {
     })
 
     // ── Client: Subscribe to order tracking ──
-    socket.on('client:subscribe', (data) => {
+    socket.on('client:subscribe', async (data, ack) => {
       const { orderId } = data
       if (typeof orderId !== 'string') return
 
+      const authorized = await authorizeOrder(socket, orderId)
+      if (!authorized) {
+        console.warn(`[WS] ${userId} tried to join order:${orderId} (denied)`)
+        socket.emit('error', { message: 'Not your order' })
+        ack?.({ ok: false, error: 'Not your order' })
+        return
+      }
+
       socket.join(`order:${orderId}`)
+      ack?.({ ok: true })
       console.log(`[WS] ${userId} joined room order:${orderId}`)
     })
 
     // ── Driver: Status Update ──
-    socket.on('driver:status', (data) => {
+    socket.on('driver:status', async (data) => {
       const { orderId, status } = data
       if (!orderId || !status) return
+
+      const authorized = await authorizeOrder(socket, orderId)
+      if (!authorized) return
 
       io.to(`order:${orderId}`).emit('order:status', {
         orderId,
@@ -102,8 +171,64 @@ export function initTrackingWs(server: HttpServer) {
       })
     })
 
+    // ── Chat ──
+    socket.on('chat:send', async (payload, ack) => {
+      const parsed = chatSendSchema.safeParse(payload)
+      if (!parsed.success) {
+        ack?.({ ok: false, code: 'INVALID', message: parsed.error.errors[0]?.message ?? 'Invalid payload' })
+        return
+      }
+      if (!checkRateLimit(userId)) {
+        ack?.({ ok: false, code: 'RATE_LIMITED', message: 'Too many messages, slow down' })
+        return
+      }
+
+      const { orderId, clientMsgId, ciphertext, nonce, senderPublicKey } = parsed.data
+      try {
+        const ctx = await assertCanChat(orderId, userId)
+        const row = await persistMessage({
+          orderId,
+          senderId: userId,
+          recipientId: ctx.recipientId,
+          ciphertext,
+          nonce,
+          senderPublicKey,
+          clientMsgId,
+        })
+        const message = toChatMessage(row)
+        const senderName = await getSenderName(userId)
+        await deliverMessage(message, senderName)
+        ack?.({ ok: true, message })
+      } catch (err) {
+        if (err instanceof ChatError) {
+          ack?.({
+            ok: false,
+            code: err.code === 'NOT_FOUND' ? 'NOT_PARTICIPANT' : err.code,
+            message: err.message,
+          })
+          return
+        }
+        console.error('[WS] chat:send error:', err)
+        ack?.({ ok: false, code: 'INVALID', message: 'Internal error' })
+      }
+    })
+
+    socket.on('chat:read', async (data) => {
+      const parsed = z.object({ orderId: z.string().uuid() }).safeParse(data)
+      if (!parsed.success) return
+      await markRead(parsed.data.orderId, userId)
+    })
+
+    socket.on('chat:presence', (data) => {
+      const parsed = z.object({ orderId: z.string().uuid().nullable() }).safeParse(data)
+      if (!parsed.success) return
+      setActiveChat(socket.id, parsed.data.orderId)
+    })
+
     socket.on('disconnect', (reason) => {
       lastPersistedAt.delete(userId)
+      clearActiveChat(socket.id)
+      clearRateLimit(userId)
       console.log(`[WS] Disconnected: ${userId} (${reason})`)
     })
   })

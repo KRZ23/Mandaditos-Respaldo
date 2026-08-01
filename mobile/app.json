@@ -57,7 +57,8 @@
         }
       ],
       "@maplibre/maplibre-react-native",
-      "expo-dev-client"
+      "expo-dev-client",
+      "expo-secure-store"
     ]
   }
 }

@@ -1,5 +1,6 @@
 import React from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
@@ -10,6 +11,7 @@ import { OrderCard } from '../../components/OrderCard'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { apiService } from '../../services'
+import { getTrackingSocket } from '../../ws/trackingSocket'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { Colors } from '../../theme/colors'
@@ -21,6 +23,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
 
 export const HomeScreen = () => {
+  const insets = useSafeAreaInsets()
   const { user } = useAuthStore()
   // useShallow: selectAvailableOrders devuelve un array nuevo en cada llamada
   // (usa .filter()), y sin comparación shallow Zustand lo ve siempre distinto
@@ -29,6 +32,7 @@ export const HomeScreen = () => {
   const isLoading = useOrderStore((s) => s.isLoading)
   const acceptOrder = useOrderStore((s) => s.acceptOrder)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
+  const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
@@ -40,6 +44,15 @@ export const HomeScreen = () => {
       fetchAvailableOrders()
     }, [])
   )
+
+  React.useEffect(() => {
+    const socket = getTrackingSocket()
+    const handler = (data: { orderId: string; deliveryFee: number }) => {
+      applyRemoteFee(data.orderId, data.deliveryFee)
+    }
+    socket.on('order:fee', handler)
+    return () => { socket.off('order:fee', handler) }
+  }, [applyRemoteFee])
 
   const handleToggleOnline = async (online: boolean) => {
     setIsOnline(online)
@@ -61,12 +74,12 @@ export const HomeScreen = () => {
   }
 
   const renderOrder = ({ item }: { item: Order }) => (
-    <OrderCard order={item} onAccept={handleAccept} showAccept distance={item.deliveryFee} />
+    <OrderCard order={item} onAccept={handleAccept} showAccept />
   )
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <View>
           <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
           <Text style={styles.subtitle}>Pedidos cerca de ti</Text>
@@ -118,7 +131,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 20,
     backgroundColor: Colors.surface,

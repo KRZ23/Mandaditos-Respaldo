@@ -8,6 +8,7 @@ export interface DbUser {
   last_name: string;
   phone?: string;
   role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN';
+  public_key?: string;
   created_at: Date;
 }
 
@@ -16,6 +17,8 @@ export interface DbOrder {
   client_id: string;
   status: string;
   payment_status?: string;
+  /** Método elegido por el cliente: YAPE | PLIN | TARJETA | EFECTIVO. */
+  payment_method?: string;
   item_description?: string;
   pickup_address?: string;
   pickup_lat?: number;
@@ -75,4 +78,17 @@ export interface DbPushToken {
   platform: 'ios' | 'android';
   created_at: Date;
   updated_at: Date;
+}
+
+export interface DbOrderMessage {
+  id: string;
+  order_id: string;
+  sender_id: string;
+  recipient_id: string;
+  ciphertext: string;
+  nonce: string;
+  sender_public_key: string;
+  client_msg_id: string;
+  created_at: Date;
+  read_at: Date | null;
 }

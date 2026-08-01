@@ -2,13 +2,22 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query } from '../db'
 import { requireAuth } from '../middleware/auth'
+import {
+  ChatError,
+  assertCanChat,
+  chatSendSchema,
+  deliverMessage,
+  getSenderName,
+  persistMessage,
+  toChatMessage,
+} from '../services/chat'
 import type { DbGpsHistory } from '../types/db'
 
 const router = Router()
 
 const syncEventSchema = z.object({
   id: z.string(),
-  type: z.enum(['GPS_COORDINATE', 'STATUS_CHANGE', 'RECEIPT_UPLOAD']),
+  type: z.enum(['GPS_COORDINATE', 'STATUS_CHANGE', 'RECEIPT_UPLOAD', 'CHAT_MESSAGE']),
   payload: z.record(z.unknown()),
   createdAt: z.string(),
 })
@@ -56,6 +65,22 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
           `UPDATE orders SET receipt_image_url = $1, actual_product_cost = $2 WHERE id = $3`,
           [receiptImageUrl, actualProductCost ?? null, orderId]
         )
+      } else if (event.type === 'CHAT_MESSAGE') {
+        // recipient_id se resuelve en el servidor (Parte 5), nunca del payload.
+        // Sin rate limit acá: es el replay legítimo de la cola offline.
+        const payload = chatSendSchema.parse(event.payload)
+        const ctx = await assertCanChat(payload.orderId, req.user!.userId)
+        const row = await persistMessage({
+          orderId: ctx.orderId,
+          senderId: req.user!.userId,
+          recipientId: ctx.recipientId,
+          ciphertext: payload.ciphertext,
+          nonce: payload.nonce,
+          senderPublicKey: payload.senderPublicKey,
+          clientMsgId: payload.clientMsgId,
+        })
+        const message = toChatMessage(row)
+        await deliverMessage(message, await getSenderName(req.user!.userId))
       }
     }
 
@@ -63,6 +88,10 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    if (err instanceof ChatError) {
+      res.status(403).json({ error: err.message, code: err.code })
       return
     }
     console.error('[Offline] sync error:', err)

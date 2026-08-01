@@ -22,6 +22,19 @@ export function isValidPeruPhone(phone: string): boolean {
   return /^(\+51)?9\d{8}$/.test(digits)
 }
 
+/** Normaliza a E.164 con código de Perú: 999999999 → +51999999999 */
+export function toE164Peru(phone: string): string {
+  const digits = phone.replace(/\s|-|\./g, '')
+  if (digits.startsWith('+')) return digits
+  if (digits.startsWith('51')) return `+${digits}`
+  return `+51${digits}`
+}
+
+/** Para wa.me: 999999999 → 51999999999 (sin +) */
+export function toWhatsappNumber(phone: string): string {
+  return toE164Peru(phone).replace('+', '')
+}
+
 export function formatDistance(meters: number): string {
   if (meters < 1000) {
     return `${Math.round(meters)} m`

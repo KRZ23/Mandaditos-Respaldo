@@ -1,18 +1,20 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 
 export const ProfileScreen = () => {
+  const insets = useSafeAreaInsets()
   const { user, logout } = useAuthStore()
 
   if (!user) return null
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
         <View style={styles.avatar}>
           <Ionicons name="bicycle" size={32} color={Colors.primary} />
         </View>
@@ -84,7 +86,6 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    paddingTop: 80,
     paddingBottom: 24,
     backgroundColor: Colors.surface,
     borderBottomLeftRadius: 24,

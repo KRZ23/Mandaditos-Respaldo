@@ -123,10 +123,63 @@ Tabs del cliente: **Pedir** (el mapa) · **Mis Mandados** · **Seguimiento** · 
   Se recalcula al soltar la hoja, no durante el arrastre: seguir el gesto frame a frame sería sacudir el mapa
   para nada, porque nadie coloca el pin mientras arrastra la hoja. Si en algún dispositivo no cuadrara, la
   salida garantizada es `MapRef.unproject([x, y])` sobre el píxel exacto del pin.
+
+### Bug encontrado: el pin "se va hacia arriba"
+
+El pin (overlay) y la cámara (MapLibre) dependen de la misma `bottomInset`, pero se mueven de forma
+**asíncrona**: el pin sigue a la hoja al instante (es un estilo), mientras que la cámara solo respeta el
+`contentInset` **al momento de animar**. Cada vez que la hoja cambiaba de posición —cambio de paso, el arranque
+con `sheetHeight` por defecto hasta que llega el `onChange`, el teclado, volver al tab— el punto bajo el pin
+quedaba en un píxel distinto al centro de la cámara y **el pin quedaba arriba, apuntando a cualquier lado**.
+
+Fix en `CenterPinMap.tsx`: se guarda la coordenada bajo el pin (`lastCenterRef`, actualizada en cada
+`onRegionDidChange`); cuando `bottomInset` cambia ≥ 4 px, con pin visible y mapa en reposo, tras 250 ms de
+debounce (la animación de la hoja) se re-centra la cámara con `easeTo` a esa coordenada, **sin cambiar el
+zoom**. En el paso `details` no corre (no hay pin y el `fitBounds` de la ruta es el que manda). El
+`userInteraction=false` del `easeTo` garantiza que no se dispare `onCenterSettled` ni geocodificación inversa.
+
+### Bug encontrado: el pin desaparece al volver de otra pestaña
+
+El mismo `bottomInset`, por el otro extremo. El área del pin va de `top: 0` a `bottom: bottomInset`, o sea
+mide `containerHeight - sheetHeight`. Con `keyboardBehavior="interactive"` la hoja sube **por encima de su
+snap point** cuando aparece el teclado: `position` se acerca a 0, `sheetHeight` al alto del contenedor, y esa
+área **colapsa a cero con el pin clipeado**. No reaparece al cambiar de pestaña y volver porque
+`@gorhom/bottom-sheet` no vuelve a emitir `onChange` si no cambió de posición — el `sheetHeight` inflado se
+queda pegado en el estado.
+
+Fix en `HomeScreen.tsx`: el pin, el `contentInset` del mapa y el botón de ubicación usan `mapInset`, que limita
+`sheetHeight` al 62% del contenedor (el snap point más alto de la selección). En reposo no cambia nada; solo
+evita que el teclado deje el mapa sin área visible.
+
 - El borrador vive en un store, no en la pantalla: con el mapa como tab de inicio, ir a mirar los pedidos y
   volver no puede borrar el punto recién elegido.
 - **El pin manda sobre las coordenadas.** El texto del campo es una etiqueta; escribir a mano ya no anula las
   coordenadas (que era el origen de los pedidos sin `pickupLat`).
+
+## Simplificación de la navegación
+
+En inDrive la pantalla principal **es** el mapa y el viaje en curso no vive en una pestaña aparte: aparece como
+estado sobre el mismo mapa. Dos ajustes en esa dirección:
+
+- **El seguimiento deja de ser un destino permanente.** La pestaña solo se muestra cuando algún pedido está en
+  `ASSIGNED`, `PURCHASING`, `IN_TRANSIT` o `DELIVERED` (`selectHasTrackableOrder`). Mientras el pedido busca
+  repartidor no hay posición que mostrar. La ruta sigue registrada —se oculta con `tabBarButton: () => null`,
+  no se desregistra— porque "Mis Mandados" navega a ella para ver el estado, editar la tarifa o cancelar.
+- **Los cancelados desaparecen de la lista.** El servidor los borra, pero `selectVisibleOrders` los filtra
+  igual: cubre la ventana entre cancelar y refrescar, y el caso de que cancele la otra parte. El historial del
+  perfil ya filtraba por `COMPLETED_CONFIRMED`, así que ahí no aparecían.
+
+Ambos selectores viven en `orderStore`. `selectVisibleOrders` devuelve un array nuevo por llamada y **exige
+`useShallow`**; `selectHasTrackableOrder` devuelve un booleano y no lo necesita.
+
+## Áreas seguras
+
+`react-native-safe-area-context` estaba instalado pero sin un solo uso: todos los encabezados llevaban
+`paddingTop` fijo (52/60/80), que en un notch alto deja el contenido pegado a la barra de estado. Ahora
+`App.tsx` monta `SafeAreaProvider` (sin él los insets salen en cero) y cada pantalla aplica
+`insets.top + margen`: 16 en los encabezados normales, 32 en los perfiles, que llevan avatar centrado. El
+`ChatInput` usa `insets.bottom` para no quedar bajo la barra de gestos, y la tarjeta superior del mapa usa
+`insets.top` porque flota sobre la barra de estado.
 
 ## Web
 

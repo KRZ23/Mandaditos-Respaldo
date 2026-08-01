@@ -1,5 +1,6 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore } from '../../store/orderStore'
@@ -9,14 +10,18 @@ import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
 export const ProfileScreen = () => {
+  const insets = useSafeAreaInsets()
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
+  // Historial solo con pedidos completados (y pagados): las canceladas se
+  // borran de la BD y nunca aparecen acá.
+  const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
 
   if (!user) return null
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
         <View style={styles.avatar}>
           <Ionicons name="person" size={40} color={Colors.primary} />
         </View>
@@ -50,10 +55,10 @@ export const ProfileScreen = () => {
 
       <View style={styles.historySection}>
         <Text style={styles.historyTitle}>Historial reciente</Text>
-        {orders.length === 0 ? (
+        {completedOrders.length === 0 ? (
           <Text style={styles.emptyText}>No tienes pedidos recientes</Text>
         ) : (
-          orders.slice(0, 5).map((order) => (
+          completedOrders.slice(0, 5).map((order) => (
             <View key={order.id} style={styles.historyItem}>
               <View style={styles.historyRow}>
                 <Text style={styles.historyAddress} numberOfLines={1}>
@@ -91,7 +96,6 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    paddingTop: 80,
     paddingBottom: 24,
     backgroundColor: Colors.surface,
     borderBottomLeftRadius: 24,

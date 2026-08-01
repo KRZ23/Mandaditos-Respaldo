@@ -16,7 +16,7 @@ export function getTrackingSocket(): TypedSocket {
 
   socket = io(API_BASE_URL, {
     auth: { token: token || '' },
-    autoConnect: true,
+    autoConnect: false,
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
@@ -35,8 +35,14 @@ export function getTrackingSocket(): TypedSocket {
   })
 
   socket.on('connect_error', (err) => {
-    console.error('[SocketIO] Connection error:', err.message)
+    if (err.message.includes('Authentication')) {
+      console.warn('[SocketIO] Auth required, will retry with token:', err.message)
+    } else {
+      console.error('[SocketIO] Connection error:', err.message)
+    }
   })
+
+  if (token) socket.connect()
 
   return socket
 }

@@ -1,0 +1,169 @@
+// Tarjeta de contacto de la contraparte (Ciclo 15, Parte 1 y 2).
+// Reemplaza a DriverInfoCard (código muerto). Se auto-sirve de
+// GET /orders/:id/contact — el servidor decide quién ve a quién.
+//
+// Solo se muestra en pedidos activos (ASSIGNED…IN_TRANSIT): en DELIVERED y
+// terminales el teléfono y el chat quedan ocultos (ciclo de vida del plan).
+// Sin contacto (sin repartidor asignado, 403, sin red) → no renderiza nada.
+
+import React, { useEffect, useState } from 'react'
+import { View, Text, TouchableOpacity, Linking, Alert, StyleSheet } from 'react-native'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Ionicons } from '@expo/vector-icons'
+import { orderService } from '../services'
+import { Colors } from '../theme/colors'
+import { clay, typography, radius, clayShadow, clayPrimaryShadow } from '../theme/claymorphism'
+import { toE164Peru, toWhatsappNumber } from '../utils'
+import type { OrderContact, OrderStatus } from '../types'
+import type { RootStackParamList } from '../types/navigation'
+
+const ACTIVE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT']
+
+interface ContactCardProps {
+  orderId: string
+  status: OrderStatus
+}
+
+export const ContactCard = ({ orderId, status }: ContactCardProps) => {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
+  const [contact, setContact] = useState<OrderContact | null>(null)
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    orderService
+      .getContact(orderId)
+      .then((c) => {
+        if (!cancelled) setContact(c)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [orderId])
+
+  // Oculto en estados cerrados y cuando el servidor no dio contraparte.
+  if (!ACTIVE_STATUSES.includes(status) || !loaded || !contact) {
+    return null
+  }
+
+  const handleCall = async () => {
+    try {
+      await Linking.openURL(`tel:${toE164Peru(contact.phone)}`)
+    } catch {
+      Alert.alert('No se pudo llamar', 'Abre el marcador manualmente e ingresa el número.')
+    }
+  }
+
+  const handleWhatsApp = async () => {
+    try {
+      await Linking.openURL(`https://wa.me/${toWhatsappNumber(contact.phone)}`)
+    } catch {
+      Alert.alert('WhatsApp no disponible', 'Intenta desde la app de WhatsApp.')
+    }
+  }
+
+  const handleChat = () => {
+    navigation.navigate('Chat', { orderId, counterpartName: contact.name })
+  }
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.headerRow}>
+        <Ionicons name="person-circle-outline" size={40} color={Colors.primary} />
+        <View style={styles.info}>
+          <Text style={styles.name}>{contact.name}</Text>
+          <Text style={styles.roleLabel}>
+            {contact.counterpartRole === 'DRIVER' ? 'Tu repartidor' : 'Tu cliente'}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.actions}>
+        {contact.canCall && (
+          <>
+            <TouchableOpacity style={[styles.actionButton, styles.callButton]} onPress={handleCall}>
+              <Ionicons name="call-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.actionText}>Llamar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.actionButton, styles.waButton]} onPress={handleWhatsApp}>
+              <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
+              <Text style={styles.actionText}>WhatsApp</Text>
+            </TouchableOpacity>
+          </>
+        )}
+        <TouchableOpacity style={[styles.actionButton, styles.chatButton]} onPress={handleChat}>
+          <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.textPrimary} />
+          <Text style={[styles.actionText, styles.chatText]}>Chat</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: Colors.surface,
+    marginHorizontal: 16,
+    marginTop: 8,
+    padding: 16,
+    borderRadius: radius.lg,
+    ...clayShadow,
+    gap: 12,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  info: {
+    flex: 1,
+  },
+  name: {
+    ...typography.bodyBold,
+  },
+  roleLabel: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  actionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+  },
+  callButton: {
+    backgroundColor: Colors.success,
+    ...clayShadow,
+  },
+  waButton: {
+    backgroundColor: Colors.success,
+    ...clayShadow,
+  },
+  chatButton: {
+    backgroundColor: Colors.primary + '22',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    ...clayShadow,
+  },
+  actionText: {
+    ...typography.small,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  chatText: {
+    color: Colors.primary,
+  },
+})

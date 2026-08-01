@@ -9,6 +9,7 @@ import gpsRoutes from './routes/gps'
 import offlineRoutes from './routes/offline'
 import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
+import messageRoutes from './routes/messages'
 import { initTrackingWs } from './ws/tracking'
 
 const app = express()
@@ -25,6 +26,7 @@ app.use(gpsRoutes)
 app.use(offlineRoutes)
 app.use(pushRoutes)
 app.use(adminRoutes)
+app.use(messageRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })

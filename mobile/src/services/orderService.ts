@@ -1,5 +1,5 @@
 import { ApiService } from './api'
-import type { Order, OrderStatus, DeliveryStatus, Coordinates } from '../types'
+import type { Order, OrderStatus, DeliveryStatus, Coordinates, OrderContact, PaymentMethod } from '../types'
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
 
@@ -11,6 +11,7 @@ export interface CreateOrderInput {
   deliveryCoordinates?: Coordinates
   estimatedBudget: number
   deliveryFee: number
+  paymentMethod: PaymentMethod
 }
 
 export interface UpdateOrderStatusInput {
@@ -53,6 +54,7 @@ class OrderService {
       deliveryLng: data.deliveryCoordinates?.longitude,
       estimatedBudget: data.estimatedBudget,
       deliveryFee: data.deliveryFee,
+      paymentMethod: data.paymentMethod,
     })
   }
 
@@ -66,6 +68,10 @@ class OrderService {
 
   async updateStatus(orderId: string, data: UpdateOrderStatusInput): Promise<Order> {
     return this.api.put<Order>(`/orders/${orderId}/status`, data)
+  }
+
+  async updateDeliveryFee(orderId: string, deliveryFee: number): Promise<Order> {
+    return this.api.put<Order>(`/orders/${orderId}/fee`, { deliveryFee })
   }
 
   async updateDeliveryStatus(orderId: string, data: UpdateDeliveryStatusInput): Promise<Order> {
@@ -82,6 +88,16 @@ class OrderService {
 
   async getDriverEarnings(): Promise<CompletedDelivery[]> {
     return this.api.get<CompletedDelivery[]>('/orders/driver/earnings')
+  }
+
+  /** Contacto de la contraparte — el servidor decide a quién se lo muestra. */
+  async getContact(orderId: string): Promise<OrderContact> {
+    return this.api.get<OrderContact>(`/orders/${orderId}/contact`)
+  }
+
+  /** Fase 8: pedido activo del repartidor (R1 — sobrevive al reinicio). */
+  async getDriverActive(): Promise<Order | null> {
+    return this.api.get<Order | null>('/orders/driver/active')
   }
 
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {

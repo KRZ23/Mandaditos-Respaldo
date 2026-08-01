@@ -1,8 +1,10 @@
 import React, { useCallback } from 'react'
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
-import { useOrderStore } from '../../store/orderStore'
+import { useShallow } from 'zustand/react/shallow'
+import { useOrderStore, selectVisibleOrders } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
@@ -15,7 +17,12 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 type MyErrandsNavProp = BottomTabNavigationProp<ClientTabParamList, 'MyErrands'>
 
 export const MyErrandsScreen = () => {
-  const { orders, isLoading, fetchOrders } = useOrderStore()
+  const insets = useSafeAreaInsets()
+  // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
+  // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
+  const orders = useOrderStore(useShallow(selectVisibleOrders))
+  const isLoading = useOrderStore((s) => s.isLoading)
+  const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navigation = useNavigation<MyErrandsNavProp>()
 
   useFocusEffect(
@@ -45,7 +52,9 @@ export const MyErrandsScreen = () => {
         <Text style={styles.itemDescription} numberOfLines={1}>{item.itemDescription}</Text>
         <View style={styles.row}>
           <Ionicons name="location-outline" size={16} color={Colors.mapDelivery} />
-          <Text style={styles.address}>{item.deliveryAddress}</Text>
+          {/* Las direcciones de Nominatim traen distrito, región, código postal
+              y país: sin límite ocupan tres o cuatro líneas y descuadran la tarjeta. */}
+          <Text style={styles.address} numberOfLines={2}>{item.deliveryAddress}</Text>
         </View>
         <View style={styles.row}>
           <Ionicons name="card-outline" size={16} color={Colors.textSecondary} />
@@ -57,7 +66,7 @@ export const MyErrandsScreen = () => {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Mis Mandados</Text>
       </View>
 
@@ -92,7 +101,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   header: {
-    paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 20,
     backgroundColor: Colors.surface,
@@ -120,25 +128,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  paymentBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.error + '20',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  paymentBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.error,
-  },
   amount: {
     ...typography.bodyBold,
     color: Colors.primary,
@@ -158,6 +147,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.textPrimary,
     flex: 1,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  paymentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.error + '20',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  paymentBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.error,
   },
   costText: {
     fontSize: 13,

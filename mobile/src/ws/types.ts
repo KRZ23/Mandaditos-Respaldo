@@ -1,18 +1,68 @@
 // ─── Socket.IO Event Types ───
 // Shared between backend (socket.io) and mobile (socket.io-client)
+// ⚠ Duplicado a propósito de backend/src/ws/events.ts — mantener sincronizados
+// (ver R4 en plan/15-chat.md).
 
 // ── Server → Client Events ──
 export interface ServerToClientEvents {
   'driver:location': (data: DriverLocationEvent) => void
   'order:status': (data: OrderStatusEvent) => void
+  'order:fee': (data: OrderFeeEvent) => void
+  'order:deleted': (data: OrderDeletedEvent) => void
   'error': (data: { message: string }) => void
+  'chat:message': (data: ChatMessage) => void
+  'chat:receipt': (data: ChatReceiptEvent) => void
+  'chat:error': (data: ChatErrorEvent) => void
 }
 
 // ── Client → Server Events ──
 export interface ClientToServerEvents {
   'driver:gps': (data: DriverGpsPayload) => void
-  'client:subscribe': (data: SubscribePayload) => void
+  'client:subscribe': (data: SubscribePayload, ack?: (res: SubscribeAck) => void) => void
   'driver:status': (data: DriverStatusPayload) => void
+  'chat:send': (data: ChatSendPayload, ack?: (res: ChatSendAck) => void) => void
+  'chat:read': (data: { orderId: string }) => void
+  'chat:presence': (data: { orderId: string | null }) => void
+}
+
+// ── Chat Types (idénticos a backend/src/ws/events.ts) ──
+export interface ChatMessage {
+  id: string
+  orderId: string
+  senderId: string
+  recipientId: string
+  ciphertext: string
+  nonce: string
+  senderPublicKey: string
+  clientMsgId: string
+  createdAt: string
+  readAt: string | null
+}
+
+export interface ChatSendPayload {
+  orderId: string
+  clientMsgId: string
+  ciphertext: string
+  nonce: string
+  senderPublicKey: string
+}
+
+export type ChatSendAck =
+  | { ok: true; message: ChatMessage }
+  | { ok: false; code: 'NOT_PARTICIPANT' | 'ORDER_CLOSED' | 'NO_PUBLIC_KEY' | 'INVALID' | 'RATE_LIMITED'; message: string }
+
+export interface ChatReceiptEvent {
+  orderId: string
+  readerId: string
+  readAt: string
+  messageIds: string[]
+}
+
+export interface ChatErrorEvent {
+  orderId?: string
+  clientMsgId?: string
+  code: string
+  message: string
 }
 
 // ── Payloads ──
@@ -30,6 +80,17 @@ export interface OrderStatusEvent {
   timestamp: string
 }
 
+export interface OrderFeeEvent {
+  orderId: string
+  deliveryFee: number
+  timestamp: string
+}
+
+/** Orden cancelada y borrada de la BD — la UI debe sacarla del store. */
+export interface OrderDeletedEvent {
+  orderId: string
+}
+
 export interface DriverGpsPayload {
   latitude: number
   longitude: number
@@ -38,6 +99,11 @@ export interface DriverGpsPayload {
 
 export interface SubscribePayload {
   orderId: string
+}
+
+export interface SubscribeAck {
+  ok: boolean
+  error?: string
 }
 
 export interface DriverStatusPayload {

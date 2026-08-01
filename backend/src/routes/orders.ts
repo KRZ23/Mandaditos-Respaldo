@@ -6,6 +6,7 @@ import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder, DbDelivery } from '../types/db'
+import { getIo } from '../ws/io'
 
 const router = Router()
 
@@ -28,21 +29,34 @@ const upload = multer({
   },
 })
 
+type OrderRow = DbOrder & {
+  delivery_status?: string
+  driver_id?: string
+  driver_first_name?: string
+  driver_last_name?: string
+  client_first_name?: string
+  client_last_name?: string
+}
+
+const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
+        u.first_name as driver_first_name, u.last_name as driver_last_name,
+        cu.first_name as client_first_name, cu.last_name as client_last_name`
+
 router.get('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = req.user!
-    const rows = await query<DbOrder & { delivery_status?: string; driver_id?: string; driver_first_name?: string; driver_last_name?: string }>(
-      `SELECT o.*, d.status as delivery_status, d.driver_id,
-              u.first_name as driver_first_name, u.last_name as driver_last_name
+    const rows = await query<OrderRow>(
+      `SELECT ${ORDER_COLUMNS}
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        LEFT JOIN users u ON u.id = d.driver_id
+       JOIN users cu ON cu.id = o.client_id
        WHERE o.client_id = $1
        ORDER BY o.created_at DESC`,
       [user.userId]
     )
 
-    res.json(rows.map(mapOrder))
+    res.json(rows.map((r) => mapOrder(r)))
   } catch (err) {
     console.error('[Orders] list error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -51,12 +65,15 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
 
 router.get('/orders/available', requireAuth, async (_req: Request, res: Response) => {
   try {
-    const rows = await query<DbOrder & { delivery_status?: string; driver_id?: string; driver_first_name?: string; driver_last_name?: string }>(
-      `SELECT o.* FROM orders o
+    const rows = await query<OrderRow>(
+      `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
+              NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
+              NULL::varchar as client_first_name, NULL::varchar as client_last_name
+       FROM orders o
        WHERE o.status = 'PENDING_ASSIGNMENT'
        ORDER BY o.created_at DESC`
     )
-    res.json(rows.map(mapOrder))
+    res.json(rows.map((r) => mapOrder(r)))
   } catch (err) {
     console.error('[Orders] available error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -88,12 +105,12 @@ router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async 
 
 router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
   try {
-    const row = await queryOne<DbOrder & { delivery_status?: string; driver_id?: string; driver_first_name?: string; driver_last_name?: string }>(
-      `SELECT o.*, d.status as delivery_status, d.driver_id,
-              u.first_name as driver_first_name, u.last_name as driver_last_name
+    const row = await queryOne<OrderRow>(
+      `SELECT ${ORDER_COLUMNS}
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        LEFT JOIN users u ON u.id = d.driver_id
+       JOIN users cu ON cu.id = o.client_id
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -119,7 +136,7 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
       return
     }
 
-    res.json(mapOrder(row))
+    res.json(mapOrder(row, req.user))
   } catch (err) {
     console.error('[Orders] get error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -136,6 +153,7 @@ const createSchema = z.object({
   deliveryLng: z.number().optional(),
   estimatedBudget: z.number().positive().max(100),
   deliveryFee: z.number().min(0).default(0),
+  paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
 })
 
 router.post('/orders', requireAuth, async (req: Request, res: Response) => {
@@ -144,12 +162,12 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
 
     const row = await queryOne<DbOrder>(
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
-        delivery_address, delivery_lat, delivery_lng, estimated_budget, delivery_fee)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        delivery_address, delivery_lat, delivery_lng, estimated_budget, delivery_fee, payment_method)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
-       data.deliveryLat, data.deliveryLng, data.estimatedBudget, data.deliveryFee]
+       data.deliveryLat, data.deliveryLng, data.estimatedBudget, data.deliveryFee, data.paymentMethod]
     )
 
     if (!row) {
@@ -305,6 +323,15 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
          WHERE order_id = $1`,
         [req.params.id]
       )
+      // Trazabilidad: snapshot en la tabla de auditoría.
+      const snap = await queryOne<Record<string, unknown>>(
+        'SELECT * FROM orders WHERE id = $1', [req.params.id]
+      )
+      await query(
+        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot)
+         VALUES ($1, $2, $3, 'ORDER_COMPLETED', $4::jsonb)`,
+        [req.params.id, order.client_id, order.driver_id ?? null, snap]
+      )
       // Notify driver that payment was captured
       if (order.driver_id) {
         notifyUser(
@@ -316,9 +343,14 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       }
     }
     if (status === 'CANCELLED') {
+      // Trazabilidad: snapshot en la auditoría ANTES de borrar.
+      const snap = await queryOne<Record<string, unknown>>(
+        'SELECT * FROM orders WHERE id = $1', [req.params.id]
+      )
       await query(
-        `UPDATE payments SET status = 'REFUNDED' WHERE order_id = $1`,
-        [req.params.id]
+        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by)
+         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5)`,
+        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId]
       )
       // Notify driver of cancellation
       if (order.driver_id) {
@@ -329,6 +361,11 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }
+      // Avisa en vivo a clientes/repartidor conectados a la room del pedido.
+      getIo().to(`order:${req.params.id}`).emit('order:deleted', { orderId: String(req.params.id) })
+      // Historial solo con pedidos completados: la cancelada se borra de la BD
+      // (payments y deliveries caen por CASCADE).
+      await query('DELETE FROM orders WHERE id = $1', [req.params.id])
     }
 
     res.json({ success: true })
@@ -338,6 +375,44 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
     console.error('[Orders] status error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Ciclo 17 — el cliente sube/baja la tarifa de envío (estilo inDrive) mientras
+// el pedido espera repartidor. Broadcast en vivo a los drivers conectados.
+router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { deliveryFee } = z.object({ deliveryFee: z.number().min(1).max(50) }).parse(req.body)
+    // Múltiplo de 0.50, como el stepper del cliente.
+    const fee = Math.round(deliveryFee * 2) / 2
+
+    const order = await queryOne<{ client_id: string; status: string; estimated_budget: number }>(
+      'SELECT client_id, status, estimated_budget FROM orders WHERE id = $1',
+      [req.params.id]
+    )
+    if (!order) { res.status(404).json({ error: 'Order not found' }); return }
+    if (order.client_id !== req.user!.userId) { res.status(403).json({ error: 'Not your order' }); return }
+    if (order.status !== 'PENDING_ASSIGNMENT') { res.status(409).json({ error: 'Only pending orders can change the fee' }); return }
+
+    await query('UPDATE orders SET delivery_fee = $1 WHERE id = $2', [fee, req.params.id])
+    // Mantener el registro de pago coherente con la nueva tarifa.
+    await query(
+      `UPDATE payments SET total_amount = $1, platform_commission = $1 * 0.15, driver_earnings = $2
+       WHERE order_id = $3 AND status = 'AUTHORIZED'`,
+      [Number(order.estimated_budget) + fee, fee, req.params.id]
+    )
+
+    getIo().emit('order:fee', {
+      orderId: String(req.params.id),
+      deliveryFee: fee,
+      timestamp: new Date().toISOString(),
+    })
+
+    res.json({ success: true, deliveryFee: fee })
+  } catch (err) {
+    if (err instanceof z.ZodError) { res.status(400).json({ error: err.errors[0].message }); return }
+    console.error('[Orders] fee error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -411,7 +486,8 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
   }
 })
 
-function mapOrder(row: DbOrder & { delivery_status?: string; driver_id?: string; driver_first_name?: string; driver_last_name?: string }) {
+function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
+  const isAssignedDriver = viewer?.role === 'DRIVER' && viewer.userId === row.driver_id
   return {
     id: row.id,
     clientId: row.client_id,
@@ -427,11 +503,112 @@ function mapOrder(row: DbOrder & { delivery_status?: string; driver_id?: string;
     actualProductCost: row.actual_product_cost ? Number(row.actual_product_cost) : undefined,
     deliveryFee: Number(row.delivery_fee),
     paymentStatus: row.payment_status,
+    paymentMethod: row.payment_method,
     receiptImageUrl: row.receipt_image_url,
     createdAt: row.created_at,
     driverId: row.driver_id,
     driverName: row.driver_first_name ? `${row.driver_first_name} ${row.driver_last_name}` : undefined,
+    // PII: solo el repartidor asignado ve el nombre del cliente.
+    clientName:
+      isAssignedDriver && row.client_first_name
+        ? `${row.client_first_name} ${row.client_last_name}`
+        : undefined,
   }
 }
+
+// ── Contacto (Parte 1) ──
+// Un solo punto de control: la contraparte del pedido (nombre + teléfono), solo
+// en estados activos y solo para el cliente dueño o el repartidor asignado.
+router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const row = await queryOne<{
+      client_id: string
+      status: string
+      driver_id: string | null
+      client_first_name: string
+      client_last_name: string
+      client_phone: string
+      driver_first_name: string | null
+      driver_last_name: string | null
+      driver_phone: string | null
+    }>(
+      `SELECT o.client_id, o.status, d.driver_id,
+              cu.first_name AS client_first_name, cu.last_name AS client_last_name, cu.phone AS client_phone,
+              du.first_name AS driver_first_name, du.last_name AS driver_last_name, du.phone AS driver_phone
+       FROM orders o
+       JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN users du ON du.id = d.driver_id
+       WHERE o.id = $1`,
+      [req.params.id]
+    )
+
+    if (!row) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+
+    const user = req.user!
+    const isOwner = row.client_id === user.userId
+    const isAssignedDriver = !!row.driver_id && row.driver_id === user.userId
+    const isTerminal = row.status === 'COMPLETED_CONFIRMED' || row.status === 'CANCELLED'
+
+    if (user.role === 'PLATFORM_ADMIN' || isTerminal || (!isOwner && !isAssignedDriver)) {
+      res.status(403).json({ error: 'Not allowed' })
+      return
+    }
+
+    // Teléfono del repartidor sin pedido asignado: no existe contraparte.
+    if (isOwner && !row.driver_id) {
+      res.status(403).json({ error: 'No driver assigned' })
+      return
+    }
+
+    const counterpart = isOwner
+      ? {
+          counterpartRole: 'DRIVER' as const,
+          counterpartId: row.driver_id!,
+          name: [row.driver_first_name, row.driver_last_name].filter(Boolean).join(' '),
+          phone: row.driver_phone ?? '',
+        }
+      : {
+          counterpartRole: 'CLIENT' as const,
+          counterpartId: row.client_id,
+          name: `${row.client_first_name} ${row.client_last_name}`,
+          phone: row.client_phone,
+        }
+
+    // Nunca loguear phone en estos handlers.
+    res.json({ ...counterpart, canCall: counterpart.phone.length > 0 })
+  } catch (err) {
+    console.error('[Orders] contact error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Fase 8: orden activa del repartidor ──
+// El badge de mensajes del driver necesita saber su conversación activa sin
+// recorrer la lista de available. Devuelve la asignada no terminal, si existe.
+router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const row = await queryOne<OrderRow>(
+      `SELECT ${ORDER_COLUMNS}
+       FROM orders o
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN users u ON u.id = d.driver_id
+       JOIN users cu ON cu.id = o.client_id
+       WHERE d.driver_id = $1
+         AND o.status IN ('ASSIGNED', 'PURCHASING', 'IN_TRANSIT')
+       ORDER BY o.created_at DESC
+       LIMIT 1`,
+      [req.user!.userId]
+    )
+
+    res.json(row ? mapOrder(row, req.user) : null)
+  } catch (err) {
+    console.error('[Orders] driver active error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
 
 export default router

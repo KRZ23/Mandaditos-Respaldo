@@ -81,16 +81,27 @@ export const RoutePolyline = ({
   width?: number
   dashed?: boolean
 }) => {
-  // Un LineString de GeoJSON exige 2+ puntos; con menos, MapLibre nativo tira
-  // "A line string must have two or more coordinate points".
-  if (coordinates.length < 2) return null
+  // Un LineString de GeoJSON exige 2+ puntos válidos; con menos, MapLibre nativo
+  // tira "A line string must have two or more coordinate points" y con NaN
+  // "Invalid geometry in line layer". Filtro de defensa: el origen puede venir
+  // de un fix GPS malo.
+  const validCoordinates = coordinates.filter(
+    (c) =>
+      Number.isFinite(c.latitude) &&
+      Number.isFinite(c.longitude) &&
+      c.latitude >= -90 &&
+      c.latitude <= 90 &&
+      c.longitude >= -180 &&
+      c.longitude <= 180,
+  )
+  if (validCoordinates.length < 2) return null
 
   return (
     <GeoJSONSource
       id={`${id}-source`}
       data={{
         type: 'Feature',
-        geometry: { type: 'LineString', coordinates: coordinates.map(toLngLat) },
+        geometry: { type: 'LineString', coordinates: validCoordinates.map(toLngLat) },
         properties: {},
       }}
     >

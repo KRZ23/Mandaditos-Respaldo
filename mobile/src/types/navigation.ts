@@ -4,8 +4,9 @@ export type RootStackParamList = {
   Splash: undefined
   AuthStack: undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
-  DriverTabs: undefined
+  DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
   Payment: undefined
+  Chat: { orderId: string; counterpartName?: string }
 }
 
 export type AuthStackParamList = {

@@ -1,9 +1,12 @@
-import React, { useState } from 'react'
-import { View, Text, TouchableOpacity, Modal, StyleSheet } from 'react-native'
-import { useRoute, type RouteProp } from '@react-navigation/native'
+import React, { useState, useEffect } from 'react'
+import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
+import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore } from '../../store/orderStore'
+import { MIN_FEE, MAX_FEE, FEE_STEP } from '../../store/errandDraftStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
@@ -11,8 +14,10 @@ import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../.
 import { formatCurrency } from '../../utils'
 import type { OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
+type TrackingNavProp = BottomTabNavigationProp<ClientTabParamList, 'Tracking'>
 
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
 
@@ -34,14 +39,18 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 }
 
 export const TrackingScreen = () => {
-  const { activeOrder, confirmDelivery, isLoading, orders } = useOrderStore()
+  const insets = useSafeAreaInsets()
+  const { activeOrder, confirmDelivery, isLoading, orders, updateDeliveryFee, updateOrderStatus } = useOrderStore()
   const navRoute = useRoute<TrackingRouteProp>()
+  const navigation = useNavigation<TrackingNavProp>()
   const requestedOrderId = navRoute.params?.orderId
   const order = (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) || activeOrder || orders[orders.length - 1]
 
-  const { driverLocation, driverInfo, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
+  const { driverLocation, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
   const [mapExpanded, setMapExpanded] = useState(false)
+  const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
 
   const pickupCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
@@ -59,7 +68,8 @@ export const TrackingScreen = () => {
     trail: currentStep > 0 ? route.slice(0, currentStep + 1) : [],
   }
 
-  if (!order) {
+  // La orden pedida ya no existe (cancelada y borrada) o no hay ninguna.
+  if (!order || (requestedOrderId && order.id !== requestedOrderId)) {
     return (
       <View style={styles.container}>
         <EmptyState
@@ -76,14 +86,55 @@ export const TrackingScreen = () => {
   const isCompleted = order.status === 'COMPLETED_CONFIRMED'
   const connInfo = CONNECTION_MESSAGES[connectionStatus]
   const hasDriver = currentStepIndex >= 1 && !isCompleted
+  const canCancel = order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED'
+  const canEditFee = order.status === 'PENDING_ASSIGNMENT'
+  const isCancelled = order.status === 'CANCELLED'
 
   const handleConfirm = () => {
     confirmDelivery(order.id)
   }
 
+  const handleCancelOrder = async () => {
+    setCancelError(null)
+    const ok = await updateOrderStatus(order.id, 'CANCELLED')
+    if (ok) {
+      setConfirmCancelVisible(false)
+      // La orden se borró en el servidor: fuera de la pantalla.
+      navigation.navigate('MyErrands')
+    } else {
+      setCancelError('No se pudo cancelar. Verifica tu conexión y reintenta.')
+    }
+  }
+
+  const handleFeeStep = (delta: number) => {
+    const next = Math.min(MAX_FEE, Math.max(MIN_FEE, Math.round((order.deliveryFee + delta) * 2) / 2))
+    if (next === order.deliveryFee) return
+    void updateDeliveryFee(order.id, next)
+  }
+
+  const [feeInput, setFeeInput] = useState(() => order.deliveryFee.toFixed(2))
+  const [feeInputFocused, setFeeInputFocused] = useState(false)
+
+  // Sincroniza el input cuando la tarifa cambia (stepper, socket, optimista).
+  useEffect(() => {
+    if (!feeInputFocused) setFeeInput(order.deliveryFee.toFixed(2))
+  }, [order.deliveryFee, feeInputFocused])
+
+  const commitFee = () => {
+    const parsed = Number.parseFloat(feeInput.replace(',', '.'))
+    if (!Number.isFinite(parsed)) {
+      setFeeInput(order.deliveryFee.toFixed(2))
+      return
+    }
+    const clamped = Math.min(MAX_FEE, Math.max(MIN_FEE, parsed))
+    const fee = Math.round(clamped * 2) / 2
+    setFeeInput(fee.toFixed(2))
+    if (fee !== order.deliveryFee) void updateDeliveryFee(order.id, fee)
+  }
+
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Seguimiento</Text>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
       </View>
@@ -183,13 +234,7 @@ export const TrackingScreen = () => {
       </View>
 
       {hasDriver && (
-        <View style={styles.driverCard}>
-          <Ionicons name="bicycle" size={20} color={Colors.primary} />
-          <Text style={styles.driverName}>
-            {driverInfo?.firstName} {driverInfo?.lastName}
-          </Text>
-          <Text style={styles.driverLabel}>Tu repartidor</Text>
-        </View>
+        <ContactCard orderId={order.id} status={order.status} />
       )}
 
       <View style={styles.infoCard}>
@@ -207,6 +252,91 @@ export const TrackingScreen = () => {
           </View>
         )}
       </View>
+
+      {canEditFee && (
+        <View style={styles.feeCard}>
+          <View style={styles.feeCardRow}>
+            <Text style={styles.feeCardTitle}>Tarifa de envío</Text>
+            <Text style={styles.feeValueBig}>{formatCurrency(order.deliveryFee)}</Text>
+          </View>
+          <Text style={styles.feeHint}>Aumenta la tarifa para que un repartidor la acepte más rápido</Text>
+          <View style={styles.feeStepperRow}>
+            <TouchableOpacity
+              style={[styles.feeStepperButton, order.deliveryFee <= MIN_FEE && styles.feeStepperButtonDisabled]}
+              onPress={() => handleFeeStep(-FEE_STEP)}
+              disabled={order.deliveryFee <= MIN_FEE}
+              accessibilityLabel={`Reducir tarifa en ${FEE_STEP.toFixed(2)} soles`}
+            >
+              <Ionicons
+                name="remove"
+                size={14}
+                color={order.deliveryFee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary}
+              />
+              <Text
+                style={[styles.feeStepperLabel, order.deliveryFee <= MIN_FEE && { color: Colors.textDisabled }]}
+              >
+                -{FEE_STEP.toFixed(2)}
+              </Text>
+            </TouchableOpacity>
+            <TextInput
+              style={styles.feeInput}
+              value={feeInput}
+              onChangeText={setFeeInput}
+              onFocus={() => setFeeInputFocused(true)}
+              onBlur={() => {
+                setFeeInputFocused(false)
+                commitFee()
+              }}
+              onSubmitEditing={commitFee}
+              returnKeyType="done"
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              accessibilityLabel="Tarifa de envío editable"
+            />
+            <TouchableOpacity
+              style={[styles.feeStepperButton, order.deliveryFee >= MAX_FEE && styles.feeStepperButtonDisabled]}
+              onPress={() => handleFeeStep(FEE_STEP)}
+              disabled={order.deliveryFee >= MAX_FEE}
+              accessibilityLabel={`Aumentar tarifa en ${FEE_STEP.toFixed(2)} soles`}
+            >
+              <Ionicons
+                name="add"
+                size={14}
+                color={order.deliveryFee >= MAX_FEE ? Colors.textDisabled : Colors.textPrimary}
+              />
+              <Text
+                style={[styles.feeStepperLabel, order.deliveryFee >= MAX_FEE && { color: Colors.textDisabled }]}
+              >
+                +{FEE_STEP.toFixed(2)}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.feeTrack}>
+            <View
+              style={[
+                styles.feeFill,
+                { width: `${((order.deliveryFee - MIN_FEE) / (MAX_FEE - MIN_FEE)) * 100}%` },
+              ]}
+            />
+          </View>
+        </View>
+      )}
+
+      {canCancel && (
+        <TouchableOpacity
+          style={styles.cancelledButton}
+          onPress={() => {
+            setCancelError(null)
+            setConfirmCancelVisible(true)
+          }}
+          disabled={isLoading}
+        >
+          <Ionicons name="close-circle-outline" size={24} color={Colors.error} />
+          <Text style={styles.cancelledButtonText}>
+            {isLoading ? 'Cancelando...' : 'Cancelar pedido'}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       {isDelivered && !isCompleted && (
         <TouchableOpacity
@@ -227,7 +357,45 @@ export const TrackingScreen = () => {
           <Text style={styles.completedText}>Pedido completado</Text>
         </View>
       )}
-    </View>
+
+      {isCancelled && (
+        <View style={styles.cancelledBanner}>
+          <Ionicons name="close-circle" size={24} color={Colors.error} />
+          <Text style={styles.cancelledBannerText}>Pedido cancelado</Text>
+        </View>
+      )}
+
+      <Modal
+        visible={confirmCancelVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setConfirmCancelVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>¿Cancelar el pedido?</Text>
+            <Text style={styles.modalBody}>El pago se reembolsará. Esta acción no se puede deshacer.</Text>
+            {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => setConfirmCancelVisible(false)}
+                disabled={isLoading}
+              >
+                <Text style={styles.modalCancelText}>No, seguir</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmButton}
+                onPress={handleCancelOrder}
+                disabled={isLoading}
+              >
+                <Text style={styles.modalConfirmText}>{isLoading ? 'Cancelando...' : 'Sí, cancelar'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </ScrollView>
   )
 }
 
@@ -236,8 +404,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
+  content: {
+    paddingBottom: 48,
+  },
   header: {
-    paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 20,
     backgroundColor: Colors.surface,
@@ -376,24 +546,6 @@ const styles = StyleSheet.create({
     height: 2,
     marginBottom: 22,
   },
-  driverCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.surface,
-    marginHorizontal: 16,
-    marginTop: 8,
-    padding: 14,
-    borderRadius: radius.lg,
-    ...clayShadow,
-  },
-  driverName: {
-    ...typography.bodyBold,
-  },
-  driverLabel: {
-    ...typography.small,
-    marginLeft: 'auto',
-  },
   infoCard: {
     backgroundColor: Colors.surface,
     margin: 16,
@@ -422,6 +574,76 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.textPrimary,
   },
+  feeCard: {
+    backgroundColor: Colors.surface,
+    margin: 16,
+    marginTop: 8,
+    padding: 16,
+    borderRadius: radius.lg,
+    ...clayShadow,
+    gap: 10,
+  },
+  feeCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  feeCardTitle: {
+    ...typography.bodyBold,
+  },
+  feeValueBig: {
+    ...typography.title,
+    color: Colors.primary,
+  },
+  feeHint: {
+    ...typography.small,
+    color: Colors.textDisabled,
+  },
+  feeStepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  feeStepperButton: {
+    width: 56,
+    height: 50,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+    ...clayShadow,
+  },
+  feeStepperLabel: {
+    ...typography.small,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  feeInput: {
+    ...typography.title,
+    color: Colors.primary,
+    minWidth: 110,
+    textAlign: 'center',
+    paddingVertical: 4,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Colors.border,
+  },
+  feeStepperButtonDisabled: {
+    opacity: 0.4,
+  },
+  feeTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.border,
+    overflow: 'hidden',
+  },
+  feeFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: Colors.primary,
+  },
   confirmButton: {
     backgroundColor: Colors.success,
     flexDirection: 'row',
@@ -445,11 +667,104 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#00BFA618',
+    backgroundColor: '#D9F6F2',
     ...clayShadow,
   },
   completedText: {
     ...typography.bodyBold,
     color: Colors.success,
+  },
+  cancelledButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: radius.lg,
+    backgroundColor: '#FF475710',
+    borderWidth: 1,
+    borderColor: Colors.error,
+  },
+  cancelledButtonText: {
+    ...typography.bodyBold,
+    color: Colors.error,
+  },
+  cancelledBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: radius.lg,
+    backgroundColor: '#FFE1E4',
+    ...clayShadow,
+  },
+  cancelledBannerText: {
+    ...typography.bodyBold,
+    color: Colors.error,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(45,27,78,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  modalCard: {
+    width: '100%',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: 20,
+    gap: 12,
+    ...clayShadow,
+  },
+  modalTitle: {
+    ...typography.title,
+  },
+  modalBody: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  modalError: {
+    ...typography.small,
+    color: Colors.error,
+    textAlign: 'center',
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  modalCancelButton: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.border,
+  },
+  modalCancelText: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+    textAlign: 'center',
+  },
+  modalConfirmButton: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.error,
+  },
+  modalConfirmText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
 })

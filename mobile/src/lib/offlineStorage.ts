@@ -2,7 +2,7 @@ import { File, Directory, Paths } from 'expo-file-system'
 
 const MAX_EVENTS = 1000
 
-export type OfflineEventType = 'GPS_COORDINATE' | 'STATUS_CHANGE' | 'RECEIPT_UPLOAD'
+export type OfflineEventType = 'GPS_COORDINATE' | 'STATUS_CHANGE' | 'RECEIPT_UPLOAD' | 'CHAT_MESSAGE'
 
 export interface OfflineEvent {
   id: string

@@ -1,5 +1,7 @@
+import './src/lib/cryptoPolyfill'
 import 'react-native-url-polyfill/auto'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
@@ -41,12 +43,17 @@ export default function App() {
     // react-native-gesture-handler exige envolver la raíz: sin esto la hoja
     // inferior arrastrable del mapa no recibe gestos en Android.
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ErrorBoundary>
-        <PaymentProvider>
-          <StatusBar style="dark" />
-          <RootNavigator />
-        </PaymentProvider>
-      </ErrorBoundary>
+      {/* Requisito de `useSafeAreaInsets`: sin este proveedor los insets salen
+          en cero y el contenido se mete debajo del notch o de la barra de
+          gestos. */}
+      <SafeAreaProvider>
+        <ErrorBoundary>
+          <PaymentProvider>
+            <StatusBar style="dark" />
+            <RootNavigator />
+          </PaymentProvider>
+        </ErrorBoundary>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   )
 }

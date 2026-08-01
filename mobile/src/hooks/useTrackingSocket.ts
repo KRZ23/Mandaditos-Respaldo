@@ -1,7 +1,7 @@
 import { useEffect, useCallback, useState, useRef } from 'react'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import type { Socket } from 'socket.io-client'
-import type { ServerToClientEvents, ClientToServerEvents, DriverLocationEvent, OrderStatusEvent } from '../ws/types'
+import type { ServerToClientEvents, ClientToServerEvents, DriverLocationEvent, OrderStatusEvent, OrderDeletedEvent } from '../ws/types'
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
@@ -9,6 +9,8 @@ interface UseTrackingSocketOptions {
   orderId?: string
   onDriverLocation?: (latitude: number, longitude: number) => void
   onOrderStatus?: (status: string) => void
+  /** Orden cancelada y borrada en el servidor. */
+  onOrderDeleted?: (orderId: string) => void
   enabled?: boolean
 }
 
@@ -16,12 +18,13 @@ export function useTrackingSocket({
   orderId,
   onDriverLocation,
   onOrderStatus,
+  onOrderDeleted,
   enabled = true,
 }: UseTrackingSocketOptions = {}) {
   const [isConnected, setIsConnected] = useState(false)
   const socketRef = useRef<TypedSocket | null>(null)
-  const callbacksRef = useRef({ onDriverLocation, onOrderStatus })
-  callbacksRef.current = { onDriverLocation, onOrderStatus }
+  const callbacksRef = useRef({ onDriverLocation, onOrderStatus, onOrderDeleted })
+  callbacksRef.current = { onDriverLocation, onOrderStatus, onOrderDeleted }
 
   useEffect(() => {
     if (!enabled) return
@@ -46,11 +49,15 @@ export function useTrackingSocket({
     const handleOrderStatus = (data: OrderStatusEvent) => {
       callbacksRef.current.onOrderStatus?.(data.status)
     }
+    const handleOrderDeleted = (data: OrderDeletedEvent) => {
+      callbacksRef.current.onOrderDeleted?.(data.orderId)
+    }
 
     socket.on('connect', handleConnect)
     socket.on('disconnect', handleDisconnect)
     socket.on('driver:location', handleDriverLocation)
     socket.on('order:status', handleOrderStatus)
+    socket.on('order:deleted', handleOrderDeleted)
 
     if (orderId && socket.connected) {
       socket.emit('client:subscribe', { orderId })
@@ -61,6 +68,7 @@ export function useTrackingSocket({
       socket.off('disconnect', handleDisconnect)
       socket.off('driver:location', handleDriverLocation)
       socket.off('order:status', handleOrderStatus)
+      socket.off('order:deleted', handleOrderDeleted)
     }
   }, [orderId, enabled])
 

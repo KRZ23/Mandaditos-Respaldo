@@ -1,28 +1,34 @@
-import React, { useCallback } from 'react'
+import React, { useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityIndicator, type TextInputProps } from 'react-native'
-import { useNavigation, useFocusEffect } from '@react-navigation/native'
+import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
-import { useErrandDraftStore } from '../store/errandDraftStore'
-import { usePayment } from '../context/PaymentContext'
+import { useErrandDraftStore, DEFAULT_FEE, MIN_FEE, MAX_FEE, FEE_STEP } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
-import { clay, typography } from '../theme/claymorphism'
+import { clay, typography, clayShadow } from '../theme/claymorphism'
 import { formatCurrency, formatDistance, formatDuration } from '../utils'
 import type { RouteInfo } from '../services/maps'
 import type { ClientTabParamList, RootStackParamList } from '../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { CompositeNavigationProp } from '@react-navigation/native'
+import type { PaymentMethod } from '../types'
 
-// El mapa vive en el tab Home, pero "Payment" es hermano de ClientTabs en el
-// stack raíz — necesita el prop compuesto de ambos navigators.
+// La hoja vive dentro del tab Home — necesita el prop compuesto para
+// poder navegar a otro tab (MyErrands) desde dentro.
 type DetailsNavProp = CompositeNavigationProp<
   BottomTabNavigationProp<ClientTabParamList, 'Home'>,
   NativeStackNavigationProp<RootStackParamList>
 >
 
-const DELIVERY_FEE = 5.0
 const MAX_BUDGET = 100
+
+const PAYMENT_METHODS: { value: PaymentMethod; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { value: 'YAPE', label: 'Yape', icon: 'wallet' },
+  { value: 'PLIN', label: 'Plin', icon: 'phone-portrait' },
+  { value: 'TARJETA', label: 'Tarjeta', icon: 'card' },
+  { value: 'EFECTIVO', label: 'Efectivo', icon: 'cash' },
+]
 
 interface ErrandDetailsSheetProps {
   /** Distancia y duración del recorrido, si OSRM respondió. */
@@ -50,23 +56,21 @@ export const ErrandDetailsSheet = ({
     deliveryCoords,
     setDescription,
     setBudget,
+    fee,
+    setFee,
     reset,
   } = useErrandDraftStore()
   const { isLoading, createOrder } = useOrderStore()
-  const { paying, paymentError, onConfirm, clearError } = usePayment()
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('EFECTIVO')
   const navigation = useNavigation<DetailsNavProp>()
-
-  useFocusEffect(
-    useCallback(() => {
-      if (paymentError) {
-        Alert.alert('Error', paymentError)
-        clearError()
-      }
-    }, [paymentError, clearError])
-  )
 
   const budgetNum = parseFloat(budget)
   const hasBudget = budget.length > 0 && !isNaN(budgetNum)
+
+  const handleFeeStep = (delta: number) => {
+    const next = Math.min(MAX_FEE, Math.max(MIN_FEE, Math.round((fee + delta) * 2) / 2))
+    setFee(next)
+  }
 
   const handleCreate = async () => {
     if (!description.trim()) {
@@ -97,7 +101,8 @@ export const ErrandDetailsSheet = ({
       deliveryAddress: deliveryAddress.trim(),
       deliveryCoordinates: deliveryCoords ?? undefined,
       estimatedBudget: budgetNum,
-      deliveryFee: DELIVERY_FEE,
+      deliveryFee: fee,
+      paymentMethod,
     })
 
     if (!orderId) {
@@ -109,8 +114,9 @@ export const ErrandDetailsSheet = ({
     // los datos cargados al volver (reenviarlos crearía un pedido duplicado).
     reset()
 
-    await onConfirm(orderId)
-    navigation.navigate('Payment')
+    // Sin pasarela: el cobro lo gestiona el repartidor + quien recibe el
+    // pedido según el método elegido. El pedido se ve en Mis Mandados.
+    navigation.navigate('MyErrands')
   }
 
   return (
@@ -159,28 +165,66 @@ export const ErrandDetailsSheet = ({
       <Text style={styles.hint}>El presupuesto no puede superar los S/ {MAX_BUDGET}</Text>
 
       <View style={styles.feeRow}>
-        <Text style={styles.feeLabel}>Tarifa de envío</Text>
-        <Text style={styles.feeValue}>{formatCurrency(DELIVERY_FEE)}</Text>
+        <Text style={styles.feeLabel}>Tarifa de envío (S/)</Text>
+        <Text style={styles.feeValue}>{formatCurrency(fee)}</Text>
       </View>
+      <View style={styles.stepperRow}>
+        <TouchableOpacity
+          style={[styles.stepperButton, fee <= MIN_FEE && styles.stepperButtonDisabled]}
+          onPress={() => handleFeeStep(-FEE_STEP)}
+          disabled={fee <= MIN_FEE}
+        >
+          <Ionicons name="remove" size={22} color={Colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={styles.feeValueBold}>{formatCurrency(fee)}</Text>
+        <TouchableOpacity
+          style={[styles.stepperButton, fee >= MAX_FEE && styles.stepperButtonDisabled]}
+          onPress={() => handleFeeStep(FEE_STEP)}
+          disabled={fee >= MAX_FEE}
+        >
+          <Ionicons name="add" size={22} color={Colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
+      <View style={styles.feeTrack}>
+        <View style={[styles.feeFill, { width: `${((fee - MIN_FEE) / (MAX_FEE - MIN_FEE)) * 100}%` }]} />
+      </View>
+      <Text style={styles.feeHint}>S/ 0.50 por toque · Sube la tarifa para que un repartidor la acepte más rápido</Text>
       {hasBudget && (
         <View style={styles.feeRow}>
           <Text style={styles.feeLabelBold}>Total a autorizar</Text>
-          <Text style={styles.feeValueBold}>{formatCurrency(budgetNum + DELIVERY_FEE)}</Text>
+          <Text style={styles.feeValueBold}>{formatCurrency(budgetNum + fee)}</Text>
         </View>
       )}
 
+      <Text style={styles.label}>Método de pago</Text>
+      <Text style={styles.hint}>El repartidor cobra con este método al entregar</Text>
+      <View style={styles.methodRow}>
+        {PAYMENT_METHODS.map(({ value, label, icon }) => (
+          <TouchableOpacity
+            key={value}
+            style={[styles.methodButton, paymentMethod === value && styles.methodButtonActive]}
+            onPress={() => setPaymentMethod(value)}
+          >
+            <Ionicons name={icon} size={18} color={paymentMethod === value ? '#FFFFFF' : Colors.textPrimary} />
+            <Text style={[styles.methodText, paymentMethod === value && styles.methodTextActive]}>
+              {label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       <TouchableOpacity
-        style={[styles.button, (isLoading || paying) && styles.buttonDisabled]}
+        style={[styles.button, isLoading && styles.buttonDisabled]}
         onPress={handleCreate}
-        disabled={isLoading || paying}
+        disabled={isLoading}
       >
-        {(isLoading || paying) ? (
+        {isLoading ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
           <Ionicons name="send" size={20} color="#FFFFFF" />
         )}
         <Text style={styles.buttonText}>
-          {paying ? 'Abriendo pago...' : isLoading ? 'Creando...' : 'Solicitar Mandado'}
+          {isLoading ? 'Creando...' : 'Solicitar Mandado'}
         </Text>
       </TouchableOpacity>
     </View>
@@ -254,9 +298,82 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: Colors.primary,
   },
+  feeEditorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+  },
+  stepperButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
+  stepperButtonDisabled: {
+    opacity: 0.4,
+  },
+  feeTrack: {
+    marginTop: 12,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.border,
+    overflow: 'hidden',
+  },
+  feeFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: Colors.primary,
+  },
+  feeHint: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    marginTop: 6,
+  },
   button: {
     ...clay.buttonPrimary,
-    marginTop: 20,
+    marginTop: 16,
+  },
+  methodRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 6,
+  },
+  methodButton: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingVertical: 12,
+  },
+  methodButtonActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  methodText: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
+  methodTextActive: {
+    color: '#FFFFFF',
   },
   buttonDisabled: {
     opacity: 0.6,

@@ -11,6 +11,7 @@ import BottomSheet, {
   BottomSheetScrollView,
   BottomSheetTextInput,
 } from '@gorhom/bottom-sheet'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
@@ -63,6 +64,7 @@ export const HomeScreen = () => {
   const setPickup = useErrandDraftStore((s) => s.setPickup)
   const setDelivery = useErrandDraftStore((s) => s.setDelivery)
 
+  const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
   const cameraRef = useRef<CameraRef>(null)
   const sheetRef = useRef<BottomSheet>(null)
@@ -206,6 +208,16 @@ export const HomeScreen = () => {
     if (focused) sheetRef.current?.snapToIndex(1)
   }, [])
 
+  // Con `keyboardBehavior="interactive"` la hoja sube por encima de su snap
+  // point al abrirse el teclado, así que `sheetHeight` puede acercarse al alto
+  // del contenedor. El área del pin va de `top: 0` a `bottom: inset`: si el
+  // inset se come el contenedor, esa área colapsa y el pin queda clipeado —y no
+  // reaparece al volver al tab, porque la hoja no re-emite `onChange` si no
+  // cambió de posición. Se limita al snap point más alto de la selección, así
+  // el comportamiento en reposo no cambia.
+  const mapInset =
+    containerHeight > 0 ? Math.min(sheetHeight, containerHeight * 0.62) : sheetHeight
+
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
@@ -275,14 +287,16 @@ export const HomeScreen = () => {
         pinColor={copy.color}
         showPin={isPicking}
         onCenterSettled={handleCenterSettled}
-        bottomInset={sheetHeight}
+        bottomInset={mapInset}
         markers={markers}
         route={route}
         fitPoints={fitPoints}
         cameraRef={cameraRef}
       />
 
-      <View style={styles.topCard} pointerEvents="box-none">
+      {/* El mapa va a pantalla completa, así que esta tarjeta flota sobre la
+          barra de estado: el inset real evita que quede debajo del notch. */}
+      <View style={[styles.topCard, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
         <View style={styles.topCardInner}>
           {step !== 'pickup' && (
             <TouchableOpacity style={styles.backButton} onPress={handleBack}>
@@ -306,7 +320,7 @@ export const HomeScreen = () => {
 
       {isPicking && MAPS_ENABLED && (
         <TouchableOpacity
-          style={[styles.locateButton, { bottom: sheetHeight + 16 }]}
+          style={[styles.locateButton, { bottom: mapInset + 16 }]}
           onPress={handleLocateMe}
         >
           <Ionicons name="locate" size={20} color={Colors.primary} />
@@ -370,7 +384,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    paddingTop: 52,
+    // `paddingTop` lo pone el componente con el inset real del dispositivo.
     paddingHorizontal: 16,
   },
   topCardInner: {

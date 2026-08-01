@@ -10,10 +10,10 @@
 | UI/Design | Claymorphism (NunitoSans, warm cream palette) | ✅ Implementado |
 | Hoja inferior | @gorhom/bottom-sheet v5 + gesture-handler + Reanimated 4 | ✅ Implementado (requiere dev-client) |
 | **Backend** | **Express 5 + TypeScript (NO NestJS)** | ✅ Implementado |
-| **DB principal** | **PostgreSQL 18.4 local** | ✅ Creada con tablas + seed + DW |
+| **DB principal** | **Supabase Postgres** (sesión pooler, SSL) | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | Stripe Checkout via Supabase Edge Functions + WebView | ✅ Implementado |
+| **Pagos** | El cliente elige método (YAPE/PLIN/TARJETA/EFECTIVO) y se registra en `orders.payment_method`; cobro externo repartidor + receptor. Pasarelas (Stripe/TAYPI) en standby, no expuestas | ✅ Implementado (registro) |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -64,14 +64,14 @@ Mandaditos-SAC/
 │   │   │   ├── auth/            # LoginScreen, RegisterScreen
 │   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
-│   │   │   ├── PaymentScreen.tsx # WebView Stripe Checkout
+│   │   │   ├── PaymentScreen.tsx # WebView Stripe (CARD) o QR Yape/Plin (TAYPI) — STANDBY, sin entrada
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
 │   │   │   ├── MapViewSafe.tsx        # Primitivas MapLibre + MAPS_ENABLED + PIURA_CENTER
 │   │   │   ├── CenterPinMap.tsx       # Mapa full-screen con pin fijo al centro (elegir punto)
 │   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
 │   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
-│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + presupuesto + crear pedido + pago
+│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + presupuesto + método de pago (4 opciones, registro)
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -129,8 +129,13 @@ Mandaditos-SAC/
 │   └── functions/
 │       ├── stripe-checkout/     # Crea Checkout Session con monto real desde DB
 │       │   └── index.ts
-│       └── stripe-webhook/      # Webhook handler: checkout.session.completed → payment_status
-│           └── index.ts
+│       ├── stripe-webhook/      # Webhook handler: checkout.session.completed → payment_status
+│       │   └── index.ts
+│       ├── taypi-checkout/      # Crea pago QR (Yape/Plin) — firma HMAC + Idempotency-Key
+│       │   └── index.ts
+│       ├── taypi-webhook/       # Webhook HMAC: payment.completed → payment_status + payer_wallet
+│       │   └── index.ts
+│       └── taypi.env.example    # Secrets TAYPI (sandbox/producción)
 └── img/                         # Wireframes
 ```
 
@@ -139,10 +144,11 @@ Mandaditos-SAC/
 ## Base de Datos
 
 ### Conexión
-- **Motor:** PostgreSQL 18.4 local
-- **Database:** `mandaditos`
-- **Usuario:** `postgres` (sin contraseña)
-- **Pool config:** `{ host: 'localhost', port: 5432, database: 'mandaditos', user: 'postgres' }`
+- **Motor:** Supabase Postgres (sesión pooler, SSL)
+- **Pool config:** `DATABASE_URL` en `backend/.env` (`postgresql://…@aws-0-sa-east-1.pooler.supabase.com:5432/postgres`, `ssl: { rejectUnauthorized: false }`)
+- **Proyecto Supabase:** `wdxfknrrsguhlbavdjai` (`SUPABASE_URL` en `.env`)
+- **Fallback local** (solo si `DATABASE_URL` no está seteado): `{ host: 'localhost', port: 5432, database: 'mandaditos', user: 'postgres' }`
+- **Nota:** las herramientas MCP de Supabase apuntan a otro proyecto (`ccclgqscmytwujknlxvo`, pausado) — los schemas se aplican vía pooler/psql contra `wdxfknrrsguhlbavdjai`.
 
 ### Tablas OLTP (6)
 
@@ -257,6 +263,8 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 |---|---|---|---|
 | POST | /functions/v1/stripe-checkout | Anon Key | Crea Checkout Session (monto real desde DB) |
 | POST | /functions/v1/stripe-webhook | Webhook signature | Webhook handler: checkout.session.completed → payment_status |
+| POST | /functions/v1/taypi-checkout | Anon Key | Crea pago QR TAYPI (Yape/Plin) — firma HMAC + Idempotency-Key |
+| POST | /functions/v1/taypi-webhook | Webhook signature | payment.completed/expired → payment_status + payments (payer_wallet) |
 
 ### GPS
 | Método | Ruta | Auth | Descripción |
@@ -283,6 +291,8 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 |---|---|---|
 | `driver:location` | `{ driverId, latitude, longitude, orderId, timestamp }` | Room `order:{id}` |
 | `order:status` | `{ orderId, status, timestamp }` | Room `order:{id}` |
+| `order:fee` | `{ orderId, deliveryFee, timestamp }` | Todos (drivers ven la tarifa subir) |
+| `order:deleted` | `{ orderId }` | Room `order:{id}` (orden cancelada y borrada) |
 | `error` | `{ message }` | Emisor |
 
 ### Eventos Client → Server
@@ -348,8 +358,8 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 - **PURCHASING:** Orden pasa a este estado automáticamente (no se envía directo)
 - **IN_TRANSIT:** Driver va hacia el cliente
 - **DELIVERED:** Driver entregó (marca delivered_at)
-- **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA
-- **CANCELLED:** Cualquier parte cancela → payment se REFUNDE
+- **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA; se archiva snapshot en `order_audit`
+- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments y deliveries caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
 
 ---
 
@@ -458,7 +468,7 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 
 ### Requisitos
 - Node.js 20+
-- PostgreSQL 18 corriendo en localhost
+- `DATABASE_URL` de Supabase en `backend/.env` (sesión pooler, SSL)
 - npm o yarn
 
 ### Backend
@@ -485,6 +495,49 @@ npx expo start --web
 ```
 Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las pantallas con mapa caen a
 `MapFallback` y el alta de pedido se completa solo con el autocompletado de direcciones.
+
+---
+
+## Chat E2EE y contacto (Ciclo 15)
+
+### Teléfono
+- `GET /orders/:id/contact` (JWT, participante): `{ counterpartRole, counterpartId, name, phone, canCall }`
+- Visible solo en `ASSIGNED`…`IN_TRANSIT`; el servidor corta, la UI esconde
+- `ContactCard` en `TrackingScreen` (cliente) y `ActiveDeliveryScreen` (driver)
+
+### Cifrado (X25519 + HKDF-SHA256 + XChaCha20-Poly1305, @noble)
+- Privada en expo-secure-store (`mandaditos_e2ee_private_key`); pública en `users.public_key` vía `PUT /auth/public-key`
+- AAD = `orderId:senderId` — el ciphertext no se reubica entre conversaciones
+- Texto plano solo en memoria (`plaintextByMsg`); nunca se persiste en el device
+
+### Contrato chat (Socket.IO + REST)
+| Canal | Mecanismo |
+|---|---|
+| Envío | `chat:send` (ack 5 s) → fallback `POST /orders/:id/messages` → cola `CHAT_MESSAGE` (offlineStorage, sin TTL) |
+| Recepción | `chat:message` por socket (rooms `user:<id>`); historial `GET /orders/:id/messages` (keyset `before`/`beforeId`) |
+| Leídos | `chat:read` + `PUT /orders/:id/messages/read` → acuse `chat:receipt` |
+| Presencia | `chat:presence` (mount/unmount/AppState) — el push solo sale si el destinatario NO tiene el chat abierto |
+| Badges | `GET /messages/unread` al arrancar; `unreadByOrder` en vivo → `tabBarBadge` en tabs Tracking/Entrega |
+| Push | `type: 'chat_message'` → `navigate('Chat', { orderId })` |
+
+### Cola offline del chat
+- `mobile/src/lib/offlineStorage.ts` + `POST /offline/sync` tipo `CHAT_MESSAGE`, **no** el `QueueManager` (TTL 5 min descartaría en silencio)
+- Idempotente por `(sender_id, client_msg_id)` (`uq_order_messages_client_msg`)
+- `useOfflineSync` montado a nivel app (`useAutoQueueSync`): sincroniza en cliente y driver
+
+### Ciclo de vida
+| Estado | Chat | Teléfono |
+|---|---|---|
+| `PENDING_ASSIGNMENT` | No existe | Oculto |
+| `ASSIGNED`…`IN_TRANSIT` | Lectura + escritura | Visible |
+| `DELIVERED` | Cerrado, solo lectura | Oculto |
+| `COMPLETED_CONFIRMED`/`CANCELLED` | Solo lectura + banner | Oculto |
+| +24 h cierre | Purga `pg_cron` (`purge-order-messages`, condicional) | — |
+
+### Store
+- `mobile/src/store/chatStore.ts` — store aparte (el `isLoading` global de orderStore rompería la UI de mensajes)
+- `reset()` en `logout()` — el siguiente usuario del device no ve conversaciones del anterior
+- `getTrackingSocket()` se crea con token vacío en el primer render → `authStore` llama `updateSocketToken()` tras login/register/restore
 
 ---
 

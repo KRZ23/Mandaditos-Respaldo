@@ -61,8 +61,20 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
 
       setStatus('connected')
 
+      // Algunos fixes de Android llegan con NaN/Infinity (o 0,0 antes de fijar
+      // satélite). Si uno entra al rastro, el LineString queda con geometría
+      // inválida y MapLibre tira "Invalid geometry in line layer" en cada
+      // render. Puntos inválidos se descartan en silencio.
+      const isValid = (c: Coordinates): boolean =>
+        Number.isFinite(c.latitude) &&
+        Number.isFinite(c.longitude) &&
+        c.latitude >= -90 &&
+        c.latitude <= 90 &&
+        c.longitude >= -180 &&
+        c.longitude <= 180
+
       const emit = (coord: Coordinates) => {
-        if (cancelled) return
+        if (cancelled || !isValid(coord)) return
         setCurrentLocation(coord)
         setRoute((prev) => [...prev, coord])
         onLocationChange?.(coord)

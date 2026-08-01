@@ -1,0 +1,219 @@
+// Pantalla de chat (Ciclo 15, Parte 6). Una sola para ambos roles — quién es la
+// contraparte lo decide el servidor (GET /orders/:id/contact).
+//
+// Ciclo de vida (el servidor corta, la UI solo esconde):
+//   DELIVERED            → solo lectura (input deshabilitado)
+//   COMPLETED/CANCELLED  → solo lectura + banner "Conversación cerrada"
+//   Sin clave pública    → hint "Chat no disponible todavía" (precondición E2EE)
+
+import React, { useEffect, useMemo, useState } from 'react'
+import {
+  View,
+  Text,
+  FlatList,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  type ListRenderItem,
+} from 'react-native'
+import { useRoute, useNavigation, type RouteProp } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { useHeaderHeight } from '@react-navigation/elements'
+import { Ionicons } from '@expo/vector-icons'
+import { MessageBubble } from '../../components/chat/MessageBubble'
+import { ChatInput } from '../../components/chat/ChatInput'
+import { ChatDateSeparator } from '../../components/chat/ChatDateSeparator'
+import { UnreadBadge } from '../../components/chat/UnreadBadge'
+import { useOrderChat } from '../../hooks/useOrderChat'
+import { orderService } from '../../services'
+import { useOrderStore } from '../../store/orderStore'
+import { useAuthStore } from '../../store/authStore'
+import { Colors } from '../../theme/colors'
+import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import type { OrderContact, OrderStatus } from '../../types'
+import type { RootStackParamList } from '../../types/navigation'
+import type { ChatMessage } from '../../ws/types'
+
+type ChatRouteProp = RouteProp<RootStackParamList, 'Chat'>
+type ChatNavProp = NativeStackNavigationProp<RootStackParamList, 'Chat'>
+
+type ChatItem =
+  | { kind: 'separator'; id: string; date: Date }
+  | { kind: 'message'; id: string; message: ChatMessage }
+
+const CHAT_OPEN_STATUSES: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT']
+const READ_ONLY_STATUSES: OrderStatus[] = ['DELIVERED', 'COMPLETED_CONFIRMED', 'CANCELLED']
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  )
+}
+
+export const ChatScreen = () => {
+  const route = useRoute<ChatRouteProp>()
+  const navigation = useNavigation<ChatNavProp>()
+  const { orderId, counterpartName: nameParam } = route.params
+
+  const [contact, setContact] = useState<OrderContact | null>(null)
+  const [orderStatus, setOrderStatus] = useState<OrderStatus | null>(null)
+
+  useEffect(() => {
+    // Contraparte: necesaria para cifrar (su clave pública) y para el nombre.
+    orderService.getContact(orderId).then(setContact).catch(() => {})
+
+    const fromStore = useOrderStore.getState().orders.find((o) => o.id === orderId)
+    if (fromStore) {
+      setOrderStatus(fromStore.status)
+    } else {
+      orderService.getById(orderId).then((o) => setOrderStatus(o.status)).catch(() => {})
+    }
+  }, [orderId])
+
+  const counterpartId = contact?.counterpartId ?? null
+  const counterpartName = nameParam ?? contact?.name ?? ''
+
+  useEffect(() => {
+    navigation.setOptions({ title: counterpartName })
+  }, [counterpartName, navigation])
+
+  const { messages, statusByMsg, plaintextByMsg, unread, hasMore, loadOlder, sendMessage, peerPublicKey } =
+    useOrderChat({ orderId, counterpartId })
+
+  const me = useAuthStore((s) => s.user?.id)
+  const headerHeight = useHeaderHeight()
+
+  const isReadOnly = orderStatus !== null && READ_ONLY_STATUSES.includes(orderStatus)
+  const chatNotOpen = orderStatus !== null && !CHAT_OPEN_STATUSES.includes(orderStatus) && !isReadOnly
+  const noKeysYet = counterpartId !== null && !peerPublicKey
+  const inputDisabled = isReadOnly || chatNotOpen || noKeysYet
+
+  const showClosedBanner = orderStatus === 'COMPLETED_CONFIRMED' || orderStatus === 'CANCELLED'
+
+  // La lista va `inverted`, así que se le pasa al revés. El reverse tiene que
+  // vivir acá dentro: hacerlo en el render creaba un array nuevo cada vez y
+  // FlatList volvía a montar todas las filas.
+  const items: ChatItem[] = useMemo(() => {
+    const out: ChatItem[] = []
+    let lastDate: Date | null = null
+    for (const m of messages) {
+      const date = new Date(m.createdAt)
+      if (!lastDate || !isSameDay(lastDate, date)) {
+        out.push({ kind: 'separator', id: `sep_${m.id}`, date })
+        lastDate = date
+      }
+      out.push({ kind: 'message', id: m.id, message: m })
+    }
+    out.reverse()
+    return out
+  }, [messages])
+
+  const renderItem: ListRenderItem<ChatItem> = ({ item }) => {
+    if (item.kind === 'separator') {
+      return <ChatDateSeparator date={item.date} />
+    }
+    const message = item.message
+    const isMine = message.senderId === me
+    return (
+      <MessageBubble
+        message={message}
+        isMine={isMine}
+        plaintext={plaintextByMsg[message.id]}
+        status={statusByMsg[message.id]}
+      />
+    )
+  }
+
+  // Los avisos van fuera de la lista: en una `inverted` el ListHeaderComponent
+  // se dibuja abajo, y con la lista vacía no se montaba nada — justo cuando
+  // "Chat no disponible todavía" es lo único que hay para explicar la pantalla.
+  const banners = (
+    <>
+      {showClosedBanner && (
+        <View style={styles.closedBanner}>
+          <Ionicons name="lock-closed" size={14} color={Colors.textSecondary} />
+          <Text style={styles.closedBannerText}>Conversación cerrada</Text>
+        </View>
+      )}
+      {noKeysYet && !isReadOnly && (
+        <View style={styles.closedBanner}>
+          <Ionicons name="key-outline" size={14} color={Colors.textSecondary} />
+          <Text style={styles.closedBannerText}>Chat no disponible todavía</Text>
+        </View>
+      )}
+      <UnreadBadge count={unread} />
+    </>
+  )
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // En Android el manifest ya declara `adjustResize`; sumar `padding` acá
+      // desplazaría el contenido dos veces.
+      keyboardVerticalOffset={headerHeight}
+    >
+      {banners}
+      {messages.length === 0 ? (
+        <View style={styles.empty}>
+          <Ionicons name="chatbubbles-outline" size={40} color={Colors.textDisabled} />
+          <Text style={styles.emptyText}>Sin mensajes todavía</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          inverted
+          contentContainerStyle={styles.listContent}
+          onEndReached={hasMore ? loadOlder : undefined}
+          onEndReachedThreshold={0.4}
+          keyboardShouldPersistTaps="handled"
+        />
+      )}
+      <ChatInput disabled={inputDisabled} onSend={sendMessage} />
+    </KeyboardAvoidingView>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  listContent: {
+    paddingVertical: 8,
+    flexGrow: 1,
+  },
+  empty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptyText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  closedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    marginHorizontal: 16,
+    marginBottom: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...clayShadow,
+  },
+  closedBannerText: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+})

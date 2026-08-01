@@ -12,14 +12,22 @@ interface ErrandDraftState {
   deliveryCoords: Coordinates | null
   description: string
   budget: string
+  fee: number
 
   setStep: (step: ErrandStep) => void
   setPickup: (address: string, coords: Coordinates | null) => void
   setDelivery: (address: string, coords: Coordinates | null) => void
   setDescription: (description: string) => void
   setBudget: (budget: string) => void
+  setFee: (fee: number) => void
   reset: () => void
 }
+
+/** Tarifa de delivery que el cliente ofrece al repartidor. */
+export const DEFAULT_FEE = 5
+export const MIN_FEE = 1
+export const MAX_FEE = 50
+export const FEE_STEP = 0.5
 
 const EMPTY_DRAFT = {
   step: 'pickup' as ErrandStep,
@@ -29,6 +37,7 @@ const EMPTY_DRAFT = {
   deliveryCoords: null,
   description: '',
   budget: '',
+  fee: DEFAULT_FEE,
 }
 
 /**
@@ -46,5 +55,6 @@ export const useErrandDraftStore = create<ErrandDraftState>((set) => ({
   setDelivery: (deliveryAddress, deliveryCoords) => set({ deliveryAddress, deliveryCoords }),
   setDescription: (description) => set({ description }),
   setBudget: (budget) => set({ budget }),
+  setFee: (fee) => set({ fee }),
   reset: () => set(EMPTY_DRAFT),
 }))

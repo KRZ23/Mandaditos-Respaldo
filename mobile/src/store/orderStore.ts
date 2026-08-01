@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Order, OrderStatus, DeliveryStatus, Coordinates } from '../types'
+import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
 import { orderService } from '../services'
 
 interface CreateOrderInput {
@@ -10,6 +10,7 @@ interface CreateOrderInput {
   deliveryCoordinates?: Coordinates
   estimatedBudget: number
   deliveryFee: number
+  paymentMethod: PaymentMethod
 }
 
 interface OrderState {
@@ -19,10 +20,15 @@ interface OrderState {
 
   fetchOrders: () => Promise<void>
   fetchAvailableOrders: () => Promise<void>
+  setActiveOrder: (order: Order | null) => void
   createOrder: (data: CreateOrderInput) => Promise<string | null>
   acceptOrder: (orderId: string) => Promise<void>
-  updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>
+  updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>
+  /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
+  removeOrder: (orderId: string) => void
   applyRemoteStatus: (orderId: string, status: OrderStatus) => void
+  updateDeliveryFee: (orderId: string, fee: number) => Promise<boolean>
+  applyRemoteFee: (orderId: string, fee: number) => void
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
   confirmDelivery: (orderId: string) => Promise<void>
   uploadReceipt: (orderId: string, imageUri: string, actualProductCost?: number) => Promise<boolean>
@@ -30,6 +36,29 @@ interface OrderState {
 
 export const selectAvailableOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status === 'PENDING_ASSIGNMENT')
+
+/**
+ * Lo que ve el cliente en "Mis Mandados". Un pedido cancelado deja de existir
+ * para él: el servidor lo borra, pero esto cubre la ventana entre la
+ * cancelación y el refresco, y el caso de que lo cancele la otra parte.
+ *
+ * Devuelve un array nuevo en cada llamada: consumir con `useShallow`.
+ */
+export const selectVisibleOrders = (state: OrderState) =>
+  state.orders.filter((o) => o.status !== 'CANCELLED')
+
+/** Estados en los que ya hay un repartidor trabajando el pedido. */
+const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT', 'DELIVERED']
+
+/**
+ * Hay algo que seguir en vivo. Mientras el pedido espera repartidor no hay
+ * posición que mostrar, así que el seguimiento no se ofrece como destino fijo.
+ *
+ * Devuelve un booleano, no una colección: se consume sin `useShallow`.
+ */
+export const selectHasTrackableOrder = (state: OrderState) =>
+  state.orders.some((o) => TRACKABLE.includes(o.status)) ||
+  (state.activeOrder !== null && TRACKABLE.includes(state.activeOrder.status))
 
 export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
@@ -58,6 +87,16 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
+  // Fase 8 (R1): restaura la entrega en curso tras reiniciar la app.
+  setActiveOrder: (order) => {
+    set((state) => ({
+      orders: order && !state.orders.some((o) => o.id === order.id)
+        ? [...state.orders, order]
+        : state.orders,
+      activeOrder: order,
+    }))
+  },
+
   createOrder: async (data) => {
     set({ isLoading: true })
     try {
@@ -69,6 +108,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         deliveryCoordinates: data.deliveryCoordinates,
         estimatedBudget: data.estimatedBudget,
         deliveryFee: data.deliveryFee,
+        paymentMethod: data.paymentMethod,
       })
 
       set((state) => ({
@@ -104,19 +144,37 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       await orderService.updateStatus(orderId, { status })
 
-      set((state) => ({
-        orders: state.orders.map((o) =>
-          o.id === orderId ? { ...o, status } : o
-        ),
-        activeOrder:
-          state.activeOrder?.id === orderId
-            ? { ...state.activeOrder, status }
-            : state.activeOrder,
-        isLoading: false,
-      }))
+      if (status === 'CANCELLED') {
+        // El servidor borró la orden: se va del store para siempre.
+        set((state) => ({
+          orders: state.orders.filter((o) => o.id !== orderId),
+          activeOrder: state.activeOrder?.id === orderId ? null : state.activeOrder,
+          isLoading: false,
+        }))
+      } else {
+        set((state) => ({
+          orders: state.orders.map((o) =>
+            o.id === orderId ? { ...o, status } : o
+          ),
+          activeOrder:
+            state.activeOrder?.id === orderId
+              ? { ...state.activeOrder, status }
+              : state.activeOrder,
+          isLoading: false,
+        }))
+      }
+      return true
     } catch {
       set({ isLoading: false })
+      return false
     }
+  },
+
+  removeOrder: (orderId) => {
+    set((state) => ({
+      orders: state.orders.filter((o) => o.id !== orderId),
+      activeOrder: state.activeOrder?.id === orderId ? null : state.activeOrder,
+    }))
   },
 
   // El estado ya cambió en el servidor y nos llegó por socket: solo reflejarlo
@@ -127,6 +185,34 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       activeOrder:
         state.activeOrder?.id === orderId
           ? { ...state.activeOrder, status }
+          : state.activeOrder,
+    }))
+  },
+
+  // Optimista: el fee se refleja al toque; el server confirma por socket.
+  // Sin isLoading — los taps de fee no deben parpadear el spinner global.
+  updateDeliveryFee: async (orderId, fee) => {
+    const { orders, activeOrder } = get()
+    set({
+      orders: orders.map((o) => (o.id === orderId ? { ...o, deliveryFee: fee } : o)),
+      activeOrder:
+        activeOrder?.id === orderId ? { ...activeOrder, deliveryFee: fee } : activeOrder,
+    })
+    try {
+      await orderService.updateDeliveryFee(orderId, fee)
+      return true
+    } catch {
+      return false
+    }
+  },
+
+  // Fee ya persistido en el servidor y recibido por socket: solo reflejarlo.
+  applyRemoteFee: (orderId, fee) => {
+    set((state) => ({
+      orders: state.orders.map((o) => (o.id === orderId ? { ...o, deliveryFee: fee } : o)),
+      activeOrder:
+        state.activeOrder?.id === orderId
+          ? { ...state.activeOrder, deliveryFee: fee }
           : state.activeOrder,
     }))
   },

@@ -5,6 +5,7 @@ import { HomeScreen } from '../screens/driver/HomeScreen'
 import { ActiveDeliveryScreen } from '../screens/driver/ActiveDeliveryScreen'
 import { EarningsScreen } from '../screens/driver/EarningsScreen'
 import { ProfileScreen } from '../screens/driver/ProfileScreen'
+import { useChatStore } from '../store/chatStore'
 import { Colors } from '../theme/colors'
 import { clay } from '../theme/claymorphism'
 import type { DriverTabParamList } from '../types/navigation'
@@ -12,6 +13,10 @@ import type { DriverTabParamList } from '../types/navigation'
 const Tab = createBottomTabNavigator<DriverTabParamList>()
 
 export const DriverTabs = () => {
+  const unreadTotal = useChatStore((s) =>
+    Object.values(s.unreadByOrder).reduce((a, b) => a + b, 0),
+  )
+
   return (
     <Tab.Navigator
       screenOptions={{
@@ -39,6 +44,7 @@ export const DriverTabs = () => {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="bicycle-outline" size={size} color={color} />
           ),
+          tabBarBadge: unreadTotal > 0 ? unreadTotal : undefined,
         }}
       />
       <Tab.Screen

@@ -1,20 +1,26 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
+import { orderService } from '../../services'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useNavigationRoute } from '../../hooks/useNavigationRoute'
 import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
+import { ContactCard } from '../../components/ContactCard'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
 import { ReceiptCapture } from '../../components/ReceiptCapture'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { DeliveryStatus, Coordinates } from '../../types'
+import type { DeliveryStatus, Coordinates, PaymentMethod } from '../../types'
+import type { DriverTabParamList } from '../../types/navigation'
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { status: 'ASSIGNED', label: 'Llegué a la tienda', icon: 'storefront-outline' },
@@ -22,14 +28,51 @@ const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof 
   { status: 'IN_TRANSIT', label: 'Producto entregado', icon: 'checkmark-circle-outline' },
 ]
 
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  YAPE: 'Yape',
+  PLIN: 'Plin',
+  TARJETA: 'Tarjeta',
+  EFECTIVO: 'Efectivo',
+}
+
+const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap> = {
+  YAPE: 'wallet',
+  PLIN: 'phone-portrait',
+  TARJETA: 'card',
+  EFECTIVO: 'cash',
+}
+
 export const ActiveDeliveryScreen = () => {
+  const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus, uploadReceipt } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
+  const navigation = useNavigation<BottomTabNavigationProp<DriverTabParamList, 'ActiveDelivery'>>()
   const order = activeOrder
 
   const gpsActive = !!order && order.status !== 'DELIVERED' && order.status !== 'COMPLETED_CONFIRMED' && order.status !== 'CANCELLED'
 
-  const { reportLocation, reportStatus } = useTrackingSocket({ orderId: order?.id, enabled: gpsActive })
+  // Fase 8 (R1): tras reiniciar la app el activeOrder del store está vacío —
+  // recuperar la entrega en curso del backend para que el chat/teléfono sigan
+  // disponibles. Sin esto el repartidor se quedaba sin acceso a la conversación.
+  useEffect(() => {
+    const state = useOrderStore.getState()
+    if (state.activeOrder || state.isLoading) return
+    orderService.getDriverActive()
+      .then((active) => {
+        if (active) useOrderStore.getState().setActiveOrder(active)
+      })
+      .catch(() => {})
+  }, [])
+
+  const { reportLocation, reportStatus } = useTrackingSocket({
+    orderId: order?.id,
+    enabled: gpsActive,
+    // El cliente canceló y el servidor borró la orden: fuera de la entrega.
+    onOrderDeleted: useCallback(() => {
+      useOrderStore.getState().setActiveOrder(null)
+      navigation.navigate('Home')
+    }, [navigation]),
+  })
 
   const handleLocationChange = useCallback((coords: { latitude: number; longitude: number }) => {
     if (isConnected) return
@@ -140,7 +183,7 @@ export const ActiveDeliveryScreen = () => {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Entrega Activa</Text>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
       </View>
@@ -148,6 +191,8 @@ export const ActiveDeliveryScreen = () => {
       <OfflineBanner isConnected={isConnected} />
 
       <DeliveryStepIndicator currentStatus={deliveryStatus} />
+
+      <ContactCard orderId={order.id} status={order.status} />
 
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
@@ -210,6 +255,16 @@ export const ActiveDeliveryScreen = () => {
       <View style={styles.receiptCard}>
         <Text style={styles.receiptTitle}>Ticket de compra</Text>
         <Text style={styles.receiptAmount}>{formatCurrency(order.actualProductCost || order.estimatedBudget)}</Text>
+        <View style={styles.paymentMethodRow}>
+          <Ionicons
+            name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
+            size={16}
+            color={Colors.textSecondary}
+          />
+          <Text style={styles.paymentMethodText}>
+            Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
+          </Text>
+        </View>
         {needsPhoto && (
           <ReceiptCapture
             onImageSelected={handleReceiptCaptured}
@@ -251,7 +306,6 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   header: {
-    paddingTop: 60,
     paddingHorizontal: 20,
     paddingBottom: 20,
     backgroundColor: Colors.surface,
@@ -372,6 +426,16 @@ const styles = StyleSheet.create({
   },
   receiptAmount: {
     ...typography.bodyBold,
+  },
+  paymentMethodRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  paymentMethodText: {
+    ...typography.caption,
+    color: Colors.textSecondary,
   },
   actionButton: {
     flexDirection: 'row',

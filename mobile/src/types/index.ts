@@ -36,7 +36,20 @@ export interface Order {
   createdAt: string
   driverId?: string
   driverName?: string
+  /** Solo presente para el repartidor asignado (PII protegida en el servidor). */
+  clientName?: string
   paymentStatus?: PaymentStatus
+  /** Cómo pagará el cliente: YAPE | PLIN | TARJETA | EFECTIVO (cobro externo). */
+  paymentMethod?: PaymentMethod
+}
+
+/** Respuesta de GET /orders/:id/contact — solo la contraparte, nunca ambos. */
+export interface OrderContact {
+  counterpartRole: 'CLIENT' | 'DRIVER'
+  counterpartId: string
+  name: string
+  phone: string
+  canCall: boolean
 }
 
 export type DeliveryStatus =
@@ -46,6 +59,9 @@ export type DeliveryStatus =
   | 'DELIVERED'
 
 export type PaymentStatus = 'pending' | 'paid' | 'failed'
+
+/** Método elegido por el cliente al crear el mandado. El cobro es externo (repartidor + receptor). */
+export type PaymentMethod = 'YAPE' | 'PLIN' | 'TARJETA' | 'EFECTIVO'
 
 export interface Coordinates {
   latitude: number

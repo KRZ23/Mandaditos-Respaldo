@@ -4,8 +4,16 @@ import { User } from '../types'
 import { authService } from '../services'
 import { apiService } from '../services'
 import { notificationService } from '../services/notifications'
+import { publishPublicKey } from '../services/keyService'
 
 const TOKEN_KEY = 'mandaditos_token'
+
+// El socket global (tracking + chat) se crea en el primer render de la app,
+// cuando aún no hay token; al iniciar sesión hay que recargar su auth.
+// Import dinámico: trackingSocket importa authStore → ciclo estático.
+function refreshSocketToken(): void {
+  void import('../ws/trackingSocket').then((m) => m.updateSocketToken())
+}
 
 interface AuthState {
   user: User | null
@@ -30,6 +38,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       apiService.setToken(res.token)
       await AsyncStorage.setItem(TOKEN_KEY, res.token)
       set({ user: res.user, token: res.token, isLoading: false })
+      // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
+      publishPublicKey()
+      refreshSocketToken()
     } catch {
       set({ isLoading: false })
       throw new Error('Invalid credentials')
@@ -45,12 +56,22 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   completeRegistration: (user, token) => {
     set({ user, token, isLoading: false })
+    publishPublicKey()
+    refreshSocketToken()
   },
 
   logout: async () => {
     await notificationService.unregisterCurrentToken()
     apiService.setToken(null)
     await AsyncStorage.removeItem(TOKEN_KEY)
+    // Chat: limpiar conversaciones del usuario anterior (R2 del plan) y
+    // desconectar el socket — conservaría el token viejo si no.
+    const [{ useChatStore }, { disconnectTrackingSocket }] = await Promise.all([
+      import('./chatStore'),
+      import('../ws/trackingSocket'),
+    ])
+    useChatStore.getState().reset()
+    disconnectTrackingSocket()
     set({ user: null, token: null })
   },
 
@@ -65,6 +86,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       apiService.setToken(storedToken)
       const user = await authService.me()
       set({ user, token: storedToken, isLoading: false })
+      publishPublicKey()
+      refreshSocketToken()
     } catch {
       await AsyncStorage.removeItem(TOKEN_KEY)
       apiService.setToken(null)

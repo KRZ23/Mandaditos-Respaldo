@@ -30,6 +30,8 @@
 | 14 | Migración de mapas: Google Maps → MapLibre + OpenFreeMap | ⏳ Pendiente (falta dev-client build) |
 | 15 | Contacto (teléfono) y chat E2EE cliente ↔ repartidor | 📋 Planificado |
 | 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
+| 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 🔒 Standby (RUC 10 no pasa KYB) — solo se registra el método de pago |
+| 18 | Historial solo completadas: cancelación audita y borra la orden | ✅ |
 
 ---
 
@@ -64,6 +66,8 @@
 | Autocomplete de direcciones y preview de mapa en el alta de pedido | [`05-cliente.md`](05-cliente.md) |
 | Elegir compra y entrega arrastrando el mapa bajo un pin fijo | [`16-mapa-indrive.md`](16-mapa-indrive.md) |
 | Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
+| Pagos Yape/Plin con TAYPI (QR interoperable) | [`17-pagos-yape-plin.md`](17-pagos-yape-plin.md) |
+| Historial solo completadas, cancelación audita y borra, tarifa editable | [`18-historial-cancelacion.md`](18-historial-cancelacion.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

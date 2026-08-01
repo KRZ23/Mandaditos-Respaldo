@@ -5,6 +5,8 @@ import { HomeScreen } from '../screens/client/HomeScreen'
 import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ProfileScreen } from '../screens/client/ProfileScreen'
+import { useChatStore } from '../store/chatStore'
+import { useOrderStore, selectHasTrackableOrder } from '../store/orderStore'
 import { Colors } from '../theme/colors'
 import { clay } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
@@ -12,6 +14,18 @@ import type { ClientTabParamList } from '../types/navigation'
 const Tab = createBottomTabNavigator<ClientTabParamList>()
 
 export const ClientTabs = () => {
+  // Primitivo (número), no objeto nuevo por render: sin useShallow (ver R2
+  // en HomeScreen del driver, que causó bucle de renders).
+  const unreadTotal = useChatStore((s) =>
+    Object.values(s.unreadByOrder).reduce((a, b) => a + b, 0),
+  )
+
+  // Estilo inDrive: el seguimiento no es un destino permanente. Mientras el
+  // pedido busca repartidor no hay nada en vivo que mostrar, así que la
+  // pestaña solo aparece cuando alguien aceptó. La ruta sigue registrada: se
+  // entra desde "Mis Mandados" para ver el estado o cancelar.
+  const hasTrackable = useOrderStore(selectHasTrackableOrder)
+
   return (
     <Tab.Navigator
       screenOptions={{
@@ -49,6 +63,10 @@ export const ClientTabs = () => {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="locate-outline" size={size} color={color} />
           ),
+          tabBarBadge: unreadTotal > 0 ? unreadTotal : undefined,
+          // `tabBarButton: () => null` esconde el botón sin desregistrar la
+          // ruta, que se sigue necesitando para navegar desde la lista.
+          ...(hasTrackable ? {} : { tabBarButton: () => null }),
         }}
       />
       <Tab.Screen

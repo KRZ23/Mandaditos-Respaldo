@@ -74,6 +74,15 @@ export const CenterPinMap = ({
   const isMovingRef = useRef(false)
   // El centro inicial solo puede leerse al montar: `initialViewState` no es reactivo.
   const initialCenterRef = useRef(initialCenter ?? PIURA_CENTER)
+  // Coordenada que está bajo el pin ahora mismo. Se actualiza en cada cambio de
+  // cámara (gesto o código) y sirve para re-centrar cuando la hoja se mueve.
+  const lastCenterRef = useRef<Coordinates>(initialCenterRef.current)
+  // La cámara y el pin dependen del `contentInset` (la hoja), pero la cámara
+  // solo lo respeta al momento de animar: si la hoja se mueve después, el punto
+  // queda en otro pixel y el pin se va hacia arriba. Al asentarse la hoja,
+  // re-centramos la cámara a la coordenada del pin.
+  const lastInsetRef = useRef(bottomInset)
+  const insetSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const animateLift = useCallback(
     (moving: boolean) => {
@@ -96,11 +105,35 @@ export const CenterPinMap = ({
     (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
       animateLift(false)
       const { center, userInteraction } = event.nativeEvent
+      lastCenterRef.current = fromLngLat(center)
       if (!userInteraction) return
-      onCenterSettled?.(fromLngLat(center))
+      onCenterSettled?.(lastCenterRef.current)
     },
     [animateLift, onCenterSettled],
   )
+
+  // Re-centra la cámara cuando la hoja cambia de posición y se asienta. Sin
+  // esto, el pin (que sigue a la hoja al instante) y la cámara (que solo
+  // respeta el `contentInset` al animar) se desalinean y el pin "se va arriba".
+  // Se omite en `details` porque ahí no hay pin y el encuadre de la ruta
+  // (`fitBounds`) es el que manda.
+  useEffect(() => {
+    const delta = Math.abs(bottomInset - lastInsetRef.current)
+    lastInsetRef.current = bottomInset
+    if (delta < 4 || !showPin) return
+    if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
+    insetSettleTimerRef.current = setTimeout(() => {
+      // Si el usuario está arrastrando el mapa justo ahora, no lo pisamos.
+      if (isMovingRef.current) return
+      camera.current?.easeTo({
+        center: toLngLat(lastCenterRef.current),
+        duration: 300,
+      })
+    }, 250)
+    return () => {
+      if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
+    }
+  }, [bottomInset, showPin, camera])
 
   const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
   useEffect(() => {

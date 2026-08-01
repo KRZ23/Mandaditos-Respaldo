@@ -15,7 +15,7 @@ Notifications.setNotificationHandler({
 })
 
 export interface PushNotificationData {
-  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'sync_complete'
+  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'chat_message' | 'sync_complete'
   orderId?: string
   message: string
 }

@@ -21,6 +21,14 @@ const registerSchema = z.object({
   role: z.enum(['CLIENT', 'DRIVER']),
 })
 
+// Clave pública X25519 en hex (32 bytes = 64 chars). Hex porque el ack de chat
+// ya usa senderPublicKey hex de hasta 64 chars — un solo formato para todo.
+const publicKeySchema = z.object({
+  publicKey: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'publicKey must be a 32-byte hex string'),
+})
+
 router.post('/auth/login', async (req: Request, res: Response) => {
   try {
     const { email, password } = loginSchema.parse(req.body)
@@ -118,7 +126,10 @@ router.post('/auth/register', async (req: Request, res: Response) => {
 
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
-    const user = await queryOne<DbUser>('SELECT id, email, first_name, last_name, phone, role FROM users WHERE id = $1', [req.user!.userId])
+    const user = await queryOne<DbUser>(
+      'SELECT id, email, first_name, last_name, phone, role, public_key FROM users WHERE id = $1',
+      [req.user!.userId]
+    )
 
     if (!user) {
       res.status(404).json({ error: 'User not found' })
@@ -132,11 +143,44 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       lastName: user.last_name,
       phone: user.phone,
       role: user.role,
+      // Para que el mobile sepa si ya publicó su clave E2EE al restaurar sesión.
+      publicKey: user.public_key,
     })
   } catch (err) {
     console.error('[Auth] me error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
+
+// ── Claves E2EE (Parte 3) ──
+// El mobile guarda su par X25519 en expo-secure-store y sube la pública tras
+// login/register. Si el usuario regenera la clave, el destinatario verá que el
+// descifrado falla y re-encryptará con la nueva clave pública.
+router.put('/auth/public-key', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const { publicKey } = publicKeySchema.parse(req.body)
+
+    const updated = await queryOne(
+      'UPDATE users SET public_key = $2 WHERE id = $1 RETURNING id',
+      [req.user!.userId, publicKey]
+    )
+    if (!updated) {
+      res.status(404).json({ error: 'User not found' })
+      return
+    }
+
+    res.json({ ok: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] public-key error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// La clave pública no es PII: cualquier autenticado puede pedirla, pero solo
+// desde routes/messages.ts, que exige pedido activo compartido (Parte 2).
 
 export default router
