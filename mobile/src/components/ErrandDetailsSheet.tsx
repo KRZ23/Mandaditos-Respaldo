@@ -39,12 +39,21 @@ interface ErrandDetailsSheetProps {
    * `BottomSheetTextInput` para que la hoja se levante con el teclado.
    */
   InputComponent?: React.ComponentType<TextInputProps>
+  /**
+   * El campo tomó el foco: quien contiene la hoja la sube a su posición alta.
+   *
+   * `keyboardBehavior` de la hoja no alcanza desde el snap point bajo: el
+   * teclado tapaba el campo, el precio y el botón de confirmar, y no había
+   * forma de ver lo que se estaba escribiendo.
+   */
+  onInputFocus?: () => void
 }
 
 export const ErrandDetailsSheet = ({
   routeInfo,
   onBack,
   InputComponent = TextInput,
+  onInputFocus,
 }: ErrandDetailsSheetProps) => {
   const {
     description,
@@ -152,6 +161,7 @@ export const ErrandDetailsSheet = ({
         style={styles.input}
         value={description}
         onChangeText={setDescription}
+        onFocus={onInputFocus}
         placeholder="Ej: sobre con documentos, encargo de la tienda, medicinas ya pagadas"
         placeholderTextColor={Colors.textDisabled}
         multiline

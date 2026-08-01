@@ -399,6 +399,13 @@ export const HomeScreen = () => {
     if (focused) sheetRef.current?.snapToIndex(1)
   }, [])
 
+  // Lo mismo al escribir la descripción del mandado. `keyboardBehavior` no
+  // alcanza desde el snap point bajo (48%): el teclado tapaba el campo, el
+  // precio y el botón de confirmar, y no se veía lo que se escribía.
+  const handleDetailsFocus = useCallback(() => {
+    sheetRef.current?.snapToIndex(1)
+  }, [])
+
   // Con `keyboardBehavior="interactive"` la hoja sube por encima de su snap
   // point al abrirse el teclado, así que `sheetHeight` puede acercarse al alto
   // del contenedor. El área del pin va de `top: 0` a `bottom: inset`: si el
@@ -593,6 +600,7 @@ export const HomeScreen = () => {
                 routeInfo={info}
                 onBack={handleBack}
                 InputComponent={BottomSheetTextInput}
+                onInputFocus={handleDetailsFocus}
               />
             </BottomSheetScrollView>
           ) : (
