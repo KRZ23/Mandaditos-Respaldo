@@ -71,7 +71,14 @@ export const ClientTabs = () => {
           // Sin `tabBarBadge`: en un botón oculto no se ve. El contador de
           // mensajes va en el aviso de "Pedir" y en la tarjeta de "Mis
           // Mandados", que son las dos entradas al seguimiento.
+          //
+          // Hacen falta los dos. `tabBarButton` evita construir el botón, pero
+          // `BottomTabItem` igual envuelve su resultado en un View con el
+          // `flex: 1` del item: devolver null dejaba el contenedor vacío
+          // quedándose con su cuarta parte del ancho, y los otros tres botones
+          // apretados a la izquierda. `display: 'none'` lo saca del layout.
           tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none' },
         }}
       />
       <Tab.Screen
