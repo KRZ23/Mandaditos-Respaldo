@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityInd
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
+import { usePayment, gatewayForMethod } from '../context/PaymentContext'
 import { useErrandDraftStore, DEFAULT_FEE, MIN_FEE, MAX_FEE, FEE_STEP } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { clay, typography, clayShadow } from '../theme/claymorphism'
@@ -61,6 +62,8 @@ export const ErrandDetailsSheet = ({
     reset,
   } = useErrandDraftStore()
   const { isLoading, createOrder } = useOrderStore()
+  const { onConfirm, paying, clearError } = usePayment()
+  const busy = isLoading || paying
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('EFECTIVO')
   const navigation = useNavigation<DetailsNavProp>()
 
@@ -114,9 +117,28 @@ export const ErrandDetailsSheet = ({
     // los datos cargados al volver (reenviarlos crearía un pedido duplicado).
     reset()
 
-    // Sin pasarela: el cobro lo gestiona el repartidor + quien recibe el
-    // pedido según el método elegido. El pedido se ve en Mis Mandados.
-    navigation.navigate('MyErrands')
+    // Solo tarjeta tiene pasarela activa (Stripe). Yape/Plin quedan registrados
+    // en el pedido y se cobran fuera de la app mientras TAYPI siga en standby.
+    const gateway = gatewayForMethod(paymentMethod)
+    if (!gateway) {
+      navigation.navigate('MyErrands')
+      return
+    }
+
+    // Si la pasarela no abre, quedarse acá: navegar igual mostraba un parpadeo
+    // a Payment y una vuelta sin explicación, con el pedido ya creado.
+    const opened = await onConfirm(orderId, gateway)
+    if (!opened) {
+      Alert.alert(
+        'No se pudo iniciar el pago',
+        'El mandado quedó creado. Puedes reintentar el pago desde Mis Mandados.',
+      )
+      clearError()
+      navigation.navigate('MyErrands')
+      return
+    }
+
+    navigation.navigate('Payment')
   }
 
   return (
@@ -213,18 +235,20 @@ export const ErrandDetailsSheet = ({
         ))}
       </View>
 
+      {/* `paying` cubre la ventana entre crear el pedido y abrir la pasarela:
+          sin eso el botón vuelve a quedar activo y se puede pedir dos veces. */}
       <TouchableOpacity
-        style={[styles.button, isLoading && styles.buttonDisabled]}
+        style={[styles.button, busy && styles.buttonDisabled]}
         onPress={handleCreate}
-        disabled={isLoading}
+        disabled={busy}
       >
-        {isLoading ? (
+        {busy ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
           <Ionicons name="send" size={20} color="#FFFFFF" />
         )}
         <Text style={styles.buttonText}>
-          {isLoading ? 'Creando...' : 'Solicitar Mandado'}
+          {isLoading ? 'Creando...' : paying ? 'Abriendo pago...' : 'Solicitar Mandado'}
         </Text>
       </TouchableOpacity>
     </View>

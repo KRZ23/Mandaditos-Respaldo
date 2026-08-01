@@ -1,10 +1,37 @@
 import React, { createContext, useContext, useState, useCallback } from 'react'
 import { supabase } from '../config/supabase'
 import { orderService } from '../services'
+import type { PaymentMethod as OrderPaymentMethod } from '../types'
 
 const RETURN_URL = 'mandaditos://payment-return'
 
-export type PaymentMethod = 'CARD' | 'QR'
+/**
+ * Qué pasarela se usa, no lo que el usuario eligió. El método de negocio vive
+ * en `types/index.ts` (`YAPE | PLIN | TARJETA | EFECTIVO`); se traduce con
+ * `gatewayForMethod`. Ambos tipos se llamaban `PaymentMethod` y eso escondió
+ * que nadie hacía la traducción: `method === 'QR'` nunca podía ser cierto.
+ */
+export type PaymentGateway = 'CARD' | 'QR'
+
+/**
+ * Método de negocio → pasarela, o `null` si se cobra fuera de la app.
+ *
+ * `YAPE`/`PLIN` devuelven `null` a propósito: TAYPI está **en standby** porque
+ * el RUC 10 no pasa su validación KYB (ver `plan/17-pagos-yape-plin.md`), así
+ * que solo se registra el método elegido en `orders.payment_method` y el cobro
+ * lo acuerdan repartidor y cliente. Para reactivarlo, devolver `'QR'` acá: el
+ * resto de la integración ya está hecha.
+ */
+export function gatewayForMethod(method: OrderPaymentMethod): PaymentGateway | null {
+  switch (method) {
+    case 'TARJETA':
+      return 'CARD'
+    case 'YAPE':
+    case 'PLIN':
+    case 'EFECTIVO':
+      return null
+  }
+}
 
 export interface QrPayment {
   paymentId: string
@@ -21,12 +48,13 @@ interface PaymentState {
   checkoutUrl: string | null
   /** Solo para método QR (TAYPI — Yape/Plin). */
   qrPayment: QrPayment | null
-  paymentMethod: PaymentMethod
+  paymentMethod: PaymentGateway
   currentOrderId: string | null
 }
 
 interface PaymentContextType extends PaymentState {
-  onConfirm: (orderId: string, method?: PaymentMethod) => Promise<void>
+  /** `false` si no se pudo abrir la pasarela; el detalle queda en `paymentError`. */
+  onConfirm: (orderId: string, method?: PaymentGateway) => Promise<boolean>
   finishPayment: (status: string, orderId: string) => Promise<boolean>
   clearError: () => void
 }
@@ -43,7 +71,7 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
     currentOrderId: null,
   })
 
-  const onConfirm = useCallback(async (orderId: string, method: PaymentMethod = 'CARD') => {
+  const onConfirm = useCallback(async (orderId: string, method: PaymentGateway = 'CARD'): Promise<boolean> => {
     setState({
       paying: true,
       paymentError: null,
@@ -81,6 +109,7 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
 
         setState((prev) => ({ ...prev, paying: false, paymentError: null, checkoutUrl: data.url }))
       }
+      return true
     } catch {
       setState((prev) => ({
         ...prev,
@@ -89,6 +118,7 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
         checkoutUrl: null,
         qrPayment: null,
       }))
+      return false
     }
   }, [])
 

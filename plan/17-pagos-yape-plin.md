@@ -5,10 +5,10 @@
 > documentado acá, pero **no se expone en la app**.
 >
 > **Flujo activo (ciclo 17b):** el cliente elige método de pago al crear el mandado —
-> `YAPE`, `PLIN`, `TARJETA` o `EFECTIVO` — y la app solo lo registra en
-> `orders.payment_method` (migración `09_metodo_pago_orden.sql`). El cobro lo
-> gestiona externamente el repartidor + quien recibe el pedido. Las pasarelas
-> (Stripe/TAYPI) quedan ocultas para uso futuro.
+> `YAPE`, `PLIN`, `TARJETA` o `EFECTIVO`. `YAPE`, `PLIN` y `EFECTIVO` solo se
+> registran en `orders.payment_method` (migración `09_metodo_pago_orden.sql`) y los
+> cobra externamente el repartidor. **`TARJETA` sí abre Stripe**: el standby es de
+> TAYPI por su KYB, no de Stripe, que funciona desde el ciclo 09.
 
 **Depende de:** Ciclo 09 (Stripe) y, para probar, de una cuenta sandbox en
 [sandbox.taypi.pe](https://sandbox.taypi.pe/register). El código de este ciclo no
@@ -124,6 +124,32 @@ columna `orders.payment_status`.
    Webhook Secret generado.
 4. Probar con el simulador: `sandbox.taypi.pe/simulator` desde el celular
    escanea el QR generado en la app como si fuera Yape/Plin.
+
+## Bug encontrado: tarjeta tampoco llegaba a Stripe
+
+Al migrar el formulario de `CreateErrandScreen` (eliminado en el ciclo 16) a
+`ErrandDetailsSheet`, se perdió la llamada a `usePayment()`: la hoja creaba el
+pedido y navegaba directo a **Mis Mandados** con cualquier método. Para Yape/Plin
+eso coincide con el standby, pero **tarjeta también quedó sin pasarela**, y ahí
+Stripe sí está operativo.
+
+Debajo había una segunda causa que lo mantenía invisible: **dos tipos distintos
+llamados `PaymentMethod`**.
+
+| Dónde | Valores | Significado |
+|---|---|---|
+| `types/index.ts` | `YAPE`, `PLIN`, `TARJETA`, `EFECTIVO` | lo que elige el usuario |
+| `context/PaymentContext.tsx` | `CARD`, `QR` | qué pasarela se usa |
+
+Nadie traducía entre ambos, así que `method === 'QR'` **nunca podía ser cierto**
+con los valores reales del pedido. TypeScript no lo veía porque cada archivo
+importaba su propio tipo.
+
+El del contexto pasó a llamarse `PaymentGateway` y la traducción es explícita en
+`gatewayForMethod(method)`: `TARJETA → 'CARD'`, y `null` para el resto mientras
+TAYPI siga en standby — reactivarlo es devolver `'QR'` en ese `switch`. El botón
+de la hoja se bloquea con `isLoading || paying`: sin eso volvía a quedar activo
+entre crear el pedido y abrir el cobro, y se podía pedir dos veces.
 
 ## Criterio de aceptación
 
