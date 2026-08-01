@@ -132,7 +132,7 @@ OpenRouteService más abajo.
 |---|---|---|
 | `geocode` | Nominatim | `GET https://nominatim.openstreetmap.org/search?q=...&format=json&limit=1&countrycodes=pe` |
 | `reverseGeocode` | Nominatim | `GET https://nominatim.openstreetmap.org/reverse?lat=...&lon=...&format=json&addressdetails=1` |
-| `autocomplete` | Nominatim | `GET .../search?q=...&format=json&limit=5&countrycodes=pe&addressdetails=1` |
+| `autocomplete` | Nominatim | `GET .../search?q=...&format=json&limit=1&countrycodes=pe&addressdetails=1` |
 | `calculateRoute` | OSRM demo server | `GET https://router.project-osrm.org/route/v1/driving/{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=polyline` |
 | `calculateDistance` | cálculo local (Haversine) | sin red |
 

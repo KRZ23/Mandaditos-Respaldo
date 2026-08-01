@@ -29,6 +29,14 @@ const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org'
 // Migrar a OpenRouteService (openrouteservice.org, free tier 2000 req/día) antes de producción.
 const OSRM_BASE = 'https://router.project-osrm.org'
 
+/**
+ * Sugerencias del autocompletado. El desplegable se dibuja dentro de la hoja
+ * inferior del mapa, sin scroll propio: con varias filas y el teclado abierto se
+ * cortaba. Nominatim ya ordena por relevancia, así que la primera es la que se
+ * habría elegido casi siempre, y el mapa queda como la forma de afinar el punto.
+ */
+const AUTOCOMPLETE_LIMIT = 1
+
 interface NominatimResult {
   place_id: number
   lat: string
@@ -91,7 +99,7 @@ class FreeMapsService implements IMapsService {
 
   async autocomplete(query: string): Promise<AddressResult[]> {
     if (query.trim().length === 0) return []
-    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(query)}&format=json&limit=5&countrycodes=pe&addressdetails=1`
+    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(query)}&format=json&limit=${AUTOCOMPLETE_LIMIT}&countrycodes=pe&addressdetails=1`
     const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
     const results = (await res.json()) as NominatimResult[]
     return results.map((r) => {
