@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react'
-import { Animated, Easing, StyleSheet, View } from 'react-native'
+import React, { useEffect, useRef, useState } from 'react'
+import { Animated, AppState, Easing, StyleSheet, View } from 'react-native'
 import { Colors } from '../theme/colors'
 
 /** Diámetro máximo de la onda, en píxeles. */
@@ -26,11 +26,22 @@ interface PulseRingsProps {
  * socket. Por eso anima solo `transform` y `opacity` — las únicas propiedades
  * que el driver nativo admite.
  */
-export const PulseRings = ({ color = Colors.primary, paused = false }: PulseRingsProps) => {
+const PulseRingsBase = ({ color = Colors.primary, paused = false }: PulseRingsProps) => {
   // Un valor por anillo, creado una sola vez.
   const progress = useRef(
     Array.from({ length: RING_COUNT }, () => new Animated.Value(0)),
   ).current
+
+  // Las animaciones del driver nativo no siempre se reanudan al volver de
+  // segundo plano —volver de la pasarela de pago dejaba las ondas quietas—.
+  // Cambiar esta marca reinicia el efecto de abajo.
+  const [restartKey, setRestartKey] = useState(0)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setRestartKey((k) => k + 1)
+    })
+    return () => sub.remove()
+  }, [])
 
   useEffect(() => {
     if (paused) return
@@ -54,7 +65,7 @@ export const PulseRings = ({ color = Colors.primary, paused = false }: PulseRing
       animations.forEach((a) => a.stop())
       progress.forEach((v) => v.setValue(0))
     }
-  }, [paused, progress])
+  }, [paused, progress, restartKey])
 
   return (
     // `pointerEvents="none"`: el overlay no debe robarle los gestos al mapa.
@@ -86,6 +97,15 @@ export const PulseRings = ({ color = Colors.primary, paused = false }: PulseRing
     </View>
   )
 }
+
+/**
+ * Memoizado a propósito: va dentro de un `Marker` de MapLibre, y cada
+ * reconciliación de ese subárbol re-adjunta la vista nativa. Con
+ * `useNativeDriver` la animación queda entonces enganchada a una vista que ya
+ * no está en pantalla: sigue corriendo, pero las ondas desaparecen. Pasaba al
+ * subir la tarifa desde la hoja de espera, que re-renderiza toda la pantalla.
+ */
+export const PulseRings = React.memo(PulseRingsBase)
 
 const styles = StyleSheet.create({
   container: {

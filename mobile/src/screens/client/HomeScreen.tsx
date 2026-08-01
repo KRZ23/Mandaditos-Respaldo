@@ -351,15 +351,21 @@ export const HomeScreen = () => {
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
-  const markers = [
-    // En la espera el punto de recojo lo marcan las ondas, no un pin.
-    step !== 'pickup' && !isSearching && pickupCoords
-      ? { coords: pickupCoords, color: Colors.mapStore }
-      : null,
-    (step === 'details' || isSearching) && deliveryCoords
-      ? { coords: deliveryCoords, color: Colors.mapDelivery }
-      : null,
-  ].filter((m): m is { coords: Coordinates; color: string } => m !== null)
+  // Memoizado para no darle al mapa un array nuevo en cada render: cada
+  // reconciliación de sus hijos re-adjunta vistas nativas.
+  const markers = useMemo(
+    () =>
+      [
+        // En la espera el punto de recojo lo marcan las ondas, no un pin.
+        step !== 'pickup' && !isSearching && pickupCoords
+          ? { coords: pickupCoords, color: Colors.mapStore }
+          : null,
+        (step === 'details' || isSearching) && deliveryCoords
+          ? { coords: deliveryCoords, color: Colors.mapDelivery }
+          : null,
+      ].filter((m): m is { coords: Coordinates; color: string } => m !== null),
+    [step, isSearching, pickupCoords, deliveryCoords],
+  )
 
   const fitPoints =
     step === 'details' || isSearching

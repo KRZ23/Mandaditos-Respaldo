@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback } from 'react'
+import React, { useRef, useEffect, useCallback, useMemo } from 'react'
 import { View, Animated, StyleSheet, type NativeSyntheticEvent } from 'react-native'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
 import {
@@ -139,6 +139,19 @@ export const CenterPinMap = ({
     }
   }, [bottomInset, showPin, camera])
 
+  // Se construye una sola vez por coordenada. Si React reconcilia este subárbol,
+  // MapLibre re-adjunta la vista nativa del marcador y la animación con
+  // `useNativeDriver` queda enganchada a una vista fuera de pantalla: las ondas
+  // desaparecen sin error. Pasaba al subir la tarifa durante la espera.
+  const pulseMarker = useMemo(() => {
+    if (!pulseAt) return null
+    return (
+      <Marker key="pulse" lngLat={toLngLat(pulseAt)}>
+        <PulseRings color={Colors.primary} />
+      </Marker>
+    )
+  }, [pulseAt?.latitude, pulseAt?.longitude])
+
   const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
   useEffect(() => {
     if (fitPoints.length === 0) return
@@ -171,11 +184,7 @@ export const CenterPinMap = ({
         {route.length > 0 && (
           <RoutePolyline id="draft-route" coordinates={route} color={Colors.mapRoute} width={4} />
         )}
-        {pulseAt && (
-          <Marker key="pulse" lngLat={toLngLat(pulseAt)}>
-            <PulseRings color={Colors.primary} />
-          </Marker>
-        )}
+        {pulseMarker}
         {markers.map((marker) => (
           <Marker
             key={`${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
