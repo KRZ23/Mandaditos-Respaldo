@@ -32,6 +32,7 @@
 | 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
 | 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 🔒 Standby (RUC 10 no pasa KYB) — solo se registra el método de pago |
 | 18 | Historial solo completadas: cancelación audita y borra la orden | ✅ |
+| 19 | Modelo de recojo: el repartidor ya no compra, solo traslada | 📋 Planificado |
 
 ---
 
@@ -68,6 +69,7 @@
 | Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
 | Pagos Yape/Plin con TAYPI (QR interoperable) | [`17-pagos-yape-plin.md`](17-pagos-yape-plin.md) |
 | Historial solo completadas, cancelación audita y borra, tarifa editable | [`18-historial-cancelacion.md`](18-historial-cancelacion.md) |
+| Modelo de recojo: sin presupuesto de producto, solo la tarifa | [`19-modelo-recojo.md`](19-modelo-recojo.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
