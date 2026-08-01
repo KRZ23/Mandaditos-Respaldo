@@ -19,7 +19,8 @@ interface PulseRingsProps {
  *
  * Tres anillos desfasados un tercio de ciclo cada uno, así siempre hay una onda
  * a media expansión y el efecto se lee como continuo en vez de como pulsos
- * sueltos.
+ * sueltos. El desfase se aplica una sola vez, al arrancar: dentro del bucle
+ * cambiaría el periodo de cada anillo y los tres se irían separando.
  *
  * `useNativeDriver: true`: la animación corre en el hilo de UI, que es lo que
  * hace que no se entrecorte mientras el mapa procesa gestos o llegan eventos de
@@ -46,18 +47,26 @@ const PulseRingsBase = ({ color = Colors.primary, paused = false }: PulseRingsPr
   useEffect(() => {
     if (paused) return
 
+    // El bucle envuelve SOLO el `timing`, y el desfase inicial queda fuera.
+    //
+    // Con el `delay` dentro del bucle pasaban dos cosas: el valor terminaba el
+    // primer ciclo en 1 y las iteraciones siguientes no tenían nada que animar
+    // —`resetBeforeIteration` devuelve a cero la animación que envuelve, y
+    // envolvía a la secuencia entera, no al `timing`—, así que la onda se veía
+    // una sola vez; y el periodo de cada anillo habría sido `DURATION + su
+    // desfase`, con lo que los tres se habrían ido separando ciclo a ciclo.
     const animations = progress.map((value, index) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay((DURATION / RING_COUNT) * index),
+      Animated.sequence([
+        Animated.delay((DURATION / RING_COUNT) * index),
+        Animated.loop(
           Animated.timing(value, {
             toValue: 1,
             duration: DURATION,
             easing: Easing.out(Easing.ease),
             useNativeDriver: true,
           }),
-        ]),
-      ),
+        ),
+      ]),
     )
     animations.forEach((a) => a.start())
 
