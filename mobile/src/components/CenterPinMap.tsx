@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback, useMemo } from 'react'
+import React, { useRef, useEffect, useCallback } from 'react'
 import { View, Animated, StyleSheet, type NativeSyntheticEvent } from 'react-native'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
 import {
@@ -49,8 +49,12 @@ interface CenterPinMapProps {
   /** Alto de la hoja inferior: el pin se centra en el área que queda libre. */
   bottomInset?: number
   markers?: PinMarker[]
-  /** Ondas expansivas sobre este punto mientras se busca repartidor. */
-  pulseAt?: Coordinates | null
+  /**
+   * Ondas expansivas de "buscando repartidor", centradas en el mismo punto que
+   * el pin. Es un overlay de pantalla, no un marcador del mapa: ver la nota de
+   * `pulseLayer` abajo.
+   */
+  pulse?: boolean
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
@@ -66,7 +70,7 @@ export const CenterPinMap = ({
   onCenterSettled,
   bottomInset = 0,
   markers = [],
-  pulseAt = null,
+  pulse = false,
   route = [],
   fitPoints = [],
   cameraRef,
@@ -139,19 +143,6 @@ export const CenterPinMap = ({
     }
   }, [bottomInset, showPin, camera])
 
-  // Se construye una sola vez por coordenada. Si React reconcilia este subárbol,
-  // MapLibre re-adjunta la vista nativa del marcador y la animación con
-  // `useNativeDriver` queda enganchada a una vista fuera de pantalla: las ondas
-  // desaparecen sin error. Pasaba al subir la tarifa durante la espera.
-  const pulseMarker = useMemo(() => {
-    if (!pulseAt) return null
-    return (
-      <Marker key="pulse" lngLat={toLngLat(pulseAt)}>
-        <PulseRings color={Colors.primary} />
-      </Marker>
-    )
-  }, [pulseAt?.latitude, pulseAt?.longitude])
-
   const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
   useEffect(() => {
     if (fitPoints.length === 0) return
@@ -184,7 +175,6 @@ export const CenterPinMap = ({
         {route.length > 0 && (
           <RoutePolyline id="draft-route" coordinates={route} color={Colors.mapRoute} width={4} />
         )}
-        {pulseMarker}
         {markers.map((marker) => (
           <Marker
             key={`${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
@@ -194,6 +184,24 @@ export const CenterPinMap = ({
           </Marker>
         ))}
       </MapView>
+
+      {/*
+        Las ondas van acá, fuera del árbol del mapa, y NO como `Marker`.
+        Dentro del mapa cualquier reconciliación de los hijos hace que MapLibre
+        re-adjunte la vista nativa, y la animación —que corre en el driver
+        nativo— queda enganchada a una vista fuera de pantalla: sigue corriendo
+        sin error, pero deja de verse. Memoizar el subárbol lo mitigaba, no lo
+        resolvía. Como overlay de pantalla el problema no existe.
+
+        A cambio, las ondas quedan fijas en el centro del área visible en vez de
+        pegadas a la coordenada — que es justo lo que hace inDrive—, así que
+        durante la espera la cámara se mantiene centrada en el punto de recojo.
+      */}
+      {pulse && (
+        <View style={[styles.pulseLayer, { bottom: bottomInset }]} pointerEvents="none">
+          <PulseRings color={Colors.primary} />
+        </View>
+      )}
 
       {showPin && (
         // `pointerEvents="none"` es obligatorio: si el overlay recibe toques,
@@ -227,6 +235,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   pinLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Mismo encuadre que `pinLayer`: el centro del área que la hoja deja libre.
+  pulseLayer: {
     position: 'absolute',
     top: 0,
     left: 0,

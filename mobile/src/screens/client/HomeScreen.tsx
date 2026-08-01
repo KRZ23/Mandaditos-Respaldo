@@ -225,6 +225,14 @@ export const HomeScreen = () => {
     return () => clearInterval(id)
   }, [isSearching, searchingStartedAt])
 
+  // Las ondas son un overlay centrado en el área visible, así que al entrar en
+  // la espera la cámara tiene que ir al punto de recojo: si no, se verían sobre
+  // donde hubiera quedado el mapa.
+  useEffect(() => {
+    if (!isSearching || !pickupCoords) return
+    moveCameraTo(pickupCoords)
+  }, [isSearching, pickupCoords, moveCameraTo])
+
   const leaveSearching = useCallback(() => {
     // El borrador se limpia recién acá: durante la espera lo necesitábamos
     // para dibujar los puntos y el recorrido.
@@ -367,12 +375,18 @@ export const HomeScreen = () => {
     [step, isSearching, pickupCoords, deliveryCoords],
   )
 
-  const fitPoints =
-    step === 'details' || isSearching
-      ? route.length > 0
-        ? route
-        : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
-      : []
+  // En la espera no se encuadra el recorrido: las ondas son un overlay fijo en
+  // el centro, así que la cámara tiene que quedarse sobre el punto de recojo o
+  // se verían sobre cualquier otro lugar.
+  const fitPoints = useMemo(
+    () =>
+      step === 'details'
+        ? route.length > 0
+          ? route
+          : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
+        : [],
+    [step, route, pickupCoords, deliveryCoords],
+  )
 
   const pickingContent = (
     <>
@@ -430,7 +444,7 @@ export const HomeScreen = () => {
         onCenterSettled={handleCenterSettled}
         bottomInset={mapInset}
         markers={markers}
-        pulseAt={isSearching ? pickupCoords : null}
+        pulse={isSearching}
         route={route}
         fitPoints={fitPoints}
         cameraRef={cameraRef}

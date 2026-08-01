@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
 import { HomeScreen } from '../screens/client/HomeScreen'
@@ -25,6 +25,15 @@ export const ClientTabs = () => {
   // pestaña solo aparece cuando alguien aceptó. La ruta sigue registrada: se
   // entra desde "Mis Mandados" para ver el estado o cancelar.
   const hasTrackable = useOrderStore(selectHasTrackableOrder)
+
+  // Carga inicial de pedidos. Sin esto el store arranca vacío y solo lo llenaba
+  // "Mis Mandados" al enfocarse: al abrir la app con un mandado en curso, la
+  // pestaña de Seguimiento no aparecía —y si se entraba por otra vía, quedaba
+  // sin contenido— hasta pasar por la otra pestaña.
+  const fetchOrders = useOrderStore((s) => s.fetchOrders)
+  useEffect(() => {
+    void fetchOrders()
+  }, [fetchOrders])
 
   return (
     <Tab.Navigator
