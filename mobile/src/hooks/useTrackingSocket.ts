@@ -43,13 +43,32 @@ export function useTrackingSocket({
     const handleDisconnect = () => {
       setIsConnected(false)
     }
+    // El socket es uno solo para toda la app, así que sus eventos llegan a
+    // TODOS los consumidores del hook. Sin este filtro, un evento de un pedido
+    // ajeno dispara los callbacks de quien está mirando otro:
+    //
+    //   · La pantalla de espera recibía el `order:status` del pedido que se
+    //     estaba siguiendo en otra pestaña, lo leía como "ya lo aceptaron",
+    //     borraba el borrador y navegaba. El mandado seguía esperando en el
+    //     servidor y aparecía en la lista, pero desaparecía del mapa.
+    //   · Lo mismo con `order:deleted`: cancelar un pedido sacaba de la espera
+    //     a otro que no tenía nada que ver.
+    //
+    // Cada evento trae su `orderId`; comparar es todo lo que hacía falta.
+    const isForThisOrder = (eventOrderId: string | null) =>
+      !orderId || eventOrderId === orderId
+
     const handleDriverLocation = (data: DriverLocationEvent) => {
+      // `orderId: null` es GPS suelto del repartidor, sin pedido asociado.
+      if (data.orderId != null && !isForThisOrder(data.orderId)) return
       callbacksRef.current.onDriverLocation?.(data.latitude, data.longitude)
     }
     const handleOrderStatus = (data: OrderStatusEvent) => {
+      if (!isForThisOrder(data.orderId)) return
       callbacksRef.current.onOrderStatus?.(data.status)
     }
     const handleOrderDeleted = (data: OrderDeletedEvent) => {
+      if (!isForThisOrder(data.orderId)) return
       callbacksRef.current.onOrderDeleted?.(data.orderId)
     }
 
