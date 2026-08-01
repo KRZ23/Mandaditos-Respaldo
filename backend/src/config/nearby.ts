@@ -1,0 +1,63 @@
+import { createHash } from 'crypto'
+
+// ============================================================
+// MANDADITOS SAC - Repartidores cerca (ciclo 20)
+// ============================================================
+// El cliente que espera repartidor ve puntos moviéndose alrededor de su punto
+// de recojo. Esos puntos son personas reales, así que lo que se manda al
+// dispositivo tiene que ser lo mínimo para dibujarlos y nada más.
+
+/** Radio de "cerca" (D1: fijo, no adaptativo — crecerlo esconde que no hay nadie). */
+export const NEARBY_RADIUS_KM = Number(process.env.NEARBY_RADIUS_KM ?? 5)
+
+/** Más puntos saturan el mapa sin decir nada nuevo. */
+export const NEARBY_MAX_POINTS = 12
+
+/**
+ * `is_online` se queda pegado en `true` si la app del repartidor muere sin
+ * avisar. Sin este corte se pintan fantasmas: puntos de gente que cerró la app
+ * hace horas.
+ */
+export const DRIVER_STALE_MINUTES = 5
+
+/**
+ * Desplazamiento máximo del difuminado, en grados (~275 m).
+ *
+ * Redondear la coordenada NO alcanza: un punto redondeado sigue siendo estable
+ * y, con dos pedidos desde sitios distintos, permite triangular a un repartidor
+ * concreto. El desplazamiento se deriva de `hash(driver_id + order_id)`:
+ *
+ *   · constante dentro del mismo pedido — el punto no tiembla entre polls;
+ *   · distinto en otro pedido — no se puede correlacionar entre mandados.
+ */
+const JITTER_MAX_DEG = 0.0025
+
+/** Redondeo final: 3 decimales ≈ 110 m. */
+const COORD_DECIMALS = 3
+
+export interface NearbyPoint {
+  lat: number
+  lng: number
+}
+
+/**
+ * Coordenada lista para mandar al cliente: difuminada de forma estable y
+ * redondeada. Nunca devuelve la posición real del repartidor.
+ */
+export function blurCoordinate(
+  latitude: number,
+  longitude: number,
+  driverId: string,
+  orderId: string,
+): NearbyPoint {
+  const digest = createHash('sha256').update(`${driverId}:${orderId}`).digest()
+  // Dos valores independientes en [-1, 1).
+  const offsetLat = (digest.readUInt16BE(0) / 65536) * 2 - 1
+  const offsetLng = (digest.readUInt16BE(2) / 65536) * 2 - 1
+
+  const factor = 10 ** COORD_DECIMALS
+  return {
+    lat: Math.round((latitude + offsetLat * JITTER_MAX_DEG) * factor) / factor,
+    lng: Math.round((longitude + offsetLng * JITTER_MAX_DEG) * factor) / factor,
+  }
+}

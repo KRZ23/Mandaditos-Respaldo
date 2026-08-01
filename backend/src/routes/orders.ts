@@ -9,6 +9,12 @@ import type { DbOrder, DbDelivery } from '../types/db'
 import { getIo } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
+import {
+  NEARBY_RADIUS_KM,
+  NEARBY_MAX_POINTS,
+  DRIVER_STALE_MINUTES,
+  blurCoordinate,
+} from '../config/nearby'
 
 const router = Router()
 
@@ -528,6 +534,81 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
 // ── Contacto (Parte 1) ──
 // Un solo punto de control: la contraparte del pedido (nombre + teléfono), solo
 // en estados activos y solo para el cliente dueño o el repartidor asignado.
+// ── Repartidores cerca (ciclo 20) ──
+// Alimenta los puntos que el cliente ve moverse mientras espera. Devuelve
+// posiciones ANÓNIMAS y difuminadas: nunca `driver_id`, nunca el nombre, nunca
+// la coordenada real. `GET /gps/drivers`, que sí devuelve todo eso, no puede
+// usarse acá — sería un rastreador de personas al alcance de cualquier cliente.
+router.get('/orders/:id/nearby-drivers', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{
+      client_id: string
+      status: string
+      pickup_lat: string | null
+      pickup_lng: string | null
+    }>(
+      'SELECT client_id, status, pickup_lat, pickup_lng FROM orders WHERE id = $1',
+      [req.params.id]
+    )
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    // Mismo criterio que `GET /orders/:id/contact`: solo el dueño del pedido.
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    const empty = { count: 0, points: [], radiusKm: NEARBY_RADIUS_KM }
+
+    // Fuera de la espera no hay nada que mostrar, y sin punto de recojo no hay
+    // desde dónde medir. Se responde 200 con lista vacía en vez de un error: el
+    // cliente está haciendo poll y una transición de estado no es un fallo.
+    if (order.status !== 'PENDING_ASSIGNMENT' || order.pickup_lat == null || order.pickup_lng == null) {
+      res.json(empty)
+      return
+    }
+
+    const lat = Number(order.pickup_lat)
+    const lng = Number(order.pickup_lng)
+
+    // Haversine en SQL: la base no tiene PostGIS. Con decenas de repartidores
+    // sobra; si algún día pesa, acotar antes con un recuadro de lat/lng.
+    // LEAST/GREATEST evitan que un error de coma flotante saque el argumento
+    // de acos() fuera de [-1, 1] y la consulta devuelva NaN.
+    const rows = await query<{ driver_id: string; last_lat: string; last_lng: string }>(
+      `SELECT driver_id, last_lat, last_lng
+         FROM driver_gps_track
+        WHERE is_online = true
+          AND last_lat IS NOT NULL
+          AND last_lng IS NOT NULL
+          AND updated_at > now() - ($4 || ' minutes')::interval
+          AND 6371 * acos(LEAST(1, GREATEST(-1,
+                cos(radians($1)) * cos(radians(last_lat)) * cos(radians(last_lng) - radians($2))
+                + sin(radians($1)) * sin(radians(last_lat))
+              ))) <= $3
+        ORDER BY updated_at DESC
+        LIMIT $5`,
+      [lat, lng, NEARBY_RADIUS_KM, String(DRIVER_STALE_MINUTES), NEARBY_MAX_POINTS]
+    )
+
+    res.json({
+      // El conteo es real; los puntos son ilustrativos por el difuminado. No
+      // inflar este número: es lo único verificable que ve el cliente.
+      count: rows.length,
+      points: rows.map((r) =>
+        blurCoordinate(Number(r.last_lat), Number(r.last_lng), r.driver_id, String(req.params.id))
+      ),
+      radiusKm: NEARBY_RADIUS_KM,
+    })
+  } catch (err) {
+    console.error('[Orders] nearby-drivers error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Response) => {
   try {
     const row = await queryOne<{

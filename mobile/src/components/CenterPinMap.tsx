@@ -55,6 +55,12 @@ interface CenterPinMapProps {
    * `pulseLayer` abajo.
    */
   pulse?: boolean
+  /**
+   * Gestos del mapa. Se apagan durante la espera: las ondas son un overlay
+   * centrado, así que si el usuario arrastra el mapa dejan de coincidir con el
+   * punto de recojo. Con el mapa quieto, coinciden siempre.
+   */
+  gesturesEnabled?: boolean
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
@@ -71,6 +77,7 @@ export const CenterPinMap = ({
   bottomInset = 0,
   markers = [],
   pulse = false,
+  gesturesEnabled = true,
   route = [],
   fitPoints = [],
   cameraRef,
@@ -162,6 +169,12 @@ export const CenterPinMap = ({
         // el centro de la pantalla: este padding alinea lo que MapLibre llama
         // "centro" con el punto donde dibujamos el pin.
         contentInset={{ bottom: bottomInset }}
+        dragPan={gesturesEnabled}
+        touchZoom={gesturesEnabled}
+        doubleTapZoom={gesturesEnabled}
+        doubleTapHoldZoom={gesturesEnabled}
+        touchRotate={gesturesEnabled}
+        touchPitch={gesturesEnabled}
         // Nominatim y OpenStreetMap exigen atribución visible; por defecto cae
         // justo debajo de la hoja.
         attributionPosition={{ top: 12, right: 12 }}

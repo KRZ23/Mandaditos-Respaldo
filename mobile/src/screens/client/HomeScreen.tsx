@@ -445,6 +445,9 @@ export const HomeScreen = () => {
         bottomInset={mapInset}
         markers={markers}
         pulse={isSearching}
+        // Mapa quieto mientras espera: el overlay de las ondas está centrado,
+        // así que moverlo las despegaría del punto de recojo.
+        gesturesEnabled={!isSearching}
         route={route}
         fitPoints={fitPoints}
         cameraRef={cameraRef}
