@@ -2,8 +2,23 @@
 
 **Depende de:** Ciclo 16 (alta sobre el mapa), Ciclo 17b (métodos de pago), Ciclo 18 (cancelación)
 
-> **ESTADO: EN CURSO.** Decisiones D1–D4 cerradas (ver §7). Los tres bugs preexistentes ya están
-> corregidos; falta el refactor del modelo en sí.
+> **ESTADO: IMPLEMENTADO** (fases 1–6 y 8). Decisiones D1–D4 cerradas (ver §7).
+>
+> Queda fuera, deliberadamente:
+>
+> - **Fase 7** — foto del encargo dentro del chat (D3). Ciclo aparte: hay que resolver cómo viaja
+>   una imagen cifrada por `order_messages`, y va junto con el fix de `/uploads` (hoy sin auth).
+> - **`14_drop_columnas_compra.sql`** — diferido a propósito. Sus requisitos están en la cabecera
+>   del propio script.
+> - **Los `.png` de los diagramas** — los `.mmd` están actualizados; falta regenerar
+>   `img/casos_de_uso.png`, `img/modelo_er.png` y el nuevo `img/flujo_mandado.png` (el
+>   `flujo_financiamiento.mmd` pasó a llamarse `flujo_mandado.mmd`). No hay `mermaid-cli` en el
+>   entorno.
+>
+> **Orden de despliegue obligatorio:** `12` → `13` → `15`, *después* el backend, *después* el build
+> de la app. `15_rename_estados.sql` renombra `PURCHASING → PICKED_UP`; si el backend nuevo sale
+> antes, el trigger inserta `PICKED_UP` como fila nueva en `dim_estados_pedido` y parte la serie
+> histórica del DW en dos claves.
 
 ## Motivo
 

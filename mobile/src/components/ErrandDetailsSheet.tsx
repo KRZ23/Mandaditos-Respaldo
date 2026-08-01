@@ -4,7 +4,7 @@ import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
 import { usePayment, gatewayForMethod } from '../context/PaymentContext'
-import { useErrandDraftStore, DEFAULT_FEE, MIN_FEE, MAX_FEE, FEE_STEP } from '../store/errandDraftStore'
+import { useErrandDraftStore, MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { clay, typography, clayShadow } from '../theme/claymorphism'
 import { formatCurrency, formatDistance, formatDuration } from '../utils'
@@ -21,8 +21,6 @@ type DetailsNavProp = CompositeNavigationProp<
   BottomTabNavigationProp<ClientTabParamList, 'Home'>,
   NativeStackNavigationProp<RootStackParamList>
 >
-
-const MAX_BUDGET = 100
 
 const PAYMENT_METHODS: { value: PaymentMethod; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'YAPE', label: 'Yape', icon: 'wallet' },
@@ -50,13 +48,11 @@ export const ErrandDetailsSheet = ({
 }: ErrandDetailsSheetProps) => {
   const {
     description,
-    budget,
     pickupAddress,
     pickupCoords,
     deliveryAddress,
     deliveryCoords,
     setDescription,
-    setBudget,
     fee,
     setFee,
     reset,
@@ -67,33 +63,22 @@ export const ErrandDetailsSheet = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('EFECTIVO')
   const navigation = useNavigation<DetailsNavProp>()
 
-  const budgetNum = parseFloat(budget)
-  const hasBudget = budget.length > 0 && !isNaN(budgetNum)
-
+  // Sin tope (D2): solo se limita hacia abajo.
   const handleFeeStep = (delta: number) => {
-    const next = Math.min(MAX_FEE, Math.max(MIN_FEE, Math.round((fee + delta) * 2) / 2))
-    setFee(next)
+    setFee(Math.max(MIN_FEE, Math.round((fee + delta) * 2) / 2))
   }
 
   const handleCreate = async () => {
     if (!description.trim()) {
-      Alert.alert('Error', 'Describe el producto que necesitas')
+      Alert.alert('Error', 'Describe el encargo que hay que recoger')
       return
     }
     if (!pickupAddress.trim()) {
-      Alert.alert('Error', 'Falta la dirección de compra')
+      Alert.alert('Error', 'Falta el punto de recojo')
       return
     }
     if (!deliveryAddress.trim()) {
       Alert.alert('Error', 'Falta la dirección de entrega')
-      return
-    }
-    if (isNaN(budgetNum) || budgetNum <= 0) {
-      Alert.alert('Error', 'El presupuesto debe ser mayor a 0')
-      return
-    }
-    if (budgetNum > MAX_BUDGET) {
-      Alert.alert('Error', `El presupuesto máximo es S/ ${MAX_BUDGET}`)
       return
     }
 
@@ -103,7 +88,6 @@ export const ErrandDetailsSheet = ({
       pickupCoordinates: pickupCoords ?? undefined,
       deliveryAddress: deliveryAddress.trim(),
       deliveryCoordinates: deliveryCoords ?? undefined,
-      estimatedBudget: budgetNum,
       deliveryFee: fee,
       paymentMethod,
     })
@@ -151,7 +135,7 @@ export const ErrandDetailsSheet = ({
 
       <View style={styles.tripCard}>
         <View style={styles.tripRow}>
-          <Ionicons name="storefront" size={16} color={Colors.mapStore} />
+          <Ionicons name="cube" size={16} color={Colors.mapStore} />
           <Text style={styles.tripAddress} numberOfLines={1}>{pickupAddress}</Text>
         </View>
         <View style={styles.tripRow}>
@@ -165,29 +149,18 @@ export const ErrandDetailsSheet = ({
         )}
       </View>
 
-      <Text style={styles.label}>¿Qué necesitas comprar?</Text>
+      <Text style={styles.label}>¿Qué hay que recoger?</Text>
       <InputComponent
         style={styles.input}
         value={description}
         onChangeText={setDescription}
-        placeholder="Ej: 1 kg de arroz, 2 latas de leche..."
+        placeholder="Ej: sobre con documentos, encargo de la tienda, medicinas ya pagadas"
         placeholderTextColor={Colors.textDisabled}
         multiline
       />
 
-      <Text style={styles.label}>Presupuesto máximo (S/)</Text>
-      <InputComponent
-        style={styles.input}
-        value={budget}
-        onChangeText={setBudget}
-        placeholder={`Máximo S/ ${MAX_BUDGET}`}
-        placeholderTextColor={Colors.textDisabled}
-        keyboardType="numeric"
-      />
-      <Text style={styles.hint}>El presupuesto no puede superar los S/ {MAX_BUDGET}</Text>
-
       <View style={styles.feeRow}>
-        <Text style={styles.feeLabel}>Tarifa de envío (S/)</Text>
+        <Text style={styles.feeLabel}>¿Cuánto pagas por el mandado?</Text>
         <Text style={styles.feeValue}>{formatCurrency(fee)}</Text>
       </View>
       <View style={styles.stepperRow}>
@@ -200,23 +173,21 @@ export const ErrandDetailsSheet = ({
         </TouchableOpacity>
         <Text style={styles.feeValueBold}>{formatCurrency(fee)}</Text>
         <TouchableOpacity
-          style={[styles.stepperButton, fee >= MAX_FEE && styles.stepperButtonDisabled]}
+          style={styles.stepperButton}
           onPress={() => handleFeeStep(FEE_STEP)}
-          disabled={fee >= MAX_FEE}
         >
           <Ionicons name="add" size={22} color={Colors.textPrimary} />
         </TouchableOpacity>
       </View>
       <View style={styles.feeTrack}>
-        <View style={[styles.feeFill, { width: `${((fee - MIN_FEE) / (MAX_FEE - MIN_FEE)) * 100}%` }]} />
+        {/* La barra satura en FEE_BAR_MAX; la tarifa en sí no tiene tope. */}
+        <View style={[styles.feeFill, { width: `${Math.min(100, ((fee - MIN_FEE) / (FEE_BAR_MAX - MIN_FEE)) * 100)}%` }]} />
       </View>
       <Text style={styles.feeHint}>S/ 0.50 por toque · Sube la tarifa para que un repartidor la acepte más rápido</Text>
-      {hasBudget && (
-        <View style={styles.feeRow}>
-          <Text style={styles.feeLabelBold}>Total a autorizar</Text>
-          <Text style={styles.feeValueBold}>{formatCurrency(budgetNum + fee)}</Text>
-        </View>
-      )}
+      <View style={styles.feeRow}>
+        <Text style={styles.feeLabelBold}>Total a pagar</Text>
+        <Text style={styles.feeValueBold}>{formatCurrency(fee)}</Text>
+      </View>
 
       <Text style={styles.label}>Método de pago</Text>
       <Text style={styles.hint}>El repartidor cobra con este método al entregar</Text>

@@ -139,7 +139,7 @@ router.get('/messages/unread', requireAuth, async (req: Request, res: Response) 
        JOIN orders o ON o.id = m.order_id
        WHERE m.recipient_id = $1
          AND m.read_at IS NULL
-         AND o.status IN ('ASSIGNED', 'PURCHASING', 'IN_TRANSIT')
+         AND o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
        GROUP BY m.order_id`,
       [req.user!.userId]
     )
@@ -168,7 +168,7 @@ router.get('/users/:id/public-key', requireAuth, async (req: Request, res: Respo
          AND EXISTS (
            SELECT 1 FROM orders o
            LEFT JOIN deliveries d ON d.order_id = o.id
-           WHERE o.status IN ('ASSIGNED', 'PURCHASING', 'IN_TRANSIT')
+           WHERE o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
              AND (o.client_id = $2 OR d.driver_id = $2)
              AND (o.client_id = u.id OR d.driver_id = u.id)
          )`,

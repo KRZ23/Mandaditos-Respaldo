@@ -48,16 +48,18 @@ A continuación se detallan los casos de uso y requerimientos de negocio clave e
     \item \textbf{Clientes:}
     \begin{itemize}
         \item \textbf{RF-01:} Registro, login y gestión de perfil mediante JWT y OAuth2.
-        \item \textbf{RF-02:} Crear un encargo/mandado especificando la descripción de la compra, presupuesto estimado del producto, dirección de compra estimada y dirección exacta de entrega.
+        \item \textbf{RF-02:} Crear un encargo/mandado especificando qué hay que recoger, el punto de recojo, la dirección exacta de entrega y la tarifa ofrecida al repartidor (mínimo S/3, sin tope superior).
         \item \textbf{RF-03:} Seguimiento en mapa en tiempo real de la ubicación del repartidor utilizando WebSockets.
-        \item \textbf{RF-04:} Confirmar recepción conforme del pedido (``Entregado Correctamente'') para liberar y capturar los fondos temporalmente retenidos en Stripe.
+        \item \textbf{RF-04:} Confirmar recepción conforme del pedido (``Entregado Correctamente'') para cerrar el mandado y archivar su trazabilidad.
+        \item \textbf{RF-11:} Ajustar la tarifa ofrecida mientras el mandado siga sin repartidor asignado, y cancelarlo sin costo hasta ese punto.
+        \item \textbf{RF-12:} Comunicarse con el repartidor asignado mediante chat cifrado de punta a punta y contacto telefónico acotado a los estados activos del pedido.
         \item \textbf{RF-05:} Calificación y reseñas del servicio brindado por el repartidor asignado.
     \end{itemize}
     \item \textbf{Repartidores:}
     \begin{itemize}
         \item \textbf{RF-06:} Registro y carga de documentos de validación de identidad y estado de disponibilidad en tiempo real.
         \item \textbf{RF-07:} Sistema híbrido de asignación de órdenes. La orden se envía primero al repartidor más cercano vía GPS. Si no es aceptada en $X$ minutos, pasa a una bolsa/lista abierta visible para cualquier repartidor activo.
-        \item \textbf{RF-08:} Registrar flujo completo del mandado: llegada al comercio, compra del producto, subida de foto del ticket/recibo de compra, actualización de costo real del producto y entrega.
+        \item \textbf{RF-08:} Registrar el flujo completo del mandado: llegada al punto de recojo, confirmación de recojo del encargo, tránsito y entrega.
         \item \textbf{RF-09:} Funcionamiento offline. Almacenamiento local en Hive de coordenadas GPS y cambios de estado del pedido durante desconexiones, con sincronización automática en lotes al recuperar señal.
     \end{itemize}
     \item \textbf{Administradores:}
@@ -72,7 +74,7 @@ Los atributos de calidad y rendimiento definidos son:
     \item \textbf{Escalabilidad y Rendimiento:} Soporte óptimo para 10 transacciones por segundo (TPS), equivalentes a aproximadamente 600 solicitudes por minuto.
     \item \textbf{Diseño Arquitectónico:} Monolito Modular con separación clara de contextos delimitados (Bounded Contexts) para facilitar una migración gradual a microservicios sin reescritura.
     \item \textbf{Persistencia y Consistencia:} PostgreSQL para transacciones críticas bajo consistencia ACID, PostGIS para indexación espacial de coordenadas geográficas, y Redis para caché en memoria de alta velocidad.
-    \item \textbf{Gestión de Pagos:} Integración con Stripe (Stripe Connect). Autorización de pago con retención diferida al crear el pedido, ajuste del monto real al comprar y split automático de comisiones al entregar.
+    \item \textbf{Gestión de Pagos:} El importe del mandado es único y conocido desde su creación: la tarifa del repartidor. La app registra el método elegido por el cliente (\texttt{YAPE}, \texttt{PLIN}, \texttt{TARJETA} o \texttt{EFECTIVO}); solo la tarjeta tiene pasarela activa (Stripe Checkout vía Supabase Edge Functions), y el resto se cobra directamente entre repartidor y cliente. La fórmula de reparto está parametrizada en un único módulo para habilitar la comisión dentro de la plataforma sin tocar la base de datos ni la interfaz.
     \item \textbf{Plataforma Móvil:} Aplicación única desarrollada en React Native, optimizada con almacenamiento local ligero.
 \end{enumerate}
 
@@ -93,7 +95,7 @@ El diagrama de la Figura \ref{fig:casos_uso} describe las interacciones clave, d
 \newpage
 \section{Modelo de Datos Entidad-Relación (E/R)}
 
-La base de datos relacional PostgreSQL está estructurada para dar soporte a mandados abiertos sin vinculación previa de comercios, permitiendo registrar la variación entre el presupuesto estimado por el cliente y el costo real facturado por el repartidor.
+La base de datos relacional PostgreSQL está estructurada para dar soporte a mandados abiertos sin vinculación previa de comercios: el repartidor recoge un encargo en un punto de origen y lo traslada a un destino, sin adelantar dinero ni rendir compras. En consecuencia, el mandado tiene un único importe, \texttt{delivery\_fee}, que es a la vez el precio para el cliente y el ingreso del repartidor.
 
 \begin{figure}[H]
     \centering
@@ -105,8 +107,8 @@ La base de datos relacional PostgreSQL está estructurada para dar soporte a man
 Las entidades principales definidas en la Figura \ref{fig:modelo_er} son:
 \begin{itemize}
     \item \textbf{USER:} Almacena datos comunes de clientes, repartidores y administradores diferenciados por el atributo \texttt{role}.
-    \item \textbf{ORDER:} Registra el mandado abierto, coordenadas aproximadas de compra (\texttt{pickup\_coordinates}), dirección exacta de entrega (\texttt{delivery\_coordinates}) e importes estimado y real (\texttt{estimated\_budget} y \texttt{actual\_product\_cost}).
-    \item \textbf{PAYMENT:} Gestiona la relación con la pasarela Stripe, guardando el identificador del PaymentIntent, el estado (AUTHORIZED, CAPTURED) y la división del pago (\texttt{platform\_commission} y \texttt{driver\_earnings}).
+    \item \textbf{ORDER:} Registra el mandado abierto, las coordenadas del punto de recojo (\texttt{pickup\_coordinates}), la dirección exacta de entrega (\texttt{delivery\_coordinates}), el precio del servicio (\texttt{delivery\_fee}, con un mínimo de S/3 garantizado por una restricción \texttt{CHECK}) y el método y estado de pago (\texttt{payment\_method}, \texttt{payment\_status}).
+    \item \textbf{PAYMENT:} Gestiona la relación con la pasarela, guardando el identificador de la transacción, el estado (AUTHORIZED, CAPTURED) y la división del importe (\texttt{platform\_commission} y \texttt{driver\_earnings}), que cumple la identidad \texttt{comisión + ganancia = total}. Es la única fuente de los montos financieros: el almacén de datos los copia desde aquí en lugar de recalcularlos.
     \item \textbf{DELIVERY:} Almacena el historial de asignación de la orden física, controlando los estados y tiempos clave (\texttt{assigned\_at}, \texttt{picked\_up\_at}, \texttt{delivered\_at}).
     \item \textbf{DRIVER\_GPS\_TRACK:} Registro rápido en Redis/PostGIS de las coordenadas temporales e indicador online del repartidor.
 \end{itemize}
@@ -130,7 +132,7 @@ Como se describe en la Figura \ref{fig:diagrama_despliegue}, el flujo de desplie
     \item \textbf{NestJS Modules:}
     \begin{itemize}
         \item \textit{AuthModule:} Autenticación y registro de usuarios.
-        \item \textit{OrderModule:} Registro de solicitudes, geocercas y presupuestos.
+        \item \textit{OrderModule:} Registro de solicitudes, geocercas y tarifas.
         \item \textit{DeliveryModule:} Orquestación del motor WebSocket, tracking en tiempo real e indexación espacial.
         \item \textit{PaymentModule:} Integración de la API de Stripe para autorizaciones y split.
     \end{itemize}
@@ -159,50 +161,69 @@ Al reestablecerse la conectividad, un listener activa el flujo de sincronizació
 \end{itemize}
 
 \newpage
-\section{Estrategia de Financiamiento de Compras para Repartidores}
+\section{Modelo Operativo y Estrategia de Cobro}
 
-En los servicios de mandados (compras abiertas), las tiendas no están integradas tecnológicamente en la plataforma. Por lo tanto, surge el desafío del ``Vacío de Liquidez'': si el pago del cliente está retenido en la pasarela de pagos, ¿con qué dinero compra el repartidor los productos en el comercio?
+\subsection{El ``Vacío de Liquidez'' y por qué se descartó el modelo de compra}
 
-\subsection{Modelo Ideal: Tarjetas de Débito Corporativas Dinámicas}
-En fases avanzadas de escala, la solución idónea consiste en proveer tarjetas de débito de marca propia a los repartidores activos:
+El diseño inicial del sistema contemplaba mandados de compra abierta: el cliente
+fijaba un presupuesto, el repartidor adquiría el producto en el comercio con su
+propio dinero y la plataforma le reembolsaba al confirmarse la entrega. Ese
+modelo arrastra un problema estructural conocido como \textbf{``Vacío de
+Liquidez''}: si el pago del cliente está retenido en la pasarela, el repartidor
+necesita capital propio para operar.
+
+Las soluciones evaluadas fueron dos. La primera, tarjetas de débito corporativas
+de límite dinámico —el backend habilita en el emisor (Stripe Issuing, o Pomelo en
+LATAM) exactamente el monto de la compra, en el comercio concreto, por el tiempo
+de la transacción—; es la solución idónea a escala, pero Stripe Issuing no opera
+en Perú y los emisores regionales exigen volúmenes y habilitaciones regulatorias
+fuera del alcance de un MVP. La segunda, el reembolso contra ticket
+(\textit{out-of-pocket}), acotando el presupuesto máximo a S/100 para limitar el
+capital expuesto; funciona, pero traslada íntegramente el riesgo al repartidor y
+exige un mecanismo antifraude —captura parcial ante cancelaciones posteriores a
+la compra— que a su vez depende de una pasarela con retención diferida activa.
+
+\subsection{Modelo vigente: recojo y traslado}
+
+El proyecto adopta un modelo que \textbf{elimina el problema de raíz en lugar de
+financiarlo}: el repartidor no compra nada. Recoge encargos, recados o compras
+que el cliente ya pagó por su cuenta, y los traslada. En consecuencia:
+
+\begin{enumerate}
+    \item \textbf{Un único importe.} El cliente paga exclusivamente la tarifa del
+    repartidor. No hay presupuesto de producto, ni costo real que rendir, ni
+    diferencia entre lo estimado y lo facturado.
+    \item \textbf{Nadie adelanta dinero.} Desaparece la necesidad de tarjetas
+    corporativas, de límites de presupuesto y del esquema antifraude de captura
+    parcial: no hay capital del repartidor en riesgo que proteger.
+    \item \textbf{El precio es negociable y lo fija el cliente.} La tarifa parte
+    de un valor sugerido de S/5 con un mínimo de S/3, y puede subirse —sin tope—
+    para que un repartidor tome el mandado antes. Es el mismo mecanismo de oferta
+    y aceptación que emplean las plataformas de movilidad de la región. El mínimo
+    se aplica en tres capas: la interfaz, la validación del backend y una
+    restricción \texttt{CHECK} en la base de datos.
+    \item \textbf{La comisión de plataforma se cobra fuera de la aplicación.}
+    Mientras el cobro sea externo (efectivo o billetera directa al repartidor), la
+    plataforma no tiene forma de retener nada; registrar una comisión sería
+    anotar una deuda incobrable. La tasa vigente es cero y la fórmula queda
+    parametrizada en un módulo único del backend para activarla sin cambios de
+    esquema ni de interfaz.
+\end{enumerate}
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.85\textwidth]{img/flujo_financiamiento.png}
-    \caption{Flujo de Pago y Financiamiento Dinámico.}
-    \label{fig:flujo_financiamiento}
+    \includegraphics[width=0.85\textwidth]{img/flujo_mandado.png}
+    \caption{Flujo operativo del mandado bajo el modelo de recojo.}
+    \label{fig:flujo_mandado}
 \end{figure}
 
-El flujo detallado en la Figura \ref{fig:flujo_financiamiento} opera de la siguiente manera:
-\begin{enumerate}
-    \item Se autoriza la retención diferida en la tarjeta del cliente al crear la orden.
-    \item Al llegar al comercio, el repartidor carga el costo exacto del producto (\$42).
-    \item El backend de NestJS invoca la API del emisor de tarjetas (como Stripe Issuing o Pomelo en LATAM) para actualizar instantáneamente el límite de compra de la tarjeta del repartidor a exactamente \$42, permitiendo únicamente esa transacción en ese comercio físico.
-    \item El repartidor paga físicamente en el POS del comercio. La transacción se aprueba dado que el saldo fue habilitado temporalmente.
-    \item Al confirmar la entrega, el cliente autoriza la captura final de los fondos de su tarjeta de crédito/débito para reembolsar al sistema.
-\end{enumerate}
-
-\subsection{Solución para el Lanzamiento del MVP (Fase 1 - Piura, Perú)}
-Dado que Stripe Issuing no cuenta con soporte nativo en el mercado peruano para cuentas locales iniciales y la integración de proveedores fintech regionales como Pomelo requiere volúmenes transaccionales y regulaciones complejas, se implementa una estrategia híbrida y cost-efficient:
-
-\begin{enumerate}
-    \item \textbf{Límite Máximo de Presupuesto para Mandados con Tarjeta:}
-    Se restringe el presupuesto máximo permitido para compras abiertas a un límite razonablemente bajo (ej. \textbf{100 PEN}). Esto reduce el riesgo de liquidez y limita la cantidad de capital que el repartidor debe adelantar.
-    
-    \item \textbf{Esquema Híbrido de Financiamiento:}
-    \begin{itemize}
-        \item \textit{Pago por Reembolso (Out-of-Pocket):} El repartidor financia la compra en la caja con su propio dinero (efectivo o tarjeta personal). Tras completar la entrega y ser confirmada por el cliente, el sistema captura automáticamente los fondos de la retención de Stripe del cliente, transfiriendo de forma inmediata el valor del producto y el costo de envío a la cuenta del repartidor.
-        \item \textit{Pago contra entrega (Cash on Delivery):} Flujo netamente en efectivo. El repartidor compra con su efectivo y el cliente liquida la totalidad en efectivo al recibir el pedido.
-    \end{itemize}
-    
-    \item \textbf{Garantías de Cancelación para el Repartidor:}
-    Para proteger al repartidor ante fraudes o cancelaciones maliciosas del cliente tras haberse realizado la compra:
-    \begin{itemize}
-        \item Una vez que el repartidor sube la foto del ticket/recibo al backend, la plataforma garantiza el cobro.
-        \item Si el cliente cancela la orden después de este punto, el backend ejecuta una captura parcial del *PaymentIntent* diferido del cliente para cubrir el costo real del producto y una penalidad por envío.
-        \item El repartidor recibe su reembolso inmediatamente en su saldo digital, y el producto físico comprado se entrega en las oficinas de acopio administrativo de la plataforma o se asigna según políticas internas.
-    \end{itemize}
-\end{enumerate}
+Como se observa en la Figura \ref{fig:flujo_mandado}, el importe queda
+determinado en el momento de la creación del mandado y no vuelve a cambiar salvo
+que el propio cliente ajuste su oferta mientras el pedido siga sin asignar. La
+foto del recibo, que en el modelo anterior era un paso bloqueante para el
+repartidor, sale del flujo obligatorio; se reintroducirá como prueba de recojo
+opcional dentro del canal de chat cifrado, donde queda asociada a un autor y una
+marca temporal, y no en un directorio estático servido sin autenticación.
 
 \subsection{Pagos QR Interoperables (Yape/Plin) — Diseño Evaluado y Flujo Actual}
 Para el mercado peruano, la tarjeta no es el medio de pago predominante: Yape y Plin concentran la mayor parte de los pagos digitales de bajo monto. Dado que Stripe no opera como país comerciante en Perú ni soporta estas billeteras, se evaluó incorporar una pasarela local de pagos QR interoperables (TAYPI), conectada a la Cámara de Compensación Electrónica (CCE) del BCRP:
@@ -222,14 +243,14 @@ Para validar el comportamiento del sistema bajo las especificaciones diseñadas:
 
 \subsection{Pruebas Automatizadas}
 \begin{itemize}
-    \item \textbf{Pruebas de Integración de Pagos:} Simulación (Mocking) de respuestas de la API de Stripe para validar flujos de autorización diferida, actualización de montos de retención dinámicos, cobros parciales por cancelaciones y transferencias automáticas (splits) entre cuentas Connect Express.
+    \item \textbf{Pruebas de Integración de Pagos:} Simulación (Mocking) de respuestas de la API de Stripe para validar la creación de la sesión de pago por el monto exacto de la tarifa, la verificación de la firma del webhook y la idempotencia ante entregas repetidas del mismo evento.
     \item \textbf{Pruebas de Carga y Concurrencia:} Uso de la herramienta \textbf{K6} en el entorno de pruebas local para simular picos de carga de 10 transacciones por segundo (TPS), evaluando el tiempo de respuesta del endpoint de registro de ubicaciones y el almacenamiento geoespacial en Redis.
 \end{itemize}
 
 \subsection{Pruebas Manuales y de Campo}
 \begin{itemize}
     \item \textbf{Simulación Offline Extrema:} En emuladores y dispositivos móviles físicos de prueba, forzar la desconexión total (modo avión) a mitad del flujo del pedido, realizar transiciones de estado, reanudar señal y verificar que la cola local de Hive se vacíe y sincronice correctamente sin pérdida de datos en base de datos.
-    \item \textbf{Pruebas de Límites de Caja:} Comprobación en frontend y backend de la denegación de pedidos por encima de los límites monetarios fijados en el MVP para evitar sobregiros del repartidor.
+    \item \textbf{Pruebas de Rango de Tarifa:} Comprobación en las tres capas —interfaz, validación del backend y restricción \texttt{CHECK} de la base de datos— de que un mandado no pueda crearse ni ajustarse por debajo del mínimo de S/3, y de que la identidad \texttt{comisión + ganancia = total} se cumpla tanto en la tabla operacional de pagos como en la tabla de hechos del almacén de datos.
 \end{itemize}
 
 \end{document}

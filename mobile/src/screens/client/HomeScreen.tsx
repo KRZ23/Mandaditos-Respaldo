@@ -32,10 +32,10 @@ const DETAILS_SNAP_POINTS = ['48%', '88%']
 
 const STEP_COPY = {
   pickup: {
-    title: '¿Dónde compramos?',
-    subtitle: 'Mueve el mapa para poner el punto en la tienda',
-    cta: 'Confirmar punto de compra',
-    icon: 'storefront-outline' as const,
+    title: '¿Dónde recogemos?',
+    subtitle: 'Mueve el mapa hasta el punto de recojo',
+    cta: 'Confirmar punto de recojo',
+    icon: 'cube-outline' as const,
     color: Colors.mapStore,
   },
   delivery: {
@@ -47,7 +47,7 @@ const STEP_COPY = {
   },
   details: {
     title: 'Detalles del mandado',
-    subtitle: 'Cuéntanos qué comprar y cuánto gastar',
+    subtitle: 'Cuéntanos qué recoger y cuánto pagas',
     cta: '',
     icon: 'receipt-outline' as const,
     color: Colors.primary,

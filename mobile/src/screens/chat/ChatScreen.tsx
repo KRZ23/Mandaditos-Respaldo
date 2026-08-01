@@ -41,7 +41,7 @@ type ChatItem =
   | { kind: 'separator'; id: string; date: Date }
   | { kind: 'message'; id: string; message: ChatMessage }
 
-const CHAT_OPEN_STATUSES: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT']
+const CHAT_OPEN_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 const READ_ONLY_STATUSES: OrderStatus[] = ['DELIVERED', 'COMPLETED_CONFIRMED', 'CANCELLED']
 
 function isSameDay(a: Date, b: Date): boolean {

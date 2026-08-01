@@ -64,7 +64,7 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         // `picked_up_at` y `delivered_at` viven en `deliveries`, no en `orders`
         // — escribirlos en `orders` reventaba con "column does not exist" y el
         // repartidor perdía la entrega hecha sin señal.
-        if (status === 'ARRIVED_TO_STORE') {
+        if (status === 'ARRIVED_TO_PICKUP') {
           await query(
             `UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2`,
             [orderId, req.user!.userId]
@@ -76,14 +76,23 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
           )
         }
       } else if (event.type === 'RECEIPT_UPLOAD') {
-        const { orderId, receiptImageUrl, actualProductCost } = event.payload as {
+        // Ciclo 19: sin compra no hay costo de producto que rendir. El evento
+        // se conserva solo para drenar colas de apps viejas; la app nueva ya no
+        // lo encola. Mismo IDOR que el bloque de arriba: había que validar la
+        // asignación antes de tocar el pedido.
+        const { orderId, receiptImageUrl } = event.payload as {
           orderId: string
           receiptImageUrl: string
-          actualProductCost?: number
         }
+        const assigned = await query(
+          `SELECT 1 FROM deliveries WHERE order_id = $1 AND driver_id = $2`,
+          [orderId, req.user!.userId]
+        )
+        if (assigned.length === 0) continue
+
         await query(
-          `UPDATE orders SET receipt_image_url = $1, actual_product_cost = $2 WHERE id = $3`,
-          [receiptImageUrl, actualProductCost ?? null, orderId]
+          `UPDATE orders SET receipt_image_url = $1 WHERE id = $2`,
+          [receiptImageUrl, orderId]
         )
       } else if (event.type === 'CHAT_MESSAGE') {
         // recipient_id se resuelve en el servidor (Parte 5), nunca del payload.

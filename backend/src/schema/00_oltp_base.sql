@@ -103,8 +103,9 @@ INSERT INTO users (id, email, password_hash, first_name, last_name, phone, role,
     ('c3d4e5f6-a7b8-9012-cdef-333333333333', 'admin@mandaditos.pe', '$2b$10$pCAEVD2l2XI16unaGd//6OCptR.P/mwpqoRwm5mQBoxv3jzDABRy2', 'María', 'Torres', '999555666', 'PLATFORM_ADMIN', now());
 
 -- Orden demo
-INSERT INTO orders (id, client_id, status, item_description, pickup_address, pickup_lat, pickup_lng, delivery_address, delivery_lat, delivery_lng, estimated_budget, actual_product_cost, delivery_fee, created_at) VALUES
-    ('d4e5f6a7-b8c9-0123-defa-444444444444', 'a1b2c3d4-e5f6-7890-abcd-111111111111', 'ASSIGNED', 'Medicamentos y víveres', 'Mercado Central, Av. Principal 123, Piura', -5.1941000, -80.6327000, 'Calle Los Olivos 456, Piura', -5.1885000, -80.6289000, 45.00, 38.50, 5.00, now());
+-- Ciclo 19: sin presupuesto ni costo de producto — el cliente solo paga la tarifa.
+INSERT INTO orders (id, client_id, status, item_description, pickup_address, pickup_lat, pickup_lng, delivery_address, delivery_lat, delivery_lng, delivery_fee, created_at) VALUES
+    ('d4e5f6a7-b8c9-0123-defa-444444444444', 'a1b2c3d4-e5f6-7890-abcd-111111111111', 'ASSIGNED', 'Sobre con documentos', 'Mercado Central, Av. Principal 123, Piura', -5.1941000, -80.6327000, 'Calle Los Olivos 456, Piura', -5.1885000, -80.6289000, 5.00, now());
 
 -- Entrega demo
 INSERT INTO deliveries (id, order_id, driver_id, status, assigned_at) VALUES

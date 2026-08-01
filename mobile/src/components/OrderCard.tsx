@@ -18,8 +18,8 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
     <View style={styles.container}>
       <View style={styles.header}>
         <View style={styles.storeBadge}>
-          <Ionicons name="storefront-outline" size={16} color={Colors.mapStore} />
-          <Text style={styles.badgeText}>Compra en tienda</Text>
+          <Ionicons name="cube-outline" size={16} color={Colors.mapStore} />
+          <Text style={styles.badgeText}>Recojo y entrega</Text>
         </View>
         {distance !== undefined && (
           <View style={styles.distanceBadge}>
@@ -47,7 +47,7 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
 
       <View style={styles.footer}>
         <View>
-          <Text style={styles.payLabel}>Pago estimado</Text>
+          <Text style={styles.payLabel}>Ganas</Text>
           <Text style={styles.payAmount}>{formatCurrency(order.deliveryFee)}</Text>
         </View>
         {showAccept && onAccept && (

@@ -65,11 +65,11 @@
 |---|---|
 | Contrato de eventos Socket.IO, mapeo de estados, throttling de GPS | [`07-websocket-tracking.md`](07-websocket-tracking.md) |
 | Autocomplete de direcciones y preview de mapa en el alta de pedido | [`05-cliente.md`](05-cliente.md) |
-| Elegir compra y entrega arrastrando el mapa bajo un pin fijo | [`16-mapa-indrive.md`](16-mapa-indrive.md) |
+| Elegir recojo y entrega arrastrando el mapa bajo un pin fijo | [`16-mapa-indrive.md`](16-mapa-indrive.md) |
 | Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
 | Pagos Yape/Plin con TAYPI (QR interoperable) | [`17-pagos-yape-plin.md`](17-pagos-yape-plin.md) |
 | Historial solo completadas, cancelación audita y borra, tarifa editable | [`18-historial-cancelacion.md`](18-historial-cancelacion.md) |
-| Modelo de recojo: sin presupuesto de producto, solo la tarifa | [`19-modelo-recojo.md`](19-modelo-recojo.md) |
+| Modelo de recojo: sin presupuesto de producto, solo la tarifa; rename de estados y DW | [`19-modelo-recojo.md`](19-modelo-recojo.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

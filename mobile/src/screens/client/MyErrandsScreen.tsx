@@ -46,7 +46,7 @@ export const MyErrandsScreen = () => {
             </View>
           )}
         </View>
-        <Text style={styles.amount}>{formatCurrency(item.estimatedBudget)}</Text>
+        <Text style={styles.amount}>{formatCurrency(item.deliveryFee)}</Text>
       </View>
       <View style={styles.cardBody}>
         <Text style={styles.itemDescription} numberOfLines={1}>{item.itemDescription}</Text>
@@ -58,7 +58,7 @@ export const MyErrandsScreen = () => {
         </View>
         <View style={styles.row}>
           <Ionicons name="card-outline" size={16} color={Colors.textSecondary} />
-          <Text style={styles.costText}>Presupuesto: {formatCurrency(item.estimatedBudget)}</Text>
+          <Text style={styles.costText}>Tarifa: {formatCurrency(item.deliveryFee)}</Text>
         </View>
       </View>
     </TouchableOpacity>

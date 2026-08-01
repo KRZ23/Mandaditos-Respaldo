@@ -14,7 +14,6 @@ import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { ContactCard } from '../../components/ContactCard'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
-import { ReceiptCapture } from '../../components/ReceiptCapture'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
@@ -23,9 +22,9 @@ import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { status: 'ASSIGNED', label: 'Llegué a la tienda', icon: 'storefront-outline' },
-  { status: 'ARRIVED_TO_STORE', label: 'Producto comprado, en camino', icon: 'car-outline' },
-  { status: 'IN_TRANSIT', label: 'Producto entregado', icon: 'checkmark-circle-outline' },
+  { status: 'ASSIGNED', label: 'Llegué al punto de recojo', icon: 'cube-outline' },
+  { status: 'ARRIVED_TO_PICKUP', label: 'Encargo recogido, en camino', icon: 'car-outline' },
+  { status: 'IN_TRANSIT', label: 'Encargo entregado', icon: 'checkmark-circle-outline' },
 ]
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -44,7 +43,7 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 
 export const ActiveDeliveryScreen = () => {
   const insets = useSafeAreaInsets()
-  const { activeOrder, isLoading, updateDeliveryStatus, uploadReceipt } = useOrderStore()
+  const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
   const navigation = useNavigation<BottomTabNavigationProp<DriverTabParamList, 'ActiveDelivery'>>()
   const order = activeOrder
@@ -105,18 +104,18 @@ export const ActiveDeliveryScreen = () => {
       ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
       : null
 
-  // Antes de pasar por la tienda el repartidor va a comprar; después, a entregar.
-  const headingToStore = order?.status === 'ASSIGNED' || order?.status === 'PENDING_ASSIGNMENT'
+  // Antes del recojo el repartidor va hacia el encargo; después, a entregarlo.
+  const headingToPickup = order?.status === 'ASSIGNED' || order?.status === 'PENDING_ASSIGNMENT'
 
-  // Tramo hacia la compra (ámbar): solo mientras no haya llegado a la tienda.
+  // Tramo hacia el recojo (ámbar): solo mientras no haya recogido el encargo.
   const routeToStore = useNavigationRoute(
-    headingToStore ? currentLocation : null,
-    headingToStore ? storeCoords : null,
+    headingToPickup ? currentLocation : null,
+    headingToPickup ? storeCoords : null,
   )
-  // Tramo hacia la entrega (teal): parte de la tienda mientras va a comprar, y
-  // de la posición del repartidor una vez que ya salió con el producto.
+  // Tramo hacia la entrega (teal): parte del punto de recojo mientras va hacia
+  // él, y de la posición del repartidor una vez que ya salió con el encargo.
   const routeToDelivery = useNavigationRoute(
-    headingToStore ? storeCoords : currentLocation,
+    headingToPickup ? storeCoords : currentLocation,
     deliveryCoords,
   )
 
@@ -146,24 +145,19 @@ export const ActiveDeliveryScreen = () => {
   const deliveryStatus = ((): DeliveryStatus => {
     if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') return 'DELIVERED'
     if (order.status === 'IN_TRANSIT') return 'IN_TRANSIT'
-    if (order.status === 'PURCHASING') return 'ARRIVED_TO_STORE'
+    if (order.status === 'PICKED_UP') return 'ARRIVED_TO_PICKUP'
     return 'ASSIGNED'
   })()
 
   const currentStepIndex = (() => {
     if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') return 3
     if (order.status === 'IN_TRANSIT') return 2
-    if (order.status === 'PURCHASING') return 1
+    if (order.status === 'PICKED_UP') return 1
     return 0
   })()
 
   const currentAction = NEXT_ACTIONS[currentStepIndex]
-  const needsPhoto = deliveryStatus === 'ARRIVED_TO_STORE'
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
-
-  const handleReceiptCaptured = (uri: string) => {
-    uploadReceipt(order.id, uri)
-  }
 
   const handleNext = () => {
     if (!currentAction) return
@@ -238,7 +232,7 @@ export const ActiveDeliveryScreen = () => {
         <View style={styles.addressRow}>
           <View style={[styles.dot, { backgroundColor: Colors.mapStore }]} />
           <View style={styles.addressContent}>
-            <Text style={styles.addressLabel}>Compra</Text>
+            <Text style={styles.addressLabel}>Recojo</Text>
             <Text style={styles.addressText}>{order.pickupAddress}</Text>
           </View>
         </View>
@@ -253,8 +247,8 @@ export const ActiveDeliveryScreen = () => {
       </View>
 
       <View style={styles.receiptCard}>
-        <Text style={styles.receiptTitle}>Ticket de compra</Text>
-        <Text style={styles.receiptAmount}>{formatCurrency(order.actualProductCost || order.estimatedBudget)}</Text>
+        <Text style={styles.receiptTitle}>A cobrar al entregar</Text>
+        <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
         <View style={styles.paymentMethodRow}>
           <Ionicons
             name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
@@ -265,13 +259,6 @@ export const ActiveDeliveryScreen = () => {
             Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
           </Text>
         </View>
-        {needsPhoto && (
-          <ReceiptCapture
-            onImageSelected={handleReceiptCaptured}
-            hasImage={!!order.receiptImageUrl}
-            imageUri={order.receiptImageUrl ?? undefined}
-          />
-        )}
       </View>
 
       {currentAction && !isComplete && (

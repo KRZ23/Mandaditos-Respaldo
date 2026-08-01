@@ -26,9 +26,12 @@ export interface DbOrder {
   delivery_address?: string;
   delivery_lat?: number;
   delivery_lng?: number;
+  /** @deprecated Ciclo 19 — modelo "compra por mí". NULL en pedidos nuevos; se borra en `14_drop_columnas_compra.sql`. */
   estimated_budget?: number;
+  /** @deprecated Ciclo 19 — modelo "compra por mí". NULL en pedidos nuevos; se borra en `14_drop_columnas_compra.sql`. */
   actual_product_cost?: number;
   receipt_image_url?: string;
+  /** Ciclo 19: precio TOTAL del mandado, lo único que paga el cliente. */
   delivery_fee?: number;
   created_at: Date;
 }

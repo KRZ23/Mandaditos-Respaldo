@@ -65,7 +65,7 @@ export const ProfileScreen = () => {
                   {order.deliveryAddress}
                 </Text>
                 <Text style={styles.historyAmount}>
-                  {formatCurrency(order.estimatedBudget)}
+                  {formatCurrency(order.deliveryFee)}
                 </Text>
               </View>
               <OrderStatusBadge status={order.status} />

@@ -8,6 +8,7 @@ import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder, DbDelivery } from '../types/db'
 import { getIo } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
+import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
 
 const router = Router()
 
@@ -152,23 +153,29 @@ const createSchema = z.object({
   deliveryAddress: z.string().min(1),
   deliveryLat: z.number().optional(),
   deliveryLng: z.number().optional(),
-  estimatedBudget: z.number().positive().max(100),
-  deliveryFee: z.number().min(0).default(0),
+  // Ciclo 19: el presupuesto del producto ya no existe. Se sigue aceptando —y
+  // se ignora— para que una app vieja no coma un 400 durante la transición.
+  estimatedBudget: z.number().positive().max(100).optional(),
+  deliveryFee: z.number().min(MIN_FEE),
   paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
 })
 
 router.post('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
     const data = createSchema.parse(req.body)
+    const fee = roundFee(data.deliveryFee)
 
+    // `estimated_budget` queda fuera del INSERT: la columna sigue existiendo
+    // (se borra en `14_drop_columnas_compra.sql`) pero los pedidos nuevos la
+    // dejan en NULL.
     const row = await queryOne<DbOrder>(
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
-        delivery_address, delivery_lat, delivery_lng, estimated_budget, delivery_fee, payment_method)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
-       data.deliveryLat, data.deliveryLng, data.estimatedBudget, data.deliveryFee, data.paymentMethod]
+       data.deliveryLat, data.deliveryLng, fee, data.paymentMethod]
     )
 
     if (!row) {
@@ -176,13 +183,12 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       return
     }
 
+    const pricing = priceOrder(fee)
     const payment = await queryOne(
       `INSERT INTO payments (order_id, total_amount, platform_commission, driver_earnings)
        VALUES ($1, $2, $3, $4)
        RETURNING id`,
-      [row.id, data.estimatedBudget + data.deliveryFee,
-       (data.estimatedBudget + data.deliveryFee) * 0.15,
-       data.deliveryFee]
+      [row.id, pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings]
     )
 
     // Notify all online drivers of new order
@@ -193,7 +199,7 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       notifyUsers(
         drivers.map((d) => d.driver_id),
         'Nueva orden disponible',
-        `${data.itemDescription.slice(0, 50)} — S/. ${data.estimatedBudget}`,
+        `${data.itemDescription.slice(0, 50)} — Tarifa S/ ${fee.toFixed(2)}`,
         { type: 'new_order', orderId: row.id }
       ).catch(() => {})
     }
@@ -255,13 +261,13 @@ router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res:
     if (status === 'DELIVERED') {
       await query('UPDATE deliveries SET delivered_at = now() WHERE order_id = $1', [req.params.id])
     }
-    if (status === 'ARRIVED_TO_STORE') {
+    if (status === 'ARRIVED_TO_PICKUP') {
       await query('UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1', [req.params.id])
     }
 
     // Notify client of delivery status change
     const statusMessages: Record<string, string> = {
-      ARRIVED_TO_STORE: 'El conductor llegó a la tienda',
+      ARRIVED_TO_PICKUP: 'El repartidor llegó al punto de recojo',
       IN_TRANSIT: 'Tu pedido está en camino',
       DELIVERED: 'Tu pedido fue entregado',
     }
@@ -377,12 +383,13 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
 // el pedido espera repartidor. Broadcast en vivo a los drivers conectados.
 router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { deliveryFee } = z.object({ deliveryFee: z.number().min(1).max(50) }).parse(req.body)
-    // Múltiplo de 0.50, como el stepper del cliente.
-    const fee = Math.round(deliveryFee * 2) / 2
+    // Rango desde `pricing.ts`: el literal duplicado se desincronizaba con el
+    // stepper del cliente.
+    const { deliveryFee } = z.object({ deliveryFee: z.number().min(MIN_FEE) }).parse(req.body)
+    const fee = roundFee(deliveryFee)
 
-    const order = await queryOne<{ client_id: string; status: string; estimated_budget: number }>(
-      'SELECT client_id, status, estimated_budget FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; status: string }>(
+      'SELECT client_id, status FROM orders WHERE id = $1',
       [req.params.id]
     )
     if (!order) { res.status(404).json({ error: 'Order not found' }); return }
@@ -391,10 +398,11 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
 
     await query('UPDATE orders SET delivery_fee = $1 WHERE id = $2', [fee, req.params.id])
     // Mantener el registro de pago coherente con la nueva tarifa.
+    const pricing = priceOrder(fee)
     await query(
-      `UPDATE payments SET total_amount = $1, platform_commission = $1 * 0.15, driver_earnings = $2
-       WHERE order_id = $3 AND status = 'AUTHORIZED'`,
-      [Number(order.estimated_budget) + fee, fee, req.params.id]
+      `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
+       WHERE order_id = $4 AND status = 'AUTHORIZED'`,
+      [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, req.params.id]
     )
 
     getIo().emit('order:fee', {
@@ -457,19 +465,15 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
       return
     }
 
+    // Ciclo 19: no hay compra que rendir, así que `actualProductCost` sale del
+    // payload. El endpoint queda dormido (la app ya no lo llama) hasta que la
+    // foto vuelva como prueba de recojo dentro del chat — D3, ciclo aparte.
+    // No reactivarlo sin arreglar antes `/uploads`, que se sirve sin auth.
     const receiptUrl = `/uploads/${req.file.filename}`
-    const { actualProductCost } = z.object({
-      actualProductCost: z.number().positive().max(200).optional(),
-    }).parse(req.body)
 
-    await query(
-      `UPDATE orders SET receipt_image_url = $1,
-       actual_product_cost = COALESCE($2, actual_product_cost)
-       WHERE id = $3`,
-      [receiptUrl, actualProductCost ?? null, req.params.id]
-    )
+    await query('UPDATE orders SET receipt_image_url = $1 WHERE id = $2', [receiptUrl, req.params.id])
 
-    res.json({ receiptUrl, actualProductCost: actualProductCost ?? order.actual_product_cost })
+    res.json({ receiptUrl })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -493,8 +497,10 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
     deliveryAddress: row.delivery_address,
     deliveryLat: row.delivery_lat != null ? Number(row.delivery_lat) : null,
     deliveryLng: row.delivery_lng != null ? Number(row.delivery_lng) : null,
-    estimatedBudget: Number(row.estimated_budget),
-    actualProductCost: row.actual_product_cost ? Number(row.actual_product_cost) : undefined,
+    // Ciclo 19: ambas quedan NULL en pedidos nuevos. `Number(null)` da 0, no
+    // `undefined` — sin el guard el cliente vería "Presupuesto S/ 0.00".
+    estimatedBudget: row.estimated_budget != null ? Number(row.estimated_budget) : null,
+    actualProductCost: row.actual_product_cost != null ? Number(row.actual_product_cost) : null,
     deliveryFee: Number(row.delivery_fee),
     paymentStatus: row.payment_status,
     paymentMethod: row.payment_method,
@@ -592,7 +598,7 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE d.driver_id = $1
-         AND o.status IN ('ASSIGNED', 'PURCHASING', 'IN_TRANSIT')
+         AND o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
        ORDER BY o.created_at DESC
        LIMIT 1`,
       [req.user!.userId]

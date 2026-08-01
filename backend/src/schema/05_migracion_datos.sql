@@ -50,10 +50,10 @@ INSERT INTO dim_estados_pedido (codigo_estado, nombre_estado, categoria, orden_f
 VALUES
     ('PENDING_ASSIGNMENT', 'Pendiente de Asignación', 'PENDIENTE', 1, 'El cliente creó el pedido, esperando que un conductor lo tome'),
     ('ASSIGNED', 'Asignado', 'EN_PROCESO', 2, 'Un conductor aceptó el pedido'),
-    ('PURCHASING', 'Comprando', 'EN_PROCESO', 3, 'El conductor está comprando el producto en la tienda'),
-    ('IN_TRANSIT', 'En Tránsito', 'EN_PROCESO', 4, 'El conductor va hacia la dirección de entrega'),
-    ('DELIVERED', 'Entregado', 'COMPLETADO', 5, 'El producto fue entregado al cliente'),
-    ('COMPLETED_CONFIRMED', 'Completado y Confirmado', 'COMPLETADO', 6, 'El cliente confirmó la recepción del producto'),
+    ('PURCHASING', 'Recogido', 'EN_PROCESO', 3, 'El repartidor recogió el encargo en el punto de origen'),
+    ('IN_TRANSIT', 'En Tránsito', 'EN_PROCESO', 4, 'El repartidor va hacia la dirección de entrega'),
+    ('DELIVERED', 'Entregado', 'COMPLETADO', 5, 'El encargo fue entregado al cliente'),
+    ('COMPLETED_CONFIRMED', 'Completado y Confirmado', 'COMPLETADO', 6, 'El cliente confirmó la recepción del encargo'),
     ('CANCELLED', 'Cancelado', 'CANCELADO', 7, 'El pedido fue cancelado')
 ON CONFLICT (codigo_estado) DO NOTHING;
 
@@ -184,9 +184,11 @@ BEGIN
             WHERE fecha_completa = DATE(v_fecha_entrega);
         END IF;
         
-        -- Calcular montos
-        v_monto_total := COALESCE(v_pedido.estimated_budget, 0) + COALESCE(v_pedido.delivery_fee, 0);
-        v_comision := v_monto_total * 0.15;
+        -- Ciclo 19: la tarifa ES el precio total; la comisión se cobra fuera
+        -- de la app (D1). Los montos definitivos los pisa fn_sincronizar_pago
+        -- desde `payments` — esto es solo el valor de carga inicial.
+        v_monto_total := COALESCE(v_pedido.delivery_fee, 0);
+        v_comision := 0;
         
         -- Insertar el hecho con ON CONFLICT para evitar duplicados
         INSERT INTO fact_pedidos (
@@ -209,7 +211,7 @@ BEGIN
             v_estado_pago_key,
             v_pedido.id,
             v_conductor_id,
-            COALESCE(v_pedido.estimated_budget, 0),
+            v_pedido.estimated_budget,
             v_pedido.actual_product_cost,
             COALESCE(v_pedido.delivery_fee, 0),
             v_monto_total,
@@ -229,7 +231,7 @@ BEGIN
                  ELSE NULL END,
             false,
             v_pedido.status = 'CANCELLED',
-            false
+            v_pedido.receipt_image_url IS NOT NULL
         )
         ON CONFLICT (pedido_id_original) DO NOTHING;
     END LOOP;

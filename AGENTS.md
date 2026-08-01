@@ -1,5 +1,24 @@
 # Mandaditos — Contexto del Proyecto
 
+## Modelo de negocio (ciclo 19)
+
+**El repartidor recoge y traslada; no compra nada.** Encargos, recados o compras
+que el cliente ya pagó por su cuenta. El cliente paga **una sola cosa: la tarifa
+del repartidor** (`orders.delivery_fee`), mínimo S/3 y sin tope — puede subirla
+para que alguien la tome más rápido, nunca bajarla.
+
+Lo que **ya no existe**: presupuesto de producto, dinero adelantado por el
+repartidor, ticket de compra que rendir. `estimated_budget` y
+`actual_product_cost` quedan obsoletas (NULL en pedidos nuevos) y el flujo de
+foto de recibo salió de la app — vuelve más adelante como prueba de recojo
+dentro del chat, y solo junto con el fix de `/uploads`, que hoy se sirve sin
+autenticación.
+
+La comisión de plataforma se acuerda y se cobra **fuera de la app**
+(`PLATFORM_COMMISSION_RATE = 0`). La fórmula está parametrizada en
+`backend/src/config/pricing.ts` para el día que se cobre por dentro; ese archivo
+es la fuente única del rango de tarifa y del reparto del monto.
+
 ## Stack Tecnológico (Actual)
 
 | Componente | Tecnología | Estado |
@@ -71,7 +90,7 @@ Mandaditos-SAC/
 │   │   │   ├── CenterPinMap.tsx       # Mapa full-screen con pin fijo al centro (elegir punto)
 │   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
 │   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
-│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + presupuesto + método de pago (4 opciones, registro)
+│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + tarifa + método de pago (4 opciones, registro)
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -99,7 +118,7 @@ Mandaditos-SAC/
 │   │   │   ├── useDriverGps.ts
 │   │   │   ├── useDeviceLocation.ts   # Ubicación del cliente (one-shot + refresh)
 │   │   │   ├── useReverseGeocode.ts   # Punto del mapa → dirección (debounce + filtro 15 m)
-│   │   │   ├── useRoutePreview.ts     # Trazado OSRM compra → entrega
+│   │   │   ├── useRoutePreview.ts     # Trazado OSRM recojo → entrega
 │   │   │   ├── useOfflineSync.ts
 │   │   │   ├── useNetworkStatus.ts
 │   │   │   └── useNotifications.ts
@@ -178,10 +197,11 @@ CREATE TABLE orders (
     delivery_address TEXT,
     delivery_lat DECIMAL(10,7),
     delivery_lng DECIMAL(10,7),
-    estimated_budget DECIMAL(10,2),
-    actual_product_cost DECIMAL(10,2),
-    receipt_image_url TEXT,
-    delivery_fee DECIMAL(10,2),
+    estimated_budget DECIMAL(10,2),      -- OBSOLETA (ciclo 19): NULL en pedidos nuevos
+    actual_product_cost DECIMAL(10,2),   -- OBSOLETA (ciclo 19): NULL en pedidos nuevos
+    receipt_image_url TEXT,              -- dormida (ciclo 19)
+    delivery_fee DECIMAL(10,2) NOT NULL DEFAULT 5.00 CHECK (delivery_fee >= 3.00),
+    payment_status TEXT DEFAULT 'pending',
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -232,7 +252,7 @@ CREATE TABLE driver_gps_history (
 | driver@mandaditos.pe | DRIVER | password123 |
 | admin@mandaditos.pe | PLATFORM_ADMIN | password123 |
 
-La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 123", delivery="Calle Los Olivos 456, Piura", presupuesto=45, delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
+La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 123", delivery="Calle Los Olivos 456, Piura", delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
 
 ---
 
@@ -348,14 +368,14 @@ Mobile App
 ## Flujo de Estados de Orden
 
 ```
-PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERED → COMPLETED_CONFIRMED
+PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVERED → COMPLETED_CONFIRMED
                                                                        ↘ CANCELLED
 ```
 
 - **PENDING_ASSIGNMENT:** Cliente creó, esperando driver
 - **ASSIGNED:** Driver aceptó
-- **ARRIVED_TO_STORE:** Driver llegó a la tienda (marca picked_up_at)
-- **PURCHASING:** Orden pasa a este estado automáticamente (no se envía directo)
+- **ARRIVED_TO_PICKUP:** Driver llegó al punto de recojo (marca picked_up_at)
+- **PICKED_UP:** Orden pasa a este estado automáticamente (no se envía directo)
 - **IN_TRANSIT:** Driver va hacia el cliente
 - **DELIVERED:** Driver entregó (marca delivered_at)
 - **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA; se archiva snapshot en `order_audit`
@@ -393,7 +413,11 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 ### Tabla de Hechos
 | Tabla | Métricas |
 |---|---|
-| `fact_pedidos` | presupuesto_estimado, costo_real_producto, tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor |
+| `fact_pedidos` | tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor (+ presupuesto_estimado y costo_real_producto, OBSOLETAS desde el ciclo 19: NULL en pedidos nuevos) |
+
+Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
+los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
+recalculaba con una fórmula propia que ni siquiera cuadraba.
 
 ### Scripts SQL (`backend/src/schema/`)
 | Archivo | Contenido |
@@ -404,6 +428,16 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 | `03_triggers.sql` | Triggers sync OLTP → DW |
 | `04_vistas_reportes.sql` | Vistas de reportes |
 | `05_migracion_datos.sql` | Migración datos existentes |
+| `06_push_tokens.sql` | Tokens de notificaciones push |
+| `07_order_messages.sql` | Mensajes del chat E2EE |
+| `08_pagos_yape_plin.sql` | Pagos QR (TAYPI, en standby) |
+| `09_metodo_pago_orden.sql` | `orders.payment_method` |
+| `10_cancel_audit.sql` | Auditoría de cancelación |
+| `11_payment_status.sql` | `orders.payment_status` (sincroniza el esquema con la base real) |
+| `12_modelo_recojo.sql` | Ciclo 19: `delivery_fee NOT NULL`, `CHECK (>= 3.00)`, columnas de compra marcadas obsoletas |
+| `13_dw_modelo_recojo.sql` | Ciclo 19 en el DW: los montos salen solo de `payments` |
+| `14_drop_columnas_compra.sql` | **Diferido.** Borra `estimated_budget` / `actual_product_cost`. Leer sus requisitos antes de correrlo |
+| `15_rename_estados.sql` | Ciclo 19 / D4: `PURCHASING → PICKED_UP`, `ARRIVED_TO_STORE → ARRIVED_TO_PICKUP`. **Aplicar antes de desplegar el backend nuevo** |
 
 ---
 

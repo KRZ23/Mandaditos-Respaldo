@@ -9,7 +9,6 @@ export interface CreateOrderInput {
   pickupCoordinates?: Coordinates
   deliveryAddress: string
   deliveryCoordinates?: Coordinates
-  estimatedBudget: number
   deliveryFee: number
   paymentMethod: PaymentMethod
 }
@@ -52,7 +51,6 @@ class OrderService {
       deliveryAddress: data.deliveryAddress,
       deliveryLat: data.deliveryCoordinates?.latitude,
       deliveryLng: data.deliveryCoordinates?.longitude,
-      estimatedBudget: data.estimatedBudget,
       deliveryFee: data.deliveryFee,
       paymentMethod: data.paymentMethod,
     })
@@ -104,7 +102,12 @@ class OrderService {
     return this.api.post<void>(`/orders/${orderId}/driver-location`, data)
   }
 
-  async uploadReceipt(orderId: string, imageUri: string, actualProductCost?: number, token?: string): Promise<{ receiptUrl: string; actualProductCost?: number }> {
+  /**
+   * @deprecated Ciclo 19 — no hay compra que rendir. La app ya no lo llama.
+   * La foto vuelve como prueba de recojo dentro del chat (D3), y solo junto con
+   * el fix de `/uploads`, que hoy se sirve sin autenticación.
+   */
+  async uploadReceipt(orderId: string, imageUri: string, token?: string): Promise<{ receiptUrl: string }> {
     const formData = new FormData()
     const filename = imageUri.split('/').pop() || 'receipt.jpg'
     const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
@@ -115,10 +118,6 @@ class OrderService {
       name: filename,
       type: mimeType,
     } as unknown as Blob)
-
-    if (actualProductCost !== undefined) {
-      formData.append('actualProductCost', String(actualProductCost))
-    }
 
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/receipt`, {
       method: 'POST',

@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore } from '../../store/orderStore'
-import { MIN_FEE, MAX_FEE, FEE_STEP } from '../../store/errandDraftStore'
+import { MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../../store/errandDraftStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
@@ -24,7 +24,7 @@ const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'D
 const STATUS_ORDER: Record<OrderStatus, number> = {
   PENDING_ASSIGNMENT: 0,
   ASSIGNED: 1,
-  PURCHASING: 1,
+  PICKED_UP: 1,
   IN_TRANSIT: 2,
   DELIVERED: 3,
   COMPLETED_CONFIRMED: 3,
@@ -107,7 +107,7 @@ export const TrackingScreen = () => {
   }
 
   const handleFeeStep = (delta: number) => {
-    const next = Math.min(MAX_FEE, Math.max(MIN_FEE, Math.round((order.deliveryFee + delta) * 2) / 2))
+    const next = Math.max(MIN_FEE, Math.round((order.deliveryFee + delta) * 2) / 2)
     if (next === order.deliveryFee) return
     void updateDeliveryFee(order.id, next)
   }
@@ -126,7 +126,7 @@ export const TrackingScreen = () => {
       setFeeInput(order.deliveryFee.toFixed(2))
       return
     }
-    const clamped = Math.min(MAX_FEE, Math.max(MIN_FEE, parsed))
+    const clamped = Math.max(MIN_FEE, parsed)
     const fee = Math.round(clamped * 2) / 2
     setFeeInput(fee.toFixed(2))
     if (fee !== order.deliveryFee) void updateDeliveryFee(order.id, fee)
@@ -161,7 +161,7 @@ export const TrackingScreen = () => {
         <View style={styles.mapPinOverlay}>
           <View style={styles.pinItem}>
             <View style={[styles.pin, { backgroundColor: Colors.mapStore }]} />
-            <Text style={styles.pinLabel}>Compra</Text>
+            <Text style={styles.pinLabel}>Recojo</Text>
           </View>
           <View style={styles.pinDivider} />
           <View style={styles.pinItem}>
@@ -241,22 +241,15 @@ export const TrackingScreen = () => {
         <Text style={styles.infoTitle}>Detalle del Pedido</Text>
         <View style={styles.infoRow}>
           <Ionicons name="card-outline" size={16} color={Colors.textSecondary} />
-          <Text style={styles.infoLabel}>Presupuesto</Text>
-          <Text style={styles.infoValue}>{formatCurrency(order.estimatedBudget)}</Text>
+          <Text style={styles.infoLabel}>Tarifa del repartidor</Text>
+          <Text style={styles.infoValue}>{formatCurrency(order.deliveryFee)}</Text>
         </View>
-        {order.actualProductCost !== undefined && (
-          <View style={styles.infoRow}>
-            <Ionicons name="receipt-outline" size={16} color={Colors.textSecondary} />
-            <Text style={styles.infoLabel}>Costo real</Text>
-            <Text style={styles.infoValue}>{formatCurrency(order.actualProductCost)}</Text>
-          </View>
-        )}
       </View>
 
       {canEditFee && (
         <View style={styles.feeCard}>
           <View style={styles.feeCardRow}>
-            <Text style={styles.feeCardTitle}>Tarifa de envío</Text>
+            <Text style={styles.feeCardTitle}>Precio del mandado</Text>
             <Text style={styles.feeValueBig}>{formatCurrency(order.deliveryFee)}</Text>
           </View>
           <Text style={styles.feeHint}>Aumenta la tarifa para que un repartidor la acepte más rápido</Text>
@@ -291,31 +284,24 @@ export const TrackingScreen = () => {
               returnKeyType="done"
               keyboardType="decimal-pad"
               selectTextOnFocus
-              accessibilityLabel="Tarifa de envío editable"
+              accessibilityLabel="Precio del mandado, editable"
             />
+            {/* Sin tope (D2): subir siempre está habilitado. */}
             <TouchableOpacity
-              style={[styles.feeStepperButton, order.deliveryFee >= MAX_FEE && styles.feeStepperButtonDisabled]}
+              style={styles.feeStepperButton}
               onPress={() => handleFeeStep(FEE_STEP)}
-              disabled={order.deliveryFee >= MAX_FEE}
               accessibilityLabel={`Aumentar tarifa en ${FEE_STEP.toFixed(2)} soles`}
             >
-              <Ionicons
-                name="add"
-                size={14}
-                color={order.deliveryFee >= MAX_FEE ? Colors.textDisabled : Colors.textPrimary}
-              />
-              <Text
-                style={[styles.feeStepperLabel, order.deliveryFee >= MAX_FEE && { color: Colors.textDisabled }]}
-              >
-                +{FEE_STEP.toFixed(2)}
-              </Text>
+              <Ionicons name="add" size={14} color={Colors.textPrimary} />
+              <Text style={styles.feeStepperLabel}>+{FEE_STEP.toFixed(2)}</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.feeTrack}>
             <View
               style={[
                 styles.feeFill,
-                { width: `${((order.deliveryFee - MIN_FEE) / (MAX_FEE - MIN_FEE)) * 100}%` },
+                // La barra satura en FEE_BAR_MAX; la tarifa en sí no tiene tope.
+                { width: `${Math.min(100, ((order.deliveryFee - MIN_FEE) / (FEE_BAR_MAX - MIN_FEE)) * 100)}%` },
               ]}
             />
           </View>
@@ -374,7 +360,7 @@ export const TrackingScreen = () => {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>¿Cancelar el pedido?</Text>
-            <Text style={styles.modalBody}>El pago se reembolsará. Esta acción no se puede deshacer.</Text>
+            <Text style={styles.modalBody}>No se te cobrará nada. Esta acción no se puede deshacer.</Text>
             {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
             <View style={styles.modalButtons}>
               <TouchableOpacity

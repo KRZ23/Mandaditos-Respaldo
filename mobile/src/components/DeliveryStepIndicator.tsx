@@ -13,14 +13,14 @@ interface Step {
 
 const STEPS: Step[] = [
   { key: 'ASSIGNED', label: 'Asignado', icon: 'checkmark-circle-outline' },
-  { key: 'ARRIVED_TO_STORE', label: 'En tienda', icon: 'storefront-outline' },
+  { key: 'ARRIVED_TO_PICKUP', label: 'Recogido', icon: 'cube-outline' },
   { key: 'IN_TRANSIT', label: 'En camino', icon: 'car-outline' },
   { key: 'DELIVERED', label: 'Entregado', icon: 'home-outline' },
 ]
 
 const STATUS_MAP: Record<DeliveryStatus, number> = {
   ASSIGNED: 0,
-  ARRIVED_TO_STORE: 1,
+  ARRIVED_TO_PICKUP: 1,
   IN_TRANSIT: 2,
   DELIVERED: 3,
 }

@@ -64,8 +64,7 @@ export const EarningsScreen = () => {
       <View style={styles.infoCard}>
         <Ionicons name="information-circle-outline" size={20} color={Colors.warning} />
         <Text style={styles.infoText}>
-          Las ganancias se liberan después de que el cliente confirma la entrega.
-          El pago se realiza a través de Stripe Connect.
+          Cobras la tarifa directamente al cliente cuando entregas el encargo.
         </Text>
       </View>
 

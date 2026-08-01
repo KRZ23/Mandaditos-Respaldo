@@ -12,7 +12,7 @@ export interface User {
 export type OrderStatus =
   | 'PENDING_ASSIGNMENT'
   | 'ASSIGNED'
-  | 'PURCHASING'
+  | 'PICKED_UP'
   | 'IN_TRANSIT'
   | 'DELIVERED'
   | 'COMPLETED_CONFIRMED'
@@ -29,8 +29,11 @@ export interface Order {
   deliveryAddress: string
   deliveryLat?: number | null
   deliveryLng?: number | null
-  estimatedBudget: number
-  actualProductCost?: number
+  /** @deprecated Ciclo 19 — modelo "compra por mí". `null` en pedidos nuevos. */
+  estimatedBudget?: number | null
+  /** @deprecated Ciclo 19 — modelo "compra por mí". `null` en pedidos nuevos. */
+  actualProductCost?: number | null
+  /** Ciclo 19: precio TOTAL del mandado, lo único que paga el cliente. */
   deliveryFee: number
   receiptImageUrl?: string | null
   createdAt: string
@@ -54,7 +57,7 @@ export interface OrderContact {
 
 export type DeliveryStatus =
   | 'ASSIGNED'
-  | 'ARRIVED_TO_STORE'
+  | 'ARRIVED_TO_PICKUP'
   | 'IN_TRANSIT'
   | 'DELIVERED'
 

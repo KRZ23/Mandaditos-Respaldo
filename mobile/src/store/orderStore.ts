@@ -8,7 +8,6 @@ interface CreateOrderInput {
   pickupCoordinates?: Coordinates
   deliveryAddress: string
   deliveryCoordinates?: Coordinates
-  estimatedBudget: number
   deliveryFee: number
   paymentMethod: PaymentMethod
 }
@@ -31,7 +30,8 @@ interface OrderState {
   applyRemoteFee: (orderId: string, fee: number) => void
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
   confirmDelivery: (orderId: string) => Promise<void>
-  uploadReceipt: (orderId: string, imageUri: string, actualProductCost?: number) => Promise<boolean>
+  /** @deprecated Ciclo 19 — la app ya no lo llama. Vuelve como prueba de recojo por chat (D3). */
+  uploadReceipt: (orderId: string, imageUri: string) => Promise<boolean>
 }
 
 export const selectAvailableOrders = (state: OrderState) =>
@@ -48,7 +48,7 @@ export const selectVisibleOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status !== 'CANCELLED')
 
 /** Estados en los que ya hay un repartidor trabajando el pedido. */
-const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT', 'DELIVERED']
+const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
 /**
  * Hay algo que seguir en vivo. Mientras el pedido espera repartidor no hay
@@ -106,7 +106,6 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         pickupCoordinates: data.pickupCoordinates,
         deliveryAddress: data.deliveryAddress,
         deliveryCoordinates: data.deliveryCoordinates,
-        estimatedBudget: data.estimatedBudget,
         deliveryFee: data.deliveryFee,
         paymentMethod: data.paymentMethod,
       })
@@ -251,12 +250,12 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
-  uploadReceipt: async (orderId, imageUri, actualProductCost) => {
+  uploadReceipt: async (orderId, imageUri) => {
     set({ isLoading: true })
     try {
       const { useAuthStore } = await import('./authStore')
       const token = useAuthStore.getState().token
-      const result = await orderService.uploadReceipt(orderId, imageUri, actualProductCost, token ?? undefined)
+      const result = await orderService.uploadReceipt(orderId, imageUri, token ?? undefined)
       set((state) => ({
         orders: state.orders.map((o) =>
           o.id === orderId ? { ...o, receiptImageUrl: result.receiptUrl } : o

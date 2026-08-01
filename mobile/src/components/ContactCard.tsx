@@ -18,7 +18,7 @@ import { toE164Peru, toWhatsappNumber } from '../utils'
 import type { OrderContact, OrderStatus } from '../types'
 import type { RootStackParamList } from '../types/navigation'
 
-const ACTIVE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT']
+const ACTIVE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 interface ContactCardProps {
   orderId: string
