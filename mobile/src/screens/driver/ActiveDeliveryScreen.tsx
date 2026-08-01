@@ -159,6 +159,12 @@ export const ActiveDeliveryScreen = () => {
   const currentAction = NEXT_ACTIONS[currentStepIndex]
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
 
+  // Solo `paid` cuenta como prepagado, y lo escribe el webhook de la pasarela.
+  // La condición es estricta a propósito: dar por pagado algo que no lo está
+  // hace que el repartidor entregue gratis, que es peor que el doble cobro.
+  const isPrepaid = order.paymentStatus === 'paid'
+  const isUnconfirmedCard = order.paymentMethod === 'TARJETA' && !isPrepaid
+
   const handleNext = () => {
     if (!currentAction) return
 
@@ -246,20 +252,49 @@ export const ActiveDeliveryScreen = () => {
         </View>
       </View>
 
-      <View style={styles.receiptCard}>
-        <Text style={styles.receiptTitle}>A cobrar al entregar</Text>
-        <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
-        <View style={styles.paymentMethodRow}>
-          <Ionicons
-            name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
-            size={16}
-            color={Colors.textSecondary}
-          />
-          <Text style={styles.paymentMethodText}>
-            Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
+      {/*
+        Qué tiene que hacer el repartidor con el dinero. Antes decía siempre "A
+        cobrar al entregar", también en los pedidos que el cliente ya había
+        pagado con tarjeta: el repartidor le pedía la plata otra vez.
+      */}
+      {isPrepaid ? (
+        <View style={[styles.receiptCard, styles.receiptCardPaid]}>
+          <View style={styles.receiptTextBlock}>
+            <Text style={styles.receiptTitlePaid}>Ya pagado por la app</Text>
+            <Text style={styles.receiptSubtitle}>No le cobres nada al entregar</Text>
+          </View>
+          <Ionicons name="checkmark-circle" size={26} color={Colors.success} />
+        </View>
+      ) : (
+        <View style={styles.receiptCard}>
+          <Text style={styles.receiptTitle}>A cobrar al entregar</Text>
+          <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
+          <View style={styles.paymentMethodRow}>
+            <Ionicons
+              name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
+              size={16}
+              color={Colors.textSecondary}
+            />
+            <Text style={styles.paymentMethodText}>
+              Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/*
+        Eligió tarjeta pero el pago no está confirmado. No es lo mismo que un
+        pedido en efectivo: cobrarlo a mano sería cobrar por fuera de lo que el
+        cliente aceptó, y entregarlo sin más puede terminar en encargo sin pagar.
+      */}
+      {isUnconfirmedCard && (
+        <View style={styles.paymentWarning}>
+          <Ionicons name="alert-circle" size={18} color={Colors.warning} />
+          <Text style={styles.paymentWarningText}>
+            Pago con tarjeta sin confirmar. Verifica antes de entregar.
           </Text>
         </View>
-      </View>
+      )}
 
       {currentAction && !isComplete && (
         <TouchableOpacity
@@ -413,6 +448,36 @@ const styles = StyleSheet.create({
   },
   receiptAmount: {
     ...typography.bodyBold,
+  },
+  receiptCardPaid: {
+    backgroundColor: Colors.success + '18',
+  },
+  receiptTextBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  receiptTitlePaid: {
+    ...typography.bodyBold,
+    color: Colors.success,
+  },
+  receiptSubtitle: {
+    ...typography.caption,
+  },
+  paymentWarning: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.warning + '1A',
+  },
+  paymentWarningText: {
+    ...typography.caption,
+    flex: 1,
+    color: Colors.textPrimary,
   },
   paymentMethodRow: {
     flexDirection: 'row',
