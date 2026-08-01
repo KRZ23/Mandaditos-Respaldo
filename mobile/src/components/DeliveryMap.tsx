@@ -12,6 +12,7 @@ import {
   PIURA_CENTER,
   toLngLat,
   fitCameraToPoints,
+  runCameraCommand,
   type CameraRef,
 } from './MapViewSafe'
 import { Colors } from '../theme/colors'
@@ -50,8 +51,12 @@ export const DeliveryMap = ({
   // Con GPS activo seguimos la posición del repartidor; si no, encuadramos el
   // trayecto completo (recojo → entrega) en vez de quedarnos en un punto fijo.
   useEffect(() => {
+    const camera = cameraRef.current
     if (currentLocation) {
-      cameraRef.current?.easeTo({ center: toLngLat(currentLocation), duration: 500 })
+      if (!camera) return
+      runCameraCommand(() =>
+        camera.easeTo({ center: toLngLat(currentLocation), duration: 500 }),
+      )
       return
     }
 

@@ -33,6 +33,34 @@ export function fromLngLat([longitude, latitude]: [number, number]): Coordinates
 }
 
 /**
+ * Ejecuta un comando de cámara sin que un mapa ya desprendido tumbe la app.
+ *
+ * Los métodos de `CameraRef` están tipados como `void`, pero por dentro llaman
+ * a `NativeCameraModule.setStop` y devuelven su promesa. Si para cuando llega
+ * la orden la vista nativa ya no está adjunta —React Navigation desactiva las
+ * pantallas que no se ven, así que basta con cambiar de pestaña mientras hay
+ * una animación de cámara en curso— esa promesa se rechaza sin que nadie la
+ * escuche:
+ *
+ *   `reactTag 342 resolved to view null which is null or a wrong type`
+ *   `Uncaught (in promise, id: 0): java.lang.Throwable ...`
+ *
+ * Y si el ref todavía no tiene nodo, el propio módulo lanza de forma síncrona.
+ * Los dos casos significan lo mismo —no hay mapa al que hablarle— y ninguno
+ * merece más que ignorarse: la cámara se recolocará cuando la pantalla vuelva.
+ */
+export function runCameraCommand(command: () => void): void {
+  try {
+    const result = command() as unknown
+    if (result && typeof (result as Promise<unknown>).catch === 'function') {
+      void (result as Promise<unknown>).catch(() => {})
+    }
+  } catch {
+    // Ref sin nodo nativo todavía.
+  }
+}
+
+/**
  * Encuadra la cámara sobre todos los puntos dados (trayecto completo).
  * Si los puntos están (casi) en el mismo lugar, `fitBounds` daría un zoom
  * degenerado — en ese caso centra con un zoom fijo.
@@ -53,14 +81,18 @@ export function fitCameraToPoints(
 
   const MIN_SPAN_DEG = 0.002
   if (east - west < MIN_SPAN_DEG && north - south < MIN_SPAN_DEG) {
-    camera.easeTo({ center: [(west + east) / 2, (south + north) / 2], zoom: 15, duration })
+    runCameraCommand(() =>
+      camera.easeTo({ center: [(west + east) / 2, (south + north) / 2], zoom: 15, duration }),
+    )
     return
   }
 
-  camera.fitBounds([west, south, east, north], {
-    padding: { top: 40, right: 40, bottom: 40, left: 40 },
-    duration,
-  })
+  runCameraCommand(() =>
+    camera.fitBounds([west, south, east, north], {
+      padding: { top: 40, right: 40, bottom: 40, left: 40 },
+      duration,
+    }),
+  )
 }
 
 export const MapPin = ({ color }: { color: string }) => (

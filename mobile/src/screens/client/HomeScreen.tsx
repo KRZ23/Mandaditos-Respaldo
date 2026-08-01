@@ -17,7 +17,12 @@ import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
 import { ErrandDetailsSheet } from '../../components/ErrandDetailsSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
-import { MAPS_ENABLED, toLngLat, type CameraRef } from '../../components/MapViewSafe'
+import {
+  MAPS_ENABLED,
+  toLngLat,
+  runCameraCommand,
+  type CameraRef,
+} from '../../components/MapViewSafe'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
@@ -125,7 +130,9 @@ export const HomeScreen = () => {
   )
 
   const moveCameraTo = useCallback((coords: Coordinates) => {
-    cameraRef.current?.easeTo({ center: toLngLat(coords), zoom: 16, duration: 500 })
+    const camera = cameraRef.current
+    if (!camera) return
+    runCameraCommand(() => camera.easeTo({ center: toLngLat(coords), zoom: 16, duration: 500 }))
   }, [])
 
   // Arranque estilo inDrive: al abrir, el punto de recojo ya está donde el

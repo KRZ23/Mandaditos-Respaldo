@@ -14,6 +14,7 @@ import {
   toLngLat,
   fromLngLat,
   fitCameraToPoints,
+  runCameraCommand,
   type CameraRef,
 } from './MapViewSafe'
 import { PulseRings } from './PulseRings'
@@ -146,10 +147,11 @@ export const CenterPinMap = ({
     insetSettleTimerRef.current = setTimeout(() => {
       // Si el usuario está arrastrando el mapa justo ahora, no lo pisamos.
       if (isMovingRef.current) return
-      camera.current?.easeTo({
-        center: toLngLat(lastCenterRef.current),
-        duration: 300,
-      })
+      const cam = camera.current
+      if (!cam) return
+      runCameraCommand(() =>
+        cam.easeTo({ center: toLngLat(lastCenterRef.current), duration: 300 }),
+      )
     }, 250)
     return () => {
       if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
