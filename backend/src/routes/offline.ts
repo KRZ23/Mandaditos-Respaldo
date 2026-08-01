@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query } from '../db'
 import { requireAuth } from '../middleware/auth'
+import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import {
   ChatError,
   assertCanChat,
@@ -41,18 +42,37 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         )
       } else if (event.type === 'STATUS_CHANGE') {
         const { orderId, status } = event.payload as { orderId: string; status: string }
+
+        const orderStatus = DELIVERY_TO_ORDER_STATUS[status]
+        if (!orderStatus) continue
+
+        // Solo el repartidor asignado puede mover el pedido. El UPDATE de
+        // `deliveries` ya filtraba por `driver_id`, pero los de `orders` no:
+        // un evento offline con un orderId ajeno cambiaba el pedido de otro.
+        const assigned = await query(
+          `SELECT 1 FROM deliveries WHERE order_id = $1 AND driver_id = $2`,
+          [orderId, req.user!.userId]
+        )
+        if (assigned.length === 0) continue
+
         await query(
           `UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3`,
           [status, orderId, req.user!.userId]
         )
+        await query(`UPDATE orders SET status = $1 WHERE id = $2`, [orderStatus, orderId])
+
+        // `picked_up_at` y `delivered_at` viven en `deliveries`, no en `orders`
+        // — escribirlos en `orders` reventaba con "column does not exist" y el
+        // repartidor perdía la entrega hecha sin señal.
         if (status === 'ARRIVED_TO_STORE') {
-          await query(`UPDATE orders SET status = 'PURCHASING' WHERE id = $1`, [orderId])
-        } else if (status === 'IN_TRANSIT') {
-          await query(`UPDATE orders SET status = 'IN_TRANSIT' WHERE id = $1`, [orderId])
+          await query(
+            `UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2`,
+            [orderId, req.user!.userId]
+          )
         } else if (status === 'DELIVERED') {
           await query(
-            `UPDATE orders SET status = 'DELIVERED', delivered_at = now() WHERE id = $1`,
-            [orderId]
+            `UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2`,
+            [orderId, req.user!.userId]
           )
         }
       } else if (event.type === 'RECEIPT_UPLOAD') {

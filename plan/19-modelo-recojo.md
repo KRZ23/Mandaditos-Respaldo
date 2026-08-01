@@ -2,7 +2,8 @@
 
 **Depende de:** Ciclo 16 (alta sobre el mapa), Ciclo 17b (métodos de pago), Ciclo 18 (cancelación)
 
-> **ESTADO: PLANIFICADO.** Decisiones D1–D4 pendientes (ver final). No empezar sin cerrarlas.
+> **ESTADO: EN CURSO.** Decisiones D1–D4 cerradas (ver §7). Los tres bugs preexistentes ya están
+> corregidos; falta el refactor del modelo en sí.
 
 ## Motivo
 
@@ -20,10 +21,11 @@ el producto**. El precio que el cliente propone ya no es "el extra sobre la comp
 
 ---
 
-## Bugs preexistentes que este ciclo destapa
+## Bugs preexistentes que este ciclo destapa — ✅ corregidos
 
-Los tres se verificaron en el repo y **no los introduce el cambio** — pero hay que arreglarlos acá
-porque el refactor los agrava o los vuelve visibles.
+Los tres se verificaron en el repo y **no los introduce el cambio**; se arreglaron antes de empezar
+el refactor porque este los agrava o los vuelve visibles. Al hacerlo apareció un cuarto, de
+seguridad, en el mismo bloque que el primero.
 
 **1. `offline.ts` escribe en una columna que no existe.** `backend/src/routes/offline.ts:54` hace
 `UPDATE orders SET status='DELIVERED', delivered_at = now()`, pero `delivered_at` está en
@@ -51,6 +53,22 @@ script del esquema la crea, así que **la base y el esquema versionado están de
 `psql -f` sobre una base limpia produce una tabla sin esa columna, y `mapOrder` la lee. Falta un
 script que la declare.
 
+**4. IDOR en el sync offline** *(encontrado al arreglar el 1)*. En el mismo bloque `STATUS_CHANGE`,
+el `UPDATE deliveries` filtraba por `driver_id`, pero los tres `UPDATE orders` que lo seguían **no
+verificaban nada**: un repartidor autenticado podía enviar un evento offline con el `orderId` de
+otro y mover ese pedido —incluso marcarlo como entregado—. Es el mismo patrón que ya se cerró en
+`GET /orders/:id` (ciclo 14) y en las rooms del socket (ciclo 15).
+
+### Qué se cambió
+
+| Archivo | Cambio |
+|---|---|
+| `backend/src/routes/offline.ts` | `picked_up_at`/`delivered_at` pasan a `deliveries`, que es donde viven; se valida que el repartidor esté asignado antes de tocar el pedido; el `if/else` encadenado pasa a una tabla de mapeo con validación del valor recibido |
+| `backend/src/config/deliveryStatus.ts` *(nuevo)* | `DELIVERY_TO_ORDER_STATUS` como fuente única. Estaba duplicado entre `PUT /orders/:id/delivery-status` y el sync offline, y este último ni siquiera validaba el estado entrante |
+| `backend/src/routes/orders.ts` | Usa el mapeo compartido en vez de su copia local |
+| `backend/src/schema/11_payment_status.sql` *(nuevo)* | Declara `orders.payment_status` para que una base creada desde cero sea igual a la real |
+| Las 3 Edge Functions | `Number(order.delivery_fee)` a secas: el cobro ya no incluye el presupuesto |
+
 ---
 
 ## 1. Modelo de datos
@@ -67,7 +85,7 @@ script que la declare.
 | `orders.pickup_*` | Se conservan: "dirección de compra" → "punto de recojo" | Solo copy |
 | `deliveries.picked_up_at` | Se conserva y **por fin es literal**: hoy se llena al llegar a la tienda, no al recoger | |
 
-### Migración — `backend/src/schema/11_modelo_recojo.sql`
+### Migración — `backend/src/schema/12_modelo_recojo.sql`
 
 Aditiva y reversible: no borra columnas todavía.
 
@@ -83,7 +101,7 @@ ALTER TABLE orders ALTER COLUMN delivery_fee SET NOT NULL;
 -- VALIDATE y no a mitad de la migración.
 ALTER TABLE orders
   ADD CONSTRAINT orders_delivery_fee_range
-  CHECK (delivery_fee >= 3.00 AND delivery_fee <= 30.00) NOT VALID;
+  CHECK (delivery_fee >= 3.00) NOT VALID;
 ALTER TABLE orders VALIDATE CONSTRAINT orders_delivery_fee_range;
 
 -- Deuda declarada, no silenciosa.
@@ -99,7 +117,7 @@ COMMENT ON COLUMN orders.item_description IS
 COMMIT;
 ```
 
-Y el script faltante del bug 3 — **`backend/src/schema/10b_payment_status.sql`**, para que el
+Y el script faltante del bug 3 — **`backend/src/schema/11_payment_status.sql`**, para que el
 esquema versionado deje de mentir:
 
 ```sql
@@ -107,7 +125,7 @@ esquema versionado deje de mentir:
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'pending';
 ```
 
-Limpieza diferida, **`13_drop_columnas_compra.sql`**, solo cuando
+Limpieza diferida, **`14_drop_columnas_compra.sql`**, solo cuando
 `SELECT count(*) FROM orders WHERE estimated_budget IS NOT NULL` sea 0 y las Edge Functions ya no
 las lean:
 
@@ -122,7 +140,7 @@ COMMIT;
 columna desaparezca. Ninguna vista cuelga de `orders` (todas las de `04_vistas_reportes.sql` salen
 de `fact_pedidos`), así que el `DROP` no arrastra nada.
 
-### Data warehouse — `backend/src/schema/12_dw_modelo_recojo.sql`
+### Data warehouse — `backend/src/schema/13_dw_modelo_recojo.sql`
 
 Cuatro problemas concretos:
 
@@ -209,7 +227,7 @@ Registrar 0 y decirlo es más honesto que anotar una deuda inexistente.
 // backend/src/config/pricing.ts (nuevo) — fuente única
 export const PLATFORM_COMMISSION_RATE = Number(process.env.PLATFORM_COMMISSION_RATE ?? 0)
 export const MIN_FEE = Number(process.env.MIN_FEE ?? 3)
-export const MAX_FEE = Number(process.env.MAX_FEE ?? 30)
+// Sin tope: el cliente puede ofrecer más por un encargo urgente o pesado.
 
 export function priceOrder(deliveryFee: number) {
   const commission = Math.round(deliveryFee * PLATFORM_COMMISSION_RATE * 100) / 100
@@ -382,10 +400,10 @@ acá, que ya calcula `totalEarnings` y `deliveryCount`.
 |---|---|---|
 | **0** | Cerrar D1–D4 | Valores escritos acá antes de tocar código |
 | **1** | Backend + las 3 Edge Functions + fix de `delivered_at` | `tsc` limpio. `POST /orders` sin `estimatedBudget` → 201, y `comisión + ganancia = total = delivery_fee`. Un pedido con TARJETA abre Stripe con monto = tarifa |
-| **2** | `10b_payment_status.sql` + `11_modelo_recojo.sql` | `\d orders` muestra `delivery_fee NOT NULL` y el `CHECK` válido. Un pedido nuevo deja `estimated_budget` en `NULL` |
+| **2** | `11_payment_status.sql` (ya aplicado) + `12_modelo_recojo.sql` | `\d orders` muestra `delivery_fee NOT NULL` y el `CHECK` válido. Un pedido nuevo deja `estimated_budget` en `NULL` |
 | **3** | Mobile — alta (`types`, `orderService`, `orderStore`, `errandDraftStore`, `ErrandDetailsSheet`, `HomeScreen`) | `tsc` limpio. Flujo `pickup → delivery → details` sin campo de presupuesto; el total mostrado es la tarifa |
 | **4** | Mobile — seguimiento, repartidor, ganancias | Recorrido con dos dispositivos: crear → aceptar → recoger → en camino → entregar → confirmar. **Ningún texto dice "comprar", "tienda", "presupuesto" ni "producto"** |
-| **5** | DW (`12_dw_modelo_recojo.sql` + las dos funciones) | `fact_pedidos`: `presupuesto_estimado IS NULL`, `tarifa_delivery = monto_total = delivery_fee`, `comisión + ganancia = monto_total`. `v_flujo_financiero` cuadra con `SUM(delivery_fee)` |
+| **5** | DW (`13_dw_modelo_recojo.sql` + las dos funciones) | `fact_pedidos`: `presupuesto_estimado IS NULL`, `tarifa_delivery = monto_total = delivery_fee`, `comisión + ganancia = monto_total`. `v_flujo_financiero` cuadra con `SUM(delivery_fee)` |
 | **6** *(opcional)* | Rename de estados | `grep -rn "PURCHASING\|ARRIVED_TO_STORE"` sin resultados. La dimensión no muestra `DESCONOCIDO` ni códigos duplicados |
 | **7** *(opcional)* | Prueba de recojo + `/uploads` autenticado | Un tercero con la URL recibe 403; dueño y repartidor asignado la ven |
 | **8** | Documentación | `_index.md`, `AGENTS.md`, `informe.tex`, los tres `.mmd` |
@@ -396,14 +414,49 @@ independientes entre sí.
 
 ---
 
-## 7. Decisiones abiertas
+## 7. Decisiones tomadas
 
-| # | Decisión | Recomendación |
+| # | Decisión | Resuelto |
 |---|---|---|
-| **D1** | Tasa de comisión y quién la absorbe (A/B/C de §2) | **C** (`PLATFORM_COMMISSION_RATE=0`) con la fórmula de A parametrizada |
-| **D2** | Nuevos `MIN_FEE`/`DEFAULT_FEE`/`MAX_FEE` | **3 / 5 / 30**, unificando backend y mobile. Es un dato de mercado local |
-| **D3** | ¿La foto sobrevive como prueba de recojo? | Sacarla ahora; reintroducirla en la fase 7 **con** el fix de auth |
-| **D4** | ¿Rename de estados? | Diferir a la fase 6. Hacerlo si el `informe.tex` se evalúa por coherencia del modelo |
+| **D1** | Comisión | **Fuera de la app.** Se acuerda y se cobra por otro canal. `PLATFORM_COMMISSION_RATE = 0`, con la fórmula parametrizada para el día que se cobre dentro |
+| **D2** | Rango de tarifa | **Mínimo S/3, sin tope duro.** El cliente puede subir cuanto quiera, nunca bajar de 3 |
+| **D3** | Foto del encargo | **Sí, pero dentro del chat**, no como endpoint aparte. Ver nota abajo |
+| **D4** | Rename de estados | **Sí.** Se hace, y se documenta la migración de `dim_estados_pedido` |
+
+### D2 — mínimo sin tope
+
+El tope de S/50 existía porque la tarifa era un accesorio; como precio del servicio, poner un techo
+solo impide que alguien pague más por un encargo urgente o pesado. Queda **`MIN_FEE = 3`** y
+`DEFAULT_FEE = 5`; `MAX_FEE` desaparece del backend y en el stepper solo limita el botón de bajar.
+
+Consecuencia para la migración: el `CHECK` de `12_modelo_recojo.sql` pierde el límite superior y
+queda `CHECK (delivery_fee >= 3.00)`.
+
+### D3 — la foto va por el chat
+
+Cambia el diseño de §4: en vez de reactivar `POST /orders/:id/receipt`, la foto se envía como
+mensaje. Ventajas: queda en la conversación, con autor y hora, y **hereda el cifrado de punta a
+punta** del ciclo 15 en vez de vivir en `/uploads`, que hoy se sirve sin autenticación.
+
+Implica trabajo que el plan original no tenía: `order_messages` guarda `ciphertext` de texto, así
+que hay que decidir cómo viaja una imagen cifrada (cifrar el binario y subirlo a Storage guardando
+solo la referencia, o un tipo de mensaje nuevo). **Va en un ciclo aparte**, no en éste — acá la foto
+simplemente sale del flujo obligatorio y `ReceiptCapture` deja de renderizarse.
+
+### D4 — rename de estados
+
+Se ejecuta la fase 6. Los dos puntos que hay que respetar sí o sí:
+
+- **`dim_estados_pedido` se renombra en su sitio** (`UPDATE`, no `DELETE` + `INSERT`): conserva
+  `estado_key` y con él toda la serie histórica de `fact_pedidos`. Un `INSERT` nuevo partiría la
+  serie en dos filas y ensuciaría `v_resumen_diario`, que agrupa por categoría.
+- **El `UPDATE` de datos y el despliegue de la app tienen que ir juntos.** Un cliente viejo con
+  `STATUS_ORDER['PICKED_UP'] === undefined` deja la barra de progreso congelada — el mismo bug que
+  documentó `plan/07-websocket-tracking.md`. Como la app se distribuye por dev-client, conviene
+  hacerlo antes de repartir el build.
+
+Nomenclatura: `PURCHASING → PICKED_UP` y `ARRIVED_TO_STORE → ARRIVED_TO_PICKUP`. Ambas columnas
+tienen holgura (`VARCHAR(30)` y `VARCHAR(20)`) y **no hay `CHECK` que migrar**.
 
 ## Riesgos
 

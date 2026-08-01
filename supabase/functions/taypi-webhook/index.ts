@@ -91,13 +91,12 @@ serve(async (req) => {
       // Verificar monto contra la orden original (mejores prácticas docs).
       const { data: order } = await supabase
         .from("orders")
-        .select("estimated_budget, delivery_fee")
+        .select("delivery_fee")
         .eq("id", orderId)
         .single()
 
-      const expected = order
-        ? (Number(order.estimated_budget) + Number(order.delivery_fee)).toFixed(2)
-        : null
+      // Ciclo 19: se cobra solo la tarifa.
+      const expected = order ? Number(order.delivery_fee).toFixed(2) : null
 
       if (expected !== null && expected !== amount) {
         console.error(

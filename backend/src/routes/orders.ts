@@ -7,6 +7,7 @@ import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder, DbDelivery } from '../types/db'
 import { getIo } from '../ws/io'
+import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 
 const router = Router()
 
@@ -242,14 +243,7 @@ router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res:
   try {
     const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
 
-    const statusMap: Record<string, string> = {
-      ASSIGNED: 'ASSIGNED',
-      ARRIVED_TO_STORE: 'PURCHASING',
-      IN_TRANSIT: 'IN_TRANSIT',
-      DELIVERED: 'DELIVERED',
-    }
-
-    const orderStatus = statusMap[status]
+    const orderStatus = DELIVERY_TO_ORDER_STATUS[status]
     if (!orderStatus) {
       res.status(400).json({ error: 'Invalid delivery status' })
       return
