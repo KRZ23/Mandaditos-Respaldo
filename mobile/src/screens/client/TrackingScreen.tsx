@@ -5,14 +5,14 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
-import { useOrderStore } from '../../store/orderStore'
+import { useOrderStore, isTrackable } from '../../store/orderStore'
 import { MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../../store/errandDraftStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { OrderStatus, Coordinates } from '../../types'
+import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
@@ -33,6 +33,13 @@ const STATUS_ORDER: Record<OrderStatus, number> = {
 
 const STEP_LABELS = ['Pendiente', 'Asignado', 'En Camino', 'Entregado']
 
+/**
+ * Qué puede mostrar esta pantalla: lo que se sigue en vivo, más el pedido ya
+ * confirmado —para que confirmar la entrega no vacíe la pantalla en el acto—.
+ */
+const isViewable = (order: Order | null | undefined): boolean =>
+  isTrackable(order) || order?.status === 'COMPLETED_CONFIRMED'
+
 const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
   connected: { label: 'En vivo', color: Colors.success, icon: 'radio-outline' },
   disconnected: { label: 'Desconectado', color: Colors.textDisabled, icon: 'radio-outline' },
@@ -44,7 +51,18 @@ export const TrackingScreen = () => {
   const navRoute = useRoute<TrackingRouteProp>()
   const navigation = useNavigation<TrackingNavProp>()
   const requestedOrderId = navRoute.params?.orderId
-  const order = (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) || activeOrder || orders[orders.length - 1]
+  // Solo pedidos con repartidor asignado: seguir uno que nadie tomó no muestra
+  // nada —no hay posición ni avance— y el mapa del inicio ya cubre la espera.
+  // Sin este filtro, entrar acá durante la espera agarraba `orders[último]`, que
+  // podía ser justo el mandado que todavía estaba buscando repartidor.
+  //
+  // El pedido ya confirmado sigue siendo visible: si no, confirmar la entrega
+  // vaciaba la pantalla en el mismo gesto y el usuario no llegaba a ver el
+  // cierre. Se muestra, pero no se elige por su cuenta.
+  const order =
+    (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) ||
+    (isViewable(activeOrder) ? activeOrder : null) ||
+    [...orders].reverse().find(isTrackable)
 
   const { driverLocation, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
@@ -80,14 +98,20 @@ export const TrackingScreen = () => {
     trail: currentStep > 0 ? route.slice(0, currentStep + 1) : [],
   }
 
-  // La orden pedida ya no existe (cancelada y borrada) o no hay ninguna.
-  if (!order || (requestedOrderId && order.id !== requestedOrderId)) {
+  // Sin pedido, o el pedido pedido ya no existe (cancelado y borrado), o
+  // todavía nadie lo tomó.
+  const waitingForDriver = !!order && order.status === 'PENDING_ASSIGNMENT'
+  if (!order || (requestedOrderId && order.id !== requestedOrderId) || !isViewable(order)) {
     return (
       <View style={styles.container}>
         <EmptyState
-          icon="locate-outline"
-          title="Sin pedido activo"
-          subtitle="Crea un mandado para ver su seguimiento aquí"
+          icon={waitingForDriver ? 'search-outline' : 'locate-outline'}
+          title={waitingForDriver ? 'Todavía nadie lo tomó' : 'Sin pedido activo'}
+          subtitle={
+            waitingForDriver
+              ? 'Cuando un repartidor acepte tu mandado vas a poder seguirlo acá'
+              : 'Crea un mandado para ver su seguimiento aquí'
+          }
         />
       </View>
     )

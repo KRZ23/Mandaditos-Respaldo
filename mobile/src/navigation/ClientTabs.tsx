@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
 import { HomeScreen } from '../screens/client/HomeScreen'
@@ -30,6 +30,12 @@ export const ClientTabs = () => {
   // "Mis Mandados" al enfocarse: al abrir la app con un mandado en curso, la
   // pestaña de Seguimiento no aparecía —y si se entraba por otra vía, quedaba
   // sin contenido— hasta pasar por la otra pestaña.
+  // El tab se oculta en cuanto no hay nada que seguir, pero si el usuario está
+  // parado dentro —por ejemplo al confirmar la entrega, que deja el pedido en
+  // COMPLETED_CONFIRMED— desaparecería bajo sus pies. Se mantiene mientras la
+  // pantalla esté abierta y se va al salir de ella.
+  const [trackingFocused, setTrackingFocused] = useState(false)
+
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   useEffect(() => {
     void fetchOrders()
@@ -75,7 +81,11 @@ export const ClientTabs = () => {
           tabBarBadge: unreadTotal > 0 ? unreadTotal : undefined,
           // `tabBarButton: () => null` esconde el botón sin desregistrar la
           // ruta, que se sigue necesitando para navegar desde la lista.
-          ...(hasTrackable ? {} : { tabBarButton: () => null }),
+          ...(hasTrackable || trackingFocused ? {} : { tabBarButton: () => null }),
+        }}
+        listeners={{
+          focus: () => setTrackingFocused(true),
+          blur: () => setTrackingFocused(false),
         }}
       />
       <Tab.Screen

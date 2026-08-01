@@ -51,14 +51,22 @@ export const selectVisibleOrders = (state: OrderState) =>
 const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
 /**
+ * Se puede seguir en vivo: hay un repartidor asignado y en movimiento.
+ *
+ * Seguir un mandado que todavía nadie tomó no tiene sentido —no hay posición ni
+ * avance que mostrar—, así que el seguimiento se ofrece solo a partir de acá.
+ */
+export const isTrackable = (order: Order | null | undefined): boolean =>
+  !!order && TRACKABLE.includes(order.status)
+
+/**
  * Hay algo que seguir en vivo. Mientras el pedido espera repartidor no hay
  * posición que mostrar, así que el seguimiento no se ofrece como destino fijo.
  *
  * Devuelve un booleano, no una colección: se consume sin `useShallow`.
  */
 export const selectHasTrackableOrder = (state: OrderState) =>
-  state.orders.some((o) => TRACKABLE.includes(o.status)) ||
-  (state.activeOrder !== null && TRACKABLE.includes(state.activeOrder.status))
+  state.orders.some(isTrackable) || isTrackable(state.activeOrder)
 
 export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
