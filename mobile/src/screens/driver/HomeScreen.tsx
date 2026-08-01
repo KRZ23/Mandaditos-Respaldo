@@ -1,8 +1,9 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
+import * as Location from 'expo-location'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
@@ -10,17 +11,56 @@ import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
-import { apiService } from '../../services'
+import { gpsService } from '../../services'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
+import { useDriverGps } from '../../hooks/useDriverGps'
+import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
-import type { Order } from '../../types'
+import type { Order, Coordinates } from '../../types'
+import type {
+  AvailableOrderEvent,
+  OrderDeletedEvent,
+  OrderFeeEvent,
+  OrderTakenEvent,
+} from '../../ws/types'
 import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
+
+/**
+ * El pedido que anuncia el socket, con el shape que espera el store.
+ *
+ * Las direcciones son nullable en la base, así que llegan opcionales. La
+ * tarjeta necesita un string: sin esto, un pedido viejo sin descripción rompía
+ * el render en vez de mostrarse incompleto.
+ */
+function toOrder(event: AvailableOrderEvent): Order {
+  return {
+    ...event,
+    status: event.status as Order['status'],
+    itemDescription: event.itemDescription ?? '',
+    pickupAddress: event.pickupAddress ?? '',
+    deliveryAddress: event.deliveryAddress ?? '',
+  }
+}
+
+/**
+ * Dónde está el repartidor ahora mismo, para registrarlo al ponerse en línea.
+ *
+ * Si el permiso no está dado o el GPS no engancha, esto lanza y el interruptor
+ * revierte: mejor no entrar en línea que entrar con una posición inventada, que
+ * es lo que hacía antes con el centro de Piura fijo.
+ */
+async function getCurrentCoords(): Promise<Coordinates> {
+  const { status } = await Location.requestForegroundPermissionsAsync()
+  if (status !== 'granted') throw new Error('Location permission denied')
+  const position = await Location.getCurrentPositionAsync({})
+  return { latitude: position.coords.latitude, longitude: position.coords.longitude }
+}
 
 export const HomeScreen = () => {
   const insets = useSafeAreaInsets()
@@ -33,11 +73,15 @@ export const HomeScreen = () => {
   const acceptOrder = useOrderStore((s) => s.acceptOrder)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
   const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
+  const addAvailableOrder = useOrderStore((s) => s.addAvailableOrder)
+  const removeAvailableOrder = useOrderStore((s) => s.removeAvailableOrder)
+  const activeOrder = useOrderStore((s) => s.activeOrder)
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
 
   const [isOnline, setIsOnline] = React.useState(false)
+  const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
 
   useFocusEffect(
     React.useCallback(() => {
@@ -45,32 +89,94 @@ export const HomeScreen = () => {
     }, [])
   )
 
+  // La disponibilidad vive en el servidor, no acá: al abrir la app el
+  // interruptor arrancaba siempre en "desconectado" aunque el repartidor
+  // siguiera en línea, y tocarlo para "activarse" lo apagaba.
+  React.useEffect(() => {
+    gpsService
+      .getMyStatus()
+      .then((status) => setIsOnline(status.isOnline))
+      .catch(() => {})
+  }, [])
+
   React.useEffect(() => {
     const socket = getTrackingSocket()
-    const handler = (data: { orderId: string; deliveryFee: number }) => {
-      applyRemoteFee(data.orderId, data.deliveryFee)
+    const handleFee = (data: OrderFeeEvent) => applyRemoteFee(data.orderId, data.deliveryFee)
+    // Un mandado nuevo entra en la lista sin esperar al próximo `focus`.
+    const handleNew = (data: AvailableOrderEvent) => addAvailableOrder(toOrder(data))
+    // Y sale de ella en cuanto otro lo acepta o el cliente lo cancela, en vez
+    // de quedarse ahí invitando a tocar Aceptar sobre algo que ya no está.
+    const handleTaken = (data: OrderTakenEvent) => removeAvailableOrder(data.orderId)
+    const handleDeleted = (data: OrderDeletedEvent) => removeAvailableOrder(data.orderId)
+
+    socket.on('order:fee', handleFee)
+    socket.on('order:new', handleNew)
+    socket.on('order:taken', handleTaken)
+    socket.on('order:deleted', handleDeleted)
+    return () => {
+      socket.off('order:fee', handleFee)
+      socket.off('order:new', handleNew)
+      socket.off('order:taken', handleTaken)
+      socket.off('order:deleted', handleDeleted)
     }
-    socket.on('order:fee', handler)
-    return () => { socket.off('order:fee', handler) }
-  }, [applyRemoteFee])
+  }, [applyRemoteFee, addAvailableOrder, removeAvailableOrder])
+
+  // Mientras hay una entrega en curso, quien reporta el GPS es la pantalla de
+  // entrega: dos `watchPositionAsync` a la vez solo gastan batería.
+  const hasActiveDelivery =
+    !!activeOrder &&
+    activeOrder.status !== 'COMPLETED_CONFIRMED' &&
+    activeOrder.status !== 'CANCELLED' &&
+    activeOrder.status !== 'PENDING_ASSIGNMENT'
+
+  const { reportLocation } = useTrackingSocket({ enabled: isOnline && !hasActiveDelivery })
+
+  const handleAvailableLocation = React.useCallback(
+    (coords: { latitude: number; longitude: number }) => {
+      reportLocation(coords.latitude, coords.longitude)
+    },
+    [reportLocation],
+  )
+
+  // Estar disponible también reporta posición. Antes el GPS solo corría durante
+  // una entrega, así que `driver_gps_track.updated_at` de un repartidor libre
+  // nunca se refrescaba: quedaba fuera del filtro de frescura y "repartidores
+  // cerca" respondía cero a los clientes que esperaban.
+  useDriverGps({
+    isActive: isOnline && !hasActiveDelivery,
+    sendLocation: handleAvailableLocation,
+  })
 
   const handleToggleOnline = async (online: boolean) => {
     setIsOnline(online)
+    setIsTogglingOnline(true)
     try {
-      await apiService.post('/gps/online', {
-        isOnline: online,
-        latitude: -5.1941, // default Piura center
-        longitude: -80.6327,
-      })
+      // Con la posición real. Antes iba el centro de Piura fijo, así que todos
+      // los repartidores se registraban en el mismo punto y la distancia que
+      // calcula el servidor no significaba nada.
+      const coords = await getCurrentCoords()
+      await gpsService.setOnlineStatus(online, coords)
     } catch (err) {
       console.error('[GPS] online toggle error:', err)
       setIsOnline(!online) // revert on failure
+    } finally {
+      setIsTogglingOnline(false)
     }
   }
 
   const handleAccept = async (orderId: string) => {
-    await acceptOrder(orderId)
-    navigation.navigate('ActiveDelivery')
+    const result = await acceptOrder(orderId)
+    if (result.ok) {
+      navigation.navigate('ActiveDelivery')
+      return
+    }
+    // Navegar igual dejaba la pantalla de entrega vacía sin explicar nada.
+    Alert.alert(
+      result.reason === 'taken' ? 'Ya lo tomaron' : 'No se pudo aceptar',
+      result.reason === 'taken'
+        ? 'Otro repartidor aceptó este mandado antes que tú.'
+        : 'Revisa tu conexión e inténtalo de nuevo.',
+    )
   }
 
   const renderOrder = ({ item }: { item: Order }) => (
@@ -92,7 +198,7 @@ export const HomeScreen = () => {
         </TouchableOpacity>
       </View>
 
-      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} />
+      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} busy={isTogglingOnline} />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 

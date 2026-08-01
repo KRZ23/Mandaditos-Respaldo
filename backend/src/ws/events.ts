@@ -9,6 +9,8 @@ export interface ServerToClientEvents {
   'order:status': (data: OrderStatusEvent) => void
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
+  'order:new': (data: AvailableOrderEvent) => void
+  'order:taken': (data: OrderTakenEvent) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
   'chat:error': (data: ChatErrorEvent) => void
@@ -48,6 +50,36 @@ export interface OrderFeeEvent {
 
 /** Orden cancelada y borrada de la BD — la UI debe sacarla del store. */
 export interface OrderDeletedEvent {
+  orderId: string
+}
+
+/**
+ * Mandado nuevo esperando repartidor. Va a la room `drivers`.
+ *
+ * Lleva el pedido entero y no solo el id porque es exactamente lo que devuelve
+ * `GET /orders/available` —de hecho lo produce el mismo `mapOrder`, sin
+ * `viewer`, así que tampoco expone el nombre del cliente— y ahorra un fetch por
+ * cada mandado que aparece.
+ */
+export interface AvailableOrderEvent {
+  id: string
+  clientId: string
+  status: string
+  // Opcionales porque las columnas son nullable (hay pedidos viejos sin
+  // dirección). El cliente les pone un valor por defecto al mostrarlos.
+  itemDescription?: string
+  pickupAddress?: string
+  pickupLat: number | null
+  pickupLng: number | null
+  deliveryAddress?: string
+  deliveryLat: number | null
+  deliveryLng: number | null
+  deliveryFee: number
+  createdAt: string | Date
+}
+
+/** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
+export interface OrderTakenEvent {
   orderId: string
 }
 

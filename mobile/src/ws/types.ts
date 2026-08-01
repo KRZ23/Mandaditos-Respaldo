@@ -9,6 +9,8 @@ export interface ServerToClientEvents {
   'order:status': (data: OrderStatusEvent) => void
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
+  'order:new': (data: AvailableOrderEvent) => void
+  'order:taken': (data: OrderTakenEvent) => void
   'error': (data: { message: string }) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
@@ -88,6 +90,35 @@ export interface OrderFeeEvent {
 
 /** Orden cancelada y borrada de la BD — la UI debe sacarla del store. */
 export interface OrderDeletedEvent {
+  orderId: string
+}
+
+/**
+ * Mandado nuevo esperando repartidor, para la lista de disponibles.
+ *
+ * Mismo shape que un elemento de `GET /orders/available`: lo produce el mismo
+ * `mapOrder` del servidor. Sin `clientName` — esa PII solo la ve el repartidor
+ * ya asignado.
+ */
+export interface AvailableOrderEvent {
+  id: string
+  clientId: string
+  status: string
+  // Opcionales porque las columnas son nullable en el servidor (hay pedidos
+  // viejos sin dirección). Se normalizan antes de entrar al store.
+  itemDescription?: string
+  pickupAddress?: string
+  pickupLat: number | null
+  pickupLng: number | null
+  deliveryAddress?: string
+  deliveryLat: number | null
+  deliveryLng: number | null
+  deliveryFee: number
+  createdAt: string
+}
+
+/** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
+export interface OrderTakenEvent {
   orderId: string
 }
 

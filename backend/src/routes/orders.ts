@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
-import type { DbOrder, DbDelivery } from '../types/db'
+import type { DbOrder } from '../types/db'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
@@ -199,6 +199,12 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       [row.id, pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings]
     )
 
+    // En vivo a los repartidores conectados: sin esto el mandado no aparecía en
+    // su lista hasta que salieran de la pantalla y volvieran (la lista se
+    // refresca en `useFocusEffect`). La push de abajo tampoco lo cubría: no
+    // llega con la app en primer plano.
+    getIo().to(DRIVERS_ROOM).emit('order:new', mapOrder(row))
+
     // Notify all online drivers of new order
     const drivers = await query<{ driver_id: string }>(
       "SELECT driver_id FROM driver_gps_track WHERE is_online = true"
@@ -225,18 +231,37 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
 
 router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
-    const order = await queryOne<DbOrder>('SELECT * FROM orders WHERE id = $1', [req.params.id])
-    if (!order || order.status !== 'PENDING_ASSIGNMENT') {
-      res.status(400).json({ error: 'Order not available' })
-      return
-    }
-
-    await query('UPDATE orders SET status = $1 WHERE id = $2', ['ASSIGNED', req.params.id])
-
-    const delivery = await queryOne<DbDelivery>(
-      `INSERT INTO deliveries (order_id, driver_id) VALUES ($1, $2) RETURNING *`,
+    // Todo en una sentencia, que en Postgres es una transacción:
+    //
+    //   · El estado se comprueba dentro del propio UPDATE. Leerlo antes y
+    //     escribir después dejaba una ventana en la que dos repartidores que
+    //     tocan Aceptar a la vez pasaban los dos, y el pedido terminaba con dos
+    //     filas en `deliveries`. Ahora el segundo no actualiza ninguna fila, el
+    //     INSERT no llega a ejecutarse y se va por el 409.
+    //   · Y el INSERT ya no puede quedar a medias. Antes iba en una consulta
+    //     aparte: si fallaba, el pedido se quedaba en ASSIGNED sin repartidor,
+    //     fuera de la lista de disponibles y sin nadie trabajándolo.
+    const accepted = await queryOne<{ client_id: string; delivery_id: string }>(
+      `WITH tomado AS (
+         UPDATE orders SET status = 'ASSIGNED'
+          WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'
+          RETURNING id, client_id
+       ), asignada AS (
+         INSERT INTO deliveries (order_id, driver_id)
+         SELECT id, $2 FROM tomado
+         RETURNING id, order_id
+       )
+       SELECT t.client_id, a.id AS delivery_id
+         FROM tomado t
+         JOIN asignada a ON a.order_id = t.id`,
       [req.params.id, req.user!.userId]
     )
+    if (!accepted) {
+      // 409 y no 400: el pedido puede existir perfectamente, solo que ya lo
+      // tomó otro. La app necesita distinguirlo para decirlo con esas palabras.
+      res.status(409).json({ error: 'Order already taken' })
+      return
+    }
 
     // El cliente está esperando en el mapa: sin este evento solo se enteraba
     // por la notificación push, que ni llega en el simulador ni si tiene la app
@@ -247,15 +272,20 @@ router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req
       timestamp: new Date().toISOString(),
     })
 
+    // Y a los demás repartidores, para que salga de su lista de disponibles en
+    // vez de quedarse ahí hasta el próximo refresco, invitando a tocar Aceptar
+    // sobre algo que ya no está.
+    getIo().to(DRIVERS_ROOM).emit('order:taken', { orderId: String(req.params.id) })
+
     // Notify client that their order was accepted
     notifyUser(
-      order.client_id,
+      accepted.client_id,
       'Orden aceptada',
       `Un conductor ha aceptado tu orden #${req.params.id.slice(0, 8)}`,
       { type: 'status_change', orderId: req.params.id }
     ).catch(() => {})
 
-    res.json({ orderId: req.params.id, deliveryId: delivery?.id })
+    res.json({ orderId: req.params.id, deliveryId: accepted.delivery_id })
   } catch (err) {
     console.error('[Orders] accept error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -378,8 +408,11 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }
-      // Avisa en vivo a clientes/repartidor conectados a la room del pedido.
+      // Avisa en vivo a clientes/repartidor conectados a la room del pedido, y
+      // a los repartidores que lo tenían en su lista de disponibles sin haberlo
+      // aceptado (esos no están en la room del pedido).
       getIo().to(`order:${req.params.id}`).emit('order:deleted', { orderId: String(req.params.id) })
+      getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId: String(req.params.id) })
       // Historial solo con pedidos completados: la cancelada se borra de la BD
       // (payments y deliveries caen por CASCADE).
       await query('DELETE FROM orders WHERE id = $1', [req.params.id])

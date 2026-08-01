@@ -21,10 +21,14 @@ interface OrderState {
   fetchAvailableOrders: () => Promise<void>
   setActiveOrder: (order: Order | null) => void
   createOrder: (data: CreateOrderInput) => Promise<string | null>
-  acceptOrder: (orderId: string) => Promise<void>
+  acceptOrder: (orderId: string) => Promise<AcceptResult>
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
+  /** Mandado nuevo anunciado por socket: entra en la lista de disponibles. */
+  addAvailableOrder: (order: Order) => void
+  /** Lo tomó otro repartidor: sale de la lista, sin tocar lo que ya es mío. */
+  removeAvailableOrder: (orderId: string) => void
   applyRemoteStatus: (orderId: string, status: OrderStatus) => void
   updateDeliveryFee: (orderId: string, fee: number) => Promise<boolean>
   applyRemoteFee: (orderId: string, fee: number) => void
@@ -33,6 +37,15 @@ interface OrderState {
   /** @deprecated Ciclo 19 — la app ya no lo llama. Vuelve como prueba de recojo por chat (D3). */
   uploadReceipt: (orderId: string, imageUri: string) => Promise<boolean>
 }
+
+/**
+ * Por qué falló aceptar un mandado.
+ *
+ * `taken` no es un error de verdad: dos repartidores mirando la misma lista van
+ * a chocar de vez en cuando, y al que llega segundo hay que decirle qué pasó,
+ * no dejarlo tocando un botón que no responde.
+ */
+export type AcceptResult = { ok: true } | { ok: false; reason: 'taken' | 'error' }
 
 export const selectAvailableOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status === 'PENDING_ASSIGNMENT')
@@ -141,8 +154,24 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         activeOrder: updated,
         isLoading: false,
       }))
-    } catch {
-      set({ isLoading: false })
+      return { ok: true }
+    } catch (err) {
+      // Antes esto era un `catch {}` mudo: si otro repartidor había tomado el
+      // mandado, el botón simplemente no hacía nada y la pantalla navegaba
+      // igual a una entrega que no existía.
+      const status = (err as { status?: number })?.status
+      // 409 lo manda el servidor cuando el UPDATE condicional no encontró el
+      // pedido en PENDING_ASSIGNMENT, o sea: llegó segundo.
+      const reason = status === 409 ? 'taken' : 'error'
+      if (reason === 'taken') {
+        set((state) => ({
+          orders: state.orders.filter((o) => o.id !== orderId),
+          isLoading: false,
+        }))
+      } else {
+        set({ isLoading: false })
+      }
+      return { ok: false, reason }
     }
   },
 
@@ -181,6 +210,25 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     set((state) => ({
       orders: state.orders.filter((o) => o.id !== orderId),
       activeOrder: state.activeOrder?.id === orderId ? null : state.activeOrder,
+    }))
+  },
+
+  addAvailableOrder: (order) => {
+    set((state) =>
+      state.orders.some((o) => o.id === order.id)
+        ? state
+        : { orders: [order, ...state.orders] },
+    )
+  },
+
+  // Solo saca pedidos que siguen esperando repartidor. El que acepta recibe su
+  // propio `order:taken`, y sin este filtro se borraría a sí mismo el pedido
+  // que acaba de tomar: para entonces ya está en ASSIGNED.
+  removeAvailableOrder: (orderId) => {
+    set((state) => ({
+      orders: state.orders.filter(
+        (o) => o.id !== orderId || o.status !== 'PENDING_ASSIGNMENT',
+      ),
     }))
   },
 
