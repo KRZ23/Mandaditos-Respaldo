@@ -41,9 +41,16 @@ export const useAuthStore = create<AuthState>((set) => ({
       // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
       publishPublicKey()
       refreshSocketToken()
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
-      throw new Error('Invalid credentials')
+      // El error se relanza tal cual. Antes se sustituía por un
+      // `new Error('Invalid credentials')` fijo, así que la pantalla no podía
+      // distinguir nada: desde el ciclo 28 el servidor responde 429 con
+      // "Demasiados intentos. Espera unos minutos" cuando se pasa del límite, y
+      // al usuario le salía "Credenciales inválidas. Verifica tu email y
+      // contraseña" — o sea, se le decía que siguiera probando justo cuando
+      // probar de nuevo alarga el bloqueo.
+      throw err
     }
   },
 
