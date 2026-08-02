@@ -17,6 +17,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
+import { openExternalNavigation } from '../../utils/externalNavigation'
 import {
   categoryLabel,
   deliveryModeLabel,
@@ -188,6 +189,21 @@ export const ActiveDeliveryScreen = () => {
   // el mandado se está haciendo, no después.
   const showContactPhones = PHONE_VISIBLE_STATUSES.includes(order.status)
 
+  // A dónde tiene que ir ahora: al encargo si todavía no lo recogió, y al
+  // destino una vez que salió con él.
+  const navTarget = headingToPickup ? storeCoords : deliveryCoords
+
+  const handleOpenMaps = async () => {
+    if (!navTarget) return
+    const opened = await openExternalNavigation(navTarget)
+    if (!opened) {
+      Alert.alert(
+        'No se pudo abrir el navegador',
+        'Instala Google Maps o abre la dirección manualmente.',
+      )
+    }
+  }
+
   const callPhone = async (phone: string) => {
     try {
       await Linking.openURL(`tel:${toE164Peru(phone)}`)
@@ -264,6 +280,24 @@ export const ActiveDeliveryScreen = () => {
           </TouchableOpacity>
         </View>
       </Modal>
+
+      {/* El mapa de arriba dibuja el recorrido, pero no dice "gira a la derecha
+          en 200 m". Sin esto el repartidor copiaba la dirección a mano en otra
+          app. El destino cambia solo según dónde esté del mandado. */}
+      {navTarget && !isComplete && (
+        <TouchableOpacity style={styles.navButton} onPress={handleOpenMaps}>
+          <Ionicons name="navigate-circle" size={22} color={Colors.textPrimary} />
+          <View style={styles.navTexts}>
+            <Text style={styles.navTitle}>
+              {headingToPickup ? 'Navegar al recojo' : 'Navegar a la entrega'}
+            </Text>
+            <Text style={styles.navHint} numberOfLines={1}>
+              {headingToPickup ? order.pickupAddress : order.deliveryAddress}
+            </Text>
+          </View>
+          <Ionicons name="open-outline" size={18} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      )}
 
       <View style={styles.addressCard}>
         <View style={styles.addressRow}>
@@ -527,6 +561,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border,
     marginLeft: 4,
     marginVertical: 6,
+  },
+  navButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 12,
+    ...clayShadow,
+  },
+  navTexts: {
+    flex: 1,
+  },
+  navTitle: {
+    ...typography.bodyBold,
+  },
+  navHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   deliveryDetailsCard: {
     backgroundColor: Colors.surface,

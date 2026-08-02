@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { AppState } from 'react-native'
 import * as Location from 'expo-location'
 import type { Coordinates } from '../types'
 import { gpsService } from '../services'
@@ -68,6 +69,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
     }
 
     let subscription: Location.LocationSubscription | null = null
+    let appStateSub: { remove: () => void } | null = null
     let cancelled = false
 
     const start = async () => {
@@ -128,6 +130,19 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
         },
         (loc) => emit({ latitude: loc.coords.latitude, longitude: loc.coords.longitude })
       )
+
+      // Volver de otra app —típicamente del navegador— reporta al instante.
+      //
+      // `watchPositionAsync` es de primer plano: mientras el repartidor mira
+      // Google Maps no llega ni un punto, y al volver habría que esperar a que
+      // se mueva otros `GPS_DISTANCE_M` para que el cliente lo viera saltar. Con
+      // esto, el salto ocurre en cuanto la app vuelve a estar en pantalla.
+      appStateSub = AppState.addEventListener('change', (state) => {
+        if (state !== 'active' || cancelled) return
+        Location.getCurrentPositionAsync({})
+          .then((loc) => emit({ latitude: loc.coords.latitude, longitude: loc.coords.longitude }))
+          .catch(() => {})
+      })
     }
 
     start()
@@ -135,6 +150,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
     return () => {
       cancelled = true
       subscription?.remove()
+      appStateSub?.remove()
     }
   }, [isActive, onLocationChange, sendLocation])
 

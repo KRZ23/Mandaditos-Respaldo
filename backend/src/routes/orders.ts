@@ -604,17 +604,56 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
   }
 })
 
-router.post('/orders/:id/driver-location', requireAuth, async (req: Request, res: Response) => {
+/**
+ * Posición del repartidor por HTTP, para cuando el socket no está disponible:
+ * con la app en segundo plano —por ejemplo mientras navega en Google Maps— el
+ * seguimiento del cliente se congelaba justo en el tramo en que más lo mira.
+ *
+ * Hace lo mismo que `driver:gps` por socket: historial, última posición conocida
+ * y aviso en vivo a la room del pedido.
+ */
+router.post('/orders/:id/driver-location', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
     const { latitude, longitude, timestamp } = z.object({
       latitude: z.number(), longitude: z.number(), timestamp: z.string(),
     }).parse(req.body)
+
+    // Solo el repartidor asignado. Antes bastaba con `requireAuth` porque esto
+    // solo escribía el historial propio; ahora que emite a la room del pedido,
+    // sin esta comprobación cualquiera podría mandarle al cliente la posición
+    // que se le antoje sobre un mandado ajeno.
+    const delivery = await queryOne<{ driver_id: string }>(
+      'SELECT driver_id FROM deliveries WHERE order_id = $1',
+      [req.params.id]
+    )
+    if (!delivery || delivery.driver_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your delivery' })
+      return
+    }
 
     await query(
       `INSERT INTO driver_gps_history (driver_id, latitude, longitude, recorded_at)
        VALUES ($1, $2, $3, $4)`,
       [req.user!.userId, latitude, longitude, timestamp]
     )
+
+    // Sin esto el repartidor seguía contando como "sin reportar" y el barrido de
+    // presencia lo sacaba de línea a los cinco minutos de abrir el navegador.
+    await query(
+      `INSERT INTO driver_gps_track (driver_id, last_lat, last_lng, is_online, updated_at)
+       VALUES ($1, $2, $3, true, now())
+       ON CONFLICT (driver_id)
+       DO UPDATE SET last_lat = $2, last_lng = $3, updated_at = now()`,
+      [req.user!.userId, latitude, longitude]
+    )
+
+    getIo().to(`order:${req.params.id}`).emit('driver:location', {
+      driverId: req.user!.userId,
+      latitude,
+      longitude,
+      orderId: String(req.params.id),
+      timestamp,
+    })
 
     res.json({ success: true })
   } catch (err) {
