@@ -21,7 +21,7 @@ leyendo el código: cada punto de abajo tiene evidencia en datos.
 | 1 | `PUT /orders/:id/delivery-status` sin autorización | ✅ Corregido |
 | 2 | No se validan las transiciones de estado | ✅ Corregido |
 | 3 | `payments.status` no refleja lo que hace Stripe | ✅ Corregido |
-| 4 | `orders.payment_status` y `payments.status` se contradicen | 📋 Pendiente |
+| 4 | `orders.payment_status` y `payments.status` se contradicen | ✅ Corregido |
 | 5 | `deliveries` nunca avanza de `ASSIGNED` | ✅ Corregido (con el punto 2) |
 | 6 | `picked_up_at` mide llegar, no recoger | ✅ Corregido |
 
@@ -269,3 +269,71 @@ partir la serie histórica como ya pasó en el ciclo 19.
 El beneficio sería solo de nombre: el estado del pedido indica en qué etapa va,
 no es una medición. Lo que sí se medía mal —los timestamps— ya quedó corregido.
 Si algún día se renombra, va junto con el resto de estados, no suelto.
+
+---
+
+## 4 — Dos banderas de pago que se contradicen ✅
+
+**El problema.** El mismo hecho —si el mandado está pagado— vivía en dos sitios
+con dos escritores que no se ven entre sí:
+
+| Columna | Quién la escribe | Quién la lee |
+|---|---|---|
+| `orders.payment_status` | Los webhooks de las pasarelas, **directo contra Supabase**, sin pasar por Express | La app, en cuatro sitios |
+| `payments.status` | El backend Express, al confirmar la entrega | Nadie en la app |
+
+Medido antes de corregir: **4 de 10 pedidos en desacuerdo**, y en las dos
+direcciones.
+
+| Pedido | `orders` | `payments` | Qué pasó |
+|---|---|---|---|
+| `32f8bc6c` | `paid` | `PENDING` | El webhook cobró; el backend nunca se enteró |
+| `ad5c538a` | `pending` | `PAID` | El backend dio por cobrado; el webhook nunca dijo paid |
+| `da47ca53`, `622c5fdd` | `pending` | `VOIDED` | Cancelados; `orders` se quedó diciendo "pendiente" |
+
+**Por qué no se unificó en una sola columna.** Sería lo más limpio, pero obliga
+a tocar las Edge Functions ya desplegadas y los cuatro sitios de la app que leen
+`paymentStatus`. El problema real no es que haya dos columnas: es que nadie las
+reconcilia y hay un escritor fuera del backend.
+
+**La corrección.** Dos triggers en la base —donde ambos escritores confluyen—
+que se propagan el valor:
+
+```
+PENDING ↔ pending    PAID ↔ paid    VOIDED ↔ failed
+```
+
+Da igual quién escriba: quedan coherentes siempre, incluso si mañana aparece
+otro escritor. Tres detalles que sostienen esto:
+
+- **`IS DISTINCT FROM` corta la recursión.** El trigger gemelo escribe de vuelta
+  el mismo valor, ese UPDATE no cambia nada y no dispara otra vuelta. Probado en
+  los dos sentidos sobre el pedido demo.
+- **Un pago dado por cobrado no vuelve a "pendiente"** porque un webhook llegue
+  tarde con otro valor. El dinero ya se recibió.
+- **`VOIDED` cae en `failed`** porque `orders.payment_status` no tiene un valor
+  propio para "anulado". No es exacto, pero un mandado cancelado se borra (ciclo
+  18), así que esa fila casi nunca sobrevive para que la diferencia importe.
+
+**Los que ya estaban en desacuerdo** se resolvieron con la regla: si cualquiera
+de las dos afirma que se pagó, se pagó. Las dos son afirmaciones positivas de
+sistemas distintos —el webhook confirma dinero real en la pasarela, el backend
+confirma que el cliente dio la entrega por buena— y ninguna se inventa un cobro.
+Al revés sí habría riesgo: dar por impago algo cobrado hace que el repartidor lo
+cobre dos veces.
+
+Verificado después de aplicar: cero desacuerdos en las 10 filas.
+
+---
+
+## Cierre
+
+Los seis puntos corregidos. Lo que queda anotado como deuda consciente:
+
+- `payments.captured_at` se sigue llamando así aunque ya no capture nada
+  (punto 3).
+- El estado `PICKED_UP` de `orders` sigue significando "llegó al punto", no
+  "tiene el encargo" (punto 6). Si se renombra, va junto con el resto de
+  estados, no suelto.
+- Unificar las dos banderas de pago en una sola columna (punto 4), cuando toque
+  rehacer las Edge Functions.
