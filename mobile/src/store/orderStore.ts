@@ -30,7 +30,8 @@ interface OrderState {
   fetchAvailableOrders: () => Promise<void>
   setActiveOrder: (order: Order | null) => void
   createOrder: (data: CreateOrderInput) => Promise<string | null>
-  acceptOrder: (orderId: string) => Promise<AcceptResult>
+  /** Ganó una oferta: trae el pedido entero y lo deja como entrega activa. */
+  adoptWonOrder: (orderId: string) => Promise<boolean>
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
@@ -47,14 +48,6 @@ interface OrderState {
   uploadReceipt: (orderId: string, imageUri: string) => Promise<boolean>
 }
 
-/**
- * Por qué falló aceptar un mandado.
- *
- * `taken` no es un error de verdad: dos repartidores mirando la misma lista van
- * a chocar de vez en cuando, y al que llega segundo hay que decirle qué pasó,
- * no dejarlo tocando un botón que no responde.
- */
-export type AcceptResult = { ok: true } | { ok: false; reason: 'taken' | 'error' }
 
 export const selectAvailableOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status === 'PENDING_ASSIGNMENT')
@@ -166,34 +159,25 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
-  acceptOrder: async (orderId) => {
-    set({ isLoading: true })
+  /**
+   * El mandado que acabo de ganar (ciclo 27).
+   *
+   * Sustituye a `acceptOrder`: aceptar ya no lo decide el repartidor, así que
+   * lo único que queda de aquel camino es traerse el pedido entero cuando el
+   * servidor avisa por `bid:accepted`.
+   */
+  adoptWonOrder: async (orderId) => {
     try {
-      await orderService.accept(orderId)
-      const updated = await orderService.getById(orderId)
+      const order = await orderService.getById(orderId)
       set((state) => ({
-        orders: state.orders.map((o) => (o.id === orderId ? updated : o)),
-        activeOrder: updated,
-        isLoading: false,
+        orders: state.orders.some((o) => o.id === orderId)
+          ? state.orders.map((o) => (o.id === orderId ? order : o))
+          : [...state.orders, order],
+        activeOrder: order,
       }))
-      return { ok: true }
-    } catch (err) {
-      // Antes esto era un `catch {}` mudo: si otro repartidor había tomado el
-      // mandado, el botón simplemente no hacía nada y la pantalla navegaba
-      // igual a una entrega que no existía.
-      const status = (err as { status?: number })?.status
-      // 409 lo manda el servidor cuando el UPDATE condicional no encontró el
-      // pedido en PENDING_ASSIGNMENT, o sea: llegó segundo.
-      const reason = status === 409 ? 'taken' : 'error'
-      if (reason === 'taken') {
-        set((state) => ({
-          orders: state.orders.filter((o) => o.id !== orderId),
-          isLoading: false,
-        }))
-      } else {
-        set({ isLoading: false })
-      }
-      return { ok: false, reason }
+      return true
+    } catch {
+      return false
     }
   },
 

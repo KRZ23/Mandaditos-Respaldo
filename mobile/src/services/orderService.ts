@@ -140,9 +140,8 @@ class OrderService {
     return this.api.get<Order[]>('/orders/available')
   }
 
-  async accept(orderId: string): Promise<Order> {
-    return this.api.post<Order>(`/orders/${orderId}/accept`, {})
-  }
+  // `accept` se retiró en el ciclo 27: aceptar es ofertar (`bidService.place`) y
+  // quien asigna es el cliente. La ruta ya no existe en el servidor.
 
   async getDriverEarnings(): Promise<CompletedDelivery[]> {
     return this.api.get<CompletedDelivery[]>('/orders/driver/earnings')

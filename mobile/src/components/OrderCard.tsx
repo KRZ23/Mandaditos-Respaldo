@@ -10,16 +10,44 @@ import {
   deliveryModeLabel,
   type ErrandCategory,
 } from '../config/errandDetails'
+import { formatCountdown, secondsLeft } from '../config/bids'
+import type { BidOutcome } from '../store/bidStore'
 import type { Order } from '../types'
 
 interface OrderCardProps {
   order: Order
+  /** Ofertar por la tarifa publicada — un toque, sin abrir nada. */
   onAccept?: (orderId: string) => void
+  /** Abre la hoja para proponer otro precio. */
+  onBid?: (order: Order) => void
+  onWithdraw?: (orderId: string) => void
   showAccept?: boolean
   distance?: number
+  /** Mi oferta viva en este mandado, si la tengo. */
+  myBid?: { amount: number; expiresAt: string } | null
+  /** Cómo se cayó mi última oferta. Se muestra hasta que el repartidor lo descarta. */
+  bidOutcome?: BidOutcome | null
+  onDismissOutcome?: (orderId: string) => void
 }
 
-export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardProps) => {
+/** Qué se le dice al repartidor cuando su oferta ya no está. */
+const OUTCOME_TEXT: Record<BidOutcome, string> = {
+  other_driver: 'Eligieron a otro repartidor',
+  expired: 'Tu oferta venció',
+  busy: 'Tu oferta se retiró',
+}
+
+export const OrderCard = ({
+  order,
+  onAccept,
+  onBid,
+  onWithdraw,
+  showAccept,
+  distance,
+  myBid,
+  bidOutcome,
+  onDismissOutcome,
+}: OrderCardProps) => {
   const category = categoryLabel(order.itemCategory)
   const categoryIcon =
     CATEGORY_LABELS[order.itemCategory as ErrandCategory]?.icon ?? 'pricetag-outline'
@@ -91,20 +119,85 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
         </View>
       </View>
 
-      <View style={styles.footer}>
-        <View>
-          <Text style={styles.payLabel}>Ganas</Text>
-          <Text style={styles.payAmount}>{formatCurrency(order.deliveryFee)}</Text>
+      {/* Ciclo 27: la oferta enviada reemplaza a los botones en la misma
+          tarjeta, no aparece otra. El cronómetro es lo que le dice al
+          repartidor que sigue vivo lo que puso. */}
+      {myBid ? (
+        <View style={styles.footer}>
+          <View>
+            <Text style={styles.payLabel}>Ofertaste</Text>
+            <Text style={styles.payAmount}>{formatCurrency(myBid.amount)}</Text>
+          </View>
+          <View style={styles.bidWaiting}>
+            <Countdown expiresAt={myBid.expiresAt} />
+            {onWithdraw && (
+              <TouchableOpacity style={styles.withdrawButton} onPress={() => onWithdraw(order.id)}>
+                <Ionicons name="close" size={16} color={Colors.error} />
+                <Text style={styles.withdrawText}>Retirar</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-        {showAccept && onAccept && (
-          <TouchableOpacity style={styles.acceptButton} onPress={() => onAccept(order.id)}>
-            <Ionicons name="checkmark-circle" size={20} color={Colors.textPrimary} />
-            <Text style={styles.acceptText}>Aceptar</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      ) : bidOutcome ? (
+        <View style={styles.footer}>
+          <View style={styles.outcomeRow}>
+            <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} />
+            <Text style={styles.outcomeText}>{OUTCOME_TEXT[bidOutcome]}</Text>
+          </View>
+          {onDismissOutcome && (
+            <TouchableOpacity
+              style={styles.withdrawButton}
+              onPress={() => onDismissOutcome(order.id)}
+            >
+              <Text style={styles.retryText}>Volver a ofertar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : (
+        <View style={styles.footer}>
+          <View>
+            <Text style={styles.payLabel}>Ganas</Text>
+            <Text style={styles.payAmount}>{formatCurrency(order.deliveryFee)}</Text>
+          </View>
+          {showAccept && (
+            <View style={styles.actionsRow}>
+              {onBid && (
+                <TouchableOpacity style={styles.bidButton} onPress={() => onBid(order)}>
+                  <Ionicons name="pricetag-outline" size={18} color={Colors.primary} />
+                  <Text style={styles.bidText}>Ofertar</Text>
+                </TouchableOpacity>
+              )}
+              {onAccept && (
+                <TouchableOpacity style={styles.acceptButton} onPress={() => onAccept(order.id)}>
+                  <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+                  <Text style={styles.acceptText}>Aceptar</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </View>
   )
+}
+
+/**
+ * Lo que le queda a la oferta, contado en el propio dispositivo.
+ *
+ * El servidor manda `expiresAt` una sola vez: pedirle la cuenta atrás cada
+ * segundo sería un sondeo por cada tarjeta en pantalla. Quien decide de verdad
+ * si la oferta vale sigue siendo él — esto solo lo muestra.
+ */
+const Countdown = ({ expiresAt }: { expiresAt: string }) => {
+  const [left, setLeft] = React.useState(() => secondsLeft(expiresAt))
+
+  React.useEffect(() => {
+    setLeft(secondsLeft(expiresAt))
+    const id = setInterval(() => setLeft(secondsLeft(expiresAt)), 1000)
+    return () => clearInterval(id)
+  }, [expiresAt])
+
+  return <Text style={styles.countdown}>{formatCountdown(left)}</Text>
 }
 
 const styles = StyleSheet.create({
@@ -230,6 +323,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.success,
   },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   acceptButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -244,5 +342,61 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  bidButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: Colors.primary + '18',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  bidText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  bidWaiting: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  countdown: {
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: Colors.warning,
+  },
+  withdrawButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: Colors.background,
+  },
+  withdrawText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.error,
+  },
+  retryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  outcomeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  outcomeText: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    flex: 1,
   },
 })

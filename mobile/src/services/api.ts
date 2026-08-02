@@ -9,7 +9,10 @@ interface ApiConfig {
 
 interface ApiError {
   status: number
+  /** Texto del servidor cuando lo hay; si no, el `HTTP <status>` de siempre. */
   message: string
+  /** Motivo en clave (`bid_gone`, `driver_busy`…), para decidir sin parsear texto. */
+  code?: string
   queued?: boolean
 }
 
@@ -71,7 +74,19 @@ class ApiService {
       })
 
       if (!response.ok) {
-        throw { status: response.status, message: `HTTP ${response.status}: ${response.statusText}` } as ApiError
+        // El servidor manda `{ error, code }` en sus rechazos, y hasta acá se
+        // tiraba a la basura: la app solo veía "HTTP 409" y tenía que inventar
+        // un texto genérico. Con las ofertas (ciclo 27) eso deja de servir —"esa
+        // oferta venció" y "ese repartidor ya tomó otro mandado" son dos cosas
+        // distintas para quien está eligiendo— así que el motivo viaja entero.
+        const payload = (await response.json().catch(() => null)) as
+          | { error?: string; code?: string }
+          | null
+        throw {
+          status: response.status,
+          message: payload?.error ?? `HTTP ${response.status}: ${response.statusText}`,
+          code: payload?.code,
+        } as ApiError
       }
 
       return (await response.json()) as T

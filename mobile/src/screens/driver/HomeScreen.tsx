@@ -7,8 +7,10 @@ import * as Location from 'expo-location'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
+import { useBidStore } from '../../store/bidStore'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
+import { BidSheet } from '../../components/BidSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { gpsService } from '../../services'
@@ -22,6 +24,8 @@ import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from
 import type { Order, Coordinates } from '../../types'
 import type {
   AvailableOrderEvent,
+  BidAcceptedEvent,
+  BidRejectedEvent,
   DriverOfflineEvent,
   OrderDeletedEvent,
   OrderFeeEvent,
@@ -79,12 +83,20 @@ export const HomeScreen = () => {
   // y entra en un bucle de renders.
   const availableOrders = useOrderStore(useShallow(selectAvailableOrders))
   const isLoading = useOrderStore((s) => s.isLoading)
-  const acceptOrder = useOrderStore((s) => s.acceptOrder)
+  const adoptWonOrder = useOrderStore((s) => s.adoptWonOrder)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
   const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
   const addAvailableOrder = useOrderStore((s) => s.addAvailableOrder)
   const removeAvailableOrder = useOrderStore((s) => s.removeAvailableOrder)
   const activeOrder = useOrderStore((s) => s.activeOrder)
+  const myBids = useBidStore((s) => s.byOrderId)
+  const outcomes = useBidStore((s) => s.outcomes)
+  const isPlacingBid = useBidStore((s) => s.isPlacing)
+  const refreshBids = useBidStore((s) => s.refresh)
+  const withdrawBid = useBidStore((s) => s.withdraw)
+  const markBidLost = useBidStore((s) => s.markLost)
+  const clearOutcome = useBidStore((s) => s.clearOutcome)
+  const clearBid = useBidStore((s) => s.clear)
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
@@ -95,6 +107,9 @@ export const HomeScreen = () => {
   useFocusEffect(
     React.useCallback(() => {
       fetchAvailableOrders()
+      // Mis ofertas vivas no se guardan en disco —viven dos minutos—, así que la
+      // única forma de saber qué tengo puesto es preguntárselo al servidor.
+      refreshBids()
     }, [])
   )
 
@@ -117,6 +132,17 @@ export const HomeScreen = () => {
     // de quedarse ahí invitando a tocar Aceptar sobre algo que ya no está.
     const handleTaken = (data: OrderTakenEvent) => removeAvailableOrder(data.orderId)
     const handleDeleted = (data: OrderDeletedEvent) => removeAvailableOrder(data.orderId)
+    // Me eligieron: el mandado pasa a ser mío. Se trae entero —el evento no lo
+    // lleva— y recién ahí se navega a la entrega.
+    const handleBidAccepted = (data: BidAcceptedEvent) => {
+      clearBid(data.orderId)
+      adoptWonOrder(data.orderId).then((ok) => {
+        if (ok) navigation.navigate('ActiveDelivery')
+      })
+    }
+    // Mi oferta se cayó: la tarjeta lo dice y vuelve a ofrecer ofertar. Sin
+    // esto se quedaría con un cronómetro en cero esperando algo que no llega.
+    const handleBidRejected = (data: BidRejectedEvent) => markBidLost(data.orderId, data.reason)
     // El servidor nos sacó de línea por dejar de reportar posición. El
     // interruptor tiene que bajar: si se queda arriba, el repartidor cree estar
     // disponible mientras no le llega ni un mandado y no hay forma de que
@@ -133,15 +159,27 @@ export const HomeScreen = () => {
     socket.on('order:new', handleNew)
     socket.on('order:taken', handleTaken)
     socket.on('order:deleted', handleDeleted)
+    socket.on('bid:accepted', handleBidAccepted)
+    socket.on('bid:rejected', handleBidRejected)
     socket.on('driver:offline', handleForcedOffline)
     return () => {
       socket.off('order:fee', handleFee)
       socket.off('order:new', handleNew)
       socket.off('order:taken', handleTaken)
       socket.off('order:deleted', handleDeleted)
+      socket.off('bid:accepted', handleBidAccepted)
+      socket.off('bid:rejected', handleBidRejected)
       socket.off('driver:offline', handleForcedOffline)
     }
-  }, [applyRemoteFee, addAvailableOrder, removeAvailableOrder])
+  }, [
+    applyRemoteFee,
+    addAvailableOrder,
+    removeAvailableOrder,
+    adoptWonOrder,
+    clearBid,
+    markBidLost,
+    navigation,
+  ])
 
   // Mientras hay una entrega en curso, quien reporta el GPS es la pantalla de
   // entrega: dos `watchPositionAsync` a la vez solo gastan batería.
@@ -186,23 +224,50 @@ export const HomeScreen = () => {
     }
   }
 
-  const handleAccept = async (orderId: string) => {
-    const result = await acceptOrder(orderId)
-    if (result.ok) {
-      navigation.navigate('ActiveDelivery')
-      return
-    }
-    // Navegar igual dejaba la pantalla de entrega vacía sin explicar nada.
-    Alert.alert(
-      result.reason === 'taken' ? 'Ya lo tomaron' : 'No se pudo aceptar',
-      result.reason === 'taken'
-        ? 'Otro repartidor aceptó este mandado antes que tú.'
-        : 'Revisa tu conexión e inténtalo de nuevo.',
-    )
+  // ── Ofertas (ciclo 27) ──
+  //
+  // Aceptar dejó de asignar: ahora manda una oferta por la tarifa publicada, y
+  // quien decide es el cliente. Por eso la tarjeta no navega a la entrega — se
+  // queda esperando con su cronómetro hasta que llegue `bid:accepted`.
+  const [bidOrder, setBidOrder] = React.useState<Order | null>(null)
+  const [bidError, setBidError] = React.useState<string | null>(null)
+  const [banner, setBanner] = React.useState<string | null>(null)
+
+  const placeBid = React.useCallback(
+    async (orderId: string, amount: number) => {
+      const result = await useBidStore.getState().place(orderId, amount)
+      if (result.ok) {
+        setBidOrder(null)
+        setBidError(null)
+        return
+      }
+      // Con la hoja abierta el motivo va dentro; desde el botón Aceptar no hay
+      // hoja, así que va como franja. En ningún caso un `Alert` del sistema.
+      if (bidOrder) setBidError(result.message)
+      else setBanner(result.message)
+    },
+    [bidOrder],
+  )
+
+  const handleAccept = (orderId: string) => {
+    const order = availableOrders.find((o) => o.id === orderId)
+    if (order) void placeBid(orderId, order.deliveryFee)
   }
 
   const renderOrder = ({ item }: { item: Order }) => (
-    <OrderCard order={item} onAccept={handleAccept} showAccept />
+    <OrderCard
+      order={item}
+      onAccept={handleAccept}
+      onBid={(order) => {
+        setBidError(null)
+        setBidOrder(order)
+      }}
+      onWithdraw={(orderId) => void withdrawBid(orderId)}
+      onDismissOutcome={clearOutcome}
+      myBid={myBids[item.id] ?? null}
+      bidOutcome={outcomes[item.id] ?? null}
+      showAccept
+    />
   )
 
   return (
@@ -223,6 +288,16 @@ export const HomeScreen = () => {
       <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} busy={isTogglingOnline} />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
+
+      {/* Rechazo del servidor al ofertar desde el botón Aceptar, donde no hay
+          hoja donde ponerlo. Franja propia, no `Alert` del sistema. */}
+      {banner && (
+        <TouchableOpacity style={styles.banner} onPress={() => setBanner(null)}>
+          <Ionicons name="alert-circle" size={18} color={Colors.error} />
+          <Text style={styles.bannerText}>{banner}</Text>
+          <Ionicons name="close" size={16} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      )}
 
       <FlatList
         data={availableOrders}
@@ -246,6 +321,19 @@ export const HomeScreen = () => {
         <Text style={styles.earningsText}>Mis Ganancias</Text>
         <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
       </TouchableOpacity>
+
+      <BidSheet
+        order={bidOrder}
+        onClose={() => {
+          setBidOrder(null)
+          setBidError(null)
+        }}
+        onSubmit={(amount) => {
+          if (bidOrder) void placeBid(bidOrder.id, amount)
+        }}
+        busy={isPlacingBid}
+        error={bidError}
+      />
     </View>
   )
 }
@@ -295,5 +383,21 @@ const styles = StyleSheet.create({
   earningsText: {
     flex: 1,
     ...typography.bodyBold,
+  },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.error + '18',
+  },
+  bannerText: {
+    ...typography.caption,
+    color: Colors.textPrimary,
+    flex: 1,
   },
 })
