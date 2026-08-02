@@ -23,7 +23,7 @@ leyendo el código: cada punto de abajo tiene evidencia en datos.
 | 3 | `payments.status` no refleja lo que hace Stripe | ✅ Corregido |
 | 4 | `orders.payment_status` y `payments.status` se contradicen | 📋 Pendiente |
 | 5 | `deliveries` nunca avanza de `ASSIGNED` | ✅ Corregido (con el punto 2) |
-| 6 | `picked_up_at` mide llegar, no recoger | 📋 Pendiente |
+| 6 | `picked_up_at` mide llegar, no recoger | ✅ Corregido |
 
 ### Lo que está bien y no hay que tocar
 
@@ -218,3 +218,54 @@ del DW reasignados a los códigos nuevos conservando `PENDIENTE` / `PROCESADO` /
 **Deuda menor que queda:** la columna se sigue llamando `captured_at` aunque ya
 no capture nada. Renombrarla obliga a tocar los sitios que la consultan y no
 aporta lo suficiente para hacerlo ahora.
+
+---
+
+## 6 — `picked_up_at` medía llegar, no recoger ✅
+
+**El problema.** El repartidor reporta dos momentos distintos —"Llegué al punto
+de recojo" y "Encargo recogido, en camino"— pero `picked_up_at` se escribía en
+el **primero**. Entre uno y otro está la espera en el punto: que le atiendan,
+que le entreguen el paquete. Esa espera terminaba contada como tiempo de
+entrega.
+
+Dos métricas del DW quedaban corridas:
+
+| Métrica | Fórmula | Medía en realidad |
+|---|---|---|
+| `tiempo_compra_min` | `picked_up_at − assigned_at` | asignación → **llegada** |
+| `tiempo_entrega_min` | `delivered_at − picked_up_at` | **espera en el punto** + trayecto |
+
+Y `tiempo_compra_min` ya llevaba un comentario del ciclo 19 afirmando que medía
+"de asignación a RECOJO del encargo", que era justamente lo que no hacía.
+
+**La corrección.** `18_llegada_vs_recojo.sql` agrega `deliveries.arrived_at`:
+
+- `ARRIVED_TO_PICKUP` escribe `arrived_at` — llegó, todavía no tiene nada.
+- `IN_TRANSIT` escribe `picked_up_at` — tiene el encargo y sale.
+
+Con eso los dos cálculos del trigger pasan a medir lo que sus nombres afirman,
+**sin tocar el trigger**: solo cambia cuándo se escribe cada marca. Y queda
+registrada la espera en el punto (`picked_up_at − arrived_at`), que hasta ahora
+no se medía en ninguna parte.
+
+Se aplica en los dos caminos, online y `offline/sync`.
+
+En la app, el paso `ARRIVED_TO_PICKUP` del indicador se etiquetaba "Recogido",
+que describía el paso siguiente. Pasa a "En el punto".
+
+**Los datos existentes no se reinterpretan.** Las cuatro entregas de la base
+tienen `picked_up_at` en NULL —ninguna avanzó nunca, ver el punto 5—, así que no
+hay histórico ambiguo que arreglar.
+
+### Lo que se decidió NO hacer
+
+`ARRIVED_TO_PICKUP` sigue mapeando al estado `PICKED_UP` de `orders`, así que el
+pedido dice "recogido" cuando el repartidor recién llegó. Renombrarlo a
+`AT_PICKUP` obligaría a otra migración de datos, tocar `dim_estados_pedido`, la
+máquina de `orderStatus.ts`, los tipos del móvil y tres pantallas — y volvería a
+partir la serie histórica como ya pasó en el ciclo 19.
+
+El beneficio sería solo de nombre: el estado del pedido indica en qué etapa va,
+no es una medición. Lo que sí se medía mal —los timestamps— ya quedó corregido.
+Si algún día se renombra, va junto con el resto de estados, no suelto.

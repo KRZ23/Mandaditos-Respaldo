@@ -54,6 +54,9 @@ export interface DbDelivery {
   driver_id: string;
   status: string;
   assigned_at: Date;
+  /** Ciclo 22: llegó al punto de recojo. Todavía no tiene el encargo. */
+  arrived_at?: Date;
+  /** Ciclo 22: tiene el encargo y salió. Antes se escribía al llegar al punto. */
   picked_up_at?: Date;
   delivered_at?: Date;
 }

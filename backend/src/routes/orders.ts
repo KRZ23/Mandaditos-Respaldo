@@ -346,15 +346,24 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       [status, req.params.id, req.user!.userId]
     )
 
-    if (status === 'DELIVERED') {
+    // Llegar al punto y tener el encargo son dos momentos, y entre medio está
+    // la espera a que se lo entreguen. `picked_up_at` se escribía al llegar, así
+    // que esa espera se contaba como tiempo de entrega en el DW.
+    if (status === 'ARRIVED_TO_PICKUP') {
       await query(
-        'UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2',
+        'UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2',
         [req.params.id, req.user!.userId]
       )
     }
-    if (status === 'ARRIVED_TO_PICKUP') {
+    if (status === 'IN_TRANSIT') {
       await query(
         'UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2',
+        [req.params.id, req.user!.userId]
+      )
+    }
+    if (status === 'DELIVERED') {
+      await query(
+        'UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2',
         [req.params.id, req.user!.userId]
       )
     }

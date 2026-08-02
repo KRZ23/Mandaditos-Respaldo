@@ -72,10 +72,19 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         )
         await query(`UPDATE orders SET status = $1 WHERE id = $2`, [orderStatus, orderId])
 
-        // `picked_up_at` y `delivered_at` viven en `deliveries`, no en `orders`
-        // — escribirlos en `orders` reventaba con "column does not exist" y el
-        // repartidor perdía la entrega hecha sin señal.
+        // `arrived_at`, `picked_up_at` y `delivered_at` viven en `deliveries`,
+        // no en `orders` — escribirlos en `orders` reventaba con "column does
+        // not exist" y el repartidor perdía la entrega hecha sin señal.
+        //
+        // Llegar al punto (`arrived_at`) y salir con el encargo
+        // (`picked_up_at`) son momentos distintos: entre medio está la espera a
+        // que se lo entreguen. Mismo criterio que la ruta online.
         if (status === 'ARRIVED_TO_PICKUP') {
+          await query(
+            `UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2`,
+            [orderId, req.user!.userId]
+          )
+        } else if (status === 'IN_TRANSIT') {
           await query(
             `UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2`,
             [orderId, req.user!.userId]
