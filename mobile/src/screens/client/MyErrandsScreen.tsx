@@ -1,43 +1,42 @@
 import React, { useCallback } from 'react'
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet, Alert } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
 import { useOrderStore, selectVisibleOrders, isTrackable } from '../../store/orderStore'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
+import { useHiddenOrdersStore } from '../../store/hiddenOrdersStore'
 import { useChatStore } from '../../store/chatStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
+import { OrderActionsSheet } from '../../components/OrderActionsSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { Order, OrderStatus } from '../../types'
+import type { Order } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 type MyErrandsNavProp = BottomTabNavigationProp<ClientTabParamList, 'MyErrands'>
 
-/**
- * Por qué no se puede eliminar un mandado, según dónde esté.
- *
- * El backend solo acepta cancelar desde `PENDING_ASSIGNMENT` y `ASSIGNED`: a
- * partir de `PICKED_UP` el repartidor ya tiene el encargo encima, y anularlo
- * ahí no es un cambio de estado, es una disputa. La app dice lo mismo en vez de
- * ofrecer un botón que el servidor va a rechazar.
- */
-const BLOQUEO_POR_ESTADO: Partial<Record<OrderStatus, string>> = {
-  PICKED_UP: 'El repartidor ya tiene tu encargo. Escríbele por el chat para resolverlo.',
-  IN_TRANSIT: 'Tu encargo va en camino. Escríbele al repartidor por el chat.',
-  DELIVERED: 'Ya fue entregado. Confírmalo desde el seguimiento.',
-  COMPLETED_CONFIRMED: 'Los mandados completados quedan en tu historial.',
-}
-
 export const MyErrandsScreen = () => {
   const insets = useSafeAreaInsets()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
-  const orders = useOrderStore(useShallow(selectVisibleOrders))
+  const allOrders = useOrderStore(useShallow(selectVisibleOrders))
+  const hiddenIds = useHiddenOrdersStore(useShallow((s) => s.hiddenIds))
+  const hide = useHiddenOrdersStore((s) => s.hide)
+  const showAll = useHiddenOrdersStore((s) => s.showAll)
+
+  // El conteo sale de los pedidos que existen, no del largo de `hiddenIds`: ahí
+  // pueden quedar ids de mandados que el servidor ya no devuelve, y el botón
+  // ofrecería mostrar cosas que no van a aparecer.
+  const orders = React.useMemo(
+    () => allOrders.filter((o) => !hiddenIds.includes(o.id)),
+    [allOrders, hiddenIds],
+  )
+  const hiddenCount = allOrders.length - orders.length
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
@@ -52,11 +51,19 @@ export const MyErrandsScreen = () => {
     }, [])
   )
 
+  // Qué mandado tiene la hoja de acciones abierta.
+  const [actionsOrder, setActionsOrder] = React.useState<Order | null>(null)
+  // Un fallo al eliminar hay que decirlo, y la hoja ya se cerró. Va como aviso
+  // en la propia lista en vez de un `Alert` del sistema, por lo mismo que la
+  // hoja: que no aparezca una caja de Android en medio de la app.
+  const [deleteError, setDeleteError] = React.useState<string | null>(null)
+
   const deleteOrder = useCallback(
     async (order: Order) => {
+      setDeleteError(null)
       const ok = await updateOrderStatus(order.id, 'CANCELLED')
       if (!ok) {
-        Alert.alert('No se pudo eliminar', 'Revisa tu conexión e inténtalo de nuevo.')
+        setDeleteError('No se pudo eliminar el mandado. Revisa tu conexión e inténtalo de nuevo.')
         return
       }
       // Si el que se eliminó era el que estaba esperando repartidor, el borrador
@@ -69,33 +76,13 @@ export const MyErrandsScreen = () => {
   )
 
   /**
-   * Mantener presionado un mandado ofrece eliminarlo.
+   * Mantener presionado un mandado abre lo que se puede hacer con él.
    *
    * Existe para los que quedan colgados: cerrar la app durante la espera deja
    * un mandado vivo en el servidor, y el único camino para darlo de baja era
    * volver a la pantalla de espera y cancelar desde ahí.
    */
-  const handleLongPress = useCallback(
-    (order: Order) => {
-      const bloqueo = BLOQUEO_POR_ESTADO[order.status]
-      if (bloqueo) {
-        Alert.alert('No se puede eliminar', bloqueo)
-        return
-      }
-
-      Alert.alert(
-        'Eliminar mandado',
-        order.status === 'ASSIGNED'
-          ? 'Ya hay un repartidor asignado: se le avisará que lo cancelaste. Esta acción no se puede deshacer.'
-          : 'Todavía no lo tomó nadie. Se eliminará y no se te cobrará nada.',
-        [
-          { text: 'Volver', style: 'cancel' },
-          { text: 'Eliminar', style: 'destructive', onPress: () => void deleteOrder(order) },
-        ],
-      )
-    },
-    [deleteOrder],
-  )
+  const handleLongPress = useCallback((order: Order) => setActionsOrder(order), [])
 
   const renderOrder = useCallback(({ item }: { item: Order }) => (
     <TouchableOpacity
@@ -156,17 +143,42 @@ export const MyErrandsScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Mis Mandados</Text>
         {/* Un gesto que nadie anuncia es un gesto que nadie usa. Solo se
-            muestra si hay algo que eliminar. */}
+            muestra si hay algo sobre lo que mantener presionado. */}
         {orders.length > 0 && (
-          <Text style={styles.headerHint}>Mantén presionado un mandado para eliminarlo</Text>
+          <Text style={styles.headerHint}>
+            Mantén presionado un mandado para eliminarlo u ocultarlo
+          </Text>
+        )}
+        {/* Ocultar sin forma de deshacer sería una trampa. */}
+        {hiddenCount > 0 && (
+          <TouchableOpacity style={styles.showHiddenButton} onPress={showAll}>
+            <Ionicons name="eye-outline" size={16} color={Colors.primary} />
+            <Text style={styles.showHiddenText}>
+              Mostrar {hiddenCount} {hiddenCount === 1 ? 'oculto' : 'ocultos'}
+            </Text>
+          </TouchableOpacity>
         )}
       </View>
+
+      {deleteError && (
+        <TouchableOpacity style={styles.errorBanner} onPress={() => setDeleteError(null)}>
+          <Ionicons name="warning-outline" size={16} color={Colors.error} />
+          <Text style={styles.errorText}>{deleteError}</Text>
+          <Ionicons name="close" size={16} color={Colors.error} />
+        </TouchableOpacity>
+      )}
 
       {orders.length === 0 && !isLoading ? (
         <EmptyState
           icon="basket-outline"
-          title="No tienes mandados activos"
-          subtitle="Elige un punto en el mapa desde Inicio para pedir uno"
+          // Distinta cosa que no tener mandados: los hay, están ocultos, y el
+          // botón de arriba los trae de vuelta.
+          title={hiddenCount > 0 ? 'Nada a la vista' : 'No tienes mandados activos'}
+          subtitle={
+            hiddenCount > 0
+              ? 'Todos tus mandados están ocultos en este teléfono'
+              : 'Elige un punto en el mapa desde Inicio para pedir uno'
+          }
         />
       ) : (
         <FlatList
@@ -183,6 +195,13 @@ export const MyErrandsScreen = () => {
           }
         />
       )}
+
+      <OrderActionsSheet
+        order={actionsOrder}
+        onClose={() => setActionsOrder(null)}
+        onDelete={(order) => void deleteOrder(order)}
+        onHide={(order) => hide(order.id)}
+      />
     </View>
   )
 }
@@ -207,6 +226,38 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textDisabled,
     marginTop: 4,
+  },
+  showHiddenButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: Colors.primary + '18',
+  },
+  showHiddenText: {
+    ...typography.small,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: Colors.error + '18',
+  },
+  errorText: {
+    ...typography.small,
+    color: Colors.error,
+    flex: 1,
   },
   list: {
     padding: 16,
