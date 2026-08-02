@@ -102,13 +102,21 @@ class OrderService {
    * Los puntos vienen anónimos y difuminados desde el servidor: no hay id ni
    * nombre, y la coordenada no es la real.
    */
+  // 404 silencioso en los dos: se sondean cada 15 s mientras el mandado espera,
+  // y cancelarlo lo borra del servidor. Una consulta que sale justo antes de la
+  // cancelación vuelve 404, que acá significa "ya no hay nada que consultar",
+  // no un fallo.
   async getNearbyDrivers(orderId: string): Promise<NearbyDrivers> {
-    return this.api.get<NearbyDrivers>(`/orders/${orderId}/nearby-drivers`)
+    return this.api.get<NearbyDrivers>(`/orders/${orderId}/nearby-drivers`, {
+      silentStatuses: [404],
+    })
   }
 
   /** Recomendación de tarifa basada en repartidores cerca y precios de la zona. */
   async getFeeSuggestion(orderId: string): Promise<FeeSuggestion> {
-    return this.api.get<FeeSuggestion>(`/orders/${orderId}/fee-suggestion`)
+    return this.api.get<FeeSuggestion>(`/orders/${orderId}/fee-suggestion`, {
+      silentStatuses: [404],
+    })
   }
 
   async updateStatus(orderId: string, data: UpdateOrderStatusInput): Promise<Order> {

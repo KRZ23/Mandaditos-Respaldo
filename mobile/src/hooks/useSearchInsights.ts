@@ -39,6 +39,12 @@ export function useSearchInsights(
     }
 
     let cancelled = false
+    let timer: ReturnType<typeof setInterval> | null = null
+
+    /** 404 = el pedido ya no existe (lo cancelaron): dejar de preguntar. */
+    const isGone = (result: PromiseSettledResult<unknown>): boolean =>
+      result.status === 'rejected' &&
+      (result.reason as { status?: number } | null)?.status === 404
 
     const poll = async () => {
       const [nearbyResult, suggestionResult] = await Promise.allSettled([
@@ -46,6 +52,14 @@ export function useSearchInsights(
         orderService.getFeeSuggestion(orderId),
       ])
       if (cancelled) return
+
+      // Quien saca de la espera es la reconciliación del HomeScreen; esto solo
+      // corta el sondeo, para no quedar preguntando cada 15 s por un mandado
+      // borrado si aquella no llegara a correr.
+      if (isGone(nearbyResult) || isGone(suggestionResult)) {
+        if (timer) clearInterval(timer)
+        return
+      }
 
       // Los fallos no rompen la pantalla, pero sí se registran: descartarlos en
       // silencio dejaba la hoja mostrando el texto genérico sin ninguna pista
@@ -70,10 +84,10 @@ export function useSearchInsights(
     }
 
     void poll()
-    const id = setInterval(poll, POLL_MS)
+    timer = setInterval(poll, POLL_MS)
     return () => {
       cancelled = true
-      clearInterval(id)
+      if (timer) clearInterval(timer)
     }
   }, [orderId, enabled])
 

@@ -13,6 +13,21 @@ interface ApiError {
   queued?: boolean
 }
 
+interface RequestOptions {
+  /**
+   * Códigos que son un desenlace normal y no un fallo, para que no salgan como
+   * `console.error`.
+   *
+   * El caso que lo motivó: los polls de la espera (`nearby-drivers`,
+   * `fee-suggestion`) pueden salir un instante antes de que el cliente cancele
+   * el mandado. El servidor borra el pedido, las respuestas vuelven 404 y el log
+   * mostraba dos errores rojos por algo que funcionó exactamente como debía.
+   *
+   * Sigue lanzando: quien llama decide qué hacer, solo cambia cómo se registra.
+   */
+  silentStatuses?: number[]
+}
+
 class ApiService {
   private baseURL: string
   private token: string | null
@@ -26,7 +41,12 @@ class ApiService {
     this.token = token
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'ngrok-skip-browser-warning': 'true',
@@ -56,7 +76,12 @@ class ApiService {
 
       return (await response.json()) as T
     } catch (err) {
-      console.error(`[API] ${method} ${path} error:`, err)
+      const status = (err as { status?: number } | null)?.status
+      if (status !== undefined && options?.silentStatuses?.includes(status)) {
+        console.log(`[API] ${method} ${path} → ${status} (esperado)`)
+      } else {
+        console.error(`[API] ${method} ${path} error:`, err)
+      }
       if (err && typeof err === 'object' && 'status' in err && 'message' in err) {
         throw err
       }
@@ -77,8 +102,8 @@ class ApiService {
     }
   }
 
-  async get<T>(path: string): Promise<T> {
-    return this.request<T>('GET', path)
+  async get<T>(path: string, options?: RequestOptions): Promise<T> {
+    return this.request<T>('GET', path, undefined, options)
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
