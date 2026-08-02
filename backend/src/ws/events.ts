@@ -83,6 +83,8 @@ export interface AvailableOrderEvent {
   deliveryMode?: string
   itemCategory?: string | null
   driverNotes?: string | null
+  /** SELF | OTHER. Sin el nombre de quien recibe: eso es PII de un tercero. */
+  recipientType?: string
 }
 
 /** Alguien lo aceptó: sale de la lista de disponibles de los demás. */

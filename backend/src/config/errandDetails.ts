@@ -33,6 +33,21 @@ export type DeliveryMode = (typeof DELIVERY_MODES)[number]
 
 export const DEFAULT_DELIVERY_MODE: DeliveryMode = 'A_LA_PUERTA'
 
+/**
+ * Para quién es el mandado (ciclo 26).
+ *
+ * `SELF` es el caso mayoritario y el valor por defecto: quien no declara nada
+ * está pidiendo para sí mismo, que es lo que se venía asumiendo. Con `OTHER` el
+ * nombre y el teléfono de quien recibe pasan a ser obligatorios — sin ellos el
+ * repartidor llega a una puerta sin saber por quién preguntar, que es justo lo
+ * que este ciclo viene a resolver.
+ */
+export const RECIPIENT_TYPES = ['SELF', 'OTHER'] as const
+
+export type RecipientType = (typeof RECIPIENT_TYPES)[number]
+
+export const DEFAULT_RECIPIENT_TYPE: RecipientType = 'SELF'
+
 /** Tope de la nota para el repartidor: se lee de un vistazo, en moto. */
 export const DRIVER_NOTES_MAX = 300
 

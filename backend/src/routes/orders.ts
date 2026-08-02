@@ -17,8 +17,10 @@ import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
 import {
   DELIVERY_MODES,
   DEFAULT_DELIVERY_MODE,
+  DEFAULT_RECIPIENT_TYPE,
   DRIVER_NOTES_MAX,
   ERRAND_CATEGORIES,
+  RECIPIENT_TYPES,
   normalizePeruPhone,
 } from '../config/errandDetails'
 import {
@@ -195,7 +197,30 @@ const createSchema = z.object({
   senderPhone: z.string().optional(),
   recipientPhone: z.string().optional(),
   driverNotes: z.string().max(DRIVER_NOTES_MAX).optional(),
+  // ── Para quién es el mandado (ciclo 26) ──
+  recipientType: z.enum(RECIPIENT_TYPES).default(DEFAULT_RECIPIENT_TYPE),
+  recipientName: z.string().max(100).optional(),
 })
+  // D2/D5 del ciclo 26: declarar que el mandado es para otra persona sin decir
+  // para quién ni cómo avisarle deja al repartidor en la puerta adivinando, que
+  // es exactamente el problema que este ciclo resuelve.
+  .superRefine((data, ctx) => {
+    if (data.recipientType !== 'OTHER') return
+    if (!data.recipientName?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['recipientName'],
+        message: 'Falta el nombre de quien recibe el mandado',
+      })
+    }
+    if (!data.recipientPhone?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['recipientPhone'],
+        message: 'Falta el teléfono de quien recibe el mandado',
+      })
+    }
+  })
 
 router.post('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -225,14 +250,19 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
     const row = await queryOne<DbOrder>(
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
         delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
-        delivery_mode, item_category, sender_phone, recipient_phone, driver_notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        delivery_mode, item_category, sender_phone, recipient_phone, driver_notes,
+        recipient_type, recipient_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
        data.deliveryLat, data.deliveryLng, fee, data.paymentMethod,
        data.deliveryMode, data.itemCategory ?? null,
-       phones.senderPhone, phones.recipientPhone, data.driverNotes?.trim() || null]
+       phones.senderPhone, phones.recipientPhone, data.driverNotes?.trim() || null,
+       // Con 'SELF' no se guarda nombre: el destinatario es el cliente y sus
+       // datos ya viven en `users`. Copiarlos sería PII duplicada.
+       data.recipientType,
+       data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null]
     )
 
     if (!row) {
@@ -427,12 +457,22 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     }
     const msg = statusMessages[status]
     if (msg) {
-      const order = await queryOne<DbOrder>('SELECT client_id FROM orders WHERE id = $1', [req.params.id])
+      const order = await queryOne<DbOrder>(
+        'SELECT client_id, recipient_type, recipient_name FROM orders WHERE id = $1',
+        [req.params.id]
+      )
       if (order) {
+        // "Tu pedido fue entregado" a quien no estaba en la puerta no le dice
+        // nada. Si el mandado era para otra persona, el aviso nombra a quien lo
+        // recibió, que es lo que el cliente necesita saber.
+        const text =
+          status === 'DELIVERED' && order.recipient_type === 'OTHER' && order.recipient_name
+            ? `Tu encargo fue entregado a ${order.recipient_name}`
+            : msg
         notifyUser(
           order.client_id,
           'Actualización de pedido',
-          msg,
+          text,
           { type: 'status_change', orderId: req.params.id }
         ).catch(() => {})
       }
@@ -748,8 +788,12 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
     deliveryMode: row.delivery_mode,
     itemCategory: row.item_category ?? null,
     driverNotes: row.driver_notes ?? null,
-    // Los teléfonos, en cambio, no ayudan a decidir nada. El del destinatario
-    // además es de alguien que ni siquiera usa la app.
+    // Saber que el encargo es para un tercero también ayuda a decidir: no es lo
+    // mismo entregárselo a quien lo pidió que a alguien que quizá no espera nada.
+    recipientType: row.recipient_type,
+    // El nombre y los teléfonos, en cambio, no ayudan a decidir nada, y son de
+    // alguien que ni siquiera usa la app.
+    recipientName: canSeeContacts ? row.recipient_name ?? null : undefined,
     senderPhone: canSeeContacts ? row.sender_phone ?? null : undefined,
     recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
   }

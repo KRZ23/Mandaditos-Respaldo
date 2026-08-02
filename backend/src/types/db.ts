@@ -42,6 +42,10 @@ export interface DbOrder {
   sender_phone?: string;
   /** Quien recibe, que puede no ser el cliente. PII de un tercero. */
   recipient_phone?: string;
+  /** SELF | OTHER (ciclo 26). Con DEFAULT en la base: nunca llega vacío. */
+  recipient_type?: string;
+  /** Por quién preguntar al entregar. PII de un tercero, como el teléfono. */
+  recipient_name?: string;
   driver_notes?: string;
   created_at: Date;
 }
