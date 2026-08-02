@@ -2,12 +2,17 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { Coordinates } from '../types'
+import { DEFAULT_DELIVERY_MODE, type DeliveryMode, type ErrandCategory } from '../config/errandDetails'
 
 /**
  * Paso del flujo de pedido: dónde recoger, dónde entregar, el detalle, y
  * —una vez creado— la espera en el mapa hasta que un repartidor lo tome.
+ *
+ * `extras` es hijo de `details`: la hoja de "Detalles de la entrega" (ciclo 23).
+ * Va como paso y no como modal porque la hoja ya cambia de contenido según el
+ * paso; un `Modal` encima del bottom sheet pelea con sus gestos en Android.
  */
-export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'searching'
+export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'searching'
 
 interface ErrandDraftState {
   step: ErrandStep
@@ -17,6 +22,14 @@ interface ErrandDraftState {
   deliveryCoords: Coordinates | null
   description: string
   fee: number
+  // ── Detalles de la solicitud (ciclo 23) ──
+  deliveryMode: DeliveryMode
+  itemCategory: ErrandCategory | null
+  /** Quien entrega el encargo en el origen. Vacío = el propio cliente. */
+  senderPhone: string
+  /** Quien lo recibe, que puede no ser el cliente. */
+  recipientPhone: string
+  driverNotes: string
   /** Pedido ya creado que espera repartidor. Solo se usa en el paso `searching`. */
   searchingOrderId: string | null
   /** Epoch ms en que empezó la espera. Persistido para que el cronómetro
@@ -28,6 +41,12 @@ interface ErrandDraftState {
   setDelivery: (address: string, coords: Coordinates | null) => void
   setDescription: (description: string) => void
   setFee: (fee: number) => void
+  setDeliveryMode: (mode: DeliveryMode) => void
+  /** Volver a tocar la categoría elegida la deselecciona: es opcional. */
+  setItemCategory: (category: ErrandCategory | null) => void
+  setSenderPhone: (phone: string) => void
+  setRecipientPhone: (phone: string) => void
+  setDriverNotes: (notes: string) => void
   /** Pasa a la espera en el mapa conservando los puntos, para poder dibujarlos. */
   startSearching: (orderId: string) => void
   reset: () => void
@@ -35,7 +54,15 @@ interface ErrandDraftState {
 
 /** Clave de AsyncStorage. Cambiarla descarta los borradores guardados. */
 const STORAGE_KEY = 'errand-draft'
-/** Subir esto invalida lo guardado cuando cambia la forma del borrador. */
+/**
+ * Subir esto invalida lo guardado cuando cambia la forma del borrador.
+ *
+ * Los campos del ciclo 23 NO la subieron, a propósito: descartar el borrador
+ * puede tirar un `searching` con un mandado vivo en el servidor, y el cliente
+ * perdería la pantalla de espera de un pedido que sigue existiendo. El `merge`
+ * de abajo (`{...current, ...saved}`) ya deja los valores por defecto en los
+ * campos que un JSON viejo no trae.
+ */
 const STORAGE_VERSION = 1
 
 /**
@@ -60,6 +87,11 @@ const EMPTY_DRAFT = {
   deliveryCoords: null,
   description: '',
   fee: DEFAULT_FEE,
+  deliveryMode: DEFAULT_DELIVERY_MODE,
+  itemCategory: null,
+  senderPhone: '',
+  recipientPhone: '',
+  driverNotes: '',
   searchingOrderId: null,
   searchingStartedAt: null,
 }
@@ -95,6 +127,11 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       setDelivery: (deliveryAddress, deliveryCoords) => set({ deliveryAddress, deliveryCoords }),
       setDescription: (description) => set({ description }),
       setFee: (fee) => set({ fee }),
+      setDeliveryMode: (deliveryMode) => set({ deliveryMode }),
+      setItemCategory: (itemCategory) => set({ itemCategory }),
+      setSenderPhone: (senderPhone) => set({ senderPhone }),
+      setRecipientPhone: (recipientPhone) => set({ recipientPhone }),
+      setDriverNotes: (driverNotes) => set({ driverNotes }),
       startSearching: (orderId) =>
         set({ step: 'searching', searchingOrderId: orderId, searchingStartedAt: Date.now() }),
       reset: () => set(EMPTY_DRAFT),
@@ -113,6 +150,11 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
         deliveryCoords: state.deliveryCoords,
         description: state.description,
         fee: state.fee,
+        deliveryMode: state.deliveryMode,
+        itemCategory: state.itemCategory,
+        senderPhone: state.senderPhone,
+        recipientPhone: state.recipientPhone,
+        driverNotes: state.driverNotes,
         searchingOrderId: state.searchingOrderId,
         searchingStartedAt: state.searchingStartedAt,
       }),

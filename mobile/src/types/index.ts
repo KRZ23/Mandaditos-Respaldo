@@ -44,6 +44,16 @@ export interface Order {
   paymentStatus?: PaymentStatus
   /** Cómo pagará el cliente: YAPE | PLIN | TARJETA | EFECTIVO (cobro externo). */
   paymentMethod?: PaymentMethod
+  // ── Detalles de la solicitud (ciclo 23) ──
+  /** AL_INMUEBLE | A_LA_PUERTA. Ausente en pedidos servidos por una API vieja. */
+  deliveryMode?: string
+  /** Qué lleva. `null` en los pedidos anteriores al ciclo 23. */
+  itemCategory?: string | null
+  driverNotes?: string | null
+  /** Solo para el repartidor asignado y el cliente dueño (PII). */
+  senderPhone?: string | null
+  /** Quien recibe, que puede no ser el cliente. PII de un tercero. */
+  recipientPhone?: string | null
 }
 
 /** Respuesta de GET /orders/:id/contact — solo la contraparte, nunca ambos. */

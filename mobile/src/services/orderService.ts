@@ -11,6 +11,14 @@ export interface CreateOrderInput {
   deliveryCoordinates?: Coordinates
   deliveryFee: number
   paymentMethod: PaymentMethod
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Opcionales de punta a punta: el servidor pone el valor por defecto de la
+  // modalidad y deja el resto en NULL.
+  deliveryMode?: string
+  itemCategory?: string
+  senderPhone?: string
+  recipientPhone?: string
+  driverNotes?: string
 }
 
 export interface UpdateOrderStatusInput {
@@ -73,6 +81,11 @@ class OrderService {
       deliveryLng: data.deliveryCoordinates?.longitude,
       deliveryFee: data.deliveryFee,
       paymentMethod: data.paymentMethod,
+      deliveryMode: data.deliveryMode,
+      itemCategory: data.itemCategory,
+      senderPhone: data.senderPhone,
+      recipientPhone: data.recipientPhone,
+      driverNotes: data.driverNotes,
     })
   }
 

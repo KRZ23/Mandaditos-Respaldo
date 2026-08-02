@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
 import { usePayment, gatewayForMethod, CARD_PAYMENTS_ENABLED } from '../context/PaymentContext'
 import { useErrandDraftStore, MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../store/errandDraftStore'
+import { categoryLabel, deliveryModeLabel, isValidPeruPhone } from '../config/errandDetails'
 import { Colors } from '../theme/colors'
 import { clay, typography, clayShadow } from '../theme/claymorphism'
 import { formatCurrency, formatDistance, formatDuration } from '../utils'
@@ -42,6 +43,8 @@ interface ErrandDetailsSheetProps {
   routeInfo: RouteInfo | null
   /** Volver a elegir el punto de entrega. */
   onBack: () => void
+  /** Abrir "Detalles de la entrega" (ciclo 23). */
+  onOpenExtras: () => void
   /**
    * Campo a renderizar. Dentro de la hoja arrastrable hay que pasar
    * `BottomSheetTextInput` para que la hoja se levante con el teclado.
@@ -60,6 +63,7 @@ interface ErrandDetailsSheetProps {
 export const ErrandDetailsSheet = ({
   routeInfo,
   onBack,
+  onOpenExtras,
   InputComponent = TextInput,
   onInputFocus,
 }: ErrandDetailsSheetProps) => {
@@ -73,12 +77,26 @@ export const ErrandDetailsSheet = ({
     fee,
     setFee,
     startSearching,
+    deliveryMode,
+    itemCategory,
+    senderPhone,
+    recipientPhone,
+    driverNotes,
   } = useErrandDraftStore()
   const { isLoading, createOrder } = useOrderStore()
   const { onConfirm, paying, clearError } = usePayment()
   const busy = isLoading || paying
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('EFECTIVO')
   const navigation = useNavigation<DetailsNavProp>()
+
+  // Lo que se ve en la fila de "Detalles de la entrega" sin tener que abrirla.
+  const extrasSummary = [
+    deliveryModeLabel(deliveryMode),
+    categoryLabel(itemCategory),
+    recipientPhone.trim() ? 'Con teléfono de contacto' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   // Sin tope (D2): solo se limita hacia abajo.
   const handleFeeStep = (delta: number) => {
@@ -121,6 +139,16 @@ export const ErrandDetailsSheet = ({
       Alert.alert('Error', 'Falta la dirección de entrega')
       return
     }
+    // El servidor devuelve 400 por un teléfono que no se puede marcar. Avisar
+    // acá evita el viaje y, sobre todo, que el error aparezca sin decir en cuál
+    // de los dos campos está —que además viven en la otra hoja—.
+    if (!isValidPeruPhone(senderPhone) || !isValidPeruPhone(recipientPhone)) {
+      Alert.alert(
+        'Revisa los teléfonos',
+        'En "Detalles de la entrega" hay un número que no es un móvil peruano de 9 dígitos.',
+      )
+      return
+    }
 
     const orderId = await createOrder({
       itemDescription: description.trim(),
@@ -130,6 +158,11 @@ export const ErrandDetailsSheet = ({
       deliveryCoordinates: deliveryCoords ?? undefined,
       deliveryFee: fee,
       paymentMethod,
+      deliveryMode,
+      itemCategory: itemCategory ?? undefined,
+      senderPhone: senderPhone.trim() || undefined,
+      recipientPhone: recipientPhone.trim() || undefined,
+      driverNotes: driverNotes.trim() || undefined,
     })
 
     if (!orderId) {
@@ -200,12 +233,25 @@ export const ErrandDetailsSheet = ({
         multiline
       />
 
+      {/* Ciclo 23. El subtítulo resume lo elegido para no tener que entrar a
+          comprobar; nada de esto es obligatorio, así que quien no lo abre pide
+          el mandado igual de rápido que antes. */}
+      <TouchableOpacity style={styles.extrasRow} onPress={onOpenExtras}>
+        <View style={styles.extrasTexts}>
+          <Text style={styles.extrasTitle}>Detalles de la entrega</Text>
+          <Text style={styles.extrasSummary} numberOfLines={1}>{extrasSummary}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+      </TouchableOpacity>
+
       <View style={styles.feeCard}>
         <View style={styles.feeCardRow}>
           <Text style={styles.feeCardTitle}>Precio del mandado</Text>
           <Text style={styles.feeValueBig}>{formatCurrency(fee)}</Text>
         </View>
-        <Text style={styles.feeHint}>Sube la tarifa para que un repartidor la acepte más rápido</Text>
+        <Text style={styles.feeHint}>
+          Desde {formatCurrency(MIN_FEE)} · sube la tarifa para que un repartidor la acepte más rápido
+        </Text>
         <View style={styles.feeStepperRow}>
           <TouchableOpacity
             style={[styles.feeStepperButton, fee <= MIN_FEE && styles.feeStepperButtonDisabled]}
@@ -342,6 +388,29 @@ const styles = StyleSheet.create({
   hint: {
     ...typography.small,
     color: Colors.textDisabled,
+    marginTop: 2,
+  },
+  extrasRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.background,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginTop: 12,
+  },
+  extrasTexts: {
+    flex: 1,
+  },
+  extrasTitle: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  extrasSummary: {
+    ...typography.small,
+    color: Colors.textSecondary,
     marginTop: 2,
   },
   feeCard: {

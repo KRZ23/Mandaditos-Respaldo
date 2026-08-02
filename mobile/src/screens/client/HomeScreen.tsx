@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
 import { ErrandDetailsSheet } from '../../components/ErrandDetailsSheet'
+import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
 import {
   MAPS_ENABLED,
@@ -44,6 +45,9 @@ import type { Coordinates, Order } from '../../types'
 // vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
 const PICKING_SNAP_POINTS = ['32%', '62%']
 const DETAILS_SNAP_POINTS = ['48%', '88%']
+// Los extras son un formulario entero: arranca alto, porque bajo no se ve ni
+// la primera sección y habría que arrastrar antes de poder tocar nada.
+const EXTRAS_SNAP_POINTS = ['88%']
 // La espera no tiene campos ni teclado: una sola posición, y baja, para dejar
 // las ondas a la vista.
 const SEARCHING_SNAP_POINTS = ['42%']
@@ -68,6 +72,13 @@ const STEP_COPY = {
     subtitle: 'Cuéntanos qué recoger y cuánto pagas',
     cta: '',
     icon: 'receipt-outline' as const,
+    color: Colors.primary,
+  },
+  extras: {
+    title: 'Detalles de la entrega',
+    subtitle: 'A quién se entrega, qué lleva y hasta dónde sube',
+    cta: '',
+    icon: 'options-outline' as const,
     color: Colors.primary,
   },
   searching: {
@@ -113,7 +124,10 @@ export const HomeScreen = () => {
   )
 
   const isSearching = step === 'searching'
-  const isPicking = step !== 'details' && !isSearching
+  // `extras` es una hoja hija de `details`: el mapa se comporta igual en las
+  // dos (recorrido dibujado, sin pin que colocar).
+  const isDetails = step === 'details' || step === 'extras'
+  const isPicking = !isDetails && !isSearching
   const activeCoords = step === 'delivery' ? deliveryCoords : pickupCoords
   const activeAddress = step === 'delivery' ? deliveryAddress : pickupAddress
 
@@ -123,7 +137,7 @@ export const HomeScreen = () => {
 
   // OSRM solo se consulta al final, con los dos puntos fijos — no en cada
   // arrastre (el demo server admite ~1 req/s).
-  const showsRoute = step === 'details' || step === 'searching'
+  const showsRoute = isDetails || step === 'searching'
   const { route, info } = useRoutePreview(
     showsRoute ? pickupCoords : null,
     showsRoute ? deliveryCoords : null,
@@ -187,6 +201,8 @@ export const HomeScreen = () => {
     }
   }, [setPickup, setDelivery])
 
+  const handleOpenExtras = useCallback(() => setStep('extras'), [setStep])
+
   const handleLocateMe = useCallback(async () => {
     const coords = await refresh()
     handleCenterSettled(coords)
@@ -209,7 +225,10 @@ export const HomeScreen = () => {
   // pin aparecería sobre un lugar distinto al que dice el campo.
   const handleBack = useCallback(() => {
     const draft = useErrandDraftStore.getState()
-    if (draft.step === 'details') {
+    if (draft.step === 'extras') {
+      // La cámara no se movió al abrir los extras: no hay que devolverla.
+      setStep('details')
+    } else if (draft.step === 'details') {
       setStep('delivery')
       if (draft.deliveryCoords) moveCameraTo(draft.deliveryCoords)
     } else if (draft.step === 'delivery') {
@@ -364,9 +383,11 @@ export const HomeScreen = () => {
     () =>
       step === 'details'
         ? DETAILS_SNAP_POINTS
-        : step === 'searching'
-          ? SEARCHING_SNAP_POINTS
-          : PICKING_SNAP_POINTS,
+        : step === 'extras'
+          ? EXTRAS_SNAP_POINTS
+          : step === 'searching'
+            ? SEARCHING_SNAP_POINTS
+            : PICKING_SNAP_POINTS,
     [step],
   )
 
@@ -428,11 +449,11 @@ export const HomeScreen = () => {
         step !== 'pickup' && !isSearching && pickupCoords
           ? { coords: pickupCoords, color: Colors.mapStore }
           : null,
-        (step === 'details' || isSearching) && deliveryCoords
+        (isDetails || isSearching) && deliveryCoords
           ? { coords: deliveryCoords, color: Colors.mapDelivery }
           : null,
       ].filter((m): m is { coords: Coordinates; color: string } => m !== null),
-    [step, isSearching, pickupCoords, deliveryCoords],
+    [step, isDetails, isSearching, pickupCoords, deliveryCoords],
   )
 
   // En la espera no se encuadra el recorrido: las ondas son un overlay fijo en
@@ -440,12 +461,12 @@ export const HomeScreen = () => {
   // se verían sobre cualquier otro lugar.
   const fitPoints = useMemo(
     () =>
-      step === 'details'
+      isDetails
         ? route.length > 0
           ? route
           : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
         : [],
-    [step, route, pickupCoords, deliveryCoords],
+    [isDetails, route, pickupCoords, deliveryCoords],
   )
 
   const pickingContent = (
@@ -531,7 +552,15 @@ export const HomeScreen = () => {
             {(isSearching ? [] : (['pickup', 'delivery', 'details'] as const)).map((s) => (
               <View
                 key={s}
-                style={[styles.stepDot, step === s && { backgroundColor: copy.color, width: 18 }]}
+                style={[
+                  styles.stepDot,
+                  // `extras` no tiene punto propio: es una hoja hija del último
+                  // paso, no un cuarto paso del alta.
+                  (step === s || (step === 'extras' && s === 'details')) && {
+                    backgroundColor: copy.color,
+                    width: 18,
+                  },
+                ]}
               />
             ))}
           </View>
@@ -591,6 +620,17 @@ export const HomeScreen = () => {
                 busy={searchBusy}
               />
             </BottomSheetView>
+          ) : step === 'extras' ? (
+            <BottomSheetScrollView
+              contentContainerStyle={styles.sheetContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              <ErrandExtrasSheet
+                onDone={handleBack}
+                InputComponent={BottomSheetTextInput}
+                onInputFocus={handleDetailsFocus}
+              />
+            </BottomSheetScrollView>
           ) : step === 'details' ? (
             <BottomSheetScrollView
               contentContainerStyle={styles.sheetContent}
@@ -599,6 +639,7 @@ export const HomeScreen = () => {
               <ErrandDetailsSheet
                 routeInfo={info}
                 onBack={handleBack}
+                onOpenExtras={handleOpenExtras}
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
@@ -611,8 +652,14 @@ export const HomeScreen = () => {
         // Sin mapa (web) una hoja arrastrable no tiene sentido: no hay nada
         // debajo que despejar.
         <View style={styles.sheetNoMap}>
-          {step === 'details' ? (
-            <ErrandDetailsSheet routeInfo={info} onBack={handleBack} />
+          {step === 'extras' ? (
+            <ErrandExtrasSheet onDone={handleBack} />
+          ) : step === 'details' ? (
+            <ErrandDetailsSheet
+              routeInfo={info}
+              onBack={handleBack}
+              onOpenExtras={handleOpenExtras}
+            />
           ) : (
             pickingContent
           )}

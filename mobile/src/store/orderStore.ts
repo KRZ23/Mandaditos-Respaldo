@@ -10,6 +10,12 @@ interface CreateOrderInput {
   deliveryCoordinates?: Coordinates
   deliveryFee: number
   paymentMethod: PaymentMethod
+  // ── Detalles de la solicitud (ciclo 23) — todos opcionales ──
+  deliveryMode?: string
+  itemCategory?: string
+  senderPhone?: string
+  recipientPhone?: string
+  driverNotes?: string
 }
 
 interface OrderState {
@@ -135,6 +141,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         deliveryCoordinates: data.deliveryCoordinates,
         deliveryFee: data.deliveryFee,
         paymentMethod: data.paymentMethod,
+        deliveryMode: data.deliveryMode,
+        itemCategory: data.itemCategory,
+        senderPhone: data.senderPhone,
+        recipientPhone: data.recipientPhone,
+        driverNotes: data.driverNotes,
       })
 
       set((state) => ({
