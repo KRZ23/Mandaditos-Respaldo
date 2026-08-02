@@ -2,7 +2,10 @@
 
 **Depende de:** Ciclo 16 (alta sobre el mapa), Ciclo 19 (modelo de recojo, pasos del borrador), Ciclo 15 (contacto y PII)
 
-> **ESTADO: PLANIFICADO**
+> **ESTADO: IMPLEMENTADO** (fases 1–4). D1–D4 aplicadas tal como se decidieron.
+>
+> Migraciones 20 y 21 aplicadas en la base real. El trigger se verificó con un pedido de prueba
+> dentro de una transacción con `ROLLBACK`: `modalidad_entrega` y `categoria_key` llegan al hecho.
 
 ## Motivo
 
