@@ -108,6 +108,23 @@ export function esSilenciable(err: unknown): boolean {
  */
 export function notifyError(err: unknown, fallback?: string): string {
   const mensaje = errorMessage(err, fallback)
+  const e = (err ?? {}) as PosibleApiError
+
+  // Quedar encolado por falta de red no es un fallo: la cola offline lo va a
+  // reenviar sola. Pintarlo en rojo le diría al usuario que perdió lo que
+  // acababa de hacer, que es justo lo contrario de lo que pasó.
+  if (e.queued) {
+    notify.info(mensaje)
+    return mensaje
+  }
+
+  // Un 401 tampoco: la sesión caducó y `restoreSession` ya devuelve al login.
+  // Un aviso rojo encima de esa pantalla no aporta nada.
+  if (e.status === 401) {
+    notify.warning('Tu sesión venció. Vuelve a iniciar sesión')
+    return mensaje
+  }
+
   notify.error(mensaje)
   return mensaje
 }

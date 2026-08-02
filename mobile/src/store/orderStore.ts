@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
 import { orderService } from '../services'
+import { notifyError } from '../utils/errorMessage'
 
 interface CreateOrderInput {
   itemDescription: string
@@ -99,8 +100,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       const orders = await orderService.list()
       set({ orders, isLoading: false })
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      // Una lectura que falla deja la lista como estaba, así que el aviso es lo
+      // único que distingue "no tienes mandados" de "no pudimos consultarlos".
+      notifyError(err, 'No pudimos cargar tus mandados')
     }
   },
 
@@ -111,8 +115,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       const orders = await orderService.getAvailable()
       set({ orders, isLoading: false })
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No pudimos cargar los mandados disponibles')
     }
   },
 
@@ -153,8 +158,13 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       }))
 
       return order.id
-    } catch {
+    } catch (err) {
+      // Antes devolvía `null` en silencio y la hoja mostraba un "No se pudo
+      // crear el pedido" fijo, sin decir por qué. El motivo lo tiene el
+      // servidor —un teléfono inválido, una tarifa por debajo del mínimo— y
+      // desde el ciclo 28 llega hasta acá intacto.
       set({ isLoading: false })
+      notifyError(err, 'No se pudo crear el mandado')
       return null
     }
   },
@@ -176,7 +186,8 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         activeOrder: order,
       }))
       return true
-    } catch {
+    } catch (err) {
+      notifyError(err, 'Ganaste el mandado, pero no pudimos cargarlo. Revisa tu conexión')
       return false
     }
   },
@@ -206,8 +217,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         }))
       }
       return true
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No se pudo actualizar el mandado')
       return false
     }
   },
@@ -262,7 +274,12 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       await orderService.updateDeliveryFee(orderId, fee)
       return true
-    } catch {
+    } catch (err) {
+      // Se revierte al valor anterior. Sin esto, la pantalla se quedaba
+      // mostrando una tarifa que el servidor nunca aceptó: el cliente creía
+      // haber subido su oferta y los repartidores seguían viendo la de antes.
+      set({ orders, activeOrder })
+      notifyError(err, 'No se pudo cambiar la tarifa')
       return false
     }
   },
@@ -288,8 +305,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         activeOrder: updated,
         isLoading: false,
       }))
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      // Encolado sin red: `api.ts` ya lo puso en la cola offline, y avisar de
+      // "error" sería mentir. El resto sí es un fallo que hay que contar.
+      notifyError(err, 'No se pudo guardar el avance de la entrega')
     }
   },
 
@@ -307,8 +327,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
             : state.activeOrder,
         isLoading: false,
       }))
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No se pudo confirmar la entrega')
     }
   },
 
@@ -329,8 +350,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         isLoading: false,
       }))
       return true
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No se pudo subir la foto')
       return false
     }
   },

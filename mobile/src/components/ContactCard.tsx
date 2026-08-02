@@ -7,11 +7,12 @@
 // Sin contacto (sin repartidor asignado, 403, sin red) → no renderiza nada.
 
 import React, { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, Linking, Alert, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, Linking, StyleSheet } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Ionicons } from '@expo/vector-icons'
 import { orderService } from '../services'
+import { notify } from '../store/feedbackStore'
 import { Colors } from '../theme/colors'
 import { clay, typography, radius, clayShadow, clayPrimaryShadow } from '../theme/claymorphism'
 import { toE164Peru, toWhatsappNumber } from '../utils'
@@ -61,7 +62,7 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
     try {
       await Linking.openURL(`tel:${toE164Peru(contact.phone)}`)
     } catch {
-      Alert.alert('No se pudo llamar', 'Abre el marcador manualmente e ingresa el número.')
+      notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
     }
   }
 
@@ -69,7 +70,7 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
     try {
       await Linking.openURL(`https://wa.me/${toWhatsappNumber(contact.phone)}`)
     } catch {
-      Alert.alert('WhatsApp no disponible', 'Intenta desde la app de WhatsApp.')
+      notify.error('WhatsApp no disponible', 'Abre la conversación desde la app de WhatsApp')
     }
   }
 

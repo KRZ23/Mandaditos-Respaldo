@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, Alert } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
+import { notify } from '../../store/feedbackStore'
 import { orderService } from '../../services'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
@@ -197,10 +198,7 @@ export const ActiveDeliveryScreen = () => {
     if (!navTarget) return
     const opened = await openExternalNavigation(navTarget)
     if (!opened) {
-      Alert.alert(
-        'No se pudo abrir el navegador',
-        'Instala Google Maps o abre la dirección manualmente.',
-      )
+      notify.error('No se pudo abrir el navegador', 'Instala Google Maps o abre la dirección a mano')
     }
   }
 
@@ -208,7 +206,7 @@ export const ActiveDeliveryScreen = () => {
     try {
       await Linking.openURL(`tel:${toE164Peru(phone)}`)
     } catch {
-      Alert.alert('No se pudo llamar', 'Abre el marcador manualmente e ingresa el número.')
+      notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
     }
   }
 

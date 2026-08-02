@@ -42,6 +42,7 @@
 | 26 | ¿El mandado es para ti o para otra persona? Destinatario explícito | ✅ (4 de 4) |
 | 27 | Ofertas: el repartidor propone precio y el cliente elige entre varios | ✅ (5 de 5) |
 | 28 | Endurecimiento: secreto obligatorio, límites de intentos, cabeceras y fugas por tiempo | ✅ |
+| 29 | Que la app diga cuando algo falla: un solo canal de avisos | ✅ (4 de 4) |
 
 ---
 
@@ -82,6 +83,7 @@
 | Espera en el mapa: ondas, repartidores cerca, precio sugerido | [`20-espera-indrive.md`](20-espera-indrive.md) |
 | Ofertas de los repartidores y elección del cliente; cómo se resuelve la carrera por un pedido | [`27-ofertas.md`](27-ofertas.md) |
 | Seguridad: JWT, fuerza bruta, enumeración por tiempo, cabeceras, límites y PII | [`28-endurecimiento.md`](28-endurecimiento.md) |
+| Avisos de error en la app: feedbackStore, traducción de ApiError, franja y handler global | [`29-errores-visibles.md`](29-errores-visibles.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

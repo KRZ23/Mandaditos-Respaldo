@@ -6,6 +6,7 @@ import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import { orderService } from '../../services'
+import { notifyError } from '../../utils/errorMessage'
 import type { CompletedDelivery } from '../../services/orderService'
 
 export const EarningsScreen = () => {
@@ -17,7 +18,10 @@ export const EarningsScreen = () => {
     try {
       const data = await orderService.getDriverEarnings()
       setDeliveries(data)
-    } catch {
+    } catch (err) {
+      // Sin esto, un fallo de red se veía igual que "todavía no ganaste nada":
+      // lista vacía y ninguna pista de que la consulta ni siquiera llegó.
+      notifyError(err, 'No pudimos cargar tus ganancias')
       // keep previous data on failure
     }
   }, [])

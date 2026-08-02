@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { bidService } from '../services'
+import { notifyError } from '../utils/errorMessage'
 import type { Bid } from '../services'
 
 /**
@@ -45,8 +46,9 @@ export const useBidStore = create<BidState>((set, get) => ({
       const bids = await bidService.listMine()
       set({ byOrderId: Object.fromEntries(bids.map((b) => [b.orderId, b])) })
     } catch {
-      // Silencioso: sin esto la lista de disponibles simplemente no muestra qué
-      // ofertas tengo puestas, que es peor pero no rompe nada.
+      // Silencioso a propósito: corre al enfocar la pantalla, y un aviso cada
+      // vez que se vuelve a la lista sin red sería insoportable. Lo peor que
+      // pasa es que las tarjetas no muestren la oferta que ya tengo puesta.
     }
   },
 
@@ -75,7 +77,10 @@ export const useBidStore = create<BidState>((set, get) => ({
       await bidService.withdraw(orderId)
       set((state) => ({ byOrderId: omit(state.byOrderId, orderId) }))
       return true
-    } catch {
+    } catch (err) {
+      // Retirar es un gesto explícito: si no se pudo, la oferta sigue viva y el
+      // repartidor tiene que saberlo — su cronómetro sigue corriendo.
+      notifyError(err, 'No se pudo retirar la oferta')
       return false
     }
   },

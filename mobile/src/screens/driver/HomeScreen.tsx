@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
 import { useBidStore } from '../../store/bidStore'
+import { notify } from '../../store/feedbackStore'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
 import { BidSheet } from '../../components/BidSheet'
@@ -149,9 +150,9 @@ export const HomeScreen = () => {
     // entienda por qué.
     const handleForcedOffline = (_data: DriverOfflineEvent) => {
       setIsOnline(false)
-      Alert.alert(
+      notify.warning(
         'Te desconectamos',
-        'Dejamos de recibir tu ubicación, así que saliste de línea. Vuelve a activarte cuando tengas GPS.',
+        'Dejamos de recibir tu ubicación. Vuelve a activarte cuando tengas GPS',
       )
     }
 
@@ -231,7 +232,6 @@ export const HomeScreen = () => {
   // queda esperando con su cronómetro hasta que llegue `bid:accepted`.
   const [bidOrder, setBidOrder] = React.useState<Order | null>(null)
   const [bidError, setBidError] = React.useState<string | null>(null)
-  const [banner, setBanner] = React.useState<string | null>(null)
 
   const placeBid = React.useCallback(
     async (orderId: string, amount: number) => {
@@ -243,8 +243,10 @@ export const HomeScreen = () => {
       }
       // Con la hoja abierta el motivo va dentro; desde el botón Aceptar no hay
       // hoja, así que va como franja. En ningún caso un `Alert` del sistema.
+      // Con la hoja abierta el motivo va dentro, que es donde está mirando. Sin
+      // hoja —el botón Aceptar— va por el canal común del ciclo 29.
       if (bidOrder) setBidError(result.message)
-      else setBanner(result.message)
+      else notify.error(result.message)
     },
     [bidOrder],
   )
@@ -288,16 +290,6 @@ export const HomeScreen = () => {
       <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} busy={isTogglingOnline} />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
-
-      {/* Rechazo del servidor al ofertar desde el botón Aceptar, donde no hay
-          hoja donde ponerlo. Franja propia, no `Alert` del sistema. */}
-      {banner && (
-        <TouchableOpacity style={styles.banner} onPress={() => setBanner(null)}>
-          <Ionicons name="alert-circle" size={18} color={Colors.error} />
-          <Text style={styles.bannerText}>{banner}</Text>
-          <Ionicons name="close" size={16} color={Colors.textSecondary} />
-        </TouchableOpacity>
-      )}
 
       <FlatList
         data={availableOrders}
@@ -383,21 +375,5 @@ const styles = StyleSheet.create({
   earningsText: {
     flex: 1,
     ...typography.bodyBold,
-  },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 16,
-    marginTop: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radius.lg,
-    backgroundColor: Colors.error + '18',
-  },
-  bannerText: {
-    ...typography.caption,
-    color: Colors.textPrimary,
-    flex: 1,
   },
 })

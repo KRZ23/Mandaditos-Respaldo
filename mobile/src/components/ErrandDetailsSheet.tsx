@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react'
-import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityIndicator, type TextInputProps } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, type TextInputProps } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
+import { notify } from '../store/feedbackStore'
 import { usePayment, gatewayForMethod, CARD_PAYMENTS_ENABLED } from '../context/PaymentContext'
 import { useErrandDraftStore, MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../store/errandDraftStore'
 import { categoryLabel, deliveryModeLabel, isValidPeruPhone } from '../config/errandDetails'
@@ -134,22 +135,22 @@ export const ErrandDetailsSheet = ({
 
   const handleCreate = async () => {
     if (!description.trim()) {
-      Alert.alert('Error', 'Describe el encargo que hay que recoger')
+      notify.warning('Describe el encargo que hay que recoger')
       return
     }
     if (!pickupAddress.trim()) {
-      Alert.alert('Error', 'Falta el punto de recojo')
+      notify.warning('Falta el punto de recojo')
       return
     }
     if (!deliveryAddress.trim()) {
-      Alert.alert('Error', 'Falta la dirección de entrega')
+      notify.warning('Falta la dirección de entrega')
       return
     }
     // El servidor devuelve 400 por un teléfono que no se puede marcar. Avisar
     // acá evita el viaje y, sobre todo, que el error aparezca sin decir en cuál
     // de los dos campos está —que además viven en la otra hoja—.
     if (!isValidPeruPhone(senderPhone) || !isValidPeruPhone(recipientPhone)) {
-      Alert.alert(
+      notify.warning(
         'Revisa los teléfonos',
         'En "Detalles de la entrega" hay un número que no es un móvil peruano de 9 dígitos.',
       )
@@ -158,9 +159,9 @@ export const ErrandDetailsSheet = ({
     // El servidor devuelve 400 si faltan (ciclo 26, D5). Avisar acá evita el
     // viaje y sobre todo dice en qué hoja está lo que falta.
     if (recipientType === 'OTHER' && (!recipientName.trim() || !recipientPhone.trim())) {
-      Alert.alert(
+      notify.warning(
         'Falta quién recibe',
-        'El mandado es para otra persona: en "Detalles de la entrega" hay que poner su nombre y su teléfono.',
+        'El mandado es para otra persona: pon su nombre y su teléfono en "Detalles de la entrega".',
       )
       return
     }
@@ -183,7 +184,8 @@ export const ErrandDetailsSheet = ({
     })
 
     if (!orderId) {
-      Alert.alert('Error', 'No se pudo crear el pedido')
+      // El motivo real lo pone `createOrder` desde el store, que es quien tiene
+      // el error del servidor. Acá solo se corta el flujo.
       return
     }
 
@@ -204,9 +206,9 @@ export const ErrandDetailsSheet = ({
     // está buscando repartidor.
     const opened = await onConfirm(orderId, gateway)
     if (!opened) {
-      Alert.alert(
+      notify.warning(
         'No se pudo iniciar el pago',
-        'El mandado quedó creado y ya está buscando repartidor. Puedes reintentar el pago desde Mis Mandados.',
+        'Tu mandado ya está buscando repartidor. Reintenta el pago desde Mis Mandados.',
       )
       clearError()
       return

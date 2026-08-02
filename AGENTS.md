@@ -112,6 +112,7 @@ Mandaditos-SAC/
 │   │   │   ├── OrderActionsSheet.tsx  # Long press en la lista: eliminar u ocultar (hoja propia, no Alert)
 │   │   │   ├── BidSheet.tsx           # El repartidor propone su precio (stepper, hoja propia)
 │   │   │   ├── SearchingSheet.tsx     # Espera del cliente: ondas o lista de ofertas para elegir
+│   │   │   ├── FeedbackOverlay.tsx    # Franja de avisos arriba — ÚNICO canal (ciclo 29)
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -128,6 +129,7 @@ Mandaditos-SAC/
 │   │   │   ├── orderStore.ts       # CRUD de órdenes + uploadReceipt
 │   │   │   ├── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords + detalles)
 │   │   │   ├── bidStore.ts         # Mis ofertas vivas (sin persistir: viven 2 min)
+│   │   │   ├── feedbackStore.ts    # Cola de avisos; se llama con `notify.error/warning/...`
 │   │   │   └── hiddenOrdersStore.ts # Completados ocultos — solo en este teléfono, no en la cuenta
 │   │   ├── services/
 │   │   │   ├── api.ts           # ApiService + QueueManager integration
@@ -770,6 +772,28 @@ que recibe el archivo.
 
 **Sigue abierto**: tokens de 7 días sin revocación; el registro revela si un correo ya existe;
 contraseña mínima de 6 sin comprobar contra listas filtradas.
+
+---
+
+## Avisos de error (ciclo 29)
+
+Ver [`plan/29-errores-visibles.md`](plan/29-errores-visibles.md).
+
+**Un solo canal.** `notify.error/warning/success/info` desde cualquier sitio —incluidos stores y
+servicios— y `notifyError(err, fallback)` en los `catch`. **Cero `Alert.alert` en la app**: eso se ve
+como una caja del sistema en medio de una interfaz claymorphism, y ya se pidió quitarlo en el ciclo
+24. No reintroducirlo.
+
+**Quién escribe el texto**: en los 4xx manda el mensaje del servidor (llega intacto desde el ciclo 28
+y sabe cosas que la app no); en los 5xx **nunca** se muestra, porque puede traer detalles del motor
+de base de datos o rutas internas.
+
+**No todo fallo es rojo**: encolado por falta de red va como info (la cola lo reenviará), un 401 como
+aviso (el login ya aparece solo), y los sondeos automáticos no avisan. La regla: **avisa si el
+usuario tocó algo y no pasó lo que esperaba; calla si la consulta la decidió la app**.
+
+`ErrorBoundary` solo captura errores de render — para lo demás está `globalErrorHandler`, que es
+también el sitio donde engancharía un Sentry el día que se quiera reporte remoto.
 
 ---
 
