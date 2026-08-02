@@ -67,17 +67,20 @@ Mandaditos-SAC/
 │   │   │   └── auth.ts          # JWT + role-based auth
 │   │   ├── routes/
 │   │   │   ├── auth.ts          # login, register, me
-│   │   │   ├── orders.ts        # CRUD + delivery-status + accept + receipt upload
+│   │   │   ├── orders.ts        # CRUD + delivery-status + receipt upload
+│   │   │   ├── bids.ts          # Ofertas: ofertar, retirar, listar, aceptar (ciclo 27)
 │   │   │   ├── gps.ts           # online status, track location
 │   │   │   ├── offline.ts       # sync offline events
 │   │   │   ├── push.ts          # Push notifications (FCM)
 │   │   │   └── admin.ts         # Admin routes
 │   │   ├── services/
 │   │   │   ├── nearby.ts        # Repartidores cerca (Haversine en SQL, sin PostGIS)
+│   │   │   ├── bids.ts          # Ofertas: colocar, listar, aceptar (transacción + advisory lock)
+│   │   │   ├── bidSweep.ts      # Barrido: vence ofertas y retira las de quien sale de línea
 │   │   │   ├── presence.ts      # Barrido: offline automático a los 5 min sin reportar
 │   │   │   ├── chat.ts
 │   │   │   └── notifications.ts
-│   │   ├── config/              # pricing, orderStatus, deliveryStatus, nearby, errandDetails
+│   │   ├── config/              # pricing, orderStatus, deliveryStatus, nearby, errandDetails, bids
 │   │   ├── ws/
 │   │   │   ├── events.ts        # Tipos compartidos Socket.IO (⚠ espejo de mobile/src/ws/types.ts)
 │   │   │   ├── io.ts            # Instancia + rooms (DRIVERS_ROOM) + presencia de chat
@@ -106,6 +109,8 @@ Mandaditos-SAC/
 │   │   │   ├── ErrandDetailsSheet.tsx # Descripción + tarifa + método de pago (4 opciones, registro)
 │   │   │   ├── ErrandExtrasSheet.tsx  # Detalles de la entrega: modalidad, teléfonos, categoría, nota
 │   │   │   ├── OrderActionsSheet.tsx  # Long press en la lista: eliminar u ocultar (hoja propia, no Alert)
+│   │   │   ├── BidSheet.tsx           # El repartidor propone su precio (stepper, hoja propia)
+│   │   │   ├── SearchingSheet.tsx     # Espera del cliente: ondas o lista de ofertas para elegir
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -121,12 +126,14 @@ Mandaditos-SAC/
 │   │   │   ├── authStore.ts        # JWT persistido en AsyncStorage
 │   │   │   ├── orderStore.ts       # CRUD de órdenes + uploadReceipt
 │   │   │   ├── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords + detalles)
+│   │   │   ├── bidStore.ts         # Mis ofertas vivas (sin persistir: viven 2 min)
 │   │   │   └── hiddenOrdersStore.ts # Completados ocultos — solo en este teléfono, no en la cuenta
 │   │   ├── services/
 │   │   │   ├── api.ts           # ApiService + QueueManager integration
 │   │   │   ├── index.ts         # exports
 │   │   │   ├── authService.ts   # login, register, me
 │   │   │   ├── orderService.ts  # CRUD + uploadReceipt (FormData)
+│   │   │   ├── bidService.ts    # Ofertar, retirar, listar, elegir
 │   │   │   └── gpsService.ts    # GPS API service
 │   │   ├── hooks/
 │   │   │   ├── useTrackingSocket.ts   # Socket.IO hook (reemplaza useTrackingWs)
@@ -258,6 +265,26 @@ CREATE TABLE deliveries (
     delivered_at TIMESTAMP
 );
 
+-- Ciclo 27. CASCADE obligatorio: el ciclo 18 BORRA el pedido al cancelarlo, y
+-- sin él cancelar un mandado con ofertas falla por clave foránea.
+CREATE TABLE order_bids (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    driver_id UUID NOT NULL REFERENCES users(id),
+    amount DECIMAL(10,2) NOT NULL,
+    -- Tarifa publicada al ofertar: el cliente puede subirla mientras espera, y
+    -- comparar después contra `orders.delivery_fee` diría que hubo contraoferta
+    -- donde no la hubo.
+    published_fee DECIMAL(10,2) NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',  -- PENDING|ACCEPTED|REJECTED|WITHDRAWN|EXPIRED
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    expires_at TIMESTAMP NOT NULL                   -- BID_TTL_SECONDS = 120
+);
+-- Una oferta viva por repartidor y pedido; re-ofertar retira la anterior e
+-- inserta otra fila, que es lo que hace medible el regateo.
+CREATE UNIQUE INDEX order_bids_una_viva
+    ON order_bids (order_id, driver_id) WHERE status = 'PENDING';
+
 CREATE TABLE driver_gps_track (
     driver_id UUID PRIMARY KEY REFERENCES users(id),
     is_online BOOLEAN DEFAULT false,
@@ -303,7 +330,6 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | GET | /orders/available | JWT (DRIVER) | Órdenes PENDING_ASSIGNMENT — **sin teléfonos ni nombre del cliente** |
 | GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
-| POST | /orders/:id/accept | JWT (DRIVER) | Aceptar orden — UPDATE condicional, 409 si llegó segundo |
 | PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
 | PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra) |
 | PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
@@ -312,6 +338,31 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
 | POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
 | POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
+
+> `POST /orders/:id/accept` **ya no existe** (ciclo 27): aceptar es ofertar, y quien asigna es el
+> cliente eligiendo una oferta.
+
+### Ofertas (ciclo 27)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /orders/:id/bids | JWT (DRIVER) | Ofertar. "Aceptar" en la app es una oferta al precio publicado |
+| DELETE | /orders/:id/bids/mine | JWT (DRIVER) | Retirar la oferta viva |
+| GET | /bids/mine | JWT (DRIVER) | Mis ofertas vivas (no se persisten en el móvil: viven 2 min) |
+| GET | /orders/:id/bids | JWT (dueño) | Ofertas recibidas — **sin teléfono ni apellido completo** |
+| POST | /orders/:id/bids/:bidId/accept | JWT (dueño) | **Único punto de asignación.** 409 con `bid_gone` / `driver_busy` / `order_taken` |
+
+Ofertar exige estar **en línea y con GPS fresco** (`driver_offline`) y **sin entrega en curso**
+(`driver_busy`); el monto va entre `MIN_FEE` y el triple de la tarifa publicada. Aceptar corre en
+transacción (`withTransaction`) con `pg_advisory_xact_lock` **por repartidor**: la carrera que
+introduce este ciclo es que dos clientes elijan al mismo a la vez, y ninguna cerradura sobre el
+pedido la ve. La del mismo pedido la sigue cerrando el `UPDATE ... WHERE status =
+'PENDING_ASSIGNMENT'`, con `deliveries_order_id_unico` debajo.
+
+`order_bids` tiene `ON DELETE CASCADE` sobre `orders` **por obligación**: el ciclo 18 borra el
+pedido al cancelarlo, y sin la cascada cancelar falla por clave foránea. El índice único parcial
+`order_bids_una_viva (order_id, driver_id) WHERE status = 'PENDING'` deja una sola oferta viva por
+repartidor y pedido; re-ofertar retira la anterior e inserta otra fila, que es lo que hace medible
+el regateo.
 
 **Regla de PII (ciclos 23 y 26):** `mapOrder(row, viewer?)` decide qué sale. Sin `viewer` —que es lo
 que alimenta `/orders/available` y el `order:new` de la room `drivers`— no van `senderPhone`,
@@ -360,12 +411,20 @@ solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `
 | `order:fee` | `{ orderId, deliveryFee, timestamp }` | Room `order:{id}` + room `drivers` |
 | `order:deleted` | `{ orderId }` | Room `order:{id}` + room `drivers` (cancelada y borrada) |
 | `order:new` | Pedido completo, **sin teléfonos** | Room `drivers` (mandado nuevo disponible) |
-| `order:taken` | `{ orderId }` | Room `drivers` (ya lo aceptó otro) |
+| `order:taken` | `{ orderId }` | Room `drivers` (ya lo eligieron) |
+| `bid:new` | `{ bid }` — oferta completa, **sin teléfono** | Room `order:{id}` (solo el cliente está ahí mientras el pedido no tiene dueño) |
+| `bid:gone` | `{ orderId, bidId, reason }` | Room `order:{id}` (sale de la lista del cliente) |
+| `bid:accepted` | `{ orderId, bidId, amount, deliveryId }` | `user:{driverId}` (ganó) |
+| `bid:rejected` | `{ orderId, bidId, reason }` | `user:{driverId}` (perdió, venció o quedó ocupado) |
 | `driver:offline` | `{ reason: 'stale', timestamp }` | `user:{driverId}` (el barrido lo sacó de línea) |
 | `error` | `{ message }` | Emisor |
 
 **Rooms:** `user:{userId}` (todos), `order:{orderId}` (previa autorización), `drivers` (todo
 repartidor conectado). Nada se emite con `io.emit` global: eso llegaba también a los clientes.
+
+Los eventos de oferta van por dos caminos a propósito: el repartidor que ofertó **no entra** en la
+room del pedido —`authorizeOrder` no lo deja hasta que se lo asignan—, así que se entera de que ganó
+por su room de usuario, sin ver lo que ofertan los demás.
 
 ### Eventos Client → Server
 | Evento | Payload | Desde |
@@ -388,7 +447,7 @@ repartidor conectado). Nada se emite con `io.emit` global: eso llegaba también 
 Mobile App
   ├─→ Socket.IO ──→ Tracking (GPS, status)
   │     └── Desconectado? → Cola en memoria
-  ├─→ API REST ──→ CRUD (create, accept, status)
+  ├─→ API REST ──→ CRUD (create, bids, status)
   │     └── Sin conexión? → Cola en AsyncStorage
   └─→ QueueManager
         ├── Detecta conectividad (NetInfo + Socket.IO state)
@@ -400,7 +459,7 @@ Mobile App
 | Operación | Encolar | Razón |
 |---|---|---|
 | `POST /orders` | ✅ | Crear orden crítico |
-| `POST /orders/:id/accept` | ✅ | Aceptar orden crítico |
+| `POST /orders/:id/bids` | ❌ | Una oferta vive 2 min: encolarla la reenviaría vencida |
 | `PUT /orders/:id/delivery-status` | ✅ | Status update crítico |
 | `PUT /orders/:id/status` | ✅ | Confirmar/cancelar crítico |
 | `POST /gps/online` | ✅ | Toggle online importante |
@@ -424,14 +483,15 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
                                                                        ↘ CANCELLED
 ```
 
-- **PENDING_ASSIGNMENT:** Cliente creó, esperando driver
-- **ASSIGNED:** Driver aceptó
+- **PENDING_ASSIGNMENT:** Cliente creó, recibiendo ofertas de los repartidores (ciclo 27)
+- **ASSIGNED:** El cliente eligió una oferta. `delivery_fee` pasa a ser el monto ofertado, y
+  `payments` se ajusta con `priceOrder()`
 - **ARRIVED_TO_PICKUP:** Driver llegó al punto de recojo (marca picked_up_at)
 - **PICKED_UP:** Orden pasa a este estado automáticamente (no se envía directo)
 - **IN_TRANSIT:** Driver va hacia el cliente
 - **DELIVERED:** Driver entregó (marca delivered_at)
 - **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA; se archiva snapshot en `order_audit`
-- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments y deliveries caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
+- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments, deliveries y order_bids caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
 
 ---
 
@@ -468,13 +528,22 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 |---|---|
 | `fact_pedidos` | tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor (+ presupuesto_estimado y costo_real_producto, OBSOLETAS desde el ciclo 19: NULL en pedidos nuevos) |
 
-`modalidad_entrega` va como **atributo degenerado** (columna en el hecho, sin
-dimensión propia): son dos valores fijos y una dimensión de dos filas solo
-agregaría un JOIN a cada consulta.
+`modalidad_entrega`, `es_para_tercero` y las métricas de oferta del ciclo 27
+(`ofertas_recibidas`, `precio_publicado`, `fue_contraoferta`,
+`segundos_primera_oferta`) van como **atributos degenerados** (columnas en el
+hecho, sin dimensión propia): son pocos valores fijos y una dimensión de dos
+filas solo agregaría un JOIN a cada consulta.
 
-⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `23_dw_destinatario.sql`.
-Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio, y
-partiendo de `13_dw_modelo_recojo.sql` o `21_dw_categorias.sql`, los ciclos 23 y 26.
+`ofertas_recibidas` cuenta **repartidores distintos**, no filas: quien baja su
+precio tres veces deja tres filas en `order_bids` y sigue siendo uno compitiendo.
+La foto se toma en el siguiente UPDATE de `orders` —aceptar pone `ASSIGNED`,
+cancelar pone `CANCELLED` antes de borrar—, así que un mandado que nunca se
+acepta ni se cancela queda con el contador en 0 aunque haya recibido ofertas.
+
+⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `25_dw_ofertas.sql`.
+Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio;
+partiendo de `13_dw_modelo_recojo.sql` o `21_dw_categorias.sql`, los ciclos 23 y 26;
+y partiendo de `23_dw_destinatario.sql`, el 27.
 
 Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
 los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
@@ -506,7 +575,9 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `20_detalles_solicitud.sql` | Ciclo 23: `delivery_mode`, `item_category`, teléfonos y `driver_notes` |
 | `21_dw_categorias.sql` | Ciclo 23 en el DW: `dim_categorias_encargo`, `categoria_key`, `modalidad_entrega`, `v_categorias_populares` |
 | `22_destinatario.sql` | Ciclo 26: `recipient_type` + `recipient_name` — el mandado dice si es para el cliente o para otro |
-| `23_dw_destinatario.sql` | Ciclo 26 en el DW: `es_para_tercero` + `v_destinatario_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
+| `23_dw_destinatario.sql` | Ciclo 26 en el DW: `es_para_tercero` + `v_destinatario_resumen` |
+| `24_ofertas.sql` | Ciclo 27: `order_bids` (CASCADE obligatorio + índice único parcial de una oferta viva) |
+| `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 
 ---
 
@@ -560,7 +631,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 - `orders: Order[]`, `activeOrder: Order | null`, `isLoading: boolean`
 - `fetchOrders()` → GET /orders
 - `createOrder(data)` → POST /orders (cliente)
-- `acceptOrder(orderId)` → POST /orders/:id/accept (driver)
+- `adoptWonOrder(orderId)` → GET /orders/:id tras `bid:accepted` (driver, ciclo 27)
 - `updateDeliveryStatus(orderId, status)` → PUT /orders/:id/delivery-status (driver)
 - `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
 - `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)

@@ -3,7 +3,14 @@
 **Depende de:** Ciclo 16 (UNIQUE en `deliveries`), Ciclo 20 (espera en el mapa), Ciclo 23 (detalles
 de la solicitud), Ciclo 24 (hojas propias en vez de `Alert` del sistema)
 
-> **ESTADO: PLANIFICADO.** Nada implementado todavía. D1, D2 y D3 en §8 están abiertas.
+> **ESTADO: IMPLEMENTADO** (fases 1–5). D1, D2 y D3 resueltas con las recomendaciones de §8.
+>
+> Migraciones 24 y 25 aplicadas. Verificado end-to-end con el servidor levantado y con
+> `BEGIN`/`ROLLBACK` sobre la base real; los datos de prueba se borraron.
+>
+> Dos cosas salieron distintas de lo planeado y están explicadas abajo: la aceptación va en
+> **transacción con advisory lock**, no en un solo CTE (§4), y no se añadió el índice único de
+> "una entrega activa por repartidor" (§1).
 
 ---
 
@@ -50,6 +57,14 @@ punto. Lo que aparece son tres carreras nuevas, y las tres hay que resolverlas:
 | El cliente toca "Elegir" en dos ofertas casi a la vez (doble toque, dos dispositivos) | El mismo `UPDATE ... WHERE status = 'PENDING_ASSIGNMENT'` de hoy. El segundo no encuentra fila y devuelve 409 |
 | Al repartidor lo eligen dos clientes distintos a la vez | Hoy es imposible: aceptar te deja asignado en el acto. Con ofertas puede tener varias vivas. El `CTE` de aceptación comprueba que **no tenga entrega activa**, y al ganar una se le retiran las demás |
 | El repartidor ofertó y cerró la app | TTL en la oferta + barrido que la expira, y al salir de línea sus ofertas vivas se retiran |
+
+> **Lo que no se pudo poner:** un índice único parcial "una entrega activa por repartidor" sería la
+> red debajo de la segunda carrera, como `deliveries_order_id_unico` lo es de la primera. No entra:
+> `deliveries.status` **no es fiable** —medido en la base, hay una entrega en `ASSIGNED` cuyo pedido
+> está en `COMPLETED_CONFIRMED`— y el repartidor de demostración tiene tres entregas activas, así
+> que el índice fallaría al crearse. La comprobación vive solo en la aplicación, dentro de la
+> transacción y bajo el lock. Cuando `deliveries.status` sea confiable, este índice es lo primero
+> que hay que añadir.
 
 Medido en la base hoy: 3 repartidores, 3 clientes, 8 pedidos, 4 entregas, ninguno en línea, y 0.6 s
 de promedio entre crear y asignar. Ese 0.6 s es de datos de prueba, no de uso real — **no sirve como
@@ -152,7 +167,25 @@ vivo es dejar abierta una puerta que se salta la elección del cliente. La cola 
 - El repartidor **no tiene una entrega activa** → si no, 409.
 - `MIN_FEE <= amount <= published_fee * BID_MAX_MULTIPLIER`, pasado por `roundFee`.
 
-**La aceptación, en una sola sentencia** — misma técnica que el `accept` de hoy, con dos guardas más:
+**La aceptación va en transacción, no en una sola sentencia.** Es el único sitio del backend donde
+se abandona la regla de "una sentencia = una transacción", y por dos motivos concretos: cada motivo
+de rechazo necesita su propio mensaje —"esa oferta venció" y "ese repartidor ya tomó otro mandado"
+son cosas distintas para quien está eligiendo, y un CTE que no devuelve fila no dice cuál de las dos
+pasó—, y hace falta un **advisory lock por repartidor** que ninguna cerradura sobre el pedido puede
+dar. De ahí sale `withTransaction` en `db.ts`.
+
+```ts
+await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [driverId])
+```
+
+El lock es por **repartidor** porque la carrera nueva de este ciclo es que dos clientes distintos
+elijan al mismo a la vez. La del mismo pedido la sigue cerrando el `UPDATE ... WHERE status =
+'PENDING_ASSIGNMENT'` de siempre. Los pasos, en orden: leer la oferta, tomar el lock, releer bajo el
+lock, comprobar que el repartidor sigue libre, `UPDATE` condicional del pedido, `INSERT` en
+`deliveries`, marcar la ganadora, rechazar las demás, retirar las del ganador en otros mandados, y
+ajustar `payments` al precio final.
+
+El CTE equivalente, por si algún día vuelve a caber en una sentencia:
 
 ```sql
 WITH oferta AS (
@@ -370,35 +403,51 @@ que dice si la subasta mejora o empeora la asignación, y sin eso el ciclo no se
 - **D7 — La lista del cliente no lleva teléfonos.** Misma regla que `mapOrder`: el contacto aparece
   con la asignación.
 
-### Abiertas
+### Resueltas
 
-- **D1 — ¿Toda aceptación pasa por el cliente, o "Aceptar al precio publicado" asigna directo?**
-  Recomendación: **todo pasa por el cliente**. Es lo pedido, y mezclar los dos caminos hace que al
-  cliente le salte "ya tienes repartidor" mientras está comparando ofertas. El coste es real y hay
-  que decirlo: con un solo repartidor en línea, el mandado ahora tarda lo que el cliente tarde en
-  mirar el teléfono, donde antes se asignaba solo. Mitigación posible sin romper D1: cuando hay
-  exactamente una oferta y es al precio publicado, la fila se presenta como un botón grande de
-  confirmar — se acelera el gesto, no se salta la decisión.
-- **D2 — ¿El repartidor puede ofertar por debajo del precio publicado?** Recomendación: **sí**,
-  con `MIN_FEE` como piso. Es competencia real y el que gana es el cliente. El riesgo es una
-  carrera a la baja que deje las tarifas por el suelo; con `MIN_FEE = 3` el piso existe y el
-  almacén lo va a mostrar antes de que sea un problema.
-- **D3 — ¿Un repartidor puede tener ofertas vivas en varios pedidos a la vez?** Recomendación:
-  **sí, pero una sola entrega activa**. Al ganar una, las demás se retiran solas (`sobrantes` en el
-  CTE) y los clientes afectados ven que esa fila desaparece. Lo contrario —una oferta a la vez—
-  es más simple pero condena al repartidor a esperar 2 minutos por cada mandado que mira.
+- **D1 — Toda aceptación pasa por el cliente.** "Aceptar" es una oferta al precio publicado, no un
+  camino aparte: el servidor no los distingue. El coste es real y hay que seguirlo: con un solo
+  repartidor en línea, el mandado ahora tarda lo que el cliente tarde en mirar el teléfono, donde
+  antes se asignaba solo. `v_ofertas_resumen.minutos_hasta_asignar` es la columna que lo va a
+  mostrar; si sube demasiado, la mitigación que no rompe D1 es presentar la única oferta al precio
+  publicado como un botón grande de confirmar — se acelera el gesto, no se salta la decisión.
+- **D2 — El repartidor puede ofertar por debajo del precio publicado**, con `MIN_FEE = 3` de piso y
+  el triple de la tarifa de techo. El riesgo de una carrera a la baja existe; `prima_promedio` en la
+  vista lo va a mostrar en negativo antes de que sea un problema.
+- **D3 — Ofertas vivas en varios mandados, una sola entrega activa.** Al ganar una, las demás se
+  retiran solas y se avisa a los dos lados: al cliente de cada mandado afectado y al propio ganador,
+  cuya lista seguiría mostrándolas con el cronómetro corriendo.
 
 ---
 
 ## 9. Fases
 
-| # | Qué | Cierra con |
+| # | Qué | Estado |
 |---|---|---|
-| 1 | Migración 24, `config/bids.ts` (R4), los 4 endpoints, retirada de `accept`, eventos en `events.ts` y `types.ts` (R4) | typecheck backend + migración aplicada |
-| 2 | Repartidor: `BidSheet`, `OrderCard` con los dos botones y el estado "oferta enviada", eventos | typecheck mobile |
-| 3 | Cliente: lista de ofertas en la espera, elegir, manejo del 409, snap points | typecheck mobile |
-| 4 | Barrido de expiración, ofertas retiradas al salir de línea, push de ganada y perdida | verificado contra la base |
-| 5 | Migración 25 + `fn_sincronizar_pedido()` + `v_ofertas_resumen` | migración aplicada y verificada con ROLLBACK |
+| 1 | Migración 24, `config/bids.ts` (R4), los 4 endpoints, retirada de `accept`, eventos en `events.ts` y `types.ts` (R4), barrido | ✅ |
+| 2 | Repartidor: `BidSheet`, `OrderCard` con los dos botones y el estado "oferta enviada", eventos | ✅ |
+| 3 | Cliente: lista de ofertas en la espera, elegir, manejo del 409, snap points | ✅ |
+| 4 | Aviso al ganador de sus ofertas retiradas + verificación end-to-end | ✅ |
+| 5 | Migración 25 + `fn_sincronizar_pedido()` + `v_ofertas_resumen` | ✅ |
+
+### Qué se verificó, y cómo
+
+Con el servidor levantado contra la base real, y borrando después los datos de la prueba:
+
+| Caso | Resultado |
+|---|---|
+| Ofertar sin estar en línea | 409 `driver_offline` |
+| Ofertar por encima del triple de la tarifa | 400 `amount_high` |
+| Lista del cliente | Ordenada por precio, con nombre abreviado, distancia y ETA reales |
+| Otro cliente o un repartidor pidiendo la lista | 403 `Not your order` |
+| Elegir dos veces la misma oferta | 409 `bid_gone` |
+| Tras elegir | Pedido en `ASSIGNED` con el repartidor y la tarifa ofertada |
+| Ofertar teniendo una entrega en curso | 409 `driver_busy` |
+| Retirar y volver a ofertar | Sin violar el índice único |
+| Salir de línea | Las ofertas vivas se retiran |
+| Cancelar un mandado con ofertas | Se borra sin fallar por clave foránea |
+| Dos ofertas vivas del mismo repartidor | `duplicate key value violates unique constraint "order_bids_una_viva"` |
+| Carga del almacén | 2 repartidores contados (no 3 filas, una era regateo), prima de S/1.50, contraoferta, 20 s hasta la primera |
 
 ## 10. Lo que este cambio deja al descubierto
 
