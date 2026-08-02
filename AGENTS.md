@@ -14,6 +14,12 @@ foto de recibo salió de la app — vuelve más adelante como prueba de recojo
 dentro del chat, y solo junto con el fix de `/uploads`, que hoy se sirve sin
 autenticación.
 
+Desde el **ciclo 23** el mandado lleva además cómo se entrega (al inmueble o a la
+puerta), qué es (una categoría), a quién se le entrega (teléfonos de quien
+entrega y quien recibe) y una nota para el repartidor. Nada de eso es
+obligatorio y nada toca el precio: existe para que el repartidor decida con
+información antes de aceptar, en vez de descubrirlo por chat después.
+
 La comisión de plataforma se acuerda y se cobra **fuera de la app**
 (`PLATFORM_COMMISSION_RATE = 0`). La fórmula está parametrizada en
 `backend/src/config/pricing.ts` para el día que se cobre por dentro; ese archivo
@@ -66,8 +72,15 @@ Mandaditos-SAC/
 │   │   │   ├── offline.ts       # sync offline events
 │   │   │   ├── push.ts          # Push notifications (FCM)
 │   │   │   └── admin.ts         # Admin routes
+│   │   ├── services/
+│   │   │   ├── nearby.ts        # Repartidores cerca (Haversine en SQL, sin PostGIS)
+│   │   │   ├── presence.ts      # Barrido: offline automático a los 5 min sin reportar
+│   │   │   ├── chat.ts
+│   │   │   └── notifications.ts
+│   │   ├── config/              # pricing, orderStatus, deliveryStatus, nearby, errandDetails
 │   │   ├── ws/
-│   │   │   ├── events.ts        # Tipos compartidos Socket.IO
+│   │   │   ├── events.ts        # Tipos compartidos Socket.IO (⚠ espejo de mobile/src/ws/types.ts)
+│   │   │   ├── io.ts            # Instancia + rooms (DRIVERS_ROOM) + presencia de chat
 │   │   │   └── tracking.ts      # Socket.IO server (rooms, auth middleware)
 │   │   ├── schema/              # SQL scripts (OLTP + DW)
 │   │   └── types/
@@ -91,6 +104,8 @@ Mandaditos-SAC/
 │   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
 │   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
 │   │   │   ├── ErrandDetailsSheet.tsx # Descripción + tarifa + método de pago (4 opciones, registro)
+│   │   │   ├── ErrandExtrasSheet.tsx  # Detalles de la entrega: modalidad, teléfonos, categoría, nota
+│   │   │   ├── OrderActionsSheet.tsx  # Long press en la lista: eliminar u ocultar (hoja propia, no Alert)
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -105,7 +120,8 @@ Mandaditos-SAC/
 │   │   ├── store/
 │   │   │   ├── authStore.ts        # JWT persistido en AsyncStorage
 │   │   │   ├── orderStore.ts       # CRUD de órdenes + uploadReceipt
-│   │   │   └── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords)
+│   │   │   ├── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords + detalles)
+│   │   │   └── hiddenOrdersStore.ts # Completados ocultos — solo en este teléfono, no en la cuenta
 │   │   ├── services/
 │   │   │   ├── api.ts           # ApiService + QueueManager integration
 │   │   │   ├── index.ts         # exports
@@ -202,6 +218,15 @@ CREATE TABLE orders (
     receipt_image_url TEXT,              -- dormida (ciclo 19)
     delivery_fee DECIMAL(10,2) NOT NULL DEFAULT 5.00 CHECK (delivery_fee >= 3.00),
     payment_status TEXT DEFAULT 'pending',
+    payment_method VARCHAR(20),          -- YAPE | PLIN | TARJETA | EFECTIVO (ciclo 17)
+    -- Detalles de la solicitud (ciclo 23)
+    delivery_mode VARCHAR(20) NOT NULL DEFAULT 'A_LA_PUERTA'
+        CHECK (delivery_mode IN ('AL_INMUEBLE','A_LA_PUERTA')),
+    item_category VARCHAR(20)            -- NULL en pedidos anteriores al ciclo 23
+        CHECK (item_category IN ('ALIMENTOS','ROPA','DOCUMENTOS','ELECTRONICOS','FARMACIA','OTROS')),
+    sender_phone VARCHAR(20),            -- PII: solo repartidor asignado y cliente dueño
+    recipient_phone VARCHAR(20),         -- PII de un TERCERO que no usa la app
+    driver_notes TEXT,                   -- máx. 300 caracteres
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -219,7 +244,9 @@ CREATE TABLE payments (
 
 CREATE TABLE deliveries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    order_id UUID NOT NULL REFERENCES orders(id),
+    -- UNIQUE `deliveries_order_id_unico` (ciclo 22): dos repartidores que
+    -- aceptaban a la vez dejaban el pedido con dos filas acá.
+    order_id UUID NOT NULL UNIQUE REFERENCES orders(id),
     driver_id UUID NOT NULL REFERENCES users(id),
     status VARCHAR(20) NOT NULL DEFAULT 'ASSIGNED',
     assigned_at TIMESTAMP DEFAULT now(),
@@ -268,15 +295,24 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 ### Orders
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | /orders | JWT | Órdenes del cliente autenticado |
-| GET | /orders/available | JWT (opcional) | Órdenes PENDING_ASSIGNMENT |
+| GET | /orders | JWT | Órdenes del cliente autenticado (con sus teléfonos: es el dueño) |
+| GET | /orders/available | JWT (DRIVER) | Órdenes PENDING_ASSIGNMENT — **sin teléfonos ni nombre del cliente** |
 | GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
-| POST | /orders/:id/accept | JWT (DRIVER) | Aceptar orden |
-| PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_STORE / IN_TRANSIT / DELIVERED |
-| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED |
+| POST | /orders/:id/accept | JWT (DRIVER) | Aceptar orden — UPDATE condicional, 409 si llegó segundo |
+| PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
+| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra) |
+| PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
+| GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
+| GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
+| GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
 | POST | /orders/:id/driver-location | JWT (DRIVER) | Reportar ubicación GPS |
 | POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
+
+**Regla de PII (ciclo 23):** `mapOrder(row, viewer?)` decide qué sale. Sin `viewer` —que es lo que
+alimenta `/orders/available` y el `order:new` de la room `drivers`— no van `senderPhone`,
+`recipientPhone` ni `clientName`. Modalidad, categoría y nota sí: son lo que el repartidor necesita
+para decidir si acepta. `recipient_phone` además es de un tercero que ni siquiera usa la app.
 
 ### Payments (Supabase Edge Functions — fuera del backend)
 | Método | Ruta | Auth | Descripción |
@@ -289,8 +325,13 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 ### GPS
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /gps/online | JWT (DRIVER) | Marcar online + ubicación |
-| GET | /gps/drivers | No | Listar conductores online |
+| POST | /gps/online | JWT (DRIVER) | Marcar online + ubicación (real, nunca el centro de Piura) |
+| GET | /gps/me | JWT (DRIVER) | Mi disponibilidad — el interruptor la consulta al abrir |
+| GET | /gps/drivers | JWT (PLATFORM_ADMIN) | Conductores online con nombre y coordenada exacta |
+| GET | /gps/track/:driverId | JWT | Última posición — solo el propio repartidor o su cliente |
+
+Un repartidor que lleva más de `DRIVER_STALE_MINUTES` (5) sin reportar posición pasa a offline
+solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `driver:offline`.
 
 ### Offline
 | Método | Ruta | Auth | Descripción |
@@ -311,9 +352,15 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 |---|---|---|
 | `driver:location` | `{ driverId, latitude, longitude, orderId, timestamp }` | Room `order:{id}` |
 | `order:status` | `{ orderId, status, timestamp }` | Room `order:{id}` |
-| `order:fee` | `{ orderId, deliveryFee, timestamp }` | Todos (drivers ven la tarifa subir) |
-| `order:deleted` | `{ orderId }` | Room `order:{id}` (orden cancelada y borrada) |
+| `order:fee` | `{ orderId, deliveryFee, timestamp }` | Room `order:{id}` + room `drivers` |
+| `order:deleted` | `{ orderId }` | Room `order:{id}` + room `drivers` (cancelada y borrada) |
+| `order:new` | Pedido completo, **sin teléfonos** | Room `drivers` (mandado nuevo disponible) |
+| `order:taken` | `{ orderId }` | Room `drivers` (ya lo aceptó otro) |
+| `driver:offline` | `{ reason: 'stale', timestamp }` | `user:{driverId}` (el barrido lo sacó de línea) |
 | `error` | `{ message }` | Emisor |
+
+**Rooms:** `user:{userId}` (todos), `order:{orderId}` (previa autorización), `drivers` (todo
+repartidor conectado). Nada se emite con `io.emit` global: eso llegaba también a los clientes.
 
 ### Eventos Client → Server
 | Evento | Payload | Desde |
@@ -409,11 +456,19 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 | `dim_ubicaciones` | Ubicaciones normalizadas |
 | `dim_estados_pedido` | Estados de órdenes |
 | `dim_estados_pago` | Estados de pagos |
+| `dim_categorias_encargo` | Qué lleva el mandado (ciclo 23). Nullable en el hecho: los pedidos anteriores no tienen categoría y no se les inventa una |
 
 ### Tabla de Hechos
 | Tabla | Métricas |
 |---|---|
 | `fact_pedidos` | tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor (+ presupuesto_estimado y costo_real_producto, OBSOLETAS desde el ciclo 19: NULL en pedidos nuevos) |
+
+`modalidad_entrega` va como **atributo degenerado** (columna en el hecho, sin
+dimensión propia): son dos valores fijos y una dimensión de dos filas solo
+agregaría un JOIN a cada consulta.
+
+⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `21_dw_categorias.sql`.
+Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio.
 
 Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
 los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
@@ -438,6 +493,12 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `13_dw_modelo_recojo.sql` | Ciclo 19 en el DW: los montos salen solo de `payments` |
 | `14_drop_columnas_compra.sql` | **Diferido.** Borra `estimated_budget` / `actual_product_cost`. Leer sus requisitos antes de correrlo |
 | `15_rename_estados.sql` | Ciclo 19 / D4: `PURCHASING → PICKED_UP`, `ARRIVED_TO_STORE → ARRIVED_TO_PICKUP`. **Aplicar antes de desplegar el backend nuevo** |
+| `16_deliveries_unicas.sql` | UNIQUE en `deliveries.order_id`: dos repartidores que aceptaban a la vez dejaban dos filas |
+| `17_estados_pago_reales.sql` | Estados de pago que la app usa de verdad |
+| `18_llegada_vs_recojo.sql` | Llegar al punto de recojo deja de contar como tener el encargo |
+| `19_sincronizar_banderas_pago.sql` | `orders.payment_status` y `payments.status` dejan de poder contradecirse |
+| `20_detalles_solicitud.sql` | Ciclo 23: `delivery_mode`, `item_category`, teléfonos y `driver_notes` |
+| `21_dw_categorias.sql` | Ciclo 23 en el DW: `dim_categorias_encargo`, `categoria_key`, `modalidad_entrega`, `v_categorias_populares` |
 
 ---
 

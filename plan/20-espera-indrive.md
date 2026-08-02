@@ -8,6 +8,17 @@
 > se bloquea durante la espera** (`dragPan`, `touchZoom`, `touchRotate`, `touchPitch` y los dos de
 > doble toque en `false`). Idea del usuario, y es mejor: si nada se mueve, el overlay centrado
 > coincide siempre con el punto de recojo, sin proyección de coordenadas ni sincronización.
+>
+> **Corrección posterior (ciclo 24):** eso último no se cumplía. Nadie devolvía la cámara al punto de
+> recojo al entrar en la espera: `fitPoints` queda vacío ahí y `CenterPinMap` sale sin tocarla, así
+> que se quedaba con el encuadre del recorrido entero del paso `details` — y como el mapa se bloquea,
+> no había forma de corregirlo a mano. Las ondas terminaban señalando el centro del recorrido en vez
+> del punto de recojo. Ahora se recentra al entrar, con un retardo corto para que el `contentInset`
+> de la hoja ya esté aplicado.
+>
+> También del ciclo 24: los 404 de `nearby-drivers` y `fee-suggestion` sobre un mandado recién
+> cancelado son un desenlace normal —el sondeo sale un instante antes de que el servidor lo borre— y
+> se registran con `silentStatuses` en vez de como error. El hook además corta el intervalo.
 
 ## Motivo
 

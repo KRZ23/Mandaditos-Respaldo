@@ -227,7 +227,26 @@ Vista nueva `v_categorias_populares`: pedidos, tarifa promedio y tasa de cancela
 
 Fases 1–3 son el ciclo útil; la 4 es el DW y puede ir en commit aparte.
 
-## 8. Riesgo a vigilar
+## 8. Correcciones posteriores (probando en el dispositivo)
+
+Tres fallos que solo aparecieron con la app en la mano:
+
+**`Invariant Violation: 'index' was provided but out of the provided snap points range`.**
+`handleDetailsFocus` subía la hoja con `snapToIndex(1)` fijo. Funcionaba porque todos los pasos
+tenían dos snap points, hasta que `extras` recibió uno solo (`['88%']`): ahí el único índice válido
+es 0, y enfocar cualquier campo reventaba. El índice ahora sale del largo de la lista. `searching`
+tenía la misma bomba puesta, sin campos de texto que la dispararan.
+
+**El teclado tapaba la hoja entera.** La hoja cambia de contenido sin desmontar nada, así que venir
+escribiendo la descripción y tocar "Detalles de la entrega" dejaba el teclado abierto sobre la hoja
+nueva. `Keyboard.dismiss()` al entrar y al volver.
+
+**Un tirón al abrir los extras.** Recibían un array de snap points distinto, y `@gorhom/bottom-sheet`
+reconfigura sus posiciones justo cuando además se monta el formulario entero. Ahora `details` y
+`extras` comparten la lista **y la referencia**, así que el cambio es solo animar del índice 0 al 1.
+De paso, la hoja de extras se puede arrastrar hacia abajo.
+
+## 9. Riesgo a vigilar
 
 El único camino por el que el teléfono de un tercero podría filtrarse es `mapOrder` sin `viewer`, que
 alimenta `GET /orders/available` **y** el `order:new` de la room `drivers`. Al cerrar la fase 1,
