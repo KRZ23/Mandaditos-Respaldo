@@ -19,6 +19,7 @@ import {
   MIN_SAMPLE_FOR_AVERAGE,
   SLOW_WAIT_SECONDS,
   SLOW_WAIT_BUMP,
+  DRIVER_STALE_MINUTES,
   blurCoordinate,
 } from '../config/nearby'
 import { findNearbyDrivers } from '../services/nearby'
@@ -214,8 +215,16 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
     getIo().to(DRIVERS_ROOM).emit('order:new', mapOrder(row))
 
     // Notify all online drivers of new order
+    //
+    // El filtro por frescura va además de `is_online` aunque el barrido de
+    // presencia apague a los que dejaron de reportar: entre barrido y barrido
+    // hay hasta un minuto de ventana, y la push le llegaría a un teléfono
+    // apagado hace rato.
     const drivers = await query<{ driver_id: string }>(
-      "SELECT driver_id FROM driver_gps_track WHERE is_online = true"
+      `SELECT driver_id FROM driver_gps_track
+        WHERE is_online = true
+          AND updated_at > now() - ($1 || ' minutes')::interval`,
+      [String(DRIVER_STALE_MINUTES)]
     )
     if (drivers.length > 0) {
       notifyUsers(

@@ -11,6 +11,7 @@ export interface ServerToClientEvents {
   'order:deleted': (data: OrderDeletedEvent) => void
   'order:new': (data: AvailableOrderEvent) => void
   'order:taken': (data: OrderTakenEvent) => void
+  'driver:offline': (data: DriverOfflineEvent) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
   'chat:error': (data: ChatErrorEvent) => void
@@ -81,6 +82,18 @@ export interface AvailableOrderEvent {
 /** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
 export interface OrderTakenEvent {
   orderId: string
+}
+
+/**
+ * El servidor dio de baja la disponibilidad del repartidor.
+ *
+ * Hoy solo lo manda el barrido de presencia, cuando lleva demasiado tiempo sin
+ * reportar posición. La app tiene que reflejarlo en el interruptor: si no, sigue
+ * mostrando "En línea" mientras el servidor ya no lo cuenta para nada.
+ */
+export interface DriverOfflineEvent {
+  reason: 'stale'
+  timestamp: string
 }
 
 export interface DriverGpsPayload {

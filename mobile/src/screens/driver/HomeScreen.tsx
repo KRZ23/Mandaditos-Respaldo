@@ -22,6 +22,7 @@ import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from
 import type { Order, Coordinates } from '../../types'
 import type {
   AvailableOrderEvent,
+  DriverOfflineEvent,
   OrderDeletedEvent,
   OrderFeeEvent,
   OrderTakenEvent,
@@ -108,16 +109,29 @@ export const HomeScreen = () => {
     // de quedarse ahí invitando a tocar Aceptar sobre algo que ya no está.
     const handleTaken = (data: OrderTakenEvent) => removeAvailableOrder(data.orderId)
     const handleDeleted = (data: OrderDeletedEvent) => removeAvailableOrder(data.orderId)
+    // El servidor nos sacó de línea por dejar de reportar posición. El
+    // interruptor tiene que bajar: si se queda arriba, el repartidor cree estar
+    // disponible mientras no le llega ni un mandado y no hay forma de que
+    // entienda por qué.
+    const handleForcedOffline = (_data: DriverOfflineEvent) => {
+      setIsOnline(false)
+      Alert.alert(
+        'Te desconectamos',
+        'Dejamos de recibir tu ubicación, así que saliste de línea. Vuelve a activarte cuando tengas GPS.',
+      )
+    }
 
     socket.on('order:fee', handleFee)
     socket.on('order:new', handleNew)
     socket.on('order:taken', handleTaken)
     socket.on('order:deleted', handleDeleted)
+    socket.on('driver:offline', handleForcedOffline)
     return () => {
       socket.off('order:fee', handleFee)
       socket.off('order:new', handleNew)
       socket.off('order:taken', handleTaken)
       socket.off('order:deleted', handleDeleted)
+      socket.off('driver:offline', handleForcedOffline)
     }
   }, [applyRemoteFee, addAvailableOrder, removeAvailableOrder])
 

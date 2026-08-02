@@ -11,6 +11,7 @@ import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import messageRoutes from './routes/messages'
 import { initTrackingWs } from './ws/tracking'
+import { startPresenceSweep } from './services/presence'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
@@ -34,6 +35,8 @@ app.get('/health', (_req, res) => {
 
 const server = createServer(app)
 initTrackingWs(server)
+// Después de `initTrackingWs`: el barrido avisa por socket a quien apaga.
+startPresenceSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

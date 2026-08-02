@@ -11,6 +11,7 @@ export interface ServerToClientEvents {
   'order:deleted': (data: OrderDeletedEvent) => void
   'order:new': (data: AvailableOrderEvent) => void
   'order:taken': (data: OrderTakenEvent) => void
+  'driver:offline': (data: DriverOfflineEvent) => void
   'error': (data: { message: string }) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
@@ -120,6 +121,16 @@ export interface AvailableOrderEvent {
 /** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
 export interface OrderTakenEvent {
   orderId: string
+}
+
+/**
+ * El servidor dio de baja la disponibilidad del repartidor por falta de
+ * reportes de GPS. El interruptor de la pantalla de inicio tiene que bajar:
+ * seguir mostrando "En línea" es mentirle sobre por qué no le llegan mandados.
+ */
+export interface DriverOfflineEvent {
+  reason: 'stale'
+  timestamp: string
 }
 
 export interface DriverGpsPayload {
