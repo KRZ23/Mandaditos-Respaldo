@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, Alert, StyleSheet, ActivityInd
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useOrderStore } from '../store/orderStore'
-import { usePayment, gatewayForMethod } from '../context/PaymentContext'
+import { usePayment, gatewayForMethod, CARD_PAYMENTS_ENABLED } from '../context/PaymentContext'
 import { useErrandDraftStore, MIN_FEE, FEE_BAR_MAX, FEE_STEP } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { clay, typography, clayShadow } from '../theme/claymorphism'
@@ -22,12 +22,20 @@ type DetailsNavProp = CompositeNavigationProp<
   NativeStackNavigationProp<RootStackParamList>
 >
 
-const PAYMENT_METHODS: { value: PaymentMethod; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const ALL_PAYMENT_METHODS: { value: PaymentMethod; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'YAPE', label: 'Yape', icon: 'wallet' },
   { value: 'PLIN', label: 'Plin', icon: 'phone-portrait' },
   { value: 'TARJETA', label: 'Tarjeta', icon: 'card' },
   { value: 'EFECTIVO', label: 'Efectivo', icon: 'cash' },
 ]
+
+// Tarjeta sigue existiendo en el tipo, en la API y en los pedidos ya hechos —
+// solo deja de ofrecerse. Se cobraba bien, pero ese dinero se quedaba en la
+// cuenta de la plataforma sin forma de llegar al repartidor (ver
+// `CARD_PAYMENTS_ENABLED`). Vuelve a la lista sola cuando esa bandera cambie.
+const PAYMENT_METHODS = ALL_PAYMENT_METHODS.filter(
+  (m) => m.value !== 'TARJETA' || CARD_PAYMENTS_ENABLED,
+)
 
 interface ErrandDetailsSheetProps {
   /** Distancia y duración del recorrido, si OSRM respondió. */
@@ -135,8 +143,10 @@ export const ErrandDetailsSheet = ({
     // forma de reenviarlo y duplicar el mandado; el reset va al salir.
     startSearching(orderId)
 
-    // Solo tarjeta tiene pasarela activa (Stripe). Yape/Plin quedan registrados
-    // en el pedido y se cobran fuera de la app mientras TAYPI siga en standby.
+    // Hoy ninguna pasarela está activa, así que esto siempre corta acá y el
+    // mandado pasa directo a buscar repartidor: Yape/Plin esperan a TAYPI, y
+    // tarjeta a que exista forma de liquidarle al repartidor. El método elegido
+    // queda registrado en el pedido y el cobro es en mano.
     const gateway = gatewayForMethod(paymentMethod)
     if (!gateway) return
 
