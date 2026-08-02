@@ -1,8 +1,8 @@
 import { Server as HttpServer } from 'http'
 import { Server, Socket } from 'socket.io'
-import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import { query } from '../db'
+import { verifyToken } from '../middleware/auth'
 import type { ServerToClientEvents, ClientToServerEvents } from './events'
 import { setIo, setActiveChat, clearActiveChat, DRIVERS_ROOM } from './io'
 import {
@@ -18,7 +18,11 @@ import {
   ChatError,
 } from '../services/chat'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'mandaditos-dev-secret'
+// El secreto y las reglas de verificación viven en `middleware/auth.ts`. Acá
+// había una segunda copia con SU PROPIO valor por defecto —y distinto del de
+// allá—, así que sin `JWT_SECRET` en el entorno el HTTP y el socket firmaban con
+// secretos diferentes: la sesión valía para uno y no para el otro, sin que nada
+// lo dijera.
 
 interface SocketData {
   userId: string
@@ -75,12 +79,16 @@ export function initTrackingWs(server: HttpServer) {
 
   // ── Auth Middleware ──
   io.use((socket, next) => {
+    // `handshake.query` sigue aceptándose por compatibilidad, pero el token en
+    // la query string queda escrito en los logs de cualquier proxy que haya en
+    // medio. El cliente lo manda por `auth`, que viaja en el cuerpo del
+    // handshake; esta rama es el respaldo.
     const token = socket.handshake.auth?.token || socket.handshake.query?.token
     if (!token || typeof token !== 'string') {
       return next(new Error('Authentication required'))
     }
     try {
-      const payload = jwt.verify(token, JWT_SECRET) as { userId: string; role: string }
+      const payload = verifyToken(token)
       socket.data.userId = payload.userId
       socket.data.role = payload.role
       next()

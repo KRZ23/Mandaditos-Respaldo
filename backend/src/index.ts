@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
+import helmet from 'helmet'
 import path from 'path'
 import { createServer } from 'http'
 import authRoutes from './routes/auth'
@@ -18,9 +19,39 @@ import { startBidSweep } from './services/bidSweep'
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
 
-app.use(cors({ origin: '*' }))
+// Detrás de ngrok o de un PaaS, `req.ip` es la del proxy y todos los límites de
+// peticiones contarían como si fueran un solo cliente. Con esto Express lee
+// `X-Forwarded-For`. Se activa solo cuando se declara, porque confiar en esa
+// cabecera sin proxy delante deja que cualquiera se invente su IP y esquive los
+// límites escribiéndola a mano.
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1)
 
-app.use(express.json())
+// Cabeceras de seguridad: CSP, HSTS, X-Content-Type-Options, sin
+// X-Powered-By. `crossOriginResourcePolicy` en false porque `/uploads` sirve
+// imágenes que la app carga desde otro origen.
+app.use(helmet({ crossOriginResourcePolicy: false }))
+
+/**
+ * Orígenes permitidos.
+ *
+ * Sigue siendo `*` por defecto: la app móvil no manda cabecera `Origin` y el
+ * token viaja en `Authorization`, no en una cookie, así que un sitio hostil no
+ * puede usar la sesión de nadie desde el navegador. Restringirlo es igualmente
+ * lo correcto en cuanto haya un frontend web — se hace con `CORS_ORIGINS`,
+ * separando por comas.
+ */
+const corsOrigins = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim())
+app.use(cors({ origin: corsOrigins?.length ? corsOrigins : '*' }))
+
+// Tope al cuerpo de la petición. Sin límite, `express.json()` acepta el
+// tamaño que le manden y basta con un puñado de peticiones grandes para
+// quedarse sin memoria. Ningún endpoint de esta API manda más de unos pocos KB;
+// las fotos van por multipart, que tiene su propio límite en multer.
+app.use(express.json({ limit: '64kb' }))
+
+// ⚠ PENDIENTE (heredado): esto sirve las fotos SIN autenticación. Quien
+// adivine o vea una URL ve la foto del encargo de otro. Se arregla junto con la
+// fase 7 del ciclo 19, que es la que vuelve a usar estas subidas.
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')))
 
 app.use(authRoutes)

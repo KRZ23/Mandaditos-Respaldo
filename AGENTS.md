@@ -725,11 +725,48 @@ Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las p
 
 ---
 
+## Seguridad (ciclo 28)
+
+Ver [`plan/28-endurecimiento.md`](plan/28-endurecimiento.md) para el detalle y las pruebas.
+
+**Reglas que no se rompen:**
+
+- **`JWT_SECRET` no tiene valor por defecto y el servidor no arranca sin él.** Había uno escrito en
+  el código (y otro distinto en `ws/tracking.ts`): un despliegue sin la variable firmaba con un
+  secreto público, y con él cualquiera se fabrica un token `PLATFORM_ADMIN`. **No volver a poner un
+  `|| 'algo'` ahí.**
+- **Una sola copia de la verificación**, en `middleware/auth.ts`. El socket usa `verifyToken()`; no
+  duplicar `jwt.verify` en ningún otro sitio.
+- **`algorithms: ['HS256']` explícito**, más `issuer` y `audience`.
+- **SQL siempre con parámetros posicionales.** Ninguna consulta se arma con plantillas; lo único
+  interpolado son constantes del código (`ORDER_COLUMNS`, `BID_SELECT`).
+- **El login tarda lo mismo exista o no el correo**: compare contra hash de relleno, rehasheo
+  progresivo al coste actual y piso de 600 ms en los fallos. Cualquiera de las tres que se quite
+  vuelve a abrir la enumeración por tiempo.
+- **`requireRole` registra los 403.** Una escalada de privilegios tiene que dejar rastro.
+
+**Límites** (`middleware/rateLimit.ts`): login y registro 10/15 min por IP; ofertas 30/min por
+repartidor; escrituras 120/min. `userOrIp` usa `ipKeyGenerator` de express-rate-limit — hace falta
+para normalizar IPv6, no quitarlo.
+
+**Cabeceras**: `helmet()` con `crossOriginResourcePolicy: false` (la app carga `/uploads` desde otro
+origen). Cuerpo máximo 64 KB.
+
+**Variables nuevas**: `TRUST_PROXY` (solo `true` si hay proxy delante — si no, cualquiera se inventa
+su IP con `X-Forwarded-For` y esquiva los límites) y `CORS_ORIGINS`.
+
+**Sigue abierto**: `/uploads` sin autenticación; tokens de 7 días sin revocación; el registro revela
+si un correo ya existe; contraseña mínima de 6 sin comprobar contra listas filtradas.
+
+---
+
 ## Pendientes para producción
 
 | Tarea | Prioridad |
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
+| `/uploads` con autenticación (hoy cualquiera con la URL ve la foto) | **Alta** |
+| Tokens de refresco + revocación (hoy 7 días sin poder invalidar) | Media |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |

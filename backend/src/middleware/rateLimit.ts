@@ -1,0 +1,68 @@
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
+import type { Request } from 'express'
+
+// ============================================================
+// MANDADITOS SAC - Límites de peticiones
+// ============================================================
+// Nada de esto existía: `/auth/login` aceptaba intentos sin cuenta, así que
+// probar contraseñas contra una cuenta conocida solo costaba tiempo de red.
+
+/**
+ * Quién es el que pide, para contar.
+ *
+ * Con sesión, el id de usuario; sin ella, la IP. Contar solo por IP deja que
+ * una cuenta comprometida abuse desde muchas IPs, y contar solo por usuario no
+ * sirve en login, donde todavía no hay usuario.
+ *
+ * ⚠ Detrás de un proxy (ngrok, Render, Fly) hay que configurar `trust proxy` en
+ * Express o `req.ip` será la del proxy y el límite se aplicará a todo el mundo
+ * junto.
+ */
+function userOrIp(req: Request): string {
+  return req.user?.userId ?? ipKeyGenerator(req.ip ?? 'desconocido')
+}
+
+/**
+ * Login y registro: 10 intentos cada 15 minutos por IP.
+ *
+ * Holgado para quien escribe mal su contraseña un par de veces, y suficiente
+ * para que probar un diccionario deje de ser viable.
+ */
+export const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
+ * Ofertas: 30 por minuto y repartidor.
+ *
+ * Cada oferta manda una push al cliente (ciclo 27). Sin límite, un repartidor
+ * podía ofertar y retirar en bucle y convertir el teléfono del cliente en una
+ * alarma. Treinta por minuto no estorba a nadie que esté ofertando de verdad.
+ */
+export const bidLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIp,
+  message: { error: 'Estás ofertando demasiado rápido. Espera un momento.' },
+})
+
+/**
+ * Escrituras en general: 120 por minuto.
+ *
+ * No busca frenar un ataque, sino que un bucle en la app —o una cola offline
+ * que reintenta mal— no tumbe el servidor para todos los demás.
+ */
+export const writeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIp,
+  message: { error: 'Demasiadas peticiones seguidas. Espera un momento.' },
+})

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { bidLimiter } from '../middleware/rateLimit'
 import { notifyUser } from '../services/notifications'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import {
@@ -35,9 +36,12 @@ const PLACE_BID_MESSAGES: Record<PlaceBidError, { status: number; error: string 
   duplicate: { status: 409, error: 'Ya tienes una oferta en este mandado' },
 }
 
-router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), bidLimiter, async (req: Request, res: Response) => {
   try {
-    const { amount } = z.object({ amount: z.number().positive() }).parse(req.body)
+    // `.finite()` no es cosmético: `z.number()` acepta `Infinity`, y aunque el
+    // rango lo rechazaría después, un `Infinity` llegaría a `roundFee` y a la
+    // consulta como `NaN`.
+    const { amount } = z.object({ amount: z.number().finite().positive() }).parse(req.body)
 
     const result = await placeBid(String(req.params.id), req.user!.userId, amount)
     if (!result.ok) {
