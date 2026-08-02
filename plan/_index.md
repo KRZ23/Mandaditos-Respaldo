@@ -39,6 +39,7 @@
 | 23 | Detalles de la solicitud: modalidad, teléfonos, categoría y notas para el repartidor | ✅ (4 de 4) |
 | 24 | Disponibilidad que se apaga sola y mandados que se pueden eliminar u ocultar | ✅ |
 | 25 | Navegar en Google Maps sin perder el seguimiento | ⏳ Fases 1 y 3 ✅; la 2 (GPS en background) espera el build del dev-client |
+| 26 | ¿El mandado es para ti o para otra persona? Destinatario explícito | 📋 Planificado (D5 y D6 abiertas) |
 
 ---
 
