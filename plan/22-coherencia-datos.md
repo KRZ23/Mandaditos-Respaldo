@@ -20,7 +20,7 @@ leyendo el código: cada punto de abajo tiene evidencia en datos.
 |---|---|---|
 | 1 | `PUT /orders/:id/delivery-status` sin autorización | ✅ Corregido |
 | 2 | No se validan las transiciones de estado | ✅ Corregido |
-| 3 | `payments.status` no refleja lo que hace Stripe | 📋 Pendiente |
+| 3 | `payments.status` no refleja lo que hace Stripe | ✅ Corregido |
 | 4 | `orders.payment_status` y `payments.status` se contradicen | 📋 Pendiente |
 | 5 | `deliveries` nunca avanza de `ASSIGNED` | ✅ Corregido (con el punto 2) |
 | 6 | `picked_up_at` mide llegar, no recoger | 📋 Pendiente |
@@ -165,3 +165,56 @@ verdad: `COMPLETED_CONFIRMED` y `CANCELLED`.
 
 **El pedido `ad5c538a` se deja como está.** Corregirlo a mano borraría la
 evidencia de que esto ocurrió, y es un dato histórico útil.
+
+---
+
+## 3 — `payments.status` describía un ciclo que no existe ✅
+
+**El problema.** Los tres valores venían del ciclo de vida de un pago con
+tarjeta en Stripe —autorizar, capturar, reembolsar—, y ninguno de los tres pasos
+ocurre acá:
+
+- **`AUTHORIZED`** — Stripe Checkout se crea con `mode: "payment"`, que cobra de
+  una. Nunca hubo una autorización pendiente de captura. En la práctica el valor
+  significaba "pedido creado y todavía sin pagar", y se quedaba ahí aunque el
+  webhook ya hubiera confirmado el cobro: el pedido `32f8bc6c` tenía
+  `orders.payment_status = 'paid'` y `payments.status = 'AUTHORIZED'` a la vez.
+- **`CAPTURED`** — se escribe al confirmar la entrega y no captura nada en
+  Stripe. Marca local con nombre de una operación que no ocurre.
+- **`REFUNDED`** — no lo escribe ninguna ruta del backend; `git log -S` lo sitúa
+  en una versión anterior. Había dos filas con ese valor y nadie devolvió dinero
+  jamás.
+
+Con la tarjeta en standby (ciclo 21), el 100% de los cobros son en mano. Lo
+único que hace falta registrar es si el mandado se cobró.
+
+**La corrección.** `17_estados_pago_reales.sql`:
+
+| Antes | Ahora | Significa |
+|---|---|---|
+| `AUTHORIZED` | `PENDING` | El mandado existe y todavía no se pagó |
+| `CAPTURED` | `PAID` | El cliente pagó: en mano al entregar, o por pasarela |
+| `REFUNDED` | `VOIDED` | El mandado se canceló sin que hubiera cobro |
+
+Mismo procedimiento que `15_rename_estados.sql`, y tres cuidados que importan:
+
+1. **Las filas nuevas de `dim_estados_pago` se insertan antes que la migración
+   de datos.** Si los datos migraran primero, `fn_sincronizar_pago` insertaría
+   los códigos por su cuenta con categoría `DESCONOCIDO` y las métricas del DW
+   quedarían fuera de toda categoría.
+2. **Los códigos viejos se conservan en la dimensión.** `fact_pedidos` los
+   referencia por clave; borrarlos partiría la serie histórica. Quedan con cero
+   hechos y descripción "Histórico — modelo Stripe, previo al ciclo 22".
+3. **El `CASE` del trigger mantiene los siete códigos.** Si una fila vieja
+   reaparece desde un respaldo, tiene que seguir cayendo en su categoría.
+
+Verificado después de aplicar: `PENDING` 7, `PAID` 1, `VOIDED` 2, y los hechos
+del DW reasignados a los códigos nuevos conservando `PENDIENTE` / `PROCESADO` /
+`RECHAZADO`.
+
+**No toca el móvil.** La app nunca leyó `payments.status`; usa
+`orders.payment_status`, que es la otra bandera — el punto 4.
+
+**Deuda menor que queda:** la columna se sigue llamando `captured_at` aunque ya
+no capture nada. Renombrarla obliga a tocar los sitios que la consultan y no
+aporta lo suficiente para hacerlo ahora.

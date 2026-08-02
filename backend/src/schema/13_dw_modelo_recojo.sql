@@ -301,17 +301,24 @@ BEGIN
         VALUES (
             NEW.status,
             CASE NEW.status
+                WHEN 'PENDING' THEN 'Pendiente'
+                WHEN 'PAID' THEN 'Pagado'
+                WHEN 'VOIDED' THEN 'Anulado'
+                WHEN 'FAILED' THEN 'Fallido'
+                -- Códigos del modelo Stripe, previos al ciclo 22.
                 WHEN 'AUTHORIZED' THEN 'Autorizado'
                 WHEN 'CAPTURED' THEN 'Capturado'
                 WHEN 'REFUNDED' THEN 'Reembolsado'
-                WHEN 'FAILED' THEN 'Fallido'
                 ELSE NEW.status
             END,
             CASE NEW.status
+                WHEN 'PENDING' THEN 'PENDIENTE'
+                WHEN 'PAID' THEN 'PROCESADO'
+                WHEN 'VOIDED' THEN 'RECHAZADO'
+                WHEN 'FAILED' THEN 'RECHAZADO'
                 WHEN 'AUTHORIZED' THEN 'PENDIENTE'
                 WHEN 'CAPTURED' THEN 'PROCESADO'
                 WHEN 'REFUNDED' THEN 'RECHAZADO'
-                WHEN 'FAILED' THEN 'RECHAZADO'
                 ELSE 'DESCONOCIDO'
             END,
             NULL

@@ -429,8 +429,11 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
 
     if (status === 'COMPLETED_CONFIRMED') {
+      // `PAID`, no `CAPTURED`: acá no se captura nada en Stripe —el checkout
+      // cobra de una— sino que se da por cobrado el mandado. Con la tarjeta en
+      // standby, el cobro fue en mano al entregar.
       await query(
-        `UPDATE payments SET status = 'CAPTURED', captured_at = now()
+        `UPDATE payments SET status = 'PAID', captured_at = now()
          WHERE order_id = $1`,
         [req.params.id]
       )
@@ -515,7 +518,7 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
     const pricing = priceOrder(fee)
     await query(
       `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
-       WHERE order_id = $4 AND status = 'AUTHORIZED'`,
+       WHERE order_id = $4 AND status = 'PENDING'`,
       [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, req.params.id]
     )
 

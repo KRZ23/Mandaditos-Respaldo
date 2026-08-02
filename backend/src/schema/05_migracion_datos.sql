@@ -60,12 +60,19 @@ ON CONFLICT (codigo_estado) DO NOTHING;
 -- ============================================================
 -- 3. CARGAR DIMENSIÓN DE ESTADOS DE PAGO
 -- ============================================================
+-- Ciclo 22: los tres primeros son los códigos vigentes. Los de Stripe
+-- (AUTHORIZED / CAPTURED / REFUNDED) se conservan porque `fact_pedidos` los
+-- referencia por clave en las filas anteriores a `17_estados_pago_reales.sql`;
+-- borrarlos partiría la serie histórica.
 INSERT INTO dim_estados_pago (codigo_estado, nombre_estado, categoria, descripcion)
 VALUES
-    ('AUTHORIZED', 'Autorizado', 'PENDIENTE', 'El pago fue autorizado por Stripe, pendiente de captura'),
-    ('CAPTURED', 'Capturado', 'PROCESADO', 'El pago fue capturado y transferido a la plataforma'),
-    ('REFUNDED', 'Reembolsado', 'RECHAZADO', 'El pago fue reembolsado al cliente'),
-    ('FAILED', 'Fallido', 'RECHAZADO', 'El pago falló o fue rechazado')
+    ('PENDING', 'Pendiente', 'PENDIENTE', 'El mandado existe y todavía no se pagó'),
+    ('PAID', 'Pagado', 'PROCESADO', 'El cliente pagó: en mano al entregar, o por pasarela'),
+    ('VOIDED', 'Anulado', 'RECHAZADO', 'El mandado se canceló sin que hubiera cobro'),
+    ('FAILED', 'Fallido', 'RECHAZADO', 'El pago falló o fue rechazado'),
+    ('AUTHORIZED', 'Autorizado', 'PENDIENTE', 'Histórico — modelo Stripe, previo al ciclo 22'),
+    ('CAPTURED', 'Capturado', 'PROCESADO', 'Histórico — modelo Stripe, previo al ciclo 22'),
+    ('REFUNDED', 'Reembolsado', 'RECHAZADO', 'Histórico — modelo Stripe, previo al ciclo 22')
 ON CONFLICT (codigo_estado) DO NOTHING;
 
 -- ============================================================

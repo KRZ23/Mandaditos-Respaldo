@@ -48,7 +48,7 @@ CREATE TABLE payments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     order_id UUID NOT NULL REFERENCES orders(id),
     stripe_payment_intent_id VARCHAR(255),
-    status VARCHAR(20) NOT NULL DEFAULT 'AUTHORIZED',
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',   -- PENDING | PAID | VOIDED (ciclo 22)
     total_amount DECIMAL(10,2),
     platform_commission DECIMAL(10,2),
     driver_earnings DECIMAL(10,2),
@@ -113,4 +113,4 @@ INSERT INTO deliveries (id, order_id, driver_id, status, assigned_at) VALUES
 
 -- Pago demo
 INSERT INTO payments (id, order_id, stripe_payment_intent_id, status, total_amount, platform_commission, driver_earnings) VALUES
-    ('f6a7b8c9-d0e1-2345-fabc-666666666666', 'd4e5f6a7-b8c9-0123-defa-444444444444', 'pi_mock_12345', 'AUTHORIZED', 50.00, 7.50, 5.00);
+    ('f6a7b8c9-d0e1-2345-fabc-666666666666', 'd4e5f6a7-b8c9-0123-defa-444444444444', 'pi_mock_12345', 'PENDING', 50.00, 7.50, 5.00);
