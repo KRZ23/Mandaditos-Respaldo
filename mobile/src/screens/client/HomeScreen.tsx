@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Keyboard,
 } from 'react-native'
 import BottomSheet, {
   BottomSheetView,
@@ -201,7 +202,14 @@ export const HomeScreen = () => {
     }
   }, [setPickup, setDelivery])
 
-  const handleOpenExtras = useCallback(() => setStep('extras'), [setStep])
+  // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
+  // descripción y tocabas "Detalles de la entrega", el teclado seguía abierto
+  // sobre la hoja nueva y la tapaba entera: la hoja cambia de contenido sin
+  // desmontar nada, así que nada le quitaba el foco al campo anterior.
+  const handleOpenExtras = useCallback(() => {
+    Keyboard.dismiss()
+    setStep('extras')
+  }, [setStep])
 
   const handleLocateMe = useCallback(async () => {
     const coords = await refresh()
@@ -226,7 +234,10 @@ export const HomeScreen = () => {
   const handleBack = useCallback(() => {
     const draft = useErrandDraftStore.getState()
     if (draft.step === 'extras') {
-      // La cámara no se movió al abrir los extras: no hay que devolverla.
+      // La cámara no se movió al abrir los extras: no hay que devolverla. El
+      // teclado sí, por lo mismo que al entrar: la hoja de vuelta es más corta
+      // y el teclado abierto le tapaba el botón de pedir.
+      Keyboard.dismiss()
       setStep('details')
     } else if (draft.step === 'details') {
       setStep('delivery')
@@ -414,18 +425,27 @@ export const HomeScreen = () => {
     }
   }, [containerHeight])
 
+  // Subir la hoja a su posición más alta al enfocar un campo.
+  //
+  // El índice se calcula, no va fijo en 1: los pasos con un solo snap point
+  // (`extras`, `searching`) reventaban con "'index' was provided but out of the
+  // provided snap points range", porque ahí el único índice válido es 0.
+  const snapToTop = useCallback(() => {
+    sheetRef.current?.snapToIndex(snapPoints.length - 1)
+  }, [snapPoints.length])
+
   // Al escribir una dirección aparecen las sugerencias: la hoja sube para que
   // no queden cortadas.
   const handleSearchFocusChange = useCallback((focused: boolean) => {
-    if (focused) sheetRef.current?.snapToIndex(1)
-  }, [])
+    if (focused) snapToTop()
+  }, [snapToTop])
 
   // Lo mismo al escribir la descripción del mandado. `keyboardBehavior` no
   // alcanza desde el snap point bajo (48%): el teclado tapaba el campo, el
   // precio y el botón de confirmar, y no se veía lo que se escribía.
   const handleDetailsFocus = useCallback(() => {
-    sheetRef.current?.snapToIndex(1)
-  }, [])
+    snapToTop()
+  }, [snapToTop])
 
   // Con `keyboardBehavior="interactive"` la hoja sube por encima de su snap
   // point al abrirse el teclado, así que `sheetHeight` puede acercarse al alto

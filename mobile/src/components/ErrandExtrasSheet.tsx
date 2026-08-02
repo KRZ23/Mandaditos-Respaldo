@@ -172,6 +172,9 @@ export const ErrandExtrasSheet = ({
 const styles = StyleSheet.create({
   content: {
     gap: 6,
+    // Aire de sobra abajo: el último campo es la nota, y sin esto el teclado se
+    // le sienta encima sin que quede nada que scrollear para despejarla.
+    paddingBottom: 120,
   },
   sectionTitle: {
     ...typography.bodyBold,
