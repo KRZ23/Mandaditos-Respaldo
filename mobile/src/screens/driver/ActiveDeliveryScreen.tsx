@@ -21,10 +21,20 @@ import type { DeliveryStatus, Coordinates, PaymentMethod } from '../../types'
 import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
+/**
+ * Cada botón reporta el estado al que se PASA, no en el que se está.
+ *
+ * Estaba corrido una posición: "Llegué al punto de recojo" mandaba `ASSIGNED`,
+ * que es donde el pedido ya estaba. El resultado es que ningún botón hacía
+ * avanzar nada — en la base, todas las entregas quedaron en `ASSIGNED`, con
+ * `picked_up_at` y `delivered_at` en NULL, y ningún pedido llegó nunca a
+ * `DELIVERED`. Las etiquetas siempre describieron bien la acción; el estado
+ * que viajaba era el equivocado.
+ */
 const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { status: 'ASSIGNED', label: 'Llegué al punto de recojo', icon: 'cube-outline' },
-  { status: 'ARRIVED_TO_PICKUP', label: 'Encargo recogido, en camino', icon: 'car-outline' },
-  { status: 'IN_TRANSIT', label: 'Encargo entregado', icon: 'checkmark-circle-outline' },
+  { status: 'ARRIVED_TO_PICKUP', label: 'Llegué al punto de recojo', icon: 'cube-outline' },
+  { status: 'IN_TRANSIT', label: 'Encargo recogido, en camino', icon: 'car-outline' },
+  { status: 'DELIVERED', label: 'Encargo entregado', icon: 'checkmark-circle-outline' },
 ]
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {

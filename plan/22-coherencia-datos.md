@@ -19,10 +19,10 @@ leyendo el código: cada punto de abajo tiene evidencia en datos.
 | # | Problema | Estado |
 |---|---|---|
 | 1 | `PUT /orders/:id/delivery-status` sin autorización | ✅ Corregido |
-| 2 | No se validan las transiciones de estado | 📋 Pendiente |
+| 2 | No se validan las transiciones de estado | ✅ Corregido |
 | 3 | `payments.status` no refleja lo que hace Stripe | 📋 Pendiente |
 | 4 | `orders.payment_status` y `payments.status` se contradicen | 📋 Pendiente |
-| 5 | `deliveries` nunca avanza de `ASSIGNED` | 📋 Pendiente |
+| 5 | `deliveries` nunca avanza de `ASSIGNED` | ✅ Corregido (con el punto 2) |
 | 6 | `picked_up_at` mide llegar, no recoger | 📋 Pendiente |
 
 ### Lo que está bien y no hay que tocar
@@ -93,3 +93,75 @@ no cambia nada del funcionamiento.
   agujero.
 - `PUT /orders/:id/status` y `PUT /orders/:id/fee` — ambas comprueban
   `client_id`.
+
+---
+
+## 2 — Sin validación de transiciones ✅
+
+**El problema, en dos partes.**
+
+Primero, el body no se validaba: `z.object({ status: z.string().min(1) })`.
+Cualquier texto entraba y quedaba guardado como estado del pedido.
+
+Segundo, ninguna de las dos rutas que mueven el estado leía el estado actual
+antes de escribir el nuevo. Un pedido podía saltar de `ASSIGNED` a
+`COMPLETED_CONFIRMED` —capturando el pago— sin que nadie lo recogiera ni lo
+entregara. Y pasó: el pedido `ad5c538a` de la base quedó así.
+
+| orden | entrega | delivered_at |
+|---|---|---|
+| `COMPLETED_CONFIRMED` | `ASSIGNED` | `NULL` |
+
+**La causa de que nunca hubiera un `DELIVERED`.** Al validar apareció por qué el
+punto 5 pasaba: en `ActiveDeliveryScreen`, cada botón del repartidor reportaba
+el estado **en el que ya estaba**, no al que pasaba. La lista estaba corrida una
+posición:
+
+```ts
+// antes — el estado va corrido; ningún botón avanza nada
+{ status: 'ASSIGNED',          label: 'Llegué al punto de recojo' },
+{ status: 'ARRIVED_TO_PICKUP', label: 'Encargo recogido, en camino' },
+{ status: 'IN_TRANSIT',        label: 'Encargo entregado' },
+```
+
+"Llegué al punto de recojo" mandaba `ASSIGNED`, que es donde el pedido ya
+estaba. Ninguno de los tres botones hacía avanzar nada, y **`DELIVERED` no se
+enviaba nunca**. De ahí los datos del punto 5: las cuatro entregas de la base en
+`ASSIGNED`, con `picked_up_at` y `delivered_at` en NULL.
+
+Las etiquetas siempre describieron bien la acción; el estado que viajaba era el
+equivocado. Corregirlo era condición para poder validar: exigir `DELIVERED`
+antes de `COMPLETED_CONFIRMED` sobre el flujo roto habría dejado los pedidos sin
+forma de cerrarse.
+
+**La corrección.** `backend/src/config/orderStatus.ts`, fuente única de qué
+puede seguir a qué:
+
+```
+PENDING_ASSIGNMENT → ASSIGNED | CANCELLED
+ASSIGNED           → PICKED_UP | CANCELLED
+PICKED_UP          → IN_TRANSIT
+IN_TRANSIT         → DELIVERED
+DELIVERED          → COMPLETED_CONFIRMED
+COMPLETED_CONFIRMED, CANCELLED → (terminales)
+```
+
+Dos decisiones que conviene no revertir sin pensarlo:
+
+- **Repetir el estado actual se acepta.** La cola offline reenvía eventos que
+  pudieron aplicarse ya; si marcar `DELIVERED` dos veces diera error, el evento
+  se quedaría reintentando algo que en realidad está hecho.
+- **Cancelar solo hasta `ASSIGNED`.** De `PICKED_UP` en adelante el repartidor
+  ya invirtió el viaje: anularlo ahí es una disputa, no un cambio de estado.
+
+Se aplica en los tres caminos que mueven el estado —`PUT /orders/:id/status`,
+`PUT /orders/:id/delivery-status` y `POST /offline/sync`—. Los dos primeros
+responden `409`; el offline descarta en silencio, porque son eventos viejos de
+una cola drenándose y el pedido pudo avanzar por otro lado mientras el
+repartidor estaba sin señal.
+
+`PUT /orders/:id/status` además pasa a aceptar solo lo que el cliente decide de
+verdad: `COMPLETED_CONFIRMED` y `CANCELLED`.
+
+**El pedido `ad5c538a` se deja como está.** Corregirlo a mano borraría la
+evidencia de que esto ocurrió, y es un dato histórico útil.

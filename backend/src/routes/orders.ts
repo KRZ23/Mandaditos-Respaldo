@@ -8,6 +8,11 @@ import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
+import {
+  canTransition,
+  CLIENT_SETTABLE_STATUSES,
+  type OrderStatus,
+} from '../config/orderStatus'
 import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
 import {
   NEARBY_RADIUS_KM,
@@ -312,12 +317,26 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // El mismo agujero se cerró en su día en `POST /offline/sync`, que hace
     // exactamente esta comprobación antes de tocar nada; el camino online se
     // quedó sin ella.
-    const assigned = await query(
-      'SELECT 1 FROM deliveries WHERE order_id = $1 AND driver_id = $2',
+    const assigned = await queryOne<{ status: string }>(
+      `SELECT o.status
+         FROM deliveries d
+         JOIN orders o ON o.id = d.order_id
+        WHERE d.order_id = $1 AND d.driver_id = $2`,
       [req.params.id, req.user!.userId]
     )
-    if (assigned.length === 0) {
+    if (!assigned) {
       res.status(403).json({ error: 'Not your delivery' })
+      return
+    }
+
+    // El recorrido va en orden: recoger, salir, entregar. Sin esto se podía
+    // marcar `DELIVERED` un mandado recién asignado, o retroceder uno ya
+    // entregado. Repetir el estado actual sí se acepta — la cola offline
+    // reenvía eventos que pueden haberse aplicado ya.
+    if (!canTransition(assigned.status, orderStatus as OrderStatus)) {
+      res.status(409).json({
+        error: `No se puede pasar de ${assigned.status} a ${orderStatus}`,
+      })
       return
     }
 
@@ -372,10 +391,16 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
 
 router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
+    // Antes era `z.string().min(1)`: entraba cualquier texto y quedaba guardado
+    // como estado del pedido. El cliente además solo decide dos cosas —dar la
+    // entrega por buena o cancelar—; el resto del recorrido lo mueve el
+    // repartidor por `delivery-status`.
+    const { status } = z
+      .object({ status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]) })
+      .parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
-      `SELECT o.client_id, d.driver_id
+      `SELECT o.client_id, o.status, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        WHERE o.id = $1`,
@@ -387,6 +412,17 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     }
     if (order.client_id !== req.user!.userId) {
       res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    // Confirmar solo tiene sentido sobre algo ya entregado, y cancelar solo
+    // mientras nadie salió a hacerlo. Sin esto se podía saltar de `ASSIGNED` a
+    // `COMPLETED_CONFIRMED` —capturando el pago— sin que el encargo se hubiera
+    // recogido ni entregado.
+    if (!canTransition(order.status, status)) {
+      res.status(409).json({
+        error: `No se puede pasar de ${order.status} a ${status}`,
+      })
       return
     }
 
