@@ -74,8 +74,8 @@ geográfico en ninguno de los tres canales:
 
 **Se deja así a propósito.** La operación es esencialmente Paita: mientras todos los mandados salgan
 de la misma zona, filtrar por región no cambiaría ni un resultado y solo añadiría una forma nueva de
-que un mandado legítimo no le aparezca a nadie. El orden por cercanía ya resuelve el problema
-práctico —los de al lado salen primero— sin ocultarle trabajo a nadie.
+que un mandado legítimo no le aparezca a nadie. Y la distancia visible en cada tarjeta ya evita lo
+peor —aceptar sin saber que el recojo está a 40 km— sin ocultarle trabajo a nadie.
 
 **Cuando haya operación en más de una zona**, esto es lo que hay que hacer:
 
