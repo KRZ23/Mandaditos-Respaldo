@@ -1,6 +1,7 @@
 import { query } from '../db'
 import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import { getIo } from '../ws/io'
+import { withdrawBidsOfOfflineDrivers } from './bidSweep'
 
 /**
  * Cada cuánto se revisa quién dejó de reportar. Un minuto es holgado: el corte
@@ -46,6 +47,12 @@ export async function sweepStaleDrivers(): Promise<string[]> {
   for (const driverId of driverIds) {
     getIo().to(`user:${driverId}`).emit('driver:offline', { reason: 'stale', timestamp })
   }
+
+  // Y sus ofertas vivas se van con ellos (ciclo 27): una oferta de alguien que
+  // dejó de reportar posición es una que el cliente no debería poder elegir.
+  await withdrawBidsOfOfflineDrivers(driverIds).catch((err) =>
+    console.error('[Presence] no se pudieron retirar las ofertas:', err),
+  )
 
   console.log(`[Presence] ${driverIds.length} repartidor(es) sin reportar: offline`)
   return driverIds

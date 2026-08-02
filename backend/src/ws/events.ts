@@ -11,6 +11,10 @@ export interface ServerToClientEvents {
   'order:deleted': (data: OrderDeletedEvent) => void
   'order:new': (data: AvailableOrderEvent) => void
   'order:taken': (data: OrderTakenEvent) => void
+  'bid:new': (data: BidNewEvent) => void
+  'bid:gone': (data: BidGoneEvent) => void
+  'bid:accepted': (data: BidAcceptedEvent) => void
+  'bid:rejected': (data: BidRejectedEvent) => void
   'driver:offline': (data: DriverOfflineEvent) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
@@ -90,6 +94,59 @@ export interface AvailableOrderEvent {
 /** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
 export interface OrderTakenEvent {
   orderId: string
+}
+
+// ── Ofertas (ciclo 27) ──
+//
+// `bid:new` y `bid:gone` van a la room `order:${id}`, donde mientras el pedido
+// no tiene dueño solo está el cliente. `bid:accepted` y `bid:rejected` van a
+// `user:${driverId}`: el repartidor que ofertó no está en la room del pedido
+// —`authorizeOrder` no lo deja entrar hasta que se lo asignan— y de hecho ese
+// es justo el punto: se entera de que ganó, no de lo que ofertan los demás.
+
+/**
+ * Oferta tal como la ve el cliente. Sin teléfono ni apellido completo: quien
+ * ofertó todavía no tiene nada que ver con este pedido.
+ */
+export interface BidPayload {
+  id: string
+  orderId: string
+  driverId: string
+  amount: number
+  publishedFee: number
+  createdAt: string
+  expiresAt: string
+  /** "Carlos L." */
+  driverName: string
+  completedErrands: number
+  distanceKm: number | null
+  etaMinutes: number | null
+}
+
+export interface BidNewEvent {
+  bid: BidPayload
+}
+
+/** Sale de la lista del cliente. El motivo cambia lo que se le dice al que ofertó. */
+export interface BidGoneEvent {
+  orderId: string
+  bidId: string
+  reason: 'withdrawn' | 'expired' | 'rejected'
+}
+
+/** Te eligieron. La app del repartidor navega a la entrega. */
+export interface BidAcceptedEvent {
+  orderId: string
+  bidId: string
+  amount: number
+  deliveryId: string
+}
+
+/** Eligieron a otro, o el mandado ya no está. */
+export interface BidRejectedEvent {
+  orderId: string
+  bidId: string
+  reason: 'other_driver' | 'expired' | 'busy'
 }
 
 /**

@@ -318,68 +318,17 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
   }
 })
 
-router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
-  try {
-    // Todo en una sentencia, que en Postgres es una transacción:
-    //
-    //   · El estado se comprueba dentro del propio UPDATE. Leerlo antes y
-    //     escribir después dejaba una ventana en la que dos repartidores que
-    //     tocan Aceptar a la vez pasaban los dos, y el pedido terminaba con dos
-    //     filas en `deliveries`. Ahora el segundo no actualiza ninguna fila, el
-    //     INSERT no llega a ejecutarse y se va por el 409.
-    //   · Y el INSERT ya no puede quedar a medias. Antes iba en una consulta
-    //     aparte: si fallaba, el pedido se quedaba en ASSIGNED sin repartidor,
-    //     fuera de la lista de disponibles y sin nadie trabajándolo.
-    const accepted = await queryOne<{ client_id: string; delivery_id: string }>(
-      `WITH tomado AS (
-         UPDATE orders SET status = 'ASSIGNED'
-          WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'
-          RETURNING id, client_id
-       ), asignada AS (
-         INSERT INTO deliveries (order_id, driver_id)
-         SELECT id, $2 FROM tomado
-         RETURNING id, order_id
-       )
-       SELECT t.client_id, a.id AS delivery_id
-         FROM tomado t
-         JOIN asignada a ON a.order_id = t.id`,
-      [req.params.id, req.user!.userId]
-    )
-    if (!accepted) {
-      // 409 y no 400: el pedido puede existir perfectamente, solo que ya lo
-      // tomó otro. La app necesita distinguirlo para decirlo con esas palabras.
-      res.status(409).json({ error: 'Order already taken' })
-      return
-    }
-
-    // El cliente está esperando en el mapa: sin este evento solo se enteraba
-    // por la notificación push, que ni llega en el simulador ni si tiene la app
-    // abierta. Mismo contrato que emite `driver:status` por socket.
-    getIo().to(`order:${req.params.id}`).emit('order:status', {
-      orderId: String(req.params.id),
-      status: 'ASSIGNED',
-      timestamp: new Date().toISOString(),
-    })
-
-    // Y a los demás repartidores, para que salga de su lista de disponibles en
-    // vez de quedarse ahí hasta el próximo refresco, invitando a tocar Aceptar
-    // sobre algo que ya no está.
-    getIo().to(DRIVERS_ROOM).emit('order:taken', { orderId: String(req.params.id) })
-
-    // Notify client that their order was accepted
-    notifyUser(
-      accepted.client_id,
-      'Orden aceptada',
-      `Un conductor ha aceptado tu orden #${req.params.id.slice(0, 8)}`,
-      { type: 'status_change', orderId: req.params.id }
-    ).catch(() => {})
-
-    res.json({ orderId: req.params.id, deliveryId: accepted.delivery_id })
-  } catch (err) {
-    console.error('[Orders] accept error:', err)
-    res.status(500).json({ error: 'Internal server error' })
-  }
-})
+// ── `POST /orders/:id/accept` se retiró en el ciclo 27 ──
+//
+// Asignaba el mandado al primero que tocaba el botón: el estado se comprobaba
+// dentro del propio UPDATE y el segundo se iba por un 409, así que la carrera
+// estaba bien resuelta. Lo que no había era competencia — ganaba el más rápido,
+// no el que estaba más cerca ni el que cobraba menos.
+//
+// Ahora aceptar es ofertar (`POST /orders/:id/bids`) y quien asigna es el
+// cliente (`POST /orders/:id/bids/:bidId/accept`, en `routes/bids.ts`). Ese es
+// el único punto de asignación del sistema: dejar este vivo era dejar abierta
+// una puerta que se salta la elección del cliente.
 
 router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {

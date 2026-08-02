@@ -1,0 +1,230 @@
+import { Router, Request, Response } from 'express'
+import { z } from 'zod'
+import { queryOne } from '../db'
+import { requireAuth, requireRole } from '../middleware/auth'
+import { notifyUser } from '../services/notifications'
+import { getIo, DRIVERS_ROOM } from '../ws/io'
+import {
+  acceptBid,
+  getBid,
+  listBids,
+  listMyBids,
+  placeBid,
+  withdrawBid,
+  type PlaceBidError,
+} from '../services/bids'
+
+// ============================================================
+// MANDADITOS SAC - Ofertas (ciclo 27)
+// ============================================================
+// Reemplaza a `POST /orders/:id/accept`, que asignaba en el acto al primero que
+// tocaba el botón. Ahora el repartidor ofrece un precio y el cliente elige.
+//
+// Aceptar una oferta es el ÚNICO punto de asignación del sistema: el camino que
+// no existe no se puede saltar.
+
+const router = Router()
+
+/** Mensajes de rechazo al ofertar. El repartidor tiene que saber qué arreglar. */
+const PLACE_BID_MESSAGES: Record<PlaceBidError, { status: number; error: string }> = {
+  order_gone: { status: 409, error: 'Este mandado ya no está disponible' },
+  driver_offline: { status: 409, error: 'Actívate y espera a que tomemos tu ubicación para ofertar' },
+  driver_busy: { status: 409, error: 'Termina tu entrega en curso antes de ofertar por otra' },
+  amount_low: { status: 400, error: 'La oferta está por debajo del mínimo' },
+  amount_high: { status: 400, error: 'La oferta está muy por encima de lo que pide el cliente' },
+  duplicate: { status: 409, error: 'Ya tienes una oferta en este mandado' },
+}
+
+router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const { amount } = z.object({ amount: z.number().positive() }).parse(req.body)
+
+    const result = await placeBid(String(req.params.id), req.user!.userId, amount)
+    if (!result.ok) {
+      const { status, error } = PLACE_BID_MESSAGES[result.error]
+      res.status(status).json({ error, code: result.error })
+      return
+    }
+
+    // A la room del pedido: mientras no tiene dueño, ahí solo está el cliente.
+    // Va la oferta entera y no solo su id para que la lista no tenga que pedirla.
+    getIo().to(`order:${req.params.id}`).emit('bid:new', { bid: result.bid })
+
+    // La push importa: el cliente puede tener la app en segundo plano mientras
+    // espera, y el socket no le llega ahí.
+    const order = await queryOne<{ client_id: string }>(
+      'SELECT client_id FROM orders WHERE id = $1',
+      [req.params.id],
+    )
+    if (order) {
+      notifyUser(
+        order.client_id,
+        'Tienes una oferta',
+        `${result.bid.driverName} ofrece hacer tu mandado por S/ ${result.bid.amount.toFixed(2)}`,
+        { type: 'new_bid', orderId: req.params.id },
+      ).catch(() => {})
+    }
+
+    res.status(201).json(result.bid)
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Bids] place error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.delete('/orders/:id/bids/mine', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const bidId = await withdrawBid(String(req.params.id), req.user!.userId)
+    if (!bidId) {
+      res.status(404).json({ error: 'No tienes una oferta activa en este mandado' })
+      return
+    }
+
+    getIo().to(`order:${req.params.id}`).emit('bid:gone', {
+      orderId: String(req.params.id),
+      bidId,
+      reason: 'withdrawn',
+    })
+
+    res.json({ success: true })
+  } catch (err) {
+    console.error('[Bids] withdraw error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Las ofertas vivas del repartidor: la lista de disponibles las pinta al abrir. */
+router.get('/bids/mine', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    res.json(await listMyBids(req.user!.userId))
+  } catch (err) {
+    console.error('[Bids] mine error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.get('/orders/:id/bids', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{ client_id: string }>(
+      'SELECT client_id FROM orders WHERE id = $1',
+      [req.params.id],
+    )
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    // Solo el dueño. Las ofertas de un pedido ajeno son lo que cobran otros
+    // repartidores por un trabajo que no es tuyo.
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    res.json(await listBids(String(req.params.id)))
+  } catch (err) {
+    console.error('[Bids] list error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+const ACCEPT_MESSAGES = {
+  bid_gone: 'Esa oferta ya no está disponible',
+  driver_busy: 'Ese repartidor acaba de tomar otro mandado',
+  order_taken: 'Este mandado ya tiene repartidor',
+} as const
+
+router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{ client_id: string }>(
+      'SELECT client_id FROM orders WHERE id = $1',
+      [req.params.id],
+    )
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    // Se lee ANTES de aceptar: después de aceptar, la oferta ya no está en la
+    // lista de vivas y el nombre haría falta una consulta más.
+    const bid = await getBid(String(req.params.bidId))
+
+    const result = await acceptBid(String(req.params.id), String(req.params.bidId))
+    if (!result.ok) {
+      res.status(409).json({ error: ACCEPT_MESSAGES[result.error], code: result.error })
+      return
+    }
+
+    const timestamp = new Date().toISOString()
+    const orderId = String(req.params.id)
+
+    // Al cliente (y a él mismo en otro dispositivo): el mandado ya tiene dueño.
+    getIo().to(`order:${orderId}`).emit('order:status', {
+      orderId,
+      status: 'ASSIGNED',
+      timestamp,
+    })
+    // Y a los repartidores, para que salga de su lista de disponibles.
+    getIo().to(DRIVERS_ROOM).emit('order:taken', { orderId })
+
+    // Al ganador, por su room de usuario: no está en la del pedido hasta ahora.
+    getIo().to(`user:${result.driverId}`).emit('bid:accepted', {
+      orderId,
+      bidId: String(req.params.bidId),
+      amount: result.amount,
+      deliveryId: result.deliveryId,
+    })
+    notifyUser(
+      result.driverId,
+      'Te eligieron',
+      `El cliente aceptó tu oferta de S/ ${result.amount.toFixed(2)}`,
+      { type: 'bid_accepted', orderId },
+    ).catch(() => {})
+
+    // A los que perdieron. Sin push: enterarse por una notificación de que no te
+    // eligieron es peor que verlo en la app cuando la abras.
+    for (const loser of result.rejected) {
+      getIo().to(`user:${loser.driverId}`).emit('bid:rejected', {
+        orderId,
+        bidId: loser.bidId,
+        reason: 'other_driver',
+      })
+      // Y a la room del pedido, para que la fila salga de la lista del cliente
+      // sin esperar a que la vuelva a pedir.
+      getIo().to(`order:${orderId}`).emit('bid:gone', {
+        orderId,
+        bidId: loser.bidId,
+        reason: 'rejected',
+      })
+    }
+
+    // Y a los clientes de los mandados donde el ganador tenía ofertas vivas: esa
+    // fila desaparece de su lista porque el repartidor ya está ocupado.
+    for (const gone of result.withdrawn) {
+      getIo().to(`order:${gone.orderId}`).emit('bid:gone', {
+        orderId: gone.orderId,
+        bidId: gone.bidId,
+        reason: 'withdrawn',
+      })
+    }
+
+    res.json({
+      orderId,
+      deliveryId: result.deliveryId,
+      driverName: bid?.driverName ?? null,
+      deliveryFee: result.amount,
+    })
+  } catch (err) {
+    console.error('[Bids] accept error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+export default router

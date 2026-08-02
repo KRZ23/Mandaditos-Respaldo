@@ -40,6 +40,7 @@
 | 24 | Disponibilidad que se apaga sola y mandados que se pueden eliminar u ocultar | ✅ |
 | 25 | Navegar en Google Maps sin perder el seguimiento | ⏳ Fases 1 y 3 ✅; la 2 (GPS en background) espera el build del dev-client |
 | 26 | ¿El mandado es para ti o para otra persona? Destinatario explícito | ✅ (4 de 4) |
+| 27 | Ofertas: el repartidor propone precio y el cliente elige entre varios | 📋 Planificado (D1–D3 abiertas) |
 
 ---
 
@@ -78,6 +79,7 @@
 | Historial solo completadas, cancelación audita y borra, tarifa editable | [`18-historial-cancelacion.md`](18-historial-cancelacion.md) |
 | Modelo de recojo: sin presupuesto de producto, solo la tarifa; rename de estados y DW | [`19-modelo-recojo.md`](19-modelo-recojo.md) |
 | Espera en el mapa: ondas, repartidores cerca, precio sugerido | [`20-espera-indrive.md`](20-espera-indrive.md) |
+| Ofertas de los repartidores y elección del cliente; cómo se resuelve la carrera por un pedido | [`27-ofertas.md`](27-ofertas.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

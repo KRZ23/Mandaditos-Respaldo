@@ -1,4 +1,4 @@
-import { Pool } from 'pg'
+import { Pool, PoolClient } from 'pg'
 
 export const pool = process.env.DATABASE_URL
   ? new Pool({
@@ -21,4 +21,31 @@ export async function query<T = any>(text: string, params?: unknown[]): Promise<
 export async function queryOne<T = any>(text: string, params?: unknown[]): Promise<T | null> {
   const rows = await query<T>(text, params)
   return rows[0] ?? null
+}
+
+/**
+ * Varias sentencias en una transacción, sobre el mismo cliente del pool.
+ *
+ * Casi todo el backend se arregla con una sola sentencia —que en Postgres ya es
+ * atómica—, y ese sigue siendo el camino por defecto. Esto es para lo que no
+ * cabe en una: aceptar una oferta (ciclo 27) necesita leer, decidir con un
+ * mensaje de error distinto por cada motivo, y escribir en cuatro tablas sin
+ * que nadie se cuele en medio.
+ *
+ * Si `fn` lanza, hace ROLLBACK y vuelve a lanzar: el error llega intacto a la
+ * ruta, que es la que sabe traducirlo a un código HTTP.
+ */
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await fn(client)
+    await client.query('COMMIT')
+    return result
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
 }

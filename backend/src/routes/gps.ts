@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { withdrawBidsOfOfflineDrivers } from '../services/bidSweep'
 import type { DbGpsTrack } from '../types/db'
 
 const router = Router()
@@ -21,6 +22,15 @@ router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Reque
        DO UPDATE SET last_lat = $2, last_lng = $3, is_online = $4, updated_at = now()`,
       [req.user!.userId, latitude, longitude, isOnline]
     )
+
+    // Salir de línea con ofertas vivas dejaría al cliente eligiendo a alguien
+    // que ya cerró el turno (ciclo 27). El barrido de presencia hace lo mismo
+    // con los que se van sin avisar.
+    if (!isOnline) {
+      await withdrawBidsOfOfflineDrivers([req.user!.userId]).catch((err) =>
+        console.error('[GPS] no se pudieron retirar las ofertas:', err),
+      )
+    }
 
     res.json({ success: true })
   } catch (err) {
