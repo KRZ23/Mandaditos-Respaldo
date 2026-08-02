@@ -2,7 +2,10 @@
 
 **Depende de:** Ciclo 23 (detalles de la solicitud, `recipient_phone`), Ciclo 15 (contacto y PII)
 
-> **ESTADO: PLANIFICADO**
+> **ESTADO: IMPLEMENTADO** (fases 1–4). D5 y D6 resueltas con las propuestas de §6.
+>
+> Migraciones 22 y 23 aplicadas. El trigger se verificó con un pedido de prueba dentro de una
+> transacción con `ROLLBACK`: `es_para_tercero` llega al hecho junto con la categoría y la modalidad.
 
 ## Qué hay hoy
 
@@ -114,17 +117,15 @@ o tardan distinto.
 - **D4 — `recipient_type` viaja en la lista de disponibles; `recipient_name` no.** Saber que es para
   un tercero ayuda a decidir si acepta; el nombre no, y es PII de alguien que no usa la app.
 
-### Abiertas — necesitan tu visto bueno
+### Resueltas
 
-- **D5 — ¿El teléfono del destinatario también obligatorio con "otra persona"?** A favor: sin él, el
-  repartidor no puede avisar que llegó, y el mandado depende de que alguien abra la puerta. En
-  contra: el cliente puede no saberlo de memoria. *Propuesta: obligatorio, con el argumento de que un
-  mandado a un tercero sin forma de contactarlo es un mandado que probablemente falla.*
-- **D6 — ¿Quién confirma la entrega?** Hoy `COMPLETED_CONFIRMED` solo lo puede poner el cliente
-  (`CLIENT_SETTABLE_STATUSES`). Si el mandado es para otra persona, el cliente no está en la puerta
-  para verlo. *Propuesta: no tocar la máquina de estados en este ciclo —el cliente confirma cuando el
-  destinatario le avisa, y ya recibe la push al marcarse `DELIVERED`— y resolverlo de verdad junto
-  con la prueba de entrega por foto (fase 7 del ciclo 19), que es lo que cierra ese hueco.*
+- **D5 — El teléfono del destinatario también es obligatorio con "otra persona".** Un mandado a un
+  tercero sin forma de contactarlo es un mandado que probablemente falla en la puerta. Lo valida el
+  servidor con un `superRefine` y la app avisa antes de mandarlo, diciendo en qué hoja está lo que
+  falta.
+- **D6 — La máquina de estados no se toca en este ciclo.** El cliente sigue siendo quien confirma;
+  ya recibe la push al marcarse `DELIVERED`, y ahora esa push nombra a quien recibió el encargo. El
+  hueco de verdad se cierra con la prueba de entrega por foto (fase 7 del ciclo 19).
 
 ---
 

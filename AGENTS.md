@@ -227,6 +227,10 @@ CREATE TABLE orders (
     sender_phone VARCHAR(20),            -- PII: solo repartidor asignado y cliente dueño
     recipient_phone VARCHAR(20),         -- PII de un TERCERO que no usa la app
     driver_notes TEXT,                   -- máx. 300 caracteres
+    -- Para quién es el mandado (ciclo 26)
+    recipient_type VARCHAR(10) NOT NULL DEFAULT 'SELF'
+        CHECK (recipient_type IN ('SELF','OTHER')),
+    recipient_name VARCHAR(100),         -- obligatorio con OTHER. PII de un TERCERO
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -309,10 +313,11 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
 | POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
 
-**Regla de PII (ciclo 23):** `mapOrder(row, viewer?)` decide qué sale. Sin `viewer` —que es lo que
-alimenta `/orders/available` y el `order:new` de la room `drivers`— no van `senderPhone`,
-`recipientPhone` ni `clientName`. Modalidad, categoría y nota sí: son lo que el repartidor necesita
-para decidir si acepta. `recipient_phone` además es de un tercero que ni siquiera usa la app.
+**Regla de PII (ciclos 23 y 26):** `mapOrder(row, viewer?)` decide qué sale. Sin `viewer` —que es lo
+que alimenta `/orders/available` y el `order:new` de la room `drivers`— no van `senderPhone`,
+`recipientPhone`, `recipientName` ni `clientName`. Modalidad, categoría, nota y `recipientType` sí:
+son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfono de quien recibe son
+de un tercero que ni siquiera usa la app.
 
 ### Payments (Supabase Edge Functions — fuera del backend)
 | Método | Ruta | Auth | Descripción |
@@ -467,8 +472,9 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 dimensión propia): son dos valores fijos y una dimensión de dos filas solo
 agregaría un JOIN a cada consulta.
 
-⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `21_dw_categorias.sql`.
-Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio.
+⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `23_dw_destinatario.sql`.
+Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio, y
+partiendo de `13_dw_modelo_recojo.sql` o `21_dw_categorias.sql`, los ciclos 23 y 26.
 
 Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
 los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
@@ -499,6 +505,8 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `19_sincronizar_banderas_pago.sql` | `orders.payment_status` y `payments.status` dejan de poder contradecirse |
 | `20_detalles_solicitud.sql` | Ciclo 23: `delivery_mode`, `item_category`, teléfonos y `driver_notes` |
 | `21_dw_categorias.sql` | Ciclo 23 en el DW: `dim_categorias_encargo`, `categoria_key`, `modalidad_entrega`, `v_categorias_populares` |
+| `22_destinatario.sql` | Ciclo 26: `recipient_type` + `recipient_name` — el mandado dice si es para el cliente o para otro |
+| `23_dw_destinatario.sql` | Ciclo 26 en el DW: `es_para_tercero` + `v_destinatario_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 
 ---
 
