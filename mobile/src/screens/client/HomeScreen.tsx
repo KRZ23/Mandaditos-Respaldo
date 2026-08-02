@@ -45,10 +45,11 @@ import type { Coordinates, Order } from '../../types'
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
 // vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
 const PICKING_SNAP_POINTS = ['32%', '62%']
+// `details` y `extras` comparten esta lista, y comparten la referencia: darle a
+// la hoja un array nuevo la obliga a reconfigurar sus posiciones justo cuando
+// además está montando el formulario entero, y eso se ve como un tirón. Así,
+// pasar a los extras es solo animar del índice 0 al 1.
 const DETAILS_SNAP_POINTS = ['48%', '88%']
-// Los extras son un formulario entero: arranca alto, porque bajo no se ve ni
-// la primera sección y habría que arrastrar antes de poder tocar nada.
-const EXTRAS_SNAP_POINTS = ['88%']
 // La espera no tiene campos ni teclado: una sola posición, y baja, para dejar
 // las ondas a la vista.
 const SEARCHING_SNAP_POINTS = ['42%']
@@ -411,20 +412,19 @@ export const HomeScreen = () => {
 
   const snapPoints = useMemo(
     () =>
-      step === 'details'
+      isDetails
         ? DETAILS_SNAP_POINTS
-        : step === 'extras'
-          ? EXTRAS_SNAP_POINTS
-          : step === 'searching'
-            ? SEARCHING_SNAP_POINTS
-            : PICKING_SNAP_POINTS,
-    [step],
+        : step === 'searching'
+          ? SEARCHING_SNAP_POINTS
+          : PICKING_SNAP_POINTS,
+    [isDetails, step],
   )
 
   // Cada paso tiene su propio par de posiciones: al cambiar, la hoja vuelve a
-  // la baja para que el mapa quede despejado.
+  // la baja para que el mapa quede despejado. Los extras son la excepción —son
+  // un formulario entero, y en la posición baja no se ve ni la primera sección.
   useEffect(() => {
-    sheetRef.current?.snapToIndex(0)
+    sheetRef.current?.snapToIndex(step === 'extras' ? 1 : 0)
   }, [step])
 
   // `position` es la coordenada Y del borde superior de la hoja dentro del
