@@ -3,9 +3,11 @@ import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'rea
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, radius } from '../theme/claymorphism'
-import { formatCurrency } from '../utils'
+import { formatCurrency, formatDistance } from '../utils'
 import { MIN_FEE, FEE_STEP } from '../store/errandDraftStore'
+import { formatCountdown, secondsLeft } from '../config/bids'
 import type { FeeSuggestion } from '../services/orderService'
+import type { Bid } from '../services'
 
 interface SearchingSheetProps {
   fee: number
@@ -21,6 +23,12 @@ interface SearchingSheetProps {
   onRaiseFee: (fee: number) => void
   onCancel: () => void
   busy?: boolean
+  /** Ofertas recibidas (ciclo 27), precio ascendente. Vacío = espera de siempre. */
+  bids?: Bid[]
+  onChooseBid?: (bidId: string) => void
+  /** Rechazo del servidor al elegir. Franja dentro de la hoja, no `Alert`. */
+  chooseError?: string | null
+  onDismissChooseError?: () => void
 }
 
 function formatElapsed(totalSeconds: number): string {
@@ -87,6 +95,63 @@ function describeSuggestion(
   }
 }
 
+/**
+ * Una oferta en la lista del cliente.
+ *
+ * Sin foto ni estrellas —ninguna de las dos existe en el esquema— y con
+ * "mandados completados" en su lugar, que sí es un dato real. El nombre va
+ * abreviado: identifica lo justo para elegir sin publicar el apellido de
+ * alguien que todavía no tiene nada que ver con este pedido.
+ */
+const BidRow = ({
+  bid,
+  onChoose,
+  busy,
+}: {
+  bid: Bid
+  onChoose: (bidId: string) => void
+  busy: boolean
+}) => {
+  const [left, setLeft] = React.useState(() => secondsLeft(bid.expiresAt))
+
+  React.useEffect(() => {
+    setLeft(secondsLeft(bid.expiresAt))
+    const id = setInterval(() => setLeft(secondsLeft(bid.expiresAt)), 1000)
+    return () => clearInterval(id)
+  }, [bid.expiresAt])
+
+  // Los últimos segundos la fila se apaga: elegir algo que está por vencer
+  // termina en un rechazo, y es mejor que se vea venir.
+  const expiring = left <= 10
+
+  return (
+    <View style={[styles.bidRow, expiring && styles.bidRowExpiring]}>
+      <Ionicons name="person-circle-outline" size={38} color={Colors.primary} />
+
+      <View style={styles.bidInfo}>
+        <Text style={styles.bidName} numberOfLines={1}>{bid.driverName}</Text>
+        <Text style={styles.bidMeta} numberOfLines={1}>
+          {bid.completedErrands} {bid.completedErrands === 1 ? 'mandado' : 'mandados'}
+          {bid.distanceKm != null ? ` · ${formatDistance(bid.distanceKm * 1000)}` : ''}
+          {bid.etaMinutes != null ? ` · ~${bid.etaMinutes} min` : ''}
+        </Text>
+        <Text style={styles.bidCountdown}>{formatCountdown(left)}</Text>
+      </View>
+
+      <View style={styles.bidAction}>
+        <Text style={styles.bidAmount}>{formatCurrency(bid.amount)}</Text>
+        <TouchableOpacity
+          style={styles.chooseButton}
+          onPress={() => onChoose(bid.id)}
+          disabled={busy || left <= 0}
+        >
+          <Text style={styles.chooseText}>Elegir</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+}
+
 export const SearchingSheet = ({
   fee,
   pickupAddress,
@@ -97,31 +162,63 @@ export const SearchingSheet = ({
   onRaiseFee,
   onCancel,
   busy = false,
+  bids = [],
+  onChooseBid,
+  chooseError,
+  onDismissChooseError,
 }: SearchingSheetProps) => {
   // El mensaje sale de datos reales —cuánta gente hay cerca y a qué precio se
   // toman los mandados en la zona—, no de un cronómetro. Mientras el servidor
   // no responda se dice lo único que se sabe con certeza.
   const advice = describeSuggestion(suggestion, nearbyCount, fee)
+  const hasBids = bids.length > 0 && !!onChooseBid
 
   return (
     <View style={styles.content}>
       <View style={styles.headerRow}>
         <ActivityIndicator size="small" color={Colors.primary} />
-        <Text style={styles.title}>Buscando repartidor</Text>
+        <Text style={styles.title}>
+          {hasBids
+            ? `${bids.length} ${bids.length === 1 ? 'oferta' : 'ofertas'}`
+            : 'Buscando repartidor'}
+        </Text>
         <Text style={styles.timer}>{formatElapsed(elapsedSeconds)}</Text>
       </View>
 
-      <Text style={styles.hint}>{advice.text}</Text>
+      {/* Con ofertas en pantalla, la sugerencia de tarifa sobra: compite con la
+          información de verdad, que son los precios concretos de abajo. */}
+      {hasBids ? (
+        <>
+          <Text style={styles.hint}>Elige con quién quieres hacer tu mandado</Text>
 
-      {advice.raiseTo != null && (
-        <TouchableOpacity
-          style={styles.suggestionButton}
-          onPress={() => onRaiseFee(advice.raiseTo!)}
-          disabled={busy}
-        >
-          <Ionicons name="trending-up" size={16} color={Colors.surface} />
-          <Text style={styles.suggestionText}>Subir a {formatCurrency(advice.raiseTo)}</Text>
-        </TouchableOpacity>
+          {chooseError ? (
+            <TouchableOpacity style={styles.errorCard} onPress={onDismissChooseError}>
+              <Ionicons name="alert-circle" size={18} color={Colors.error} />
+              <Text style={styles.errorText}>{chooseError}</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          <View style={styles.bidList}>
+            {bids.map((bid) => (
+              <BidRow key={bid.id} bid={bid} onChoose={onChooseBid!} busy={busy} />
+            ))}
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={styles.hint}>{advice.text}</Text>
+
+          {advice.raiseTo != null && (
+            <TouchableOpacity
+              style={styles.suggestionButton}
+              onPress={() => onRaiseFee(advice.raiseTo!)}
+              disabled={busy}
+            >
+              <Ionicons name="trending-up" size={16} color={Colors.surface} />
+              <Text style={styles.suggestionText}>Subir a {formatCurrency(advice.raiseTo)}</Text>
+            </TouchableOpacity>
+          )}
+        </>
       )}
 
       <View style={styles.tripCard}>
@@ -247,5 +344,71 @@ const styles = StyleSheet.create({
   cancelText: {
     ...typography.bodyBold,
     color: Colors.error,
+  },
+  // ── Ofertas (ciclo 27) ──
+  bidList: {
+    gap: 8,
+  },
+  bidRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.background,
+    borderRadius: radius.lg,
+    padding: 12,
+  },
+  bidRowExpiring: {
+    opacity: 0.5,
+  },
+  bidInfo: {
+    flex: 1,
+  },
+  bidName: {
+    ...typography.bodyBold,
+  },
+  bidMeta: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  bidCountdown: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    fontVariant: ['tabular-nums'],
+    marginTop: 1,
+  },
+  bidAction: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  bidAmount: {
+    ...typography.bodyBold,
+    fontSize: 18,
+    color: Colors.success,
+  },
+  chooseButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: Colors.primary,
+  },
+  chooseText: {
+    ...typography.small,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  errorCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.error + '18',
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  errorText: {
+    ...typography.small,
+    color: Colors.textPrimary,
+    flex: 1,
   },
 })

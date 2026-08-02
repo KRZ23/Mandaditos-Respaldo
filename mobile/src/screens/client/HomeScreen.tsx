@@ -35,6 +35,7 @@ import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
 import { orderService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
+import { useOrderBids } from '../../hooks/useOrderBids'
 import { useNavigation } from '@react-navigation/native'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import type { ClientTabParamList } from '../../types/navigation'
@@ -52,7 +53,9 @@ const PICKING_SNAP_POINTS = ['32%', '62%']
 const DETAILS_SNAP_POINTS = ['48%', '88%']
 // La espera no tiene campos ni teclado: una sola posición, y baja, para dejar
 // las ondas a la vista.
-const SEARCHING_SNAP_POINTS = ['42%']
+// Dos posiciones desde el ciclo 27: sin ofertas alcanza con la baja, y con la
+// lista en pantalla la hoja sube sola para que se vean sin arrastrar.
+const SEARCHING_SNAP_POINTS = ['42%', '85%']
 
 const STEP_COPY = {
   pickup: {
@@ -402,6 +405,32 @@ export const HomeScreen = () => {
     [searchingOrderId, updateDeliveryFee, setFee],
   )
 
+  // ── Ofertas recibidas (ciclo 27) ──
+  //
+  // La espera deja de ser pasiva: en vez de que el primer repartidor que toque
+  // el botón se lleve el mandado, acá se eligen.
+  const { bids, choose } = useOrderBids(searchingOrderId, isSearching)
+  const [chooseError, setChooseError] = useState<string | null>(null)
+
+  const handleChooseBid = useCallback(
+    async (bidId: string) => {
+      setSearchBusy(true)
+      const result = await choose(bidId)
+      setSearchBusy(false)
+      if (result.ok) {
+        setChooseError(null)
+        // La respuesta del servidor ya es la confirmación: esperar al
+        // `order:status` del socket dejaría la espera girando sobre un mandado
+        // ya asignado si ese evento no llega. Si llega igual, `handleDriverFound`
+        // navega al mismo destino con los mismos parámetros y no apila nada.
+        handleDriverFound()
+        return
+      }
+      setChooseError(result.message)
+    },
+    [choose, handleDriverFound],
+  )
+
   const handleCancelSearch = useCallback(async () => {
     if (!searchingOrderId) return
     setSearchBusy(true)
@@ -452,6 +481,20 @@ export const HomeScreen = () => {
   const snapToTop = useCallback(() => {
     sheetRef.current?.snapToIndex(snapPoints.length - 1)
   }, [snapPoints.length])
+
+  // La primera oferta sube la hoja: el mapa con las ondas deja de ser lo
+  // importante en cuanto hay algo que elegir. Solo en el salto de cero a una —si
+  // subiera con cada oferta nueva, le pelearía la hoja a quien la bajó a
+  // propósito para mirar el mapa.
+  const hadBidsRef = useRef(false)
+  useEffect(() => {
+    if (!isSearching) {
+      hadBidsRef.current = false
+      return
+    }
+    if (bids.length > 0 && !hadBidsRef.current) snapToTop()
+    hadBidsRef.current = bids.length > 0
+  }, [isSearching, bids.length, snapToTop])
 
   // Al escribir una dirección aparecen las sugerencias: la hoja sube para que
   // no queden cortadas.
@@ -646,7 +689,9 @@ export const HomeScreen = () => {
           handleIndicatorStyle={styles.sheetHandleIndicator}
         >
           {isSearching ? (
-            <BottomSheetView style={styles.sheetContent}>
+            // Scroll y no vista fija: con varias ofertas la hoja crece más allá
+            // de su snap point y las últimas quedarían fuera de alcance.
+            <BottomSheetScrollView contentContainerStyle={styles.sheetContent}>
               <SearchingSheet
                 fee={fee}
                 pickupAddress={pickupAddress}
@@ -657,8 +702,12 @@ export const HomeScreen = () => {
                 onRaiseFee={handleRaiseFee}
                 onCancel={handleCancelSearch}
                 busy={searchBusy}
+                bids={bids}
+                onChooseBid={handleChooseBid}
+                chooseError={chooseError}
+                onDismissChooseError={() => setChooseError(null)}
               />
-            </BottomSheetView>
+            </BottomSheetScrollView>
           ) : step === 'extras' ? (
             <BottomSheetScrollView
               contentContainerStyle={styles.sheetContent}
