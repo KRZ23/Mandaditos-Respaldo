@@ -20,9 +20,23 @@ interface UseDriverGpsResult {
 
 const GPS_INTERVAL_MS = 7000
 
-// watchPositionAsync dispara por tiempo O por distancia (cada 10 m), así que en
-// moto puede emitir varias veces por segundo. El histórico no necesita ese
-// detalle: un punto cada 30 s alcanza para reconstruir el recorrido.
+/**
+ * Cuánto tiene que moverse el repartidor para que se emita una posición nueva.
+ *
+ * Es lo que manda de verdad: `watchPositionAsync` dispara por tiempo O por
+ * distancia, y en moto la distancia se cumple mucho antes que los 7 s. A 30 km/h
+ * son ~8 m/s, así que con 10 m salía más de una emisión por segundo, cada una
+ * con su callback en JS y su viaje por el socket.
+ *
+ * A 20 m se reparte a la mitad. El punto en el mapa del cliente se mueve a
+ * saltos más largos; el recorrido que se dibuja apenas cambia, porque en calle
+ * dos puntos cada 20 m siguen describiendo la misma línea.
+ */
+const GPS_DISTANCE_M = 20
+
+// watchPositionAsync dispara por tiempo O por distancia, así que en moto puede
+// emitir varias veces por minuto. El histórico no necesita ese detalle: un punto
+// cada 30 s alcanza para reconstruir el recorrido.
 const HISTORY_INTERVAL_MS = 30000
 
 // Sin permiso o sin fix del GPS, el hook se queda en `disconnected` con
@@ -110,7 +124,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
         {
           accuracy: Location.Accuracy.High,
           timeInterval: GPS_INTERVAL_MS,
-          distanceInterval: 10,
+          distanceInterval: GPS_DISTANCE_M,
         },
         (loc) => emit({ latitude: loc.coords.latitude, longitude: loc.coords.longitude })
       )
