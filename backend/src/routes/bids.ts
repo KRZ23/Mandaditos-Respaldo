@@ -213,6 +213,14 @@ router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, 
         bidId: gone.bidId,
         reason: 'withdrawn',
       })
+      // Al propio ganador también: su lista de disponibles seguiría mostrando
+      // esas ofertas como vivas, con el cronómetro corriendo, hasta que volviera
+      // a la pantalla y las recargara.
+      getIo().to(`user:${result.driverId}`).emit('bid:rejected', {
+        orderId: gone.orderId,
+        bidId: gone.bidId,
+        reason: 'busy',
+      })
     }
 
     res.json({
