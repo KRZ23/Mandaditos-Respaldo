@@ -4,11 +4,15 @@
 > integración no se puede activar en producción. El código queda implementado y
 > documentado acá, pero **no se expone en la app**.
 >
-> **Flujo activo (ciclo 17b):** el cliente elige método de pago al crear el mandado —
-> `YAPE`, `PLIN`, `TARJETA` o `EFECTIVO`. `YAPE`, `PLIN` y `EFECTIVO` solo se
-> registran en `orders.payment_method` (migración `09_metodo_pago_orden.sql`) y los
-> cobra externamente el repartidor. **`TARJETA` sí abre Stripe**: el standby es de
-> TAYPI por su KYB, no de Stripe, que funciona desde el ciclo 09.
+> **Flujo activo (ciclo 17b, corregido en el ciclo 21):** el cliente elige método
+> de pago al crear el mandado. Hoy las opciones son `YAPE`, `PLIN` y `EFECTIVO`:
+> los tres solo se registran en `orders.payment_method` (migración
+> `09_metodo_pago_orden.sql`) y los cobra externamente el repartidor.
+>
+> **`TARJETA` ya no se ofrece.** Abría Stripe y funcionaba, pero ese dinero se
+> quedaba en la cuenta de la plataforma sin forma de llegar al repartidor — ver
+> `plan/21-liquidacion-repartidor.md`. Son dos standbys por motivos distintos:
+> TAYPI por su KYB, tarjeta por la liquidación.
 
 **Depende de:** Ciclo 09 (Stripe) y, para probar, de una cuenta sandbox en
 [sandbox.taypi.pe](https://sandbox.taypi.pe/register). El código de este ciclo no
