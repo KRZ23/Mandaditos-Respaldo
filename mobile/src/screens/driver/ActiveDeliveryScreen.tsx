@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, Alert } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
@@ -16,10 +16,19 @@ import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
-import { formatCurrency } from '../../utils'
-import type { DeliveryStatus, Coordinates, PaymentMethod } from '../../types'
+import { formatCurrency, toE164Peru } from '../../utils'
+import {
+  categoryLabel,
+  deliveryModeLabel,
+  DELIVERY_MODE_LABELS,
+  type DeliveryMode,
+} from '../../config/errandDetails'
+import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
 import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+
+/** Mientras el mandado está en curso los teléfonos se muestran; después no. */
+const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 /**
  * Cada botón reporta el estado al que se PASA, no en el que se está.
@@ -175,6 +184,18 @@ export const ActiveDeliveryScreen = () => {
   const isPrepaid = order.paymentStatus === 'paid'
   const isUnconfirmedCard = order.paymentMethod === 'TARJETA' && !isPrepaid
 
+  // Mismo ciclo de vida que `ContactCard`: los teléfonos están a mano mientras
+  // el mandado se está haciendo, no después.
+  const showContactPhones = PHONE_VISIBLE_STATUSES.includes(order.status)
+
+  const callPhone = async (phone: string) => {
+    try {
+      await Linking.openURL(`tel:${toE164Peru(phone)}`)
+    } catch {
+      Alert.alert('No se pudo llamar', 'Abre el marcador manualmente e ingresa el número.')
+    }
+  }
+
   const handleNext = () => {
     if (!currentAction) return
 
@@ -260,6 +281,72 @@ export const ActiveDeliveryScreen = () => {
             <Text style={styles.addressText}>{order.deliveryAddress}</Text>
           </View>
         </View>
+      </View>
+
+      {/*
+        Ciclo 23: lo que el cliente detalló al pedirlo. El teléfono del
+        destinatario puede ser el de otra persona —quien recibe no siempre es
+        quien pidió— y por eso va aparte del `ContactCard`, que llama al cliente.
+      */}
+      <View style={styles.deliveryDetailsCard}>
+        <View style={styles.detailRow}>
+          <Ionicons
+            name={order.deliveryMode === 'AL_INMUEBLE' ? 'business-outline' : 'walk-outline'}
+            size={18}
+            color={Colors.textSecondary}
+          />
+          <View style={styles.detailTexts}>
+            <Text style={styles.detailTitle}>{deliveryModeLabel(order.deliveryMode)}</Text>
+            <Text style={styles.detailHint}>
+              {DELIVERY_MODE_LABELS[(order.deliveryMode ?? 'A_LA_PUERTA') as DeliveryMode]?.hint ?? ''}
+            </Text>
+          </View>
+        </View>
+
+        {categoryLabel(order.itemCategory) && (
+          <View style={styles.detailRow}>
+            <Ionicons name="pricetag-outline" size={18} color={Colors.textSecondary} />
+            <View style={styles.detailTexts}>
+              <Text style={styles.detailTitle}>{categoryLabel(order.itemCategory)}</Text>
+              <Text style={styles.detailHint}>Qué estás llevando</Text>
+            </View>
+          </View>
+        )}
+
+        {order.driverNotes ? (
+          <View style={styles.detailRow}>
+            <Ionicons name="chatbubble-ellipses-outline" size={18} color={Colors.textSecondary} />
+            <View style={styles.detailTexts}>
+              <Text style={styles.detailTitle}>Nota del cliente</Text>
+              <Text style={styles.detailHint}>{order.driverNotes}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Los números se ocultan al cerrar el mandado, igual que en
+            `ContactCard`: terminado el trabajo, dejan de estar a mano. */}
+        {showContactPhones && (order.senderPhone || order.recipientPhone) ? (
+          <View style={styles.phoneRow}>
+            {order.senderPhone ? (
+              <TouchableOpacity
+                style={styles.phoneButton}
+                onPress={() => callPhone(order.senderPhone!)}
+              >
+                <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
+                <Text style={styles.phoneText}>Quien entrega</Text>
+              </TouchableOpacity>
+            ) : null}
+            {order.recipientPhone ? (
+              <TouchableOpacity
+                style={styles.phoneButton}
+                onPress={() => callPhone(order.recipientPhone!)}
+              >
+                <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
+                <Text style={styles.phoneText}>Quien recibe</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       {/*
@@ -440,6 +527,53 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border,
     marginLeft: 4,
     marginVertical: 6,
+  },
+  deliveryDetailsCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginTop: 12,
+    gap: 12,
+    ...clayShadow,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  detailTexts: {
+    flex: 1,
+  },
+  detailTitle: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  detailHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingTop: 12,
+  },
+  phoneButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.background,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+  },
+  phoneText: {
+    ...typography.caption,
+    fontWeight: '600',
   },
   receiptCard: {
     backgroundColor: Colors.surface,

@@ -11,6 +11,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
+import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
@@ -138,6 +139,13 @@ export const TrackingScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Seguimiento</Text>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
+        {/* Ciclo 23: lo que se detalló al pedirlo, para poder comprobarlo sin
+            volver a abrir el mandado. */}
+        <Text style={styles.detailsLine}>
+          {[deliveryModeLabel(order.deliveryMode), categoryLabel(order.itemCategory)]
+            .filter(Boolean)
+            .join(' · ')}
+        </Text>
       </View>
 
       <View style={styles.mapContainer}>
@@ -346,6 +354,11 @@ const styles = StyleSheet.create({
   subtitle: {
     ...typography.caption,
     marginTop: 4,
+  },
+  detailsLine: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    marginTop: 2,
   },
   mapContainer: {
     height: 240,

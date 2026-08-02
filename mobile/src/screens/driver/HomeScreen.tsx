@@ -46,6 +46,11 @@ function toOrder(event: AvailableOrderEvent): Order {
     itemDescription: event.itemDescription ?? '',
     pickupAddress: event.pickupAddress ?? '',
     deliveryAddress: event.deliveryAddress ?? '',
+    // El evento no trae teléfonos a propósito: quien lo recibe todavía no
+    // aceptó el mandado. Llegan con `GET /orders/:id` una vez asignado.
+    deliveryMode: event.deliveryMode,
+    itemCategory: event.itemCategory ?? null,
+    driverNotes: event.driverNotes ?? null,
   }
 }
 

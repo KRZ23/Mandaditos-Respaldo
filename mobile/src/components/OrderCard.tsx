@@ -4,6 +4,12 @@ import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { clay, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
 import { formatCurrency, formatDistance } from '../utils'
+import {
+  CATEGORY_LABELS,
+  categoryLabel,
+  deliveryModeLabel,
+  type ErrandCategory,
+} from '../config/errandDetails'
 import type { Order } from '../types'
 
 interface OrderCardProps {
@@ -14,6 +20,10 @@ interface OrderCardProps {
 }
 
 export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardProps) => {
+  const category = categoryLabel(order.itemCategory)
+  const categoryIcon =
+    CATEGORY_LABELS[order.itemCategory as ErrandCategory]?.icon ?? 'pricetag-outline'
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -32,6 +42,33 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
       <Text style={styles.description} numberOfLines={2}>
         {order.itemDescription}
       </Text>
+
+      {/* Ciclo 23: qué lleva y hasta dónde hay que subir, antes de aceptar. La
+          categoría falta en los mandados anteriores al ciclo — se omite en vez
+          de mostrar un valor inventado. */}
+      <View style={styles.tagRow}>
+        {category && (
+          <View style={styles.tag}>
+            <Ionicons name={categoryIcon} size={12} color={Colors.textSecondary} />
+            <Text style={styles.tagText}>{category}</Text>
+          </View>
+        )}
+        <View style={styles.tag}>
+          <Ionicons
+            name={order.deliveryMode === 'AL_INMUEBLE' ? 'business-outline' : 'walk-outline'}
+            size={12}
+            color={Colors.textSecondary}
+          />
+          <Text style={styles.tagText}>{deliveryModeLabel(order.deliveryMode)}</Text>
+        </View>
+      </View>
+
+      {order.driverNotes ? (
+        <View style={styles.noteRow}>
+          <Ionicons name="chatbubble-ellipses-outline" size={13} color={Colors.textDisabled} />
+          <Text style={styles.noteText} numberOfLines={2}>{order.driverNotes}</Text>
+        </View>
+      ) : null}
 
       <View style={styles.addressSection}>
         <View style={styles.addressRow}>
@@ -108,6 +145,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.textPrimary,
     marginBottom: 12,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  tag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: Colors.background,
+    borderRadius: radius.sm,
+  },
+  tagText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  noteRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginBottom: 10,
+  },
+  noteText: {
+    flex: 1,
+    fontSize: 12,
+    color: Colors.textDisabled,
+    fontStyle: 'italic',
   },
   addressSection: {
     marginBottom: 12,
