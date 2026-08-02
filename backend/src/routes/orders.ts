@@ -15,6 +15,13 @@ import {
 } from '../config/orderStatus'
 import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
 import {
+  DELIVERY_MODES,
+  DEFAULT_DELIVERY_MODE,
+  DRIVER_NOTES_MAX,
+  ERRAND_CATEGORIES,
+  normalizePeruPhone,
+} from '../config/errandDetails'
+import {
   NEARBY_RADIUS_KM,
   MIN_SAMPLE_FOR_AVERAGE,
   SLOW_WAIT_SECONDS,
@@ -72,7 +79,10 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
       [user.userId]
     )
 
-    res.json(rows.map((r) => mapOrder(r)))
+    // Con `viewer`: la consulta ya filtra por `client_id`, así que quien mira
+    // es el dueño de todos estos pedidos y tiene que ver los teléfonos que él
+    // mismo escribió.
+    res.json(rows.map((r) => mapOrder(r, user)))
   } catch (err) {
     console.error('[Orders] list error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -175,6 +185,16 @@ const createSchema = z.object({
   estimatedBudget: z.number().positive().max(100).optional(),
   deliveryFee: z.number().min(MIN_FEE),
   paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Todos opcionales: pedir un mandado sin detallar nada tiene que seguir
+  // funcionando, y una app vieja no puede empezar a comer 400.
+  deliveryMode: z.enum(DELIVERY_MODES).default(DEFAULT_DELIVERY_MODE),
+  itemCategory: z.enum(ERRAND_CATEGORIES).optional(),
+  // El teléfono se valida acá y no en la base: un número mal escrito no sirve
+  // para llamar, y descubrirlo cuando el repartidor está en la puerta es tarde.
+  senderPhone: z.string().optional(),
+  recipientPhone: z.string().optional(),
+  driverNotes: z.string().max(DRIVER_NOTES_MAX).optional(),
 })
 
 router.post('/orders', requireAuth, async (req: Request, res: Response) => {
@@ -182,17 +202,37 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
     const data = createSchema.parse(req.body)
     const fee = roundFee(data.deliveryFee)
 
+    // Un número que no se puede marcar no vale la pena guardarlo, y guardarlo
+    // igual haría creer al repartidor que tiene con quién comunicarse.
+    const phones: Record<'senderPhone' | 'recipientPhone', string | null> = {
+      senderPhone: null,
+      recipientPhone: null,
+    }
+    for (const field of ['senderPhone', 'recipientPhone'] as const) {
+      const raw = data[field]?.trim()
+      if (!raw) continue
+      const normalized = normalizePeruPhone(raw)
+      if (!normalized) {
+        res.status(400).json({ error: 'Teléfono inválido: debe ser un móvil peruano de 9 dígitos' })
+        return
+      }
+      phones[field] = normalized
+    }
+
     // `estimated_budget` queda fuera del INSERT: la columna sigue existiendo
     // (se borra en `14_drop_columnas_compra.sql`) pero los pedidos nuevos la
     // dejan en NULL.
     const row = await queryOne<DbOrder>(
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
-        delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
+        delivery_mode, item_category, sender_phone, recipient_phone, driver_notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
-       data.deliveryLat, data.deliveryLng, fee, data.paymentMethod]
+       data.deliveryLat, data.deliveryLng, fee, data.paymentMethod,
+       data.deliveryMode, data.itemCategory ?? null,
+       phones.senderPhone, phones.recipientPhone, data.driverNotes?.trim() || null]
     )
 
     if (!row) {
@@ -235,7 +275,9 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       ).catch(() => {})
     }
 
-    res.status(201).json({ ...mapOrder(row), paymentId: payment?.id })
+    // Con `viewer`: le responde al cliente que acaba de crearlo, con los
+    // teléfonos que él mismo mandó. El `order:new` de arriba va sin viewer.
+    res.status(201).json({ ...mapOrder(row, req.user), paymentId: payment?.id })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -629,6 +671,11 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
 
 function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
   const isAssignedDriver = viewer?.role === 'DRIVER' && viewer.userId === row.driver_id
+  // Los teléfonos los ve el repartidor asignado y el cliente que los escribió.
+  // Nadie más: sin `viewer` esto alimenta `GET /orders/available` y el
+  // `order:new` de la room `drivers`, o sea a repartidores que todavía no
+  // aceptaron nada.
+  const canSeeContacts = isAssignedDriver || viewer?.userId === row.client_id
   return {
     id: row.id,
     clientId: row.client_id,
@@ -656,6 +703,16 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
       isAssignedDriver && row.client_first_name
         ? `${row.client_first_name} ${row.client_last_name}`
         : undefined,
+    // ── Detalles de la solicitud (ciclo 23) ──
+    // Modalidad, categoría y nota van también en la lista de disponibles: son
+    // justo lo que el repartidor necesita para decidir si acepta el mandado.
+    deliveryMode: row.delivery_mode,
+    itemCategory: row.item_category ?? null,
+    driverNotes: row.driver_notes ?? null,
+    // Los teléfonos, en cambio, no ayudan a decidir nada. El del destinatario
+    // además es de alguien que ni siquiera usa la app.
+    senderPhone: canSeeContacts ? row.sender_phone ?? null : undefined,
+    recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
   }
 }
 

@@ -33,6 +33,16 @@ export interface DbOrder {
   receipt_image_url?: string;
   /** Ciclo 19: precio TOTAL del mandado, lo único que paga el cliente. */
   delivery_fee?: number;
+  // ── Detalles de la solicitud (ciclo 23) ──
+  /** AL_INMUEBLE | A_LA_PUERTA. Con DEFAULT en la base: nunca llega vacío. */
+  delivery_mode?: string;
+  /** Qué lleva. NULL en los pedidos anteriores al ciclo 23. */
+  item_category?: string;
+  /** 9 dígitos, sin prefijo. PII: solo para el repartidor asignado. */
+  sender_phone?: string;
+  /** Quien recibe, que puede no ser el cliente. PII de un tercero. */
+  recipient_phone?: string;
+  driver_notes?: string;
   created_at: Date;
 }
 

@@ -36,6 +36,7 @@
 | 20 | Espera en el mapa estilo inDrive: ondas, repartidores cerca, sugerencia de tarifa | ✅ |
 | 21 | Liquidación al repartidor — tarjeta en standby hasta que exista forma de pagarle | 🔒 Standby aplicado; ledger y retiros planificados |
 | 22 | Coherencia del flujo de datos: lo que el código dice vs. lo que la base guarda | ✅ (6 de 6) |
+| 23 | Detalles de la solicitud: modalidad, teléfonos, categoría y notas para el repartidor | 📋 Planificado |
 
 ---
 

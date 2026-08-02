@@ -116,6 +116,11 @@ export interface AvailableOrderEvent {
   deliveryLng: number | null
   deliveryFee: number
   createdAt: string
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Sin teléfonos: el mandado todavía no tiene repartidor asignado.
+  deliveryMode?: string
+  itemCategory?: string | null
+  driverNotes?: string | null
 }
 
 /** Alguien lo aceptó: sale de la lista de disponibles de los demás. */

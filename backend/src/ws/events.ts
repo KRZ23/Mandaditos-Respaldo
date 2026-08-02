@@ -77,6 +77,12 @@ export interface AvailableOrderEvent {
   deliveryLng: number | null
   deliveryFee: number
   createdAt: string | Date
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Sin teléfonos: quien recibe esto todavía no aceptó el mandado. Lo que sí
+  // va es lo que le sirve para decidir si lo acepta.
+  deliveryMode?: string
+  itemCategory?: string | null
+  driverNotes?: string | null
 }
 
 /** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
