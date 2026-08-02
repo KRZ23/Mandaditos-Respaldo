@@ -53,3 +53,7 @@ CREATE INDEX IF NOT EXISTS order_bids_pedido
 -- salir de línea.
 CREATE INDEX IF NOT EXISTS order_bids_repartidor
     ON order_bids (driver_id) WHERE status = 'PENDING';
+
+-- RLS activada sin políticas = denegar todo al rol anon (mismo patrón
+-- que users/orders; la agregaron ciclos después de crear la tabla).
+ALTER TABLE order_bids ENABLE ROW LEVEL SECURITY;

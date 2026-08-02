@@ -209,6 +209,7 @@ CREATE TABLE users (
     last_name VARCHAR(100) NOT NULL,
     phone VARCHAR(20),
     role VARCHAR(20) NOT NULL CHECK (role IN ('CLIENT','DRIVER','PLATFORM_ADMIN')),
+    token_version INTEGER NOT NULL DEFAULT 0,  -- Ciclo 31: cada reset de contraseña la sube y mata los JWT viejos
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -325,6 +326,8 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /auth/login | No | Login, retorna JWT + user |
 | POST | /auth/register | No | Registro, retorna JWT + user |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
+| POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda el token por Resend (correo); sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
+| POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
 
 ### Orders
 | Método | Ruta | Auth | Descripción |
@@ -582,6 +585,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `23_dw_destinatario.sql` | Ciclo 26 en el DW: `es_para_tercero` + `v_destinatario_resumen` |
 | `24_ofertas.sql` | Ciclo 27: `order_bids` (CASCADE obligatorio + índice único parcial de una oferta viva) |
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
+| `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 
 ---
 
@@ -770,7 +774,7 @@ mandara el repartidor, y validar la forma del nombre no alcanza —uno bien form
 igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
 que recibe el archivo.
 
-**Sigue abierto**: tokens de 7 días sin revocación; el registro revela si un correo ya existe;
+**Sigue abierto**: refresco de tokens (hoy duran 7 días y solo se revocan al resetear contraseña); el registro revela si un correo ya existe;
 contraseña mínima de 6 sin comprobar contra listas filtradas.
 
 ---
@@ -802,7 +806,7 @@ también el sitio donde engancharía un Sentry el día que se quiera reporte rem
 | Tarea | Prioridad |
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
-| Tokens de refresco + revocación (hoy 7 días sin poder invalidar) | Media |
+| Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); falta refresco de tokens (hoy 7 días) |
 | **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |

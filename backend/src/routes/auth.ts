@@ -4,7 +4,9 @@ import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { queryOne } from '../db'
 import { generateToken, requireAuth } from '../middleware/auth'
-import { authLimiter } from '../middleware/rateLimit'
+import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter } from '../middleware/rateLimit'
+import { sendPasswordResetEmail } from '../services/mailer'
+import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
 import type { DbUser } from '../types/db'
 
 const router = Router()
@@ -44,8 +46,8 @@ const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), SALT_ROUNDS)
  */
 const MIN_FAILED_LOGIN_MS = 600
 
-async function padResponseTime(startedAt: number): Promise<void> {
-  const restante = MIN_FAILED_LOGIN_MS - (Date.now() - startedAt)
+async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOGIN_MS): Promise<void> {
+  const restante = minMs - (Date.now() - startedAt)
   if (restante > 0) await new Promise((resolve) => setTimeout(resolve, restante))
 }
 
@@ -78,7 +80,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 
     // Sin `SELECT *`: traía el hash y todo lo demás para usar cinco columnas.
     const user = await queryOne<DbUser>(
-      'SELECT id, email, password_hash, first_name, last_name, phone, role FROM users WHERE email = $1',
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version FROM users WHERE email = $1',
       [email],
     )
 
@@ -119,6 +121,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       userId: user.id,
       email: user.email,
       role: user.role as 'CLIENT' | 'DRIVER',
+      tokenVersion: user.token_version,
     })
 
     res.json({
@@ -142,14 +145,81 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
   }
 })
 
+const forgotPasswordSchema = z.object({
+  email: z.string().email(),
+})
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  newPassword: z.string().min(6),
+})
+
+router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
+  try {
+    const { email } = forgotPasswordSchema.parse(req.body)
+
+    const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE email = $1', [email])
+
+    if (user) {
+      const token = await createResetToken(user.id)
+      const resetUrl = process.env.APP_URL
+        ? `${process.env.APP_URL.replace(/\/+$/, '')}/reset?token=${token}`
+        : undefined
+      await sendPasswordResetEmail({ to: email, token, resetUrl })
+    }
+
+    // Piso de tiempo común a los dos caminos. Con RESEND_API_KEY el envío
+    // tarda del orden de un segundo y suma encima de esto; en desarrollo sin
+    // la clave el correo se imprime en consola al instante, y este piso es lo
+    // único que impide que responder más rápido delate la existencia del correo.
+    await padResponseTime(startedAt, 1500)
+
+    // Misma respuesta siempre, exista el correo o no: si dijera "no existe",
+    // este endpoint sería la lista de cuentas del sistema.
+    res.json({ ok: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] forgot-password error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, res: Response) => {
+  try {
+    const { token, newPassword } = resetPasswordSchema.parse(req.body)
+
+    // Invalida la contraseña vieja y, de paso, todos los JWT emitidos antes
+    // (token_version sube en la misma transacción).
+    await resetPassword(token, newPassword)
+
+    res.json({ ok: true })
+  } catch (err) {
+    if (err instanceof InvalidResetTokenError) {
+      res.status(400).json({
+        error: 'El enlace de recuperación no es válido o ya expiró. Solicita uno nuevo.',
+      })
+      return
+    }
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] reset-password error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.post('/auth/register', authLimiter, async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body)
 
-    // Este 409 permite averiguar qué correos tienen cuenta, y se mantiene a
-    // propósito: la alternativa —responder 201 y mandar un aviso al correo—
-    // necesita envío de email, que no existe todavía. Decirle a alguien que su
-    // registro funcionó cuando no es cierto es peor que este dato.
+    // Este 409 permite averiguar qué correos tienen cuenta. El email de
+    // recuperación ya existe (ciclo 31), pero cambiar la respuesta del registro
+    // es otra decisión: el 409 sigue siendo lo más claro para quien registra.
     const existing = await queryOne('SELECT id FROM users WHERE email = $1', [data.email])
     if (existing) {
       res.status(409).json({ error: 'Email already registered' })
@@ -161,7 +231,7 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
     const user = await queryOne<DbUser>(
       `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
        VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, email, first_name, last_name, phone, role`,
+       RETURNING id, email, first_name, last_name, phone, role, token_version`,
       [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role]
     )
 
@@ -174,6 +244,7 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
       userId: user.id,
       email: user.email,
       role: user.role as 'CLIENT' | 'DRIVER',
+      tokenVersion: user.token_version,
     })
 
     res.status(201).json({

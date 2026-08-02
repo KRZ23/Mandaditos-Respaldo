@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
+import { queryOne } from '../db'
 
 // ============================================================
 // MANDADITOS SAC - Autenticación por JWT
@@ -55,6 +56,8 @@ export interface AuthPayload {
   userId: string
   email: string
   role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN'
+  /** Ciclo 31: versión de sesión. Cada reset de contraseña la sube y mata los JWT viejos. */
+  tokenVersion?: number
 }
 
 declare global {
@@ -91,7 +94,26 @@ export function verifyToken(token: string): AuthPayload {
   return payload as AuthPayload
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
+/**
+ * Comprueba que la versión de sesión del token siga siendo la vigente.
+ *
+ * Un reset de contraseña sube `users.token_version`, y cualquier JWT firmado
+ * antes queda sin efecto —incluso uno robado que aún no expirara. Es la
+ * revocación que no existe en otro lado: los tokens duran 7 días y no hay
+ * lista negra.
+ *
+ * Devuelve `false` si el usuario ya no existe (la cuenta se borró) o si el
+ * token trae una versión vieja. Quien llama decide cómo responder.
+ */
+export async function isTokenVersionValid(userId: string, tokenVersion?: number): Promise<boolean> {
+  const row = await queryOne<{ token_version: number }>(
+    'SELECT token_version FROM users WHERE id = $1',
+    [userId],
+  )
+  return !!row && row.token_version === (tokenVersion ?? 0)
+}
+
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization
   if (!header?.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Unauthorized' })
@@ -99,7 +121,12 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
 
   try {
-    req.user = verifyToken(header.slice(7))
+    const payload = verifyToken(header.slice(7))
+    if (!(await isTokenVersionValid(payload.userId, payload.tokenVersion))) {
+      res.status(401).json({ error: 'Invalid token' })
+      return
+    }
+    req.user = payload
     next()
   } catch {
     // Sin detalle del motivo: "expirado" y "firma inválida" son pistas para

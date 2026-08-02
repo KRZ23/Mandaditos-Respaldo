@@ -9,6 +9,8 @@ export interface DbUser {
   phone?: string;
   role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN';
   public_key?: string;
+  /** Ciclo 31: versión de sesión; cada reset de contraseña la sube y mata los JWT viejos. */
+  token_version?: number;
   created_at: Date;
 }
 

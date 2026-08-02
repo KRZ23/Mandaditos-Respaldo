@@ -32,17 +32,15 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
 
   login: async (email, password) => {
-    set({ isLoading: true })
     try {
       const res = await authService.login({ email, password })
       apiService.setToken(res.token)
       await AsyncStorage.setItem(TOKEN_KEY, res.token)
-      set({ user: res.user, token: res.token, isLoading: false })
+      set({ user: res.user, token: res.token })
       // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
       publishPublicKey()
       refreshSocketToken()
     } catch (err) {
-      set({ isLoading: false })
       // El error se relanza tal cual. Antes se sustituía por un
       // `new Error('Invalid credentials')` fijo, así que la pantalla no podía
       // distinguir nada: desde el ciclo 28 el servidor responde 429 con

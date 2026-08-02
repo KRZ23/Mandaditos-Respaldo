@@ -12,6 +12,8 @@ export type RootStackParamList = {
 export type AuthStackParamList = {
   Login: undefined
   Register: undefined
+  ForgotPassword: undefined
+  ResetPassword: { token?: string } | undefined
 }
 
 export type ClientTabParamList = {

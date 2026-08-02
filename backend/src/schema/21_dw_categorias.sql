@@ -295,3 +295,7 @@ FROM fact_pedidos f
 JOIN dim_categorias_encargo c ON c.categoria_key = f.categoria_key
 GROUP BY c.codigo_categoria, c.nombre_categoria
 ORDER BY total_pedidos DESC;
+
+-- RLS activada sin políticas = denegar todo al rol anon (mismo patrón
+-- que las demás dimensiones).
+ALTER TABLE dim_categorias_encargo ENABLE ROW LEVEL SECURITY;

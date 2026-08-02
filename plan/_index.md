@@ -44,6 +44,7 @@
 | 28 | Endurecimiento: secreto obligatorio, límites de intentos, cabeceras y fugas por tiempo | ✅ |
 | 29 | Que la app diga cuando algo falla: un solo canal de avisos | ✅ (4 de 4) |
 | 30 | El repartidor ve a qué distancia está el mandado | ✅ (la distancia); ⏳ filtro por región, diferido hasta operar fuera de Paita |
+| 31 | Recuperación de contraseña (email + token de un solo uso) | 📋 Planificado |
 
 ---
 
@@ -86,6 +87,7 @@
 | Seguridad: JWT, fuerza bruta, enumeración por tiempo, cabeceras, límites y PII | [`28-endurecimiento.md`](28-endurecimiento.md) |
 | Avisos de error en la app: feedbackStore, traducción de ApiError, franja y handler global | [`29-errores-visibles.md`](29-errores-visibles.md) |
 | Distancia al mandado en la lista del repartidor, y el filtro por región que queda pendiente | [`30-distancia-y-region.md`](30-distancia-y-region.md) |
+| Recuperación de contraseña: token de un solo uso, anti-enumeración e invalidación de sesiones | [`31-recuperacion-contrasena.md`](31-recuperacion-contrasena.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

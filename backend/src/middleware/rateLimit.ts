@@ -37,6 +37,38 @@ export const authLimiter = rateLimit({
 })
 
 /**
+ * Pedir correo de recuperación: 5 cada 15 minutos por IP.
+ *
+ * Sin límite, este endpoint es una máquina de mandar correos a los usuarios de
+ * alguien más —cada petición con un correo válido dispara un email—. Con 5 por
+ * ventana un humano que pierde el correo puede pedir otro un par de veces; un
+ * script de molestar se frena.
+ */
+export const forgotPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
+ * Consumir un token de recuperación: 10 cada 15 minutos por IP.
+ *
+ * El token son 256 bits, no se adivina; lo que este límite frena es que se use
+ * este endpoint como compuerta para probar contraseñas nuevas contra un correo
+ * que el atacante no controla —no funcionaría igualmente, pero un 400 por token
+ * inválido no debe salir gratis en ráfaga.
+ */
+export const resetPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
  * Ofertas: 30 por minuto y repartidor.
  *
  * Cada oferta manda una push al cliente (ciclo 27). Sin límite, un repartidor
