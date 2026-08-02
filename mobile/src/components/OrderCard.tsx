@@ -61,6 +61,15 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
           />
           <Text style={styles.tagText}>{deliveryModeLabel(order.deliveryMode)}</Text>
         </View>
+        {/* No es lo mismo entregarle a quien pidió el mandado que a un tercero
+            que quizá no espera nada: se prepara distinto. El nombre no llega
+            hasta aceptarlo — es PII de alguien que no usa la app. */}
+        {order.recipientType === 'OTHER' && (
+          <View style={styles.tag}>
+            <Ionicons name="person-outline" size={12} color={Colors.textSecondary} />
+            <Text style={styles.tagText}>Para otra persona</Text>
+          </View>
+        )}
       </View>
 
       {order.driverNotes ? (

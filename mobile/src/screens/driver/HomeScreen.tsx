@@ -51,6 +51,9 @@ function toOrder(event: AvailableOrderEvent): Order {
     deliveryMode: event.deliveryMode,
     itemCategory: event.itemCategory ?? null,
     driverNotes: event.driverNotes ?? null,
+    // El nombre de quien recibe tampoco viene: llega con `GET /orders/:id` una
+    // vez asignado, como los teléfonos.
+    recipientType: event.recipientType,
   }
 }
 

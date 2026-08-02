@@ -239,7 +239,18 @@ export const ActiveDeliveryScreen = () => {
 
       <DeliveryStepIndicator currentStatus={deliveryStatus} />
 
-      <ContactCard orderId={order.id} status={order.status} />
+      <ContactCard
+        orderId={order.id}
+        status={order.status}
+        // El chat y la llamada de esta tarjeta son con quien pidió el mandado.
+        // Cuando el encargo es para un tercero son dos personas distintas, y el
+        // destinatario ni siquiera tiene la app.
+        hint={
+          order.recipientType === 'OTHER'
+            ? 'Pidió el mandado, pero no es quien lo recibe'
+            : undefined
+        }
+      />
 
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
@@ -337,6 +348,22 @@ export const ActiveDeliveryScreen = () => {
           </View>
         </View>
 
+        {/* El último metro: a quién hay que buscar al llegar. Sin esto el
+            repartidor tocaba una puerta sin saber por quién preguntar. */}
+        {order.recipientType === 'OTHER' && (
+          <View style={styles.detailRow}>
+            <Ionicons name="person-circle-outline" size={18} color={Colors.primary} />
+            <View style={styles.detailTexts}>
+              <Text style={styles.detailTitle}>
+                Entregar a {order.recipientName ?? 'otra persona'}
+              </Text>
+              <Text style={styles.detailHint}>
+                No es quien pidió el mandado: pregunta por esta persona
+              </Text>
+            </View>
+          </View>
+        )}
+
         {categoryLabel(order.itemCategory) && (
           <View style={styles.detailRow}>
             <Ionicons name="pricetag-outline" size={18} color={Colors.textSecondary} />
@@ -376,7 +403,11 @@ export const ActiveDeliveryScreen = () => {
                 onPress={() => callPhone(order.recipientPhone!)}
               >
                 <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
-                <Text style={styles.phoneText}>Quien recibe</Text>
+                {/* Con nombre cuando lo hay: "Llamar a María" es más útil en la
+                    puerta que un genérico "Quien recibe". */}
+                <Text style={styles.phoneText} numberOfLines={1}>
+                  {order.recipientName ? `Llamar a ${order.recipientName}` : 'Quien recibe'}
+                </Text>
               </TouchableOpacity>
             ) : null}
           </View>

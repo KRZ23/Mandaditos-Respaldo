@@ -23,9 +23,15 @@ const ACTIVE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 interface ContactCardProps {
   orderId: string
   status: OrderStatus
+  /**
+   * Aclaración bajo el nombre. La usa la entrega activa cuando el mandado es
+   * para un tercero: ahí "Tu cliente" es correcto pero se confunde con quien
+   * abre la puerta, y son dos personas distintas.
+   */
+  hint?: string
 }
 
-export const ContactCard = ({ orderId, status }: ContactCardProps) => {
+export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
   const [contact, setContact] = useState<OrderContact | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -80,6 +86,7 @@ export const ContactCard = ({ orderId, status }: ContactCardProps) => {
           <Text style={styles.roleLabel}>
             {contact.counterpartRole === 'DRIVER' ? 'Tu repartidor' : 'Tu cliente'}
           </Text>
+          {hint ? <Text style={styles.hint}>{hint}</Text> : null}
         </View>
       </View>
 
@@ -130,6 +137,11 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
     marginTop: 1,
+  },
+  hint: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    marginTop: 2,
   },
   actions: {
     flexDirection: 'row',
