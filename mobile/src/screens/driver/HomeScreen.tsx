@@ -313,9 +313,18 @@ export const HomeScreen = () => {
       }
     })
 
-    // Los que no se pueden medir van al final: sin coordenadas no hay forma de
-    // saber si están cerca, y ponerlos primero sería premiar la falta de dato.
-    return items.sort((a, b) => (a.toPickup ?? Infinity) - (b.toPickup ?? Infinity))
+    // Manda lo que paga. La distancia queda de desempate: entre dos mandados de
+    // la misma tarifa, primero el que está más cerca.
+    //
+    // No es el orden con el que más gana el repartidor —S/20 a 40 km rinde peor
+    // que S/8 a la vuelta de la esquina—, y por eso la distancia se ve en cada
+    // tarjeta: el orden propone, pero la decisión se toma con los dos números
+    // delante.
+    return items.sort(
+      (a, b) =>
+        b.order.deliveryFee - a.order.deliveryFee ||
+        (a.toPickup ?? Infinity) - (b.toPickup ?? Infinity),
+    )
   }, [availableOrders, myCoords])
 
   // Las distancias del mandado que se está ofertando: la hoja las necesita para
@@ -348,9 +357,7 @@ export const HomeScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <View>
           <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
-          <Text style={styles.subtitle}>
-            {myCoords ? 'Mandados, del más cercano' : 'Mandados disponibles'}
-          </Text>
+          <Text style={styles.subtitle}>Mandados, mejor pagados primero</Text>
         </View>
         <TouchableOpacity
           style={styles.profileButton}

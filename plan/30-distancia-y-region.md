@@ -45,17 +45,21 @@ cuando el permiso falla; calcular desde un punto inventado sería peor que no mo
 El recorrido va **sobre la línea que ya unía recojo y entrega**: no añade una fila, pone el número
 donde el ojo ya está mirando.
 
-**La lista se ordena por cercanía**, del más cercano al más lejano. Los mandados sin coordenadas van
-al final: sin ellas no hay forma de saber si están cerca, y ponerlos primero sería premiar la falta
-de dato.
+**La lista se ordena por tarifa, de mayor a menor**, y la distancia desempata: entre dos mandados que
+pagan lo mismo, primero el que está más cerca. Los que no se pueden medir quedan al final de su
+grupo de precio.
+
+No es el orden con el que el repartidor más gana —S/20 a 40 km rinde peor que S/8 a la vuelta de la
+esquina— y por eso las dos distancias se ven en cada tarjeta: **el orden propone, la decisión se toma
+con los dos números delante**. Si algún día se quiere ordenar por lo que de verdad rinde, el cálculo
+sería tarifa dividida entre distancia total, y conviene mirarlo con datos reales antes de imponerlo.
 
 **También en la hoja de oferta.** `BidSheet` muestra las dos distancias encima del stepper: ese es el
 momento exacto en que se decide el número, y tenerlas solo en la tarjeta de atrás obligaba a cerrar
 la hoja para recordarlas.
 
 **El subtítulo dejó de mentir.** Decía "Pedidos cerca de ti" sin que nada filtrara por cercanía.
-Ahora dice "Mandados, del más cercano" cuando hay posición, y "Mandados disponibles" cuando no —
-que es exactamente lo que la pantalla puede prometer hoy.
+Ahora dice "Mandados, mejor pagados primero", que es exactamente lo que la lista hace.
 
 ## 3. Pendiente: filtrar por región
 
@@ -104,5 +108,8 @@ alguien que está a 100 km.
 - **D3 — Sin posición fiable no se muestra distancia**, en vez de mostrar una calculada desde el
   centro de Piura. Mismo criterio que el interruptor de disponibilidad, que prefiere no activarse
   antes que registrar una posición inventada.
-- **D4 — Ordenar sí, filtrar no.** Ordenar por cercanía ayuda sin esconder nada; filtrar por radio
-  ocultaría mandados que hoy alguien podría querer tomar. Se revisará junto con la región.
+- **D4 — Ordenar sí, filtrar no.** Ordenar ayuda sin esconder nada; filtrar por radio ocultaría
+  mandados que hoy alguien podría querer tomar. Se revisará junto con la región.
+- **D5 — El orden lo manda la tarifa, no la cercanía.** Decisión del producto: lo primero que mira
+  un repartidor es cuánto paga. La distancia desempata y, sobre todo, se muestra — que es lo que
+  evita que el orden se convierta en una recomendación engañosa.
