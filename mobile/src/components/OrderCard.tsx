@@ -22,7 +22,16 @@ interface OrderCardProps {
   onBid?: (order: Order) => void
   onWithdraw?: (orderId: string) => void
   showAccept?: boolean
+  /**
+   * Metros desde donde está el repartidor hasta el punto de recojo.
+   *
+   * Es lo primero que necesita para decidir: cuánto tiene que moverse antes de
+   * empezar a cobrar. `undefined` cuando no hay posición fiable — inventarla
+   * sería peor que no mostrarla.
+   */
   distance?: number
+  /** Metros del recorrido, de recojo a entrega. Lo que dura el mandado. */
+  tripDistance?: number
   /** Mi oferta viva en este mandado, si la tengo. */
   myBid?: { amount: number; expiresAt: string } | null
   /** Cómo se cayó mi última oferta. Se muestra hasta que el repartidor lo descarta. */
@@ -44,6 +53,7 @@ export const OrderCard = ({
   onWithdraw,
   showAccept,
   distance,
+  tripDistance,
   myBid,
   bidOutcome,
   onDismissOutcome,
@@ -62,7 +72,7 @@ export const OrderCard = ({
         {distance !== undefined && (
           <View style={styles.distanceBadge}>
             <Ionicons name="navigate-outline" size={14} color={Colors.warning} />
-            <Text style={styles.distanceText}>{formatDistance(distance)}</Text>
+            <Text style={styles.distanceText}>a {formatDistance(distance)}</Text>
           </View>
         )}
       </View>
@@ -112,7 +122,12 @@ export const OrderCard = ({
           <View style={[styles.addressDot, { backgroundColor: Colors.mapStore }]} />
           <Text style={styles.addressText} numberOfLines={1}>{order.pickupAddress}</Text>
         </View>
-        <View style={styles.addressLine} />
+        <View style={styles.tripRow}>
+          <View style={styles.addressLine} />
+          {tripDistance !== undefined && (
+            <Text style={styles.tripText}>{formatDistance(tripDistance)} de recorrido</Text>
+          )}
+        </View>
         <View style={styles.addressRow}>
           <View style={[styles.addressDot, { backgroundColor: Colors.mapDelivery }]} />
           <Text style={styles.addressText} numberOfLines={1}>{order.deliveryAddress}</Text>
@@ -295,11 +310,21 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
   },
+  tripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   addressLine: {
     width: 2,
     height: 16,
     backgroundColor: Colors.border,
     marginLeft: 3,
+  },
+  tripText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textDisabled,
   },
   addressText: {
     fontSize: 13,

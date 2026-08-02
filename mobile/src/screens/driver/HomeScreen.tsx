@@ -15,10 +15,12 @@ import { BidSheet } from '../../components/BidSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { gpsService } from '../../services'
+import { haversineMeters } from '../../services/maps'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useDriverGps } from '../../hooks/useDriverGps'
+import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
@@ -36,6 +38,23 @@ import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
+
+/** Cuánto hay que moverse para recalcular las distancias de la lista. */
+const DISTANCE_REFRESH_M = 100
+
+/** Mandado con lo que el repartidor necesita para decidir antes de ofertar. */
+interface OrderWithDistance {
+  order: Order
+  /** Metros hasta el punto de recojo. `undefined` sin posición fiable. */
+  toPickup?: number
+  /** Metros del recorrido, recojo a entrega. */
+  trip?: number
+}
+
+/** Coordenada del pedido, si la tiene. Los mandados viejos pueden no tenerla. */
+function coordsOf(lat?: number | null, lng?: number | null): Coordinates | null {
+  return lat != null && lng != null ? { latitude: Number(lat), longitude: Number(lng) } : null
+}
 
 /**
  * El pedido que anuncia el socket, con el shape que espera el store.
@@ -104,6 +123,19 @@ export const HomeScreen = () => {
 
   const [isOnline, setIsOnline] = React.useState(false)
   const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
+
+  // ── Dónde estoy, para saber a qué distancia queda cada mandado ──
+  //
+  // Una lectura al abrir (sirve aunque el interruptor esté apagado: mirar la
+  // lista antes de activarse es lo normal) y, mientras está en línea, la
+  // posición fresca que ya reporta el GPS — sin pedirla dos veces.
+  //
+  // `isReal` importa: `useDeviceLocation` cae al centro de Piura si el permiso
+  // falla, y calcular distancias desde un punto inventado es peor que no
+  // mostrarlas. Con eso en false, las tarjetas salen sin distancia.
+  const { location: deviceLocation, isReal: locationIsReal } = useDeviceLocation()
+  const [liveCoords, setLiveCoords] = React.useState<Coordinates | null>(null)
+  const myCoords = liveCoords ?? (locationIsReal ? deviceLocation : null)
 
   useFocusEffect(
     React.useCallback(() => {
@@ -195,6 +227,12 @@ export const HomeScreen = () => {
   const handleAvailableLocation = React.useCallback(
     (coords: { latitude: number; longitude: number }) => {
       reportLocation(coords.latitude, coords.longitude)
+      // Solo si se movió de verdad. El GPS reporta cada 7 s o cada 20 m, y
+      // volver a renderizar la lista entera por cada tic no cambia ninguna
+      // distancia de forma perceptible.
+      setLiveCoords((prev) =>
+        prev && haversineMeters(prev, coords) < DISTANCE_REFRESH_M ? prev : coords,
+      )
     },
     [reportLocation],
   )
@@ -241,8 +279,6 @@ export const HomeScreen = () => {
         setBidError(null)
         return
       }
-      // Con la hoja abierta el motivo va dentro; desde el botón Aceptar no hay
-      // hoja, así que va como franja. En ningún caso un `Alert` del sistema.
       // Con la hoja abierta el motivo va dentro, que es donde está mirando. Sin
       // hoja —el botón Aceptar— va por el canal común del ciclo 29.
       if (bidOrder) setBidError(result.message)
@@ -256,9 +292,44 @@ export const HomeScreen = () => {
     if (order) void placeBid(orderId, order.deliveryFee)
   }
 
-  const renderOrder = ({ item }: { item: Order }) => (
+  /**
+   * Los mandados con sus distancias, del más cercano al más lejano.
+   *
+   * Hasta acá el repartidor ofertaba a ciegas sobre lo único que determina su
+   * costo real: cuánto tiene que moverse. La tarjeta ya tenía el sitio para el
+   * dato —`OrderCard` acepta `distance` desde siempre— pero nadie se lo pasaba.
+   *
+   * Se calcula en el dispositivo: el pedido trae sus coordenadas y la posición
+   * propia ya la tenemos, así que no hace falta pedirle nada al servidor.
+   */
+  const ordersWithDistance = React.useMemo<OrderWithDistance[]>(() => {
+    const items = availableOrders.map((order) => {
+      const pickup = coordsOf(order.pickupLat, order.pickupLng)
+      const delivery = coordsOf(order.deliveryLat, order.deliveryLng)
+      return {
+        order,
+        toPickup: myCoords && pickup ? haversineMeters(myCoords, pickup) : undefined,
+        trip: pickup && delivery ? haversineMeters(pickup, delivery) : undefined,
+      }
+    })
+
+    // Los que no se pueden medir van al final: sin coordenadas no hay forma de
+    // saber si están cerca, y ponerlos primero sería premiar la falta de dato.
+    return items.sort((a, b) => (a.toPickup ?? Infinity) - (b.toPickup ?? Infinity))
+  }, [availableOrders, myCoords])
+
+  // Las distancias del mandado que se está ofertando: la hoja las necesita para
+  // que el precio no se decida a ciegas.
+  const bidDistances = React.useMemo(
+    () => ordersWithDistance.find((i) => i.order.id === bidOrder?.id),
+    [ordersWithDistance, bidOrder],
+  )
+
+  const renderOrder = ({ item }: { item: OrderWithDistance }) => (
     <OrderCard
-      order={item}
+      order={item.order}
+      distance={item.toPickup}
+      tripDistance={item.trip}
       onAccept={handleAccept}
       onBid={(order) => {
         setBidError(null)
@@ -266,8 +337,8 @@ export const HomeScreen = () => {
       }}
       onWithdraw={(orderId) => void withdrawBid(orderId)}
       onDismissOutcome={clearOutcome}
-      myBid={myBids[item.id] ?? null}
-      bidOutcome={outcomes[item.id] ?? null}
+      myBid={myBids[item.order.id] ?? null}
+      bidOutcome={outcomes[item.order.id] ?? null}
       showAccept
     />
   )
@@ -277,7 +348,9 @@ export const HomeScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <View>
           <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
-          <Text style={styles.subtitle}>Pedidos cerca de ti</Text>
+          <Text style={styles.subtitle}>
+            {myCoords ? 'Mandados, del más cercano' : 'Mandados disponibles'}
+          </Text>
         </View>
         <TouchableOpacity
           style={styles.profileButton}
@@ -292,8 +365,8 @@ export const HomeScreen = () => {
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 
       <FlatList
-        data={availableOrders}
-        keyExtractor={(item) => item.id}
+        data={ordersWithDistance}
+        keyExtractor={(item) => item.order.id}
         renderItem={renderOrder}
         contentContainerStyle={styles.list}
         ListEmptyComponent={
@@ -316,6 +389,8 @@ export const HomeScreen = () => {
 
       <BidSheet
         order={bidOrder}
+        toPickup={bidDistances?.toPickup}
+        trip={bidDistances?.trip}
         onClose={() => {
           setBidOrder(null)
           setBidError(null)

@@ -803,6 +803,7 @@ también el sitio donde engancharía un Sentry el día que se quiera reporte rem
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
 | Tokens de refresco + revocación (hoy 7 días sin poder invalidar) | Media |
+| **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |

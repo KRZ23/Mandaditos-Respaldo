@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, radius, clayShadow, clayPrimaryShadow } from '../theme/claymorphism'
-import { formatCurrency } from '../utils'
+import { formatCurrency, formatDistance } from '../utils'
 import { BID_STEP, BID_MAX_MULTIPLIER, BID_TTL_SECONDS } from '../config/bids'
 import { MIN_FEE } from '../store/errandDraftStore'
 import type { Order } from '../types'
@@ -20,6 +20,9 @@ import type { Order } from '../types'
 interface BidSheetProps {
   /** Mandado sobre el que se va a ofertar. `null` cierra la hoja. */
   order: Order | null
+  /** Metros hasta el recojo y del recorrido: es lo que decide si el precio sale. */
+  toPickup?: number
+  trip?: number
   onClose: () => void
   onSubmit: (amount: number) => void
   busy?: boolean
@@ -38,7 +41,15 @@ interface BidSheetProps {
  * recibe respuesta no tiene forma de saber si el sistema falló o si
  * simplemente no lo eligieron.
  */
-export const BidSheet = ({ order, onClose, onSubmit, busy = false, error }: BidSheetProps) => {
+export const BidSheet = ({
+  order,
+  toPickup,
+  trip,
+  onClose,
+  onSubmit,
+  busy = false,
+  error,
+}: BidSheetProps) => {
   const insets = useSafeAreaInsets()
   const published = order?.deliveryFee ?? MIN_FEE
   const [amount, setAmount] = React.useState(published)
@@ -64,6 +75,31 @@ export const BidSheet = ({ order, onClose, onSubmit, busy = false, error }: BidS
           <View style={styles.handle} />
 
           <Text style={styles.errand} numberOfLines={1}>{order.itemDescription}</Text>
+
+          {/* Poner precio sin saber cuánto hay que moverse es adivinar. Va acá
+              arriba, no solo en la tarjeta de atrás, porque este es el momento
+              en que se decide el número. */}
+          {(toPickup !== undefined || trip !== undefined) && (
+            <View style={styles.distanceRow}>
+              {toPickup !== undefined && (
+                <View style={styles.distanceChip}>
+                  <Ionicons name="navigate-outline" size={13} color={Colors.warning} />
+                  <Text style={styles.distanceChipText}>
+                    a {formatDistance(toPickup)} del recojo
+                  </Text>
+                </View>
+              )}
+              {trip !== undefined && (
+                <View style={styles.distanceChip}>
+                  <Ionicons name="git-commit-outline" size={13} color={Colors.textSecondary} />
+                  <Text style={styles.distanceChipText}>
+                    {formatDistance(trip)} de recorrido
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
           <Text style={styles.label}>Tu oferta</Text>
 
           <View style={styles.stepperRow}>
@@ -164,6 +200,26 @@ const styles = StyleSheet.create({
   label: {
     ...typography.caption,
     textAlign: 'center',
+  },
+  distanceRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  distanceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    backgroundColor: Colors.background,
+  },
+  distanceChipText: {
+    ...typography.small,
+    fontWeight: '600',
+    color: Colors.textSecondary,
   },
   stepperRow: {
     flexDirection: 'row',

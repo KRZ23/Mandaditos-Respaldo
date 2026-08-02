@@ -43,6 +43,7 @@
 | 27 | Ofertas: el repartidor propone precio y el cliente elige entre varios | ✅ (5 de 5) |
 | 28 | Endurecimiento: secreto obligatorio, límites de intentos, cabeceras y fugas por tiempo | ✅ |
 | 29 | Que la app diga cuando algo falla: un solo canal de avisos | ✅ (4 de 4) |
+| 30 | El repartidor ve a qué distancia está el mandado | ✅ (la distancia); ⏳ filtro por región, diferido hasta operar fuera de Paita |
 
 ---
 
@@ -84,6 +85,7 @@
 | Ofertas de los repartidores y elección del cliente; cómo se resuelve la carrera por un pedido | [`27-ofertas.md`](27-ofertas.md) |
 | Seguridad: JWT, fuerza bruta, enumeración por tiempo, cabeceras, límites y PII | [`28-endurecimiento.md`](28-endurecimiento.md) |
 | Avisos de error en la app: feedbackStore, traducción de ApiError, franja y handler global | [`29-errores-visibles.md`](29-errores-visibles.md) |
+| Distancia al mandado en la lista del repartidor, y el filtro por región que queda pendiente | [`30-distancia-y-region.md`](30-distancia-y-region.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
