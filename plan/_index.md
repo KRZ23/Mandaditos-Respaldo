@@ -38,6 +38,7 @@
 | 22 | Coherencia del flujo de datos: lo que el código dice vs. lo que la base guarda | ✅ (6 de 6) |
 | 23 | Detalles de la solicitud: modalidad, teléfonos, categoría y notas para el repartidor | ✅ (4 de 4) |
 | 24 | Disponibilidad que se apaga sola y mandados que se pueden eliminar u ocultar | ✅ |
+| 25 | Navegar en Google Maps sin perder el seguimiento | ⏳ Fases 1 y 3 ✅; la 2 (GPS en background) espera el build del dev-client |
 
 ---
 

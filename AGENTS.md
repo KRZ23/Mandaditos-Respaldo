@@ -306,7 +306,7 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
 | GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
-| POST | /orders/:id/driver-location | JWT (DRIVER) | Reportar ubicación GPS |
+| POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
 | POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
 
 **Regla de PII (ciclo 23):** `mapOrder(row, viewer?)` decide qué sale. Sin `viewer` —que es lo que
