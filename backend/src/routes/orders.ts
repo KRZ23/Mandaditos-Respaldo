@@ -73,7 +73,10 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
   }
 })
 
-router.get('/orders/available', requireAuth, async (_req: Request, res: Response) => {
+// La bolsa de trabajo de los repartidores. Sin `requireRole` cualquier cliente
+// con sesión podía listar los pedidos pendientes de todos los demás, con sus
+// direcciones de recojo y entrega. Solo la pantalla del repartidor la consume.
+router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req: Request, res: Response) => {
   try {
     const rows = await query<OrderRow>(
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
@@ -292,7 +295,7 @@ router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req
   }
 })
 
-router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res: Response) => {
+router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
     const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
 
@@ -302,14 +305,39 @@ router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res:
       return
     }
 
+    // Solo el repartidor asignado mueve el pedido. Esta ruta llevaba únicamente
+    // `requireAuth`: con un id de pedido, cualquier usuario con sesión —incluido
+    // un cliente— podía marcar como entregado el mandado de otro.
+    //
+    // El mismo agujero se cerró en su día en `POST /offline/sync`, que hace
+    // exactamente esta comprobación antes de tocar nada; el camino online se
+    // quedó sin ella.
+    const assigned = await query(
+      'SELECT 1 FROM deliveries WHERE order_id = $1 AND driver_id = $2',
+      [req.params.id, req.user!.userId]
+    )
+    if (assigned.length === 0) {
+      res.status(403).json({ error: 'Not your delivery' })
+      return
+    }
+
     await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
-    await query('UPDATE deliveries SET status = $1 WHERE order_id = $2', [status, req.params.id])
+    await query(
+      'UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3',
+      [status, req.params.id, req.user!.userId]
+    )
 
     if (status === 'DELIVERED') {
-      await query('UPDATE deliveries SET delivered_at = now() WHERE order_id = $1', [req.params.id])
+      await query(
+        'UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2',
+        [req.params.id, req.user!.userId]
+      )
     }
     if (status === 'ARRIVED_TO_PICKUP') {
-      await query('UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1', [req.params.id])
+      await query(
+        'UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2',
+        [req.params.id, req.user!.userId]
+      )
     }
 
     // Notify client of delivery status change
