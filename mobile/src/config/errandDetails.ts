@@ -26,6 +26,24 @@ export type DeliveryMode = (typeof DELIVERY_MODES)[number]
 
 export const DEFAULT_DELIVERY_MODE: DeliveryMode = 'A_LA_PUERTA'
 
+/**
+ * Para quién es el mandado (ciclo 26).
+ *
+ * `SELF` por defecto: es el caso mayoritario, y quien no toca nada pide igual de
+ * rápido que antes. Con `OTHER`, el nombre y el teléfono de quien recibe son
+ * obligatorios —el servidor devuelve 400 si faltan—.
+ */
+export const RECIPIENT_TYPES = ['SELF', 'OTHER'] as const
+
+export type RecipientType = (typeof RECIPIENT_TYPES)[number]
+
+export const DEFAULT_RECIPIENT_TYPE: RecipientType = 'SELF'
+
+export const RECIPIENT_TYPE_LABELS: Record<RecipientType, string> = {
+  SELF: 'Para mí',
+  OTHER: 'Para otra persona',
+}
+
 /** Tope de la nota: se lee de un vistazo, en moto. Igual al del servidor. */
 export const DRIVER_NOTES_MAX = 300
 

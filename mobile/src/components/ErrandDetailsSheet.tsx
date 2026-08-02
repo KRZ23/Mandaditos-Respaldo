@@ -82,6 +82,8 @@ export const ErrandDetailsSheet = ({
     senderPhone,
     recipientPhone,
     driverNotes,
+    recipientType,
+    recipientName,
   } = useErrandDraftStore()
   const { isLoading, createOrder } = useOrderStore()
   const { onConfirm, paying, clearError } = usePayment()
@@ -93,7 +95,11 @@ export const ErrandDetailsSheet = ({
   const extrasSummary = [
     deliveryModeLabel(deliveryMode),
     categoryLabel(itemCategory),
-    recipientPhone.trim() ? 'Con teléfono de contacto' : null,
+    // Para quién es lo primero que se quiere comprobar de un vistazo, así que
+    // va con el nombre y no con un genérico "para otra persona".
+    recipientType === 'OTHER' && recipientName.trim()
+      ? `Para ${recipientName.trim()}`
+      : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -149,6 +155,15 @@ export const ErrandDetailsSheet = ({
       )
       return
     }
+    // El servidor devuelve 400 si faltan (ciclo 26, D5). Avisar acá evita el
+    // viaje y sobre todo dice en qué hoja está lo que falta.
+    if (recipientType === 'OTHER' && (!recipientName.trim() || !recipientPhone.trim())) {
+      Alert.alert(
+        'Falta quién recibe',
+        'El mandado es para otra persona: en "Detalles de la entrega" hay que poner su nombre y su teléfono.',
+      )
+      return
+    }
 
     const orderId = await createOrder({
       itemDescription: description.trim(),
@@ -163,6 +178,8 @@ export const ErrandDetailsSheet = ({
       senderPhone: senderPhone.trim() || undefined,
       recipientPhone: recipientPhone.trim() || undefined,
       driverNotes: driverNotes.trim() || undefined,
+      recipientType,
+      recipientName: recipientName.trim() || undefined,
     })
 
     if (!orderId) {

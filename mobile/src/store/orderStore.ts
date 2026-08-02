@@ -16,6 +16,9 @@ interface CreateOrderInput {
   senderPhone?: string
   recipientPhone?: string
   driverNotes?: string
+  // ── Para quién es el mandado (ciclo 26) ──
+  recipientType?: string
+  recipientName?: string
 }
 
 interface OrderState {
@@ -146,6 +149,8 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         senderPhone: data.senderPhone,
         recipientPhone: data.recipientPhone,
         driverNotes: data.driverNotes,
+        recipientType: data.recipientType,
+        recipientName: data.recipientName,
       })
 
       set((state) => ({

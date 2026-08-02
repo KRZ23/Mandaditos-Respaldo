@@ -2,7 +2,13 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { Coordinates } from '../types'
-import { DEFAULT_DELIVERY_MODE, type DeliveryMode, type ErrandCategory } from '../config/errandDetails'
+import {
+  DEFAULT_DELIVERY_MODE,
+  DEFAULT_RECIPIENT_TYPE,
+  type DeliveryMode,
+  type ErrandCategory,
+  type RecipientType,
+} from '../config/errandDetails'
 
 /**
  * Paso del flujo de pedido: dónde recoger, dónde entregar, el detalle, y
@@ -30,6 +36,10 @@ interface ErrandDraftState {
   /** Quien lo recibe, que puede no ser el cliente. */
   recipientPhone: string
   driverNotes: string
+  /** Para quién es el mandado (ciclo 26). */
+  recipientType: RecipientType
+  /** Por quién pregunta el repartidor al entregar. Obligatorio con `OTHER`. */
+  recipientName: string
   /** Pedido ya creado que espera repartidor. Solo se usa en el paso `searching`. */
   searchingOrderId: string | null
   /** Epoch ms en que empezó la espera. Persistido para que el cronómetro
@@ -47,6 +57,9 @@ interface ErrandDraftState {
   setSenderPhone: (phone: string) => void
   setRecipientPhone: (phone: string) => void
   setDriverNotes: (notes: string) => void
+  /** Cambiar a `SELF` limpia nombre y teléfono: dejan de tener sentido. */
+  setRecipientType: (type: RecipientType) => void
+  setRecipientName: (name: string) => void
   /** Pasa a la espera en el mapa conservando los puntos, para poder dibujarlos. */
   startSearching: (orderId: string) => void
   reset: () => void
@@ -92,6 +105,8 @@ const EMPTY_DRAFT = {
   senderPhone: '',
   recipientPhone: '',
   driverNotes: '',
+  recipientType: DEFAULT_RECIPIENT_TYPE,
+  recipientName: '',
   searchingOrderId: null,
   searchingStartedAt: null,
 }
@@ -132,6 +147,14 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       setSenderPhone: (senderPhone) => set({ senderPhone }),
       setRecipientPhone: (recipientPhone) => set({ recipientPhone }),
       setDriverNotes: (driverNotes) => set({ driverNotes }),
+      // Volver a "Para mí" borra los datos del tercero. Si se quedaran, el
+      // pedido viajaría con el nombre y el teléfono de alguien que ya no tiene
+      // nada que ver, y el servidor los guardaría igual.
+      setRecipientType: (recipientType) =>
+        set(recipientType === 'SELF'
+          ? { recipientType, recipientName: '', recipientPhone: '' }
+          : { recipientType }),
+      setRecipientName: (recipientName) => set({ recipientName }),
       startSearching: (orderId) =>
         set({ step: 'searching', searchingOrderId: orderId, searchingStartedAt: Date.now() }),
       reset: () => set(EMPTY_DRAFT),
@@ -155,6 +178,8 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
         senderPhone: state.senderPhone,
         recipientPhone: state.recipientPhone,
         driverNotes: state.driverNotes,
+        recipientType: state.recipientType,
+        recipientName: state.recipientName,
         searchingOrderId: state.searchingOrderId,
         searchingStartedAt: state.searchingStartedAt,
       }),

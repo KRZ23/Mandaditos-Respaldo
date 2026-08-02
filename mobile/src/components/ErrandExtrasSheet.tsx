@@ -9,6 +9,8 @@ import {
   DELIVERY_MODE_LABELS,
   DRIVER_NOTES_MAX,
   ERRAND_CATEGORIES,
+  RECIPIENT_TYPES,
+  RECIPIENT_TYPE_LABELS,
   isValidPeruPhone,
 } from '../config/errandDetails'
 import { Colors } from '../theme/colors'
@@ -47,6 +49,10 @@ export const ErrandExtrasSheet = ({
   const setRecipientPhone = useErrandDraftStore((s) => s.setRecipientPhone)
   const driverNotes = useErrandDraftStore((s) => s.driverNotes)
   const setDriverNotes = useErrandDraftStore((s) => s.setDriverNotes)
+  const recipientType = useErrandDraftStore((s) => s.recipientType)
+  const setRecipientType = useErrandDraftStore((s) => s.setRecipientType)
+  const recipientName = useErrandDraftStore((s) => s.recipientName)
+  const setRecipientName = useErrandDraftStore((s) => s.setRecipientName)
   const userPhone = useAuthStore((s) => s.user?.phone)
 
   // El teléfono del remitente arranca con el del cliente: en la mayoría de los
@@ -106,17 +112,54 @@ export const ErrandExtrasSheet = ({
         <Ionicons name="home" size={16} color={Colors.mapDelivery} />
         <Text style={styles.addressText} numberOfLines={2}>{deliveryAddress || 'Sin dirección'}</Text>
       </View>
-      <InputComponent
-        style={[styles.input, recipientInvalid && styles.inputInvalid]}
-        value={recipientPhone}
-        onChangeText={setRecipientPhone}
-        onFocus={onInputFocus}
-        onBlur={() => setTouched((t) => ({ ...t, recipient: true }))}
-        placeholder="Teléfono de quien recibe (opcional)"
-        placeholderTextColor={Colors.textDisabled}
-        keyboardType="phone-pad"
-        maxLength={15}
-      />
+
+      {/* Ciclo 26. Antes había dos teléfonos sueltos y nada explicaba por qué
+          eran dos. Ahora el segundo aparece solo cuando hace falta, y con el
+          nombre al lado: el repartidor llega sabiendo por quién preguntar. */}
+      <View style={styles.segmented}>
+        {RECIPIENT_TYPES.map((type) => (
+          <TouchableOpacity
+            key={type}
+            style={[styles.segment, recipientType === type && styles.segmentActive]}
+            onPress={() => setRecipientType(type)}
+          >
+            <Text style={[styles.segmentText, recipientType === type && styles.segmentTextActive]}>
+              {RECIPIENT_TYPE_LABELS[type]}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {recipientType === 'OTHER' && (
+        <>
+          <InputComponent
+            style={styles.input}
+            value={recipientName}
+            onChangeText={setRecipientName}
+            onFocus={onInputFocus}
+            placeholder="Nombre de quien recibe"
+            placeholderTextColor={Colors.textDisabled}
+            maxLength={100}
+          />
+          <InputComponent
+            style={[styles.input, recipientInvalid && styles.inputInvalid]}
+            value={recipientPhone}
+            onChangeText={setRecipientPhone}
+            onFocus={onInputFocus}
+            onBlur={() => setTouched((t) => ({ ...t, recipient: true }))}
+            placeholder="Teléfono de quien recibe"
+            placeholderTextColor={Colors.textDisabled}
+            keyboardType="phone-pad"
+            maxLength={15}
+          />
+          {/* Los dos son obligatorios: un encargo para otra persona sin forma de
+              avisarle es un encargo que probablemente falla en la puerta. */}
+          <Text style={styles.hint}>
+            El repartidor necesita saber por quién preguntar y cómo avisar que llegó.
+          </Text>
+        </>
+      )}
+
       {(senderInvalid || recipientInvalid) && (
         <Text style={styles.errorText}>
           El teléfono debe ser un móvil peruano de 9 dígitos (empieza con 9).

@@ -54,6 +54,11 @@ export interface Order {
   senderPhone?: string | null
   /** Quien recibe, que puede no ser el cliente. PII de un tercero. */
   recipientPhone?: string | null
+  // ── Para quién es el mandado (ciclo 26) ──
+  /** SELF | OTHER. Viaja también en la lista de disponibles. */
+  recipientType?: string
+  /** Por quién preguntar al entregar. Solo para el asignado y el dueño (PII). */
+  recipientName?: string | null
 }
 
 /** Respuesta de GET /orders/:id/contact — solo la contraparte, nunca ambos. */

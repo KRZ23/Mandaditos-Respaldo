@@ -19,6 +19,9 @@ export interface CreateOrderInput {
   senderPhone?: string
   recipientPhone?: string
   driverNotes?: string
+  /** SELF | OTHER. Con OTHER, nombre y teléfono de quien recibe son obligatorios. */
+  recipientType?: string
+  recipientName?: string
 }
 
 export interface UpdateOrderStatusInput {
@@ -86,6 +89,8 @@ class OrderService {
       senderPhone: data.senderPhone,
       recipientPhone: data.recipientPhone,
       driverNotes: data.driverNotes,
+      recipientType: data.recipientType,
+      recipientName: data.recipientName,
     })
   }
 
