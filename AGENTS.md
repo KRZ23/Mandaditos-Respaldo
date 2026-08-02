@@ -11,8 +11,8 @@ Lo que **ya no existe**: presupuesto de producto, dinero adelantado por el
 repartidor, ticket de compra que rendir. `estimated_budget` y
 `actual_product_cost` quedan obsoletas (NULL en pedidos nuevos) y el flujo de
 foto de recibo salió de la app — vuelve más adelante como prueba de recojo
-dentro del chat, y solo junto con el fix de `/uploads`, que hoy se sirve sin
-autenticación.
+dentro del chat. El fix de `/uploads` ya está hecho (ciclo 28): las fotos se
+sirven por `GET /orders/:id/receipt`, con sesión y comprobando quién pregunta.
 
 Desde el **ciclo 23** el mandado lleva además cómo se entrega (al inmueble o a la
 puerta), qué es (una categoría), a quién se le entrega (teléfonos de quien
@@ -64,7 +64,8 @@ Mandaditos-SAC/
 │   │   ├── index.ts             # Entry point (puerto 3000 + Socket.IO)
 │   │   ├── db.ts                # Conexión PostgreSQL (Pool)
 │   │   ├── middleware/
-│   │   │   └── auth.ts          # JWT + role-based auth
+│   │   │   ├── auth.ts          # JWT (secreto obligatorio, HS256 explícito) + roles
+│   │   │   └── rateLimit.ts     # Límites: login, ofertas, escrituras
 │   │   ├── routes/
 │   │   │   ├── auth.ts          # login, register, me
 │   │   │   ├── orders.ts        # CRUD + delivery-status + receipt upload
@@ -80,7 +81,7 @@ Mandaditos-SAC/
 │   │   │   ├── presence.ts      # Barrido: offline automático a los 5 min sin reportar
 │   │   │   ├── chat.ts
 │   │   │   └── notifications.ts
-│   │   ├── config/              # pricing, orderStatus, deliveryStatus, nearby, errandDetails, bids
+│   │   ├── config/              # pricing, orderStatus, deliveryStatus, nearby, errandDetails, bids, uploads
 │   │   ├── ws/
 │   │   │   ├── events.ts        # Tipos compartidos Socket.IO (⚠ espejo de mobile/src/ws/types.ts)
 │   │   │   ├── io.ts            # Instancia + rooms (DRIVERS_ROOM) + presencia de chat
@@ -88,7 +89,7 @@ Mandaditos-SAC/
 │   │   ├── schema/              # SQL scripts (OLTP + DW)
 │   │   └── types/
 │   │       └── db.ts            # Tipos TypeScript para DB
-│   ├── uploads/                 # Receipt photos (multer)
+│   ├── uploads/                 # Fotos de encargos — SIN url pública (ciclo 28)
 │   ├── .env / .env.example
 │   ├── package.json
 │   └── tsconfig.json
@@ -337,7 +338,8 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
 | GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
 | POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
-| POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
+| POST | /orders/:id/receipt | JWT (DRIVER asignado) | Subir foto del encargo (multipart, máx 5 MB, solo jpeg/png/webp) |
+| GET | /orders/:id/receipt | JWT (dueño o repartidor asignado) | **Sirve la foto.** Sustituye a `/uploads`, que era público |
 
 > `POST /orders/:id/accept` **ya no existe** (ciclo 27): aceptar es ofertar, y quien asigna es el
 > cliente eligiendo una oferta.
@@ -749,14 +751,25 @@ Ver [`plan/28-endurecimiento.md`](plan/28-endurecimiento.md) para el detalle y l
 repartidor; escrituras 120/min. `userOrIp` usa `ipKeyGenerator` de express-rate-limit — hace falta
 para normalizar IPv6, no quitarlo.
 
-**Cabeceras**: `helmet()` con `crossOriginResourcePolicy: false` (la app carga `/uploads` desde otro
-origen). Cuerpo máximo 64 KB.
+**Cabeceras**: `helmet()` con los valores por defecto — ya no hay estáticos que servir a otro origen.
+Cuerpo máximo 64 KB.
 
 **Variables nuevas**: `TRUST_PROXY` (solo `true` si hay proxy delante — si no, cualquiera se inventa
 su IP con `X-Forwarded-For` y esquiva los límites) y `CORS_ORIGINS`.
 
-**Sigue abierto**: `/uploads` sin autenticación; tokens de 7 días sin revocación; el registro revela
-si un correo ya existe; contraseña mínima de 6 sin comprobar contra listas filtradas.
+**Archivos subidos**: no hay URL pública. `express.static('/uploads')` se retiró — servía las fotos a
+cualquiera con el enlace, y los nombres (`receipt_<timestamp>_<6 chars>`) eran adivinables. Ahora el
+nombre son 16 bytes aleatorios, la extensión sale del mimetype contra una lista cerrada (sin SVG: es
+XML y admite `<script>`), en la base va solo el nombre, y `GET /orders/:id/receipt` comprueba quién
+pregunta. **No volver a montar un estático ahí.**
+
+`RECEIPT_UPLOAD` de la cola offline **no escribe nada**: escribía esa columna con la cadena que
+mandara el repartidor, y validar la forma del nombre no alcanza —uno bien formado de otro pedido pasa
+igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
+que recibe el archivo.
+
+**Sigue abierto**: tokens de 7 días sin revocación; el registro revela si un correo ya existe;
+contraseña mínima de 6 sin comprobar contra listas filtradas.
 
 ---
 
@@ -765,7 +778,6 @@ si un correo ya existe; contraseña mínima de 6 sin comprobar contra listas fil
 | Tarea | Prioridad |
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
-| `/uploads` con autenticación (hoy cualquiera con la URL ve la foto) | **Alta** |
 | Tokens de refresco + revocación (hoy 7 días sin poder invalidar) | Media |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |

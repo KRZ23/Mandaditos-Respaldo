@@ -305,10 +305,13 @@ despliegue, hacer el rename completo en la fase 6.
 de 5 MB y filtro MIME, estático en `/uploads`, evento offline, componente con permisos de cámara), y
 en mensajería la disputa típica pasa de "¿cuánto costó?" a "¿entregaste lo que recogiste, entero?".
 
-Pero **`/uploads` se sirve sin autenticación** (`backend/src/index.ts:21`, `express.static` sin
-`requireAuth`). Un ticket de bodega no dice mucho; la foto del paquete de alguien, con URL
-adivinable, sí. Convertirla en prueba de recojo **sube la sensibilidad del dato sin subir la
-protección**. Además hoy es bloqueante en la UI (`needsPhoto`), y un repartidor con las manos
+Pero **`/uploads` se servía sin autenticación** (`express.static` sin `requireAuth`). Un ticket de
+bodega no dice mucho; la foto del paquete de alguien, con URL adivinable, sí. Convertirla en prueba
+de recojo **subía la sensibilidad del dato sin subir la protección**.
+
+> **Resuelto en el ciclo 28**: ya no hay URL pública. La foto se pide por
+> `GET /orders/:id/receipt`, con sesión y comprobando que sea el cliente dueño o el repartidor
+> asignado, y el nombre del archivo son 16 bytes aleatorios. Esto deja de bloquear la fase 7. Además hoy es bloqueante en la UI (`needsPhoto`), y un repartidor con las manos
 ocupadas no debería quedar frenado por una cámara.
 
 **Decisión (D3): en dos tiempos.** Fase 1, la foto sale del flujo obligatorio —`ReceiptCapture` deja
@@ -451,7 +454,8 @@ queda `CHECK (delivery_fee >= 3.00)`.
 
 Cambia el diseño de §4: en vez de reactivar `POST /orders/:id/receipt`, la foto se envía como
 mensaje. Ventajas: queda en la conversación, con autor y hora, y **hereda el cifrado de punta a
-punta** del ciclo 15 en vez de vivir en `/uploads`, que hoy se sirve sin autenticación.
+punta** del ciclo 15. (El agujero de `/uploads` se cerró en el ciclo 28, así que ya no es el motivo
+para elegir el chat; el cifrado y el rastro en la conversación sí lo siguen siendo.)
 
 Implica trabajo que el plan original no tenía: `order_messages` guarda `ciphertext` de texto, así
 que hay que decidir cómo viaja una imagen cifrada (cifrar el binario y subirlo a Storage guardando

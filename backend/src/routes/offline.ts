@@ -96,24 +96,24 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
           )
         }
       } else if (event.type === 'RECEIPT_UPLOAD') {
-        // Ciclo 19: sin compra no hay costo de producto que rendir. El evento
-        // se conserva solo para drenar colas de apps viejas; la app nueva ya no
-        // lo encola. Mismo IDOR que el bloque de arriba: había que validar la
-        // asignación antes de tocar el pedido.
-        const { orderId, receiptImageUrl } = event.payload as {
-          orderId: string
-          receiptImageUrl: string
-        }
-        const assigned = await query(
-          `SELECT 1 FROM deliveries WHERE order_id = $1 AND driver_id = $2`,
-          [orderId, req.user!.userId]
+        // Ciclo 28: este evento ya NO escribe nada. Se acepta para drenar colas
+        // de apps viejas sin que se atasquen, y se descarta.
+        //
+        // Escribía `receipt_image_url` con la cadena que mandara el repartidor.
+        // Validar que tuviera forma de nombre de archivo no alcanza: un nombre
+        // BIEN FORMADO de otro pedido también pasa, y entonces la columna es un
+        // puntero libre a cualquier archivo del directorio. Quien está asignado
+        // a su propio pedido puede leer lo que ese puntero señale, así que
+        // apuntarlo a la foto de otro encargo es todo lo que haría falta.
+        //
+        // Un evento offline nunca pudo subir una foto —el archivo no viaja en
+        // la cola—, así que lo único que hacía era mover el puntero. La foto se
+        // registra donde se recibe: `POST /orders/:id/receipt`, con un nombre
+        // que genera el servidor.
+        console.warn(
+          `[Offline] RECEIPT_UPLOAD descartado (usuario ${req.user!.userId}): la foto se sube por HTTP`,
         )
-        if (assigned.length === 0) continue
-
-        await query(
-          `UPDATE orders SET receipt_image_url = $1 WHERE id = $2`,
-          [receiptImageUrl, orderId]
-        )
+        continue
       } else if (event.type === 'CHAT_MESSAGE') {
         // recipient_id se resuelve en el servidor (Parte 5), nunca del payload.
         // Sin rate limit acá: es el replay legítimo de la cola offline.

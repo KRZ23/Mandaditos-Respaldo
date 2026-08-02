@@ -2,7 +2,6 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
-import path from 'path'
 import { createServer } from 'http'
 import authRoutes from './routes/auth'
 import orderRoutes from './routes/orders'
@@ -26,10 +25,9 @@ const PORT = Number(process.env.PORT) || 3000
 // límites escribiéndola a mano.
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1)
 
-// Cabeceras de seguridad: CSP, HSTS, X-Content-Type-Options, sin
-// X-Powered-By. `crossOriginResourcePolicy` en false porque `/uploads` sirve
-// imágenes que la app carga desde otro origen.
-app.use(helmet({ crossOriginResourcePolicy: false }))
+// Cabeceras de seguridad: CSP, HSTS, X-Content-Type-Options, sin X-Powered-By.
+// Con los valores por defecto: ya no hay estáticos que servir a otro origen.
+app.use(helmet())
 
 /**
  * Orígenes permitidos.
@@ -49,10 +47,12 @@ app.use(cors({ origin: corsOrigins?.length ? corsOrigins : '*' }))
 // las fotos van por multipart, que tiene su propio límite en multer.
 app.use(express.json({ limit: '64kb' }))
 
-// ⚠ PENDIENTE (heredado): esto sirve las fotos SIN autenticación. Quien
-// adivine o vea una URL ve la foto del encargo de otro. Se arregla junto con la
-// fase 7 del ciclo 19, que es la que vuelve a usar estas subidas.
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')))
+// `app.use('/uploads', express.static(...))` se retiró en el ciclo 28.
+//
+// Servía las fotos de los encargos a cualquiera que tuviera la URL, sin sesión,
+// y los nombres eran `receipt_<timestamp>_<6 chars>`: adivinables. Ahora se
+// piden por `GET /orders/:id/receipt`, que comprueba que quien pregunta es el
+// cliente dueño o el repartidor asignado. No volver a montar esto.
 
 app.use(authRoutes)
 app.use(orderRoutes)

@@ -32,25 +32,45 @@ import {
   blurCoordinate,
 } from '../config/nearby'
 import { findNearbyDrivers } from '../services/nearby'
+import {
+  UPLOADS_DIR,
+  RECEIPT_MAX_BYTES,
+  RECEIPT_MIME_TO_EXT,
+  generateReceiptFilename,
+  resolveReceiptPath,
+} from '../config/uploads'
 
 const router = Router()
 
-// ── Multer config for receipt uploads ──
+// ── Multer: subida de la foto del encargo (endurecido en el ciclo 28) ──
+//
+// Lo que cambió y por qué:
+//
+//   · El nombre del archivo ya NO se deriva del que mandó el cliente. Antes la
+//     extensión salía de `path.extname(file.originalname)`, o sea de una cadena
+//     que controla quien sube.
+//   · El nombre es aleatorio de 16 bytes, no `<timestamp>_<6 chars>`. El
+//     anterior se podía adivinar, que con `/uploads` abierto era todo lo que
+//     hacía falta para ver la foto de otro.
+//   · El tipo se comprueba contra una lista cerrada. El filtro anterior usaba
+//     `/jpeg|jpg|png|webp/.test(mimetype)` sin anclas: `image/jpeg-loquesea`
+//     pasaba.
 const storage = multer.diskStorage({
-  destination: path.join(__dirname, '../../uploads'),
+  destination: UPLOADS_DIR,
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.jpg'
-    cb(null, `receipt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`)
+    const filename = generateReceiptFilename(file.mimetype)
+    if (!filename) {
+      cb(new Error('Tipo de imagen no permitido'), '')
+      return
+    }
+    cb(null, filename)
   },
 })
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  limits: { fileSize: RECEIPT_MAX_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const allowed = /jpeg|jpg|png|webp/
-    const ext = allowed.test(path.extname(file.originalname).toLowerCase())
-    const mime = allowed.test(file.mimetype)
-    cb(null, ext && mime)
+    cb(null, file.mimetype in RECEIPT_MIME_TO_EXT)
   },
 })
 
@@ -678,21 +698,91 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
       return
     }
 
-    // Ciclo 19: no hay compra que rendir, así que `actualProductCost` sale del
-    // payload. El endpoint queda dormido (la app ya no lo llama) hasta que la
-    // foto vuelva como prueba de recojo dentro del chat — D3, ciclo aparte.
-    // No reactivarlo sin arreglar antes `/uploads`, que se sirve sin auth.
-    const receiptUrl = `/uploads/${req.file.filename}`
+    // Ciclo 19: no hay compra que rendir. El endpoint sigue dormido (la app no
+    // lo llama) hasta que la foto vuelva como prueba de recojo dentro del chat.
+    //
+    // Ciclo 28: en la base va SOLO el nombre del archivo, no `/uploads/<x>`.
+    // Guardar una ruta invitaba a construir la URL pública con ella, y esa URL
+    // ya no existe: la foto se pide por `GET /orders/:id/receipt`, que
+    // comprueba quién es el que pregunta.
+    await query('UPDATE orders SET receipt_image_url = $1 WHERE id = $2', [
+      req.file.filename,
+      req.params.id,
+    ])
 
-    await query('UPDATE orders SET receipt_image_url = $1 WHERE id = $2', [receiptUrl, req.params.id])
-
-    res.json({ receiptUrl })
+    res.json({ receiptUrl: `/orders/${req.params.id}/receipt` })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
       return
     }
     console.error('[Orders] receipt upload error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * La foto del encargo, solo para quien tiene algo que ver con el pedido.
+ *
+ * Sustituye a `express.static('/uploads')`, que la servía a cualquiera que
+ * tuviera la URL — sin sesión siquiera. Con los nombres adivinables de entonces,
+ * eso era un álbum abierto de encargos ajenos.
+ *
+ * El nombre viene de la base, pero igual se valida: `POST /offline/sync` deja
+ * escribir esa columna con lo que le manden, así que tratarla como confiable
+ * sería confiar en el cliente con un rodeo.
+ */
+router.get('/orders/:id/receipt', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const row = await queryOne<{
+      client_id: string
+      driver_id: string | null
+      receipt_image_url: string | null
+    }>(
+      `SELECT o.client_id, d.driver_id, o.receipt_image_url
+         FROM orders o
+         LEFT JOIN deliveries d ON d.order_id = o.id
+        WHERE o.id = $1`,
+      [req.params.id],
+    )
+
+    if (!row || !row.receipt_image_url) {
+      res.status(404).json({ error: 'Receipt not found' })
+      return
+    }
+
+    const user = req.user!
+    const canView =
+      user.role === 'PLATFORM_ADMIN' ||
+      row.client_id === user.userId ||
+      row.driver_id === user.userId
+    if (!canView) {
+      console.warn(
+        `[Orders] 403 receipt — usuario ${user.userId} pidió la foto del pedido ${req.params.id}`,
+      )
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    const filePath = resolveReceiptPath(row.receipt_image_url)
+    if (!filePath) {
+      // El nombre guardado no tiene la forma que este servidor genera. O es de
+      // antes del ciclo 28, o alguien lo escribió por la cola offline.
+      console.error(
+        `[Orders] nombre de foto inválido en el pedido ${req.params.id}: ${row.receipt_image_url}`,
+      )
+      res.status(404).json({ error: 'Receipt not found' })
+      return
+    }
+
+    // Sin caché intermedia: es una foto privada y no debe quedarse en ningún
+    // proxy por el que pase.
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'Receipt not found' })
+    })
+  } catch (err) {
+    console.error('[Orders] receipt read error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -722,7 +812,12 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
     deliveryFee: Number(row.delivery_fee),
     paymentStatus: row.payment_status,
     paymentMethod: row.payment_method,
-    receiptImageUrl: row.receipt_image_url,
+    // Ciclo 28: la ruta autenticada, no el nombre del archivo — y solo para
+    // quien puede verla. Antes salía el valor crudo de la columna para
+    // cualquiera que viera el pedido, incluido un repartidor que solo lo tenía
+    // en su lista de disponibles.
+    receiptImageUrl:
+      canSeeContacts && row.receipt_image_url ? `/orders/${row.id}/receipt` : null,
     createdAt: row.created_at,
     driverId: row.driver_id,
     driverName: row.driver_first_name ? `${row.driver_first_name} ${row.driver_last_name}` : undefined,

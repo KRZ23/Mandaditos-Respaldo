@@ -162,9 +162,29 @@ class OrderService {
   }
 
   /**
+   * Cómo cargar la foto de un encargo (ciclo 28).
+   *
+   * Ya no hay URL pública: `/uploads` se retiró porque servía las fotos a
+   * cualquiera que tuviera el enlace. La ruta de abajo exige sesión y comprueba
+   * que quien pide sea el cliente dueño o el repartidor asignado, así que hay
+   * que pasarle la cabecera a mano:
+   *
+   * ```tsx
+   * <Image source={{ uri: `${API_BASE_URL}${order.receiptImageUrl}`,
+   *                  headers: { Authorization: `Bearer ${token}` } }} />
+   * ```
+   *
+   * `order.receiptImageUrl` ya viene como `/orders/:id/receipt` desde el
+   * servidor; no hay que construirla.
+   */
+  receiptUrl(orderId: string): string {
+    return `${API_BASE_URL}/orders/${orderId}/receipt`
+  }
+
+  /**
    * @deprecated Ciclo 19 — no hay compra que rendir. La app ya no lo llama.
-   * La foto vuelve como prueba de recojo dentro del chat (D3), y solo junto con
-   * el fix de `/uploads`, que hoy se sirve sin autenticación.
+   * La foto vuelve como prueba de recojo dentro del chat (D3). El fix de
+   * `/uploads` ya está hecho (ciclo 28), así que eso dejó de bloquearla.
    */
   async uploadReceipt(orderId: string, imageUri: string, token?: string): Promise<{ receiptUrl: string }> {
     const formData = new FormData()
