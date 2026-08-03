@@ -147,7 +147,9 @@ Mandaditos-SAC/
 │   │   │   ├── useRoutePreview.ts     # Trazado OSRM recojo → entrega
 │   │   │   ├── useOfflineSync.ts
 │   │   │   ├── useNetworkStatus.ts
-│   │   │   └── useNotifications.ts
+│   │   │   ├── useNotifications.ts
+│   │   │   ├── useChatSocket.ts        # Chat E2EE: mensajes, leídos, presencia + toast de mensaje nuevo (ciclo 32)
+│   │   │   └── useAppNotifications.ts  # Avisos in-app: hitos de socket → notify.* (ciclo 32)
 │   │   ├── ws/
 │   │   │   ├── types.ts         # Tipos Socket.IO + Queue
 │   │   │   └── trackingSocket.ts # Singleton Socket.IO client
@@ -798,6 +800,25 @@ usuario tocó algo y no pasó lo que esperaba; calla si la consulta la decidió 
 
 `ErrorBoundary` solo captura errores de render — para lo demás está `globalErrorHandler`, que es
 también el sitio donde engancharía un Sentry el día que se quiera reporte remoto.
+
+## Notificaciones in-app (ciclo 32)
+
+Ver [`plan/32-notificaciones-in-app.md`](plan/32-notificaciones-in-app.md).
+
+Los errores avisan por `notifyError`; los **hitos de socket** avisan por el mismo canal desde
+`hooks/useAppNotifications.ts` (montado en `NotificationGate`):
+
+- **Cliente**: repartidor asignado, en camino, entregado, nueva oferta (con monto), mandado cancelado.
+- **Repartidor**: te eligieron, oferta no elegida (motivo), cancelación **solo** de la entrega en
+  curso — la room `drivers` recibe la cancelación de todos los mandados, y avisar de cada uno sería
+  ruido.
+- **Chat**: `useChatSocket` avisa "Nuevo mensaje" solo si el chat no está abierto, la app está en
+  primer plano y el mensaje no es un eco propio ni una reentrega. **Nunca se descifra para un aviso**
+  (E2EE): el texto del mensaje no viaja en el toast.
+
+Lo que calla a propósito: `order:new`/`order:taken`/`order:fee` para el repartidor (la lista lo
+muestra), `driver:offline` (ya avisa `HomeScreen`), `bid:gone` y estados intermedios. Sin centro de
+notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 ---
 

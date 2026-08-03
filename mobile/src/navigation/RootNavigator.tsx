@@ -12,6 +12,7 @@ import { ChatScreen } from '../screens/chat/ChatScreen'
 import { useAuthStore } from '../store/authStore'
 import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import { useChatSocket } from '../hooks/useChatSocket'
+import { useAppNotifications } from '../hooks/useAppNotifications'
 import type { RootStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
@@ -22,6 +23,7 @@ function NotificationGate({ children }: { children: React.ReactNode }) {
   useNotifications()
   useNotificationNavigator()
   useChatSocket()
+  useAppNotifications()
   return <>{children}</>
 }
 
