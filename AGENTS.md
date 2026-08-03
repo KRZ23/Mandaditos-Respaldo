@@ -326,7 +326,7 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /auth/login | No | Login, retorna JWT + user |
 | POST | /auth/register | No | Registro, retorna JWT + user |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
-| POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda el token por Resend (correo); sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
+| POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
 
 ### Orders

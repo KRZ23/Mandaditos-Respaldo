@@ -21,33 +21,43 @@ function logFallback(to: string, subject: string, body: string): void {
   console.log(`[MAIL] ${body.replace(/\n/g, '\n[MAIL] ')}\n`)
 }
 
+/**
+ * Enlace que abre la app directamente en la pantalla de recuperación.
+ *
+ * El scheme (`mandaditos`) está en `mobile/app.json` y queda grabado en el
+ * binario al compilar. Un usuario normal no puede copiar el token a mano —son
+ * 64 caracteres hex—, así que el correo manda este enlace como vía principal:
+ * un toque abre la app, que lo lee con `Linking` y autocompleta el código.
+ */
+const APP_RESET_SCHEME = 'mandaditos://reset'
+
 export interface PasswordResetMail {
   to: string
   token: string
-  resetUrl?: string
 }
 
 /**
  * Manda el correo de recuperación.
  *
- * `resetUrl` es opcional: el token es lo que el móvil necesita. Si `APP_URL`
- * está configurado, se arma un enlace clicable en el cuerpo además del token.
+ * Cuerpo con dos caminos: el enlace `mandaditos://` para el teléfono (un toque
+ * y la app se abre con el código puesto), y el código en texto como respaldo
+ * para quien abre el correo en la web o en un teléfono sin la app instalada.
+ *
  * No lanza: un fallo de email no puede tumbar el endpoint que lo llamó —si el
  * correo no sale, el usuario solo vuelve a pedir otro, y el token creado
  * caduca solo a los 30 minutos.
  */
-export async function sendPasswordResetEmail({ to, token, resetUrl }: PasswordResetMail): Promise<void> {
+export async function sendPasswordResetEmail({ to, token }: PasswordResetMail): Promise<void> {
   const subject = 'Recupera tu contraseña en Mandaditos'
-  const body = resetUrl
-    ? `Recibimos una solicitud para cambiar tu contraseña.\n\n` +
-      `Tu código de recuperación: ${token}\n\n` +
-      `Si estás en la app, ingresa ese código en la pantalla de recuperación. ` +
-      `Si estás en la web, abre este enlace:\n${resetUrl}\n\n` +
-      `Este código expira en 30 minutos. Si no fuiste tú, ignora este correo.`
-    : `Recibimos una solicitud para cambiar tu contraseña.\n\n` +
-      `Tu código de recuperación: ${token}\n\n` +
-      `Ingrésalo en la app de Mandaditos junto con tu contraseña nueva. ` +
-      `Este código expira en 30 minutos. Si no fuiste tú, ignora este correo.`
+  const deepLink = `${APP_RESET_SCHEME}?token=${token}`
+  const body =
+    `Recibimos una solicitud para cambiar tu contraseña.\n\n` +
+    `Para restablecerla desde tu teléfono, abre este enlace:\n\n` +
+    `${deepLink}\n\n` +
+    `Si el enlace no abre la app (estás en la web o el teléfono no tiene la ` +
+    `app instalada), ingresa este código en la pantalla de recuperación:\n\n` +
+    `${token}\n\n` +
+    `El enlace y el código expiran en 30 minutos. Si no fuiste tú, ignora este correo.`
 
   if (!client) {
     logFallback(to, subject, body)

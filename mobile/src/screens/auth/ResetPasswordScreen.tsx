@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native'
-import { Linking } from 'react-native'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
@@ -18,22 +17,10 @@ import { authService } from '../../services'
 import type { AuthStackParamList } from '../../types/navigation'
 
 /**
- * Saca el token del enlace de recuperación (mandaditos://reset?token=…).
- *
- * La vía base es teclearlo a mano; el deep link solo evita el tecleo cuando el
- * correo se abre desde el teléfono que tiene la app instalada.
+ * El token llega por `route.params`: el AuthStack navega acá con el código
+ * puesto cuando la app se abrió con el enlace del correo. Quien no tiene el
+ * enlace a mano —o abre el correo en la web— lo teclea en el campo.
  */
-function extractToken(url: string | null): string | undefined {
-  if (!url) return undefined
-  try {
-    const { searchParams } = new URL(url)
-    const token = searchParams.get('token')
-    return token && token.length > 0 ? token : undefined
-  } catch {
-    return undefined
-  }
-}
-
 export const ResetPasswordScreen = () => {
   const { navigate } = useNavigation<NativeStackNavigationProp<AuthStackParamList>>()
   const route = useRoute<RouteProp<AuthStackParamList, 'ResetPassword'>>()
@@ -44,18 +31,6 @@ export const ResetPasswordScreen = () => {
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-
-  useEffect(() => {
-    Linking.getInitialURL().then((url) => {
-      const t = extractToken(url)
-      if (t) setToken(t)
-    })
-    const sub = Linking.addEventListener('url', (e) => {
-      const t = extractToken(e.url)
-      if (t) setToken(t)
-    })
-    return () => sub.remove()
-  }, [])
 
   const handleReset = async () => {
     setError('')

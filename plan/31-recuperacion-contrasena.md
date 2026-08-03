@@ -85,11 +85,36 @@ Este ciclo se cruza con el bug que se arregló en paralelo: `authStore.login` to
 
 ## Pendiente explícito
 
-- El enlace del correo apunta a un dominio y a un scheme de app; ambos se configuran con `APP_URL` y el scheme ya existe.
-- Plantilla de correo en español con el token y el botón; sin adjuntos ni HTML complejo al principio.
+- El correo ya manda el enlace `mandaditos://reset?token=…` como vía principal y el código en texto como respaldo para la web. Cuando exista una página web de reset, su base iría en `APP_URL` (quedó fuera del `.env.example` por ahora, a propósito: no hay página web).
+- Plantilla HTML en español con botón clicable; el texto plano actual funciona en todos los clientes de correo.
 - Resend restringe el envío al correo propio de la cuenta hasta que se verifica un dominio (`RESEND_FROM_EMAIL` con dominio verificado); para pruebas iniciales vale `onboarding@resend.dev`.
 
-## Barrido de seguridad (después de implementar)
+## Producción
+
+### Cómo se abre la app desde el enlace
+
+1. `mobile/app.json` declara `"scheme": "mandaditos"` → al compilar, ese scheme queda en el binario (iOS `CFBundleURLTypes`, Android `<intent-filter>`). No hay que configurar nada más del lado de la app.
+2. El correo manda `mandaditos://reset?token=<64 hex>`. Un toque en el teléfono le dice al sistema operativo "abre esto con la app que registre `mandaditos://`".
+3. La app abre, `AuthStack` lee el enlace (`Linking.getInitialURL` en arranque en frío, `Linking.addEventListener('url', …)` si ya estaba abierta) y navega a `ResetPassword` con el token ya puesto. Detalle: `getInitialURL` no se "consume"; el listener se monta al salir el splash y alcanza a leerlo.
+
+### Requisitos
+
+| Pieza | Dónde | Estado |
+|---|---|---|
+| `scheme: mandaditos` | `mobile/app.json` | ✅ |
+| Deep link → `ResetPassword` | `mobile/src/navigation/AuthStack.tsx` + `utils/deepLink.ts` | ✅ |
+| Correo con enlace + código | `backend/src/services/mailer.ts` | ✅ |
+| `RESEND_API_KEY` | `backend/.env` | ⬜ configurar |
+| `RESEND_FROM_EMAIL` con dominio verificado | Resend | ⬜ (con `onboarding@resend.dev` funciona sin verificar, límite de envíos) |
+
+### Limitaciones y decisiones
+
+- **Funciona en build de producción y en dev-client; NO en Expo Go.** Expo Go registra su propio scheme (`exp+mandaditos`), no el de tu app. Para probar el deep link en desarrollo hace falta abrir con `expo-dev-client`.
+- **Custom scheme, no universal/App Link.** Si la app no está instalada, el toque no hace nada (no abre una tienda). Para una tienda real, migrar a universal links (iOS) + App Links (Android) con el mismo path `/reset?token=…`; el manejo en la app no cambia.
+- **En Android 11+ no hace falta nada extra del lado del cliente de correo**: los schemes propios que la app declara los resuelve el sistema.
+- **Usuario con sesión iniciada que toca el enlace**: el flujo ignora el enlace (el listener vive en `AuthStack`, que no está montado con sesión). Sale de la app y vuelve a tocar el enlace desde Login. Caso borde aceptado; documentar si molesta.
+
+### Barrido de seguridad (después de implementar)
 
 - **`resetPassword` corría fuera de su transacción**: `queryOne` usa el pool, no el cliente de `withTransaction`. El `SELECT`/`UPDATE` de la contraseña no se revertían con un ROLLBACK. Fix: todo con `client.query` (mismo patrón que `bids.ts`). Además el gasto del token ahora es `UPDATE ... WHERE used_at IS NULL` con `rowCount === 1`: dos resets concurrentes con el mismo token dejan solo al ganador.
 - **RLS apagada en tablas nuevas**: `password_resets`, `order_bids` y `dim_categorias_encargo` estaban sin `ROW LEVEL SECURITY`; con la anon key en el móvil, cualquiera podía leer sus filas por PostgREST. Las demás tablas ya la tenían encendida sin políticas (= denegar todo). Se activó en las tres y se dejó en los scripts `24`, `21` y `26`.

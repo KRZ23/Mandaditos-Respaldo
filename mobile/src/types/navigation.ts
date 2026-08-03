@@ -2,7 +2,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native'
 
 export type RootStackParamList = {
   Splash: undefined
-  AuthStack: undefined
+  AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
   DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
   Payment: undefined

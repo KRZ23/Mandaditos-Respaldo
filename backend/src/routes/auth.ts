@@ -163,10 +163,9 @@ router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request,
 
     if (user) {
       const token = await createResetToken(user.id)
-      const resetUrl = process.env.APP_URL
-        ? `${process.env.APP_URL.replace(/\/+$/, '')}/reset?token=${token}`
-        : undefined
-      await sendPasswordResetEmail({ to: email, token, resetUrl })
+      // El correo arma solo el enlace mandaditos://reset?token=… — el código en
+      // texto va de respaldo para la web (ver services/mailer.ts).
+      await sendPasswordResetEmail({ to: email, token })
     }
 
     // Piso de tiempo común a los dos caminos. Con RESEND_API_KEY el envío
