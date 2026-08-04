@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { View, Text, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
@@ -8,16 +8,24 @@ import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore, isTrackable } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
+import { orderService } from '../../services'
+import { notify } from '../../store/feedbackStore'
+import { notifyError } from '../../utils/errorMessage'
 import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
-import type { ClientTabParamList } from '../../types/navigation'
+import type { ClientTabParamList, RootStackParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import type { CompositeNavigationProp } from '@react-navigation/native'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
-type TrackingNavProp = BottomTabNavigationProp<ClientTabParamList, 'Tracking'>
+type TrackingNavProp = CompositeNavigationProp<
+  BottomTabNavigationProp<ClientTabParamList, 'Tracking'>,
+  NativeStackNavigationProp<RootStackParamList>
+>
 
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
 
@@ -69,6 +77,12 @@ export const TrackingScreen = () => {
   const [mapExpanded, setMapExpanded] = useState(false)
   const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+
+  // Ciclo 34: modal de calificación tras confirmar la entrega.
+  const [reviewVisible, setReviewVisible] = useState(false)
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewComment, setReviewComment] = useState('')
+  const [reviewSubmitting, setReviewSubmitting] = useState(false)
 
   // Todos los hooks van ANTES del early return de "sin pedido activo": si
   // alguno queda debajo, al pasar de tener pedido a no tenerlo React ve menos
@@ -131,6 +145,24 @@ export const TrackingScreen = () => {
       navigation.navigate('MyErrands')
     } else {
       setCancelError('No se pudo cancelar. Verifica tu conexión y reintenta.')
+    }
+  }
+
+  const handleSubmitReview = async () => {
+    setReviewSubmitting(true)
+    try {
+      await orderService.submitReview(order.id, {
+        rating: reviewRating,
+        comment: reviewComment.trim() || undefined,
+      })
+      notify.success('¡Gracias por calificar!')
+      setReviewVisible(false)
+      setReviewComment('')
+    } catch (err) {
+      // 409 con `review_exists` lo traduce el servidor; los 4xx llegan intactos.
+      notifyError(err, 'No se pudo guardar la calificación')
+    } finally {
+      setReviewSubmitting(false)
     }
   }
 
@@ -285,9 +317,35 @@ export const TrackingScreen = () => {
       )}
 
       {isCompleted && (
-        <View style={styles.completedBanner}>
-          <Ionicons name="checkmark-circle" size={24} color={Colors.success} />
-          <Text style={styles.completedText}>Pedido completado</Text>
+        <View style={styles.completedSection}>
+          <View style={styles.completedBanner}>
+            <Ionicons name="checkmark-circle" size={24} color={Colors.success} />
+            <Text style={styles.completedText}>Pedido completado</Text>
+          </View>
+          {/* Ciclo 34: calificar al repartidor y ver su perfil con los
+              comentarios de otros clientes. */}
+          {order.driverId && (
+            <View style={styles.completedActions}>
+              <TouchableOpacity
+                style={styles.rateButton}
+                onPress={() => {
+                  setReviewRating(5)
+                  setReviewComment('')
+                  setReviewVisible(true)
+                }}
+              >
+                <Ionicons name="star-outline" size={20} color="#FFFFFF" />
+                <Text style={styles.rateButtonText}>Calificar repartidor</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.profileButton}
+                onPress={() => navigation.navigate('DriverProfile', { driverId: order.driverId! })}
+              >
+                <Ionicons name="person-circle-outline" size={20} color={Colors.primary} />
+                <Text style={styles.profileButtonText}>Ver perfil</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       )}
 
@@ -323,6 +381,67 @@ export const TrackingScreen = () => {
                 disabled={isLoading}
               >
                 <Text style={styles.modalConfirmText}>{isLoading ? 'Cancelando...' : 'Sí, cancelar'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={reviewVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setReviewVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Calificar al repartidor</Text>
+            <Text style={styles.modalBody}>
+              ¿Cómo fue la entrega de {order.driverName ?? 'tu repartidor'}?
+            </Text>
+
+            <View style={styles.starsRow}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <TouchableOpacity
+                  key={star}
+                  onPress={() => setReviewRating(star)}
+                  accessibilityLabel={`${star} estrellas`}
+                >
+                  <Ionicons
+                    name={star <= reviewRating ? 'star' : 'star-outline'}
+                    size={36}
+                    color={Colors.warning}
+                  />
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.reviewInput}
+              value={reviewComment}
+              onChangeText={setReviewComment}
+              placeholder="Cuéntale a otros cómo fue (opcional)"
+              placeholderTextColor={Colors.textDisabled}
+              maxLength={500}
+              multiline
+            />
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => setReviewVisible(false)}
+                disabled={reviewSubmitting}
+              >
+                <Text style={styles.modalCancelText}>Después</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.reviewSubmitButton}
+                onPress={handleSubmitReview}
+                disabled={reviewSubmitting}
+              >
+                <Text style={styles.reviewSubmitText}>
+                  {reviewSubmitting ? 'Enviando...' : 'Calificar'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -537,6 +656,77 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: '#D9F6F2',
     ...clayShadow,
+  },
+  completedSection: {
+    gap: 10,
+  },
+  completedActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginHorizontal: 16,
+  },
+  rateButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.primary,
+    ...clayPrimaryShadow,
+  },
+  rateButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  profileButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.primary + '22',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  profileButtonText: {
+    ...typography.bodyBold,
+    color: Colors.primary,
+  },
+  starsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    marginVertical: 8,
+  },
+  reviewInput: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    backgroundColor: Colors.background,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 12,
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  reviewSubmitButton: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.primary,
+  },
+  reviewSubmitText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
   completedText: {
     ...typography.bodyBold,

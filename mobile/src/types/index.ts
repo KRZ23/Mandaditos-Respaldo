@@ -7,6 +7,8 @@ export interface User {
   lastName: string
   phone: string
   role: UserRole
+  /** Ciclo 34: matrícula del vehículo. Solo repartidores; la edita el repartidor. */
+  vehiclePlate?: string | null
 }
 
 export type OrderStatus =

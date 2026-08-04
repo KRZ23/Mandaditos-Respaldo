@@ -1084,4 +1084,68 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
   }
 })
 
+// ── Ciclo 34: calificar al repartidor ──
+// Solo el cliente dueño, solo sobre un pedido COMPLETED_CONFIRMED (ya entregado
+// y confirmado), y una sola vez: el UNIQUE de `driver_reviews.order_id` es la
+// barrera real, y el 23505 que devuelve se traduce a `review_exists` para que
+// el móvil no lo muestre como error de servidor.
+const reviewSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().max(500).optional(),
+})
+
+router.post('/orders/:id/review', requireAuth, requireRole('CLIENT'), async (req: Request, res: Response) => {
+  try {
+    const { rating, comment } = reviewSchema.parse(req.body)
+
+    const order = await queryOne<DbOrder & { driver_id?: string }>(
+      `SELECT o.client_id, o.status, d.driver_id
+       FROM orders o
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       WHERE o.id = $1`,
+      [req.params.id]
+    )
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    if (order.status !== 'COMPLETED_CONFIRMED') {
+      res.status(409).json({ error: 'Solo se califica un pedido confirmado' })
+      return
+    }
+    if (!order.driver_id) {
+      res.status(409).json({ error: 'Este pedido no tiene repartidor' })
+      return
+    }
+
+    try {
+      await query(
+        `INSERT INTO driver_reviews (order_id, driver_id, client_id, rating, comment)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [req.params.id, order.driver_id, req.user!.userId, rating, comment?.trim() || null]
+      )
+    } catch (err) {
+      // 23505 = unique_violation sobre `driver_reviews_order_id_key`.
+      if ((err as { code?: string }).code === '23505') {
+        res.status(409).json({ error: 'Ya calificaste este pedido', code: 'review_exists' })
+        return
+      }
+      throw err
+    }
+
+    res.status(201).json({ success: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Orders] review error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 export default router

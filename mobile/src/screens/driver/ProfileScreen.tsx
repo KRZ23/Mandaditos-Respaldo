@@ -1,16 +1,61 @@
-import React from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import React, { useEffect, useState } from 'react'
+import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
+import { authService, driverService } from '../../services'
+import { notify } from '../../store/feedbackStore'
+import { notifyError } from '../../utils/errorMessage'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
+import type { RootStackParamList } from '../../types/navigation'
+
+type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'>
 
 export const ProfileScreen = () => {
   const insets = useSafeAreaInsets()
-  const { user, logout } = useAuthStore()
+  const { user, updateUser, logout } = useAuthStore()
+  const navigation = useNavigation<ProfileNavProp>()
+
+  // Ciclo 34: las tarjetas mostraban "--" fijo — no había fetch ni endpoint.
+  const [stats, setStats] = useState<{ deliveriesCount: number; ratingAvg: number | null; activeDays: number } | null>(null)
+  const [plate, setPlate] = useState(user?.vehiclePlate ?? '')
+  const [savingPlate, setSavingPlate] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    driverService
+      .getMyStats()
+      .then((s) => {
+        if (!cancelled) {
+          setStats(s)
+          setPlate(s.vehiclePlate ?? '')
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) notifyError(err, 'No se pudieron cargar las estadísticas')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   if (!user) return null
+
+  const savePlate = async () => {
+    setSavingPlate(true)
+    try {
+      const updated = await authService.updateProfile({ vehiclePlate: plate.trim() })
+      updateUser({ vehiclePlate: updated.vehiclePlate })
+      notify.success('Matrícula guardada')
+    } catch (err) {
+      notifyError(err, 'No se pudo guardar la matrícula')
+    } finally {
+      setSavingPlate(false)
+    }
+  }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
@@ -50,16 +95,57 @@ export const ProfileScreen = () => {
         <Text style={styles.statsTitle}>Estadísticas</Text>
         <View style={styles.statsGrid}>
           <View style={styles.statCard}>
-            <Text style={styles.statValue}>--</Text>
+            <Text style={styles.statValue}>{stats?.deliveriesCount ?? '—'}</Text>
             <Text style={styles.statLabel}>Entregas</Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statValue}>--</Text>
+            <Text style={styles.statValue}>
+              {stats?.ratingAvg != null ? stats.ratingAvg.toFixed(1) : '—'}
+            </Text>
             <Text style={styles.statLabel}>Calificación</Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statValue}>--</Text>
+            <Text style={styles.statValue}>{stats?.activeDays ?? '—'}</Text>
             <Text style={styles.statLabel}>Días activo</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Mi perfil público</Text>
+        <View style={styles.infoCard}>
+          <View style={styles.infoRow}>
+            <Ionicons name="car-outline" size={20} color={Colors.textSecondary} />
+            <View style={styles.infoContent}>
+              <Text style={styles.infoLabel}>Matrícula del vehículo</Text>
+              <TextInput
+                style={styles.plateInput}
+                value={plate}
+                onChangeText={setPlate}
+                placeholder="Ej. ABC-123"
+                placeholderTextColor={Colors.textDisabled}
+                maxLength={20}
+                autoCapitalize="characters"
+              />
+            </View>
+          </View>
+          <View style={styles.plateActions}>
+            <TouchableOpacity
+              style={[styles.actionButton, styles.saveButton]}
+              onPress={savePlate}
+              disabled={savingPlate}
+            >
+              <Text style={styles.saveButtonText}>
+                {savingPlate ? 'Guardando...' : 'Guardar matrícula'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.actionButton, styles.viewButton]}
+              onPress={() => navigation.navigate('DriverProfile', { driverId: user.id })}
+            >
+              <Ionicons name="eye-outline" size={16} color={Colors.primary} />
+              <Text style={styles.viewButtonText}>Ver cómo me ven</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </View>
@@ -206,5 +292,49 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: Colors.textSecondary,
     marginTop: 4,
+  },
+  plateInput: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    backgroundColor: Colors.background,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  plateActions: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+  actionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+  },
+  saveButton: {
+    backgroundColor: Colors.primary,
+    ...clayPrimaryShadow,
+  },
+  saveButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  viewButton: {
+    backgroundColor: Colors.primary + '22',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  viewButtonText: {
+    ...typography.small,
+    fontWeight: '700',
+    color: Colors.primary,
   },
 })

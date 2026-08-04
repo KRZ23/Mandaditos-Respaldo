@@ -22,6 +22,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>
   register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER' }) => Promise<{ user: User; token: string }>
   completeRegistration: (user: User, token: string) => void
+  updateUser: (patch: Partial<User>) => void
   logout: () => void
   restoreSession: () => Promise<void>
 }
@@ -63,6 +64,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user, token, isLoading: false })
     publishPublicKey()
     refreshSocketToken()
+  },
+
+  updateUser: (patch) => {
+    set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }))
   },
 
   logout: async () => {

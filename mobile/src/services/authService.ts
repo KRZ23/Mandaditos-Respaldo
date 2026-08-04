@@ -46,6 +46,16 @@ class AuthService {
   async me(): Promise<User> {
     return this.api.get<User>('/auth/me')
   }
+
+  /** Ciclo 34: editar perfil (matrícula del repartidor, nombre, teléfono). */
+  async updateProfile(data: {
+    firstName?: string
+    lastName?: string
+    phone?: string
+    vehiclePlate?: string
+  }): Promise<User> {
+    return this.api.put<User>('/auth/me', data)
+  }
 }
 
 export { AuthService }

@@ -9,6 +9,7 @@ import { ClientTabs } from './ClientTabs'
 import { DriverTabs } from './DriverTabs'
 import { PaymentScreen } from '../screens/PaymentScreen'
 import { ChatScreen } from '../screens/chat/ChatScreen'
+import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
 import { useAuthStore } from '../store/authStore'
 import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import { useChatSocket } from '../hooks/useChatSocket'
@@ -58,6 +59,11 @@ export const RootNavigator = () => {
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
+            <Stack.Screen
+              name="DriverProfile"
+              component={DriverProfileScreen}
+              options={{ headerShown: false }}
+            />
           </>
         ) : (
           <>
@@ -68,6 +74,11 @@ export const RootNavigator = () => {
               options={{ presentation: 'fullScreenModal', headerShown: false }}
             />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
+            <Stack.Screen
+              name="DriverProfile"
+              component={DriverProfileScreen}
+              options={{ headerShown: false }}
+            />
           </>
         )}
       </Stack.Navigator>

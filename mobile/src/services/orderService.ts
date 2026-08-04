@@ -157,6 +157,11 @@ class OrderService {
     return this.api.get<Order | null>('/orders/driver/active')
   }
 
+  /** Ciclo 34: calificar al repartidor de un pedido confirmado. Una sola vez. */
+  async submitReview(orderId: string, data: { rating: number; comment?: string }): Promise<void> {
+    return this.api.post<void>(`/orders/${orderId}/review`, data)
+  }
+
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/driver-location`, data)
   }
