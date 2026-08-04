@@ -1,12 +1,11 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { Ionicons } from '@expo/vector-icons'
 import { HomeScreen } from '../screens/client/HomeScreen'
 import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ProfileScreen } from '../screens/client/ProfileScreen'
-import { useChatStore } from '../store/chatStore'
-import { useOrderStore, selectHasTrackableOrder } from '../store/orderStore'
+import { useOrderStore } from '../store/orderStore'
 import { Colors } from '../theme/colors'
 import { clay } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
@@ -14,17 +13,13 @@ import type { ClientTabParamList } from '../types/navigation'
 const Tab = createBottomTabNavigator<ClientTabParamList>()
 
 export const ClientTabs = () => {
-  // Primitivo (número), no objeto nuevo por render: sin useShallow (ver R2
-  // en HomeScreen del driver, que causó bucle de renders).
-  const unreadTotal = useChatStore((s) =>
-    Object.values(s.unreadByOrder).reduce((a, b) => a + b, 0),
-  )
-
-  // Estilo inDrive: el seguimiento no es un destino permanente. Mientras el
-  // pedido busca repartidor no hay nada en vivo que mostrar, así que la
-  // pestaña solo aparece cuando alguien aceptó. La ruta sigue registrada: se
-  // entra desde "Mis Mandados" para ver el estado o cancelar.
-  const hasTrackable = useOrderStore(selectHasTrackableOrder)
+  // Carga inicial de pedidos: el store arranca vacío y, sin esto, solo lo
+  // llenaba "Mis Mandados" al enfocarse. Abrir la app con un mandado en curso
+  // dejaba el seguimiento sin contenido hasta pasar por esa pestaña.
+  const fetchOrders = useOrderStore((s) => s.fetchOrders)
+  useEffect(() => {
+    void fetchOrders()
+  }, [fetchOrders])
 
   return (
     <Tab.Navigator
@@ -55,6 +50,16 @@ export const ClientTabs = () => {
           ),
         }}
       />
+      {/*
+        El seguimiento no es una pestaña, es a dónde te lleva tu mandado.
+        Aparecer y desaparecer del menú según el estado del pedido movía el
+        resto de los botones bajo el dedo; y como pestaña fija tampoco servía,
+        porque la mayor parte del tiempo no hay nada que seguir.
+
+        La ruta sigue registrada, sin botón: se entra sola cuando un repartidor
+        acepta, y se vuelve desde la tarjeta en "Mis Mandados" o desde el aviso
+        de mandado en curso que aparece en "Pedir".
+      */}
       <Tab.Screen
         name="Tracking"
         component={TrackingScreen}
@@ -63,10 +68,17 @@ export const ClientTabs = () => {
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="locate-outline" size={size} color={color} />
           ),
-          tabBarBadge: unreadTotal > 0 ? unreadTotal : undefined,
-          // `tabBarButton: () => null` esconde el botón sin desregistrar la
-          // ruta, que se sigue necesitando para navegar desde la lista.
-          ...(hasTrackable ? {} : { tabBarButton: () => null }),
+          // Sin `tabBarBadge`: en un botón oculto no se ve. El contador de
+          // mensajes va en el aviso de "Pedir" y en la tarjeta de "Mis
+          // Mandados", que son las dos entradas al seguimiento.
+          //
+          // Hacen falta los dos. `tabBarButton` evita construir el botón, pero
+          // `BottomTabItem` igual envuelve su resultado en un View con el
+          // `flex: 1` del item: devolver null dejaba el contenedor vacío
+          // quedándose con su cuarta parte del ancho, y los otros tres botones
+          // apretados a la izquierda. `display: 'none'` lo saca del layout.
+          tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none' },
         }}
       />
       <Tab.Screen

@@ -63,8 +63,9 @@ serve(async (req) => {
       })
     }
 
-    const totalAmount =
-      Number(order.estimated_budget) + Number(order.delivery_fee)
+    // Ciclo 19: el cliente paga solo la tarifa del repartidor. El presupuesto
+    // de producto ya no entra en el cobro (columna en desuso).
+    const totalAmount = Number(order.delivery_fee)
 
     const body = JSON.stringify({
       amount: totalAmount.toFixed(2),

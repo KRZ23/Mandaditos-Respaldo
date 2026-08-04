@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { withdrawBidsOfOfflineDrivers } from '../services/bidSweep'
 import type { DbGpsTrack } from '../types/db'
 
 const router = Router()
@@ -22,6 +23,15 @@ router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Reque
       [req.user!.userId, latitude, longitude, isOnline]
     )
 
+    // Salir de línea con ofertas vivas dejaría al cliente eligiendo a alguien
+    // que ya cerró el turno (ciclo 27). El barrido de presencia hace lo mismo
+    // con los que se van sin avisar.
+    if (!isOnline) {
+      await withdrawBidsOfOfflineDrivers([req.user!.userId]).catch((err) =>
+        console.error('[GPS] no se pudieron retirar las ofertas:', err),
+      )
+    }
+
     res.json({ success: true })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -33,7 +43,30 @@ router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Reque
   }
 })
 
-router.get('/gps/drivers', requireAuth, async (_req: Request, res: Response) => {
+/**
+ * Mi propia disponibilidad. La app del repartidor la consulta al abrir para no
+ * pintar el interruptor en "desconectado" cuando el servidor lo tiene en línea
+ * —el estado vivía solo en memoria y se perdía en cada arranque—.
+ */
+router.get('/gps/me', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const track = await queryOne<DbGpsTrack>(
+      'SELECT is_online, updated_at FROM driver_gps_track WHERE driver_id = $1',
+      [req.user!.userId]
+    )
+    // Sin fila es un repartidor que nunca se conectó: offline, no un error.
+    res.json({ isOnline: track?.is_online ?? false, updatedAt: track?.updated_at ?? null })
+  } catch (err) {
+    console.error('[GPS] me error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Solo la plataforma. Devuelve nombre y coordenadas EXACTAS de cada repartidor
+// en línea: con `requireAuth` a secas, cualquier cliente con sesión podía
+// pedirlo y obtener justo lo que `GET /orders/:id/nearby-drivers` se toma el
+// trabajo de difuminar y despersonalizar.
+router.get('/gps/drivers', requireAuth, requireRole('PLATFORM_ADMIN'), async (_req: Request, res: Response) => {
   try {
     const rows = await query<DbGpsTrack & { first_name: string; last_name: string }>(
       `SELECT g.driver_id, g.last_lat, g.last_lng, g.is_online, g.updated_at,
@@ -59,8 +92,33 @@ router.get('/gps/drivers', requireAuth, async (_req: Request, res: Response) => 
   }
 })
 
+/**
+ * Última posición conocida de un repartidor. La usa el cliente al abrir el
+ * seguimiento, para no mirar un mapa vacío hasta el primer tick del socket.
+ *
+ * Solo el repartidor mismo o el cliente de un pedido suyo en curso: sin esta
+ * comprobación bastaba un id de repartidor para seguir a cualquiera, y los ids
+ * viajan en los propios pedidos.
+ */
 router.get('/gps/track/:driverId', requireAuth, async (req: Request, res: Response) => {
   try {
+    if (req.params.driverId !== req.user!.userId) {
+      const link = await queryOne<{ exists: boolean }>(
+        `SELECT true AS exists
+           FROM deliveries d
+           JOIN orders o ON o.id = d.order_id
+          WHERE d.driver_id = $1
+            AND o.client_id = $2
+            AND o.status NOT IN ('COMPLETED_CONFIRMED', 'CANCELLED')
+          LIMIT 1`,
+        [req.params.driverId, req.user!.userId]
+      )
+      if (!link) {
+        res.status(403).json({ error: 'Not your driver' })
+        return
+      }
+    }
+
     const track = await queryOne<DbGpsTrack>(
       'SELECT driver_id, last_lat, last_lng, is_online, updated_at FROM driver_gps_track WHERE driver_id = $1',
       [req.params.driverId]

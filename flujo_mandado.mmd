@@ -1,0 +1,36 @@
+sequenceDiagram
+    autonumber
+    actor Cliente
+    actor Repartidor
+    participant Backend as Backend Express
+    participant WS as Socket.IO
+    participant Pasarela as Stripe (solo TARJETA)
+
+    Note over Cliente, Pasarela: Modelo de recojo — el cliente paga solo la tarifa del repartidor
+
+    Cliente->>Backend: Crear mandado (qué recoger, punto de recojo, entrega, tarifa S/5)
+    Backend->>Backend: priceOrder(tarifa) → total = tarifa, comisión = 0
+    Backend-->>Cliente: Mandado creado (PENDING_ASSIGNMENT)
+
+    alt Método TARJETA
+        Cliente->>Pasarela: Checkout por el monto de la tarifa
+        Pasarela-->>Backend: Webhook firmado → payment_status = paid
+    else YAPE / PLIN / EFECTIVO
+        Note over Cliente, Repartidor: Cobro externo, directo al repartidor al entregar
+    end
+
+    Backend->>Repartidor: Push "Nueva orden disponible — Tarifa S/5"
+    Repartidor->>Backend: Acepta el mandado (ASSIGNED)
+
+    loop Mientras el mandado está activo
+        Repartidor-->>WS: Coordenadas GPS (throttle)
+        WS-->>Cliente: Posición del repartidor en el mapa
+    end
+
+    Repartidor->>Backend: Llegué al punto de recojo (ARRIVED_TO_PICKUP → PICKED_UP)
+    Note right of Backend: Marca deliveries.picked_up_at
+    Repartidor->>Backend: Encargo recogido, en camino (IN_TRANSIT)
+    Repartidor->>Cliente: Entrega el encargo y cobra la tarifa si el pago es externo
+    Repartidor->>Backend: Encargo entregado (DELIVERED)
+    Cliente->>Backend: Confirmar "Entregado OK" (COMPLETED_CONFIRMED)
+    Backend->>Backend: Archiva snapshot en order_audit

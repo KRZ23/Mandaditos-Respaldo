@@ -1,18 +1,18 @@
-import React, { useState, useEffect } from 'react'
-import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native'
+import React, { useState } from 'react'
+import { View, Text, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
-import { useOrderStore } from '../../store/orderStore'
-import { MIN_FEE, MAX_FEE, FEE_STEP } from '../../store/errandDraftStore'
+import { useOrderStore, isTrackable } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import type { OrderStatus, Coordinates } from '../../types'
+import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
+import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
@@ -24,7 +24,7 @@ const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'D
 const STATUS_ORDER: Record<OrderStatus, number> = {
   PENDING_ASSIGNMENT: 0,
   ASSIGNED: 1,
-  PURCHASING: 1,
+  PICKED_UP: 1,
   IN_TRANSIT: 2,
   DELIVERED: 3,
   COMPLETED_CONFIRMED: 3,
@@ -33,6 +33,13 @@ const STATUS_ORDER: Record<OrderStatus, number> = {
 
 const STEP_LABELS = ['Pendiente', 'Asignado', 'En Camino', 'Entregado']
 
+/**
+ * Qué puede mostrar esta pantalla: lo que se sigue en vivo, más el pedido ya
+ * confirmado —para que confirmar la entrega no vacíe la pantalla en el acto—.
+ */
+const isViewable = (order: Order | null | undefined): boolean =>
+  isTrackable(order) || order?.status === 'COMPLETED_CONFIRMED'
+
 const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
   connected: { label: 'En vivo', color: Colors.success, icon: 'radio-outline' },
   disconnected: { label: 'Desconectado', color: Colors.textDisabled, icon: 'radio-outline' },
@@ -40,17 +47,33 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
-  const { activeOrder, confirmDelivery, isLoading, orders, updateDeliveryFee, updateOrderStatus } = useOrderStore()
+  const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
   const navRoute = useRoute<TrackingRouteProp>()
   const navigation = useNavigation<TrackingNavProp>()
   const requestedOrderId = navRoute.params?.orderId
-  const order = (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) || activeOrder || orders[orders.length - 1]
+  // Solo pedidos con repartidor asignado: seguir uno que nadie tomó no muestra
+  // nada —no hay posición ni avance— y el mapa del inicio ya cubre la espera.
+  // Sin este filtro, entrar acá durante la espera agarraba `orders[último]`, que
+  // podía ser justo el mandado que todavía estaba buscando repartidor.
+  //
+  // El pedido ya confirmado sigue siendo visible: si no, confirmar la entrega
+  // vaciaba la pantalla en el mismo gesto y el usuario no llegaba a ver el
+  // cierre. Se muestra, pero no se elige por su cuenta.
+  const order =
+    (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) ||
+    (isViewable(activeOrder) ? activeOrder : null) ||
+    [...orders].reverse().find(isTrackable)
 
   const { driverLocation, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
   const [mapExpanded, setMapExpanded] = useState(false)
   const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+
+  // Todos los hooks van ANTES del early return de "sin pedido activo": si
+  // alguno queda debajo, al pasar de tener pedido a no tenerlo React ve menos
+  // hooks que en el render anterior y revienta con "Rendered fewer hooks than
+  // expected". `order` puede ser undefined acá — de ahí los `?.`.
 
   const pickupCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
@@ -68,14 +91,20 @@ export const TrackingScreen = () => {
     trail: currentStep > 0 ? route.slice(0, currentStep + 1) : [],
   }
 
-  // La orden pedida ya no existe (cancelada y borrada) o no hay ninguna.
-  if (!order || (requestedOrderId && order.id !== requestedOrderId)) {
+  // Sin pedido, o el pedido pedido ya no existe (cancelado y borrado), o
+  // todavía nadie lo tomó.
+  const waitingForDriver = !!order && order.status === 'PENDING_ASSIGNMENT'
+  if (!order || (requestedOrderId && order.id !== requestedOrderId) || !isViewable(order)) {
     return (
       <View style={styles.container}>
         <EmptyState
-          icon="locate-outline"
-          title="Sin pedido activo"
-          subtitle="Crea un mandado para ver su seguimiento aquí"
+          icon={waitingForDriver ? 'search-outline' : 'locate-outline'}
+          title={waitingForDriver ? 'Todavía nadie lo tomó' : 'Sin pedido activo'}
+          subtitle={
+            waitingForDriver
+              ? 'Cuando un repartidor acepte tu mandado vas a poder seguirlo acá'
+              : 'Crea un mandado para ver su seguimiento aquí'
+          }
         />
       </View>
     )
@@ -87,7 +116,6 @@ export const TrackingScreen = () => {
   const connInfo = CONNECTION_MESSAGES[connectionStatus]
   const hasDriver = currentStepIndex >= 1 && !isCompleted
   const canCancel = order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED'
-  const canEditFee = order.status === 'PENDING_ASSIGNMENT'
   const isCancelled = order.status === 'CANCELLED'
 
   const handleConfirm = () => {
@@ -106,37 +134,18 @@ export const TrackingScreen = () => {
     }
   }
 
-  const handleFeeStep = (delta: number) => {
-    const next = Math.min(MAX_FEE, Math.max(MIN_FEE, Math.round((order.deliveryFee + delta) * 2) / 2))
-    if (next === order.deliveryFee) return
-    void updateDeliveryFee(order.id, next)
-  }
-
-  const [feeInput, setFeeInput] = useState(() => order.deliveryFee.toFixed(2))
-  const [feeInputFocused, setFeeInputFocused] = useState(false)
-
-  // Sincroniza el input cuando la tarifa cambia (stepper, socket, optimista).
-  useEffect(() => {
-    if (!feeInputFocused) setFeeInput(order.deliveryFee.toFixed(2))
-  }, [order.deliveryFee, feeInputFocused])
-
-  const commitFee = () => {
-    const parsed = Number.parseFloat(feeInput.replace(',', '.'))
-    if (!Number.isFinite(parsed)) {
-      setFeeInput(order.deliveryFee.toFixed(2))
-      return
-    }
-    const clamped = Math.min(MAX_FEE, Math.max(MIN_FEE, parsed))
-    const fee = Math.round(clamped * 2) / 2
-    setFeeInput(fee.toFixed(2))
-    if (fee !== order.deliveryFee) void updateDeliveryFee(order.id, fee)
-  }
-
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <Text style={styles.title}>Seguimiento</Text>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
+        {/* Ciclo 23: lo que se detalló al pedirlo, para poder comprobarlo sin
+            volver a abrir el mandado. */}
+        <Text style={styles.detailsLine}>
+          {[deliveryModeLabel(order.deliveryMode), categoryLabel(order.itemCategory)]
+            .filter(Boolean)
+            .join(' · ')}
+        </Text>
       </View>
 
       <View style={styles.mapContainer}>
@@ -161,7 +170,7 @@ export const TrackingScreen = () => {
         <View style={styles.mapPinOverlay}>
           <View style={styles.pinItem}>
             <View style={[styles.pin, { backgroundColor: Colors.mapStore }]} />
-            <Text style={styles.pinLabel}>Compra</Text>
+            <Text style={styles.pinLabel}>Recojo</Text>
           </View>
           <View style={styles.pinDivider} />
           <View style={styles.pinItem}>
@@ -241,86 +250,10 @@ export const TrackingScreen = () => {
         <Text style={styles.infoTitle}>Detalle del Pedido</Text>
         <View style={styles.infoRow}>
           <Ionicons name="card-outline" size={16} color={Colors.textSecondary} />
-          <Text style={styles.infoLabel}>Presupuesto</Text>
-          <Text style={styles.infoValue}>{formatCurrency(order.estimatedBudget)}</Text>
+          <Text style={styles.infoLabel}>Tarifa del repartidor</Text>
+          <Text style={styles.infoValue}>{formatCurrency(order.deliveryFee)}</Text>
         </View>
-        {order.actualProductCost !== undefined && (
-          <View style={styles.infoRow}>
-            <Ionicons name="receipt-outline" size={16} color={Colors.textSecondary} />
-            <Text style={styles.infoLabel}>Costo real</Text>
-            <Text style={styles.infoValue}>{formatCurrency(order.actualProductCost)}</Text>
-          </View>
-        )}
       </View>
-
-      {canEditFee && (
-        <View style={styles.feeCard}>
-          <View style={styles.feeCardRow}>
-            <Text style={styles.feeCardTitle}>Tarifa de envío</Text>
-            <Text style={styles.feeValueBig}>{formatCurrency(order.deliveryFee)}</Text>
-          </View>
-          <Text style={styles.feeHint}>Aumenta la tarifa para que un repartidor la acepte más rápido</Text>
-          <View style={styles.feeStepperRow}>
-            <TouchableOpacity
-              style={[styles.feeStepperButton, order.deliveryFee <= MIN_FEE && styles.feeStepperButtonDisabled]}
-              onPress={() => handleFeeStep(-FEE_STEP)}
-              disabled={order.deliveryFee <= MIN_FEE}
-              accessibilityLabel={`Reducir tarifa en ${FEE_STEP.toFixed(2)} soles`}
-            >
-              <Ionicons
-                name="remove"
-                size={14}
-                color={order.deliveryFee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary}
-              />
-              <Text
-                style={[styles.feeStepperLabel, order.deliveryFee <= MIN_FEE && { color: Colors.textDisabled }]}
-              >
-                -{FEE_STEP.toFixed(2)}
-              </Text>
-            </TouchableOpacity>
-            <TextInput
-              style={styles.feeInput}
-              value={feeInput}
-              onChangeText={setFeeInput}
-              onFocus={() => setFeeInputFocused(true)}
-              onBlur={() => {
-                setFeeInputFocused(false)
-                commitFee()
-              }}
-              onSubmitEditing={commitFee}
-              returnKeyType="done"
-              keyboardType="decimal-pad"
-              selectTextOnFocus
-              accessibilityLabel="Tarifa de envío editable"
-            />
-            <TouchableOpacity
-              style={[styles.feeStepperButton, order.deliveryFee >= MAX_FEE && styles.feeStepperButtonDisabled]}
-              onPress={() => handleFeeStep(FEE_STEP)}
-              disabled={order.deliveryFee >= MAX_FEE}
-              accessibilityLabel={`Aumentar tarifa en ${FEE_STEP.toFixed(2)} soles`}
-            >
-              <Ionicons
-                name="add"
-                size={14}
-                color={order.deliveryFee >= MAX_FEE ? Colors.textDisabled : Colors.textPrimary}
-              />
-              <Text
-                style={[styles.feeStepperLabel, order.deliveryFee >= MAX_FEE && { color: Colors.textDisabled }]}
-              >
-                +{FEE_STEP.toFixed(2)}
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.feeTrack}>
-            <View
-              style={[
-                styles.feeFill,
-                { width: `${((order.deliveryFee - MIN_FEE) / (MAX_FEE - MIN_FEE)) * 100}%` },
-              ]}
-            />
-          </View>
-        </View>
-      )}
 
       {canCancel && (
         <TouchableOpacity
@@ -374,7 +307,7 @@ export const TrackingScreen = () => {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>¿Cancelar el pedido?</Text>
-            <Text style={styles.modalBody}>El pago se reembolsará. Esta acción no se puede deshacer.</Text>
+            <Text style={styles.modalBody}>No se te cobrará nada. Esta acción no se puede deshacer.</Text>
             {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
             <View style={styles.modalButtons}>
               <TouchableOpacity
@@ -421,6 +354,11 @@ const styles = StyleSheet.create({
   subtitle: {
     ...typography.caption,
     marginTop: 4,
+  },
+  detailsLine: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    marginTop: 2,
   },
   mapContainer: {
     height: 240,
@@ -573,76 +511,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: Colors.textPrimary,
-  },
-  feeCard: {
-    backgroundColor: Colors.surface,
-    margin: 16,
-    marginTop: 8,
-    padding: 16,
-    borderRadius: radius.lg,
-    ...clayShadow,
-    gap: 10,
-  },
-  feeCardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  feeCardTitle: {
-    ...typography.bodyBold,
-  },
-  feeValueBig: {
-    ...typography.title,
-    color: Colors.primary,
-  },
-  feeHint: {
-    ...typography.small,
-    color: Colors.textDisabled,
-  },
-  feeStepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  feeStepperButton: {
-    width: 56,
-    height: 50,
-    borderRadius: 16,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 1,
-    ...clayShadow,
-  },
-  feeStepperLabel: {
-    ...typography.small,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  feeInput: {
-    ...typography.title,
-    color: Colors.primary,
-    minWidth: 110,
-    textAlign: 'center',
-    paddingVertical: 4,
-    borderBottomWidth: 1.5,
-    borderBottomColor: Colors.border,
-  },
-  feeStepperButtonDisabled: {
-    opacity: 0.4,
-  },
-  feeTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.border,
-    overflow: 'hidden',
-  },
-  feeFill: {
-    height: '100%',
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
   },
   confirmButton: {
     backgroundColor: Colors.success,

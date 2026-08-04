@@ -14,8 +14,10 @@ import {
   toLngLat,
   fromLngLat,
   fitCameraToPoints,
+  runCameraCommand,
   type CameraRef,
 } from './MapViewSafe'
+import { PulseRings } from './PulseRings'
 import { Colors } from '../theme/colors'
 import type { Coordinates } from '../types'
 
@@ -32,7 +34,7 @@ interface PinMarker {
 interface CenterPinMapProps {
   /** Centro con el que se monta la cámara. Solo se lee una vez. */
   initialCenter?: Coordinates | null
-  /** Color del pin fijo (ámbar para la compra, teal para la entrega). */
+  /** Color del pin fijo (ámbar para el recojo, teal para la entrega). */
   pinColor?: string
   /** En el paso de detalles el pin sobra: ya no se está eligiendo nada. */
   showPin?: boolean
@@ -48,6 +50,23 @@ interface CenterPinMapProps {
   /** Alto de la hoja inferior: el pin se centra en el área que queda libre. */
   bottomInset?: number
   markers?: PinMarker[]
+  /**
+   * Ondas expansivas de "buscando repartidor", centradas en el mismo punto que
+   * el pin. Es un overlay de pantalla, no un marcador del mapa: ver la nota de
+   * `pulseLayer` abajo.
+   */
+  pulse?: boolean
+  /**
+   * Gestos del mapa. Se apagan durante la espera: las ondas son un overlay
+   * centrado, así que si el usuario arrastra el mapa dejan de coincidir con el
+   * punto de recojo. Con el mapa quieto, coinciden siempre.
+   */
+  gesturesEnabled?: boolean
+  /**
+   * Repartidores cerca, mientras se busca. Vienen ya difuminados del servidor:
+   * no son la posición real de nadie.
+   */
+  nearbyPoints?: Coordinates[]
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
@@ -63,6 +82,9 @@ export const CenterPinMap = ({
   onCenterSettled,
   bottomInset = 0,
   markers = [],
+  pulse = false,
+  gesturesEnabled = true,
+  nearbyPoints = [],
   route = [],
   fitPoints = [],
   cameraRef,
@@ -125,10 +147,11 @@ export const CenterPinMap = ({
     insetSettleTimerRef.current = setTimeout(() => {
       // Si el usuario está arrastrando el mapa justo ahora, no lo pisamos.
       if (isMovingRef.current) return
-      camera.current?.easeTo({
-        center: toLngLat(lastCenterRef.current),
-        duration: 300,
-      })
+      const cam = camera.current
+      if (!cam) return
+      runCameraCommand(() =>
+        cam.easeTo({ center: toLngLat(lastCenterRef.current), duration: 300 }),
+      )
     }, 250)
     return () => {
       if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
@@ -154,6 +177,12 @@ export const CenterPinMap = ({
         // el centro de la pantalla: este padding alinea lo que MapLibre llama
         // "centro" con el punto donde dibujamos el pin.
         contentInset={{ bottom: bottomInset }}
+        dragPan={gesturesEnabled}
+        touchZoom={gesturesEnabled}
+        doubleTapZoom={gesturesEnabled}
+        doubleTapHoldZoom={gesturesEnabled}
+        touchRotate={gesturesEnabled}
+        touchPitch={gesturesEnabled}
         // Nominatim y OpenStreetMap exigen atribución visible; por defecto cae
         // justo debajo de la hoja.
         attributionPosition={{ top: 12, right: 12 }}
@@ -167,6 +196,20 @@ export const CenterPinMap = ({
         {route.length > 0 && (
           <RoutePolyline id="draft-route" coordinates={route} color={Colors.mapRoute} width={4} />
         )}
+        {/*
+          Puntos anónimos, sin animación: cualquier cosa con `useNativeDriver`
+          dentro de un `Marker` deja de verse cuando MapLibre reconstruye sus
+          hijos. Se mueven porque cambian de coordenada entre consultas, no
+          porque haya una animación corriendo.
+        */}
+        {nearbyPoints.map((point) => (
+          <Marker
+            key={`nearby-${point.latitude}-${point.longitude}`}
+            lngLat={toLngLat(point)}
+          >
+            <View style={styles.nearbyDot} />
+          </Marker>
+        ))}
         {markers.map((marker) => (
           <Marker
             key={`${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
@@ -176,6 +219,24 @@ export const CenterPinMap = ({
           </Marker>
         ))}
       </MapView>
+
+      {/*
+        Las ondas van acá, fuera del árbol del mapa, y NO como `Marker`.
+        Dentro del mapa cualquier reconciliación de los hijos hace que MapLibre
+        re-adjunte la vista nativa, y la animación —que corre en el driver
+        nativo— queda enganchada a una vista fuera de pantalla: sigue corriendo
+        sin error, pero deja de verse. Memoizar el subárbol lo mitigaba, no lo
+        resolvía. Como overlay de pantalla el problema no existe.
+
+        A cambio, las ondas quedan fijas en el centro del área visible en vez de
+        pegadas a la coordenada — que es justo lo que hace inDrive—, así que
+        durante la espera la cámara se mantiene centrada en el punto de recojo.
+      */}
+      {pulse && (
+        <View style={[styles.pulseLayer, { bottom: bottomInset }]} pointerEvents="none">
+          <PulseRings color={Colors.primary} />
+        </View>
+      )}
 
       {showPin && (
         // `pointerEvents="none"` es obligatorio: si el overlay recibe toques,
@@ -209,6 +270,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   pinLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nearbyDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primary,
+    opacity: 0.6,
+  },
+  // Mismo encuadre que `pinLayer`: el centro del área que la hoja deja libre.
+  pulseLayer: {
     position: 'absolute',
     top: 0,
     left: 0,

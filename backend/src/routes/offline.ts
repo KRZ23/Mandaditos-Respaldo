@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query } from '../db'
 import { requireAuth } from '../middleware/auth'
+import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
+import { canTransition, type OrderStatus } from '../config/orderStatus'
 import {
   ChatError,
   assertCanChat,
@@ -41,30 +43,77 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         )
       } else if (event.type === 'STATUS_CHANGE') {
         const { orderId, status } = event.payload as { orderId: string; status: string }
+
+        const orderStatus = DELIVERY_TO_ORDER_STATUS[status]
+        if (!orderStatus) continue
+
+        // Solo el repartidor asignado puede mover el pedido. El UPDATE de
+        // `deliveries` ya filtraba por `driver_id`, pero los de `orders` no:
+        // un evento offline con un orderId ajeno cambiaba el pedido de otro.
+        const assigned = await query<{ status: string }>(
+          `SELECT o.status
+             FROM deliveries d
+             JOIN orders o ON o.id = d.order_id
+            WHERE d.order_id = $1 AND d.driver_id = $2`,
+          [orderId, req.user!.userId]
+        )
+        if (assigned.length === 0) continue
+
+        // Mismo orden que exige la ruta online. Acá se descarta en silencio en
+        // vez de responder 409: son eventos viejos de una cola que se está
+        // drenando, y el pedido pudo haber avanzado por otro lado mientras el
+        // repartidor estaba sin señal. Repetir el estado actual sí pasa, así
+        // que un evento ya aplicado no se queda reintentando.
+        if (!canTransition(assigned[0].status, orderStatus as OrderStatus)) continue
+
         await query(
           `UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3`,
           [status, orderId, req.user!.userId]
         )
-        if (status === 'ARRIVED_TO_STORE') {
-          await query(`UPDATE orders SET status = 'PURCHASING' WHERE id = $1`, [orderId])
+        await query(`UPDATE orders SET status = $1 WHERE id = $2`, [orderStatus, orderId])
+
+        // `arrived_at`, `picked_up_at` y `delivered_at` viven en `deliveries`,
+        // no en `orders` — escribirlos en `orders` reventaba con "column does
+        // not exist" y el repartidor perdía la entrega hecha sin señal.
+        //
+        // Llegar al punto (`arrived_at`) y salir con el encargo
+        // (`picked_up_at`) son momentos distintos: entre medio está la espera a
+        // que se lo entreguen. Mismo criterio que la ruta online.
+        if (status === 'ARRIVED_TO_PICKUP') {
+          await query(
+            `UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2`,
+            [orderId, req.user!.userId]
+          )
         } else if (status === 'IN_TRANSIT') {
-          await query(`UPDATE orders SET status = 'IN_TRANSIT' WHERE id = $1`, [orderId])
+          await query(
+            `UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2`,
+            [orderId, req.user!.userId]
+          )
         } else if (status === 'DELIVERED') {
           await query(
-            `UPDATE orders SET status = 'DELIVERED', delivered_at = now() WHERE id = $1`,
-            [orderId]
+            `UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2`,
+            [orderId, req.user!.userId]
           )
         }
       } else if (event.type === 'RECEIPT_UPLOAD') {
-        const { orderId, receiptImageUrl, actualProductCost } = event.payload as {
-          orderId: string
-          receiptImageUrl: string
-          actualProductCost?: number
-        }
-        await query(
-          `UPDATE orders SET receipt_image_url = $1, actual_product_cost = $2 WHERE id = $3`,
-          [receiptImageUrl, actualProductCost ?? null, orderId]
+        // Ciclo 28: este evento ya NO escribe nada. Se acepta para drenar colas
+        // de apps viejas sin que se atasquen, y se descarta.
+        //
+        // Escribía `receipt_image_url` con la cadena que mandara el repartidor.
+        // Validar que tuviera forma de nombre de archivo no alcanza: un nombre
+        // BIEN FORMADO de otro pedido también pasa, y entonces la columna es un
+        // puntero libre a cualquier archivo del directorio. Quien está asignado
+        // a su propio pedido puede leer lo que ese puntero señale, así que
+        // apuntarlo a la foto de otro encargo es todo lo que haría falta.
+        //
+        // Un evento offline nunca pudo subir una foto —el archivo no viaja en
+        // la cola—, así que lo único que hacía era mover el puntero. La foto se
+        // registra donde se recibe: `POST /orders/:id/receipt`, con un nombre
+        // que genera el servidor.
+        console.warn(
+          `[Offline] RECEIPT_UPLOAD descartado (usuario ${req.user!.userId}): la foto se sube por HTTP`,
         )
+        continue
       } else if (event.type === 'CHAT_MESSAGE') {
         // recipient_id se resuelve en el servidor (Parte 5), nunca del payload.
         // Sin rate limit acá: es el replay legítimo de la cola offline.

@@ -41,7 +41,12 @@ SELECT
     ROUND(
         (COUNT(*) FILTER (WHERE e.categoria = 'COMPLETADO')::DECIMAL / 
          NULLIF(COUNT(*), 0)) * 100, 2
-    ) AS tasa_exito_porcentaje
+    ) AS tasa_exito_porcentaje,
+
+    -- Ciclo 19: `total_presupuesto` y `total_costo_real` quedan NULL para los
+    -- pedidos del modelo de recojo. La métrica viva de ingresos es esta.
+    -- Va al final: CREATE OR REPLACE VIEW solo admite columnas nuevas al final.
+    SUM(p.tarifa_delivery) AS total_tarifas
 
 FROM fact_pedidos p
 JOIN dim_tiempo t ON p.tiempo_creacion_key = t.tiempo_key

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
 import { orderService } from '../services'
+import { notifyError } from '../utils/errorMessage'
 
 interface CreateOrderInput {
   itemDescription: string
@@ -8,9 +9,17 @@ interface CreateOrderInput {
   pickupCoordinates?: Coordinates
   deliveryAddress: string
   deliveryCoordinates?: Coordinates
-  estimatedBudget: number
   deliveryFee: number
   paymentMethod: PaymentMethod
+  // ── Detalles de la solicitud (ciclo 23) — todos opcionales ──
+  deliveryMode?: string
+  itemCategory?: string
+  senderPhone?: string
+  recipientPhone?: string
+  driverNotes?: string
+  // ── Para quién es el mandado (ciclo 26) ──
+  recipientType?: string
+  recipientName?: string
 }
 
 interface OrderState {
@@ -22,17 +31,24 @@ interface OrderState {
   fetchAvailableOrders: () => Promise<void>
   setActiveOrder: (order: Order | null) => void
   createOrder: (data: CreateOrderInput) => Promise<string | null>
-  acceptOrder: (orderId: string) => Promise<void>
+  /** Ganó una oferta: trae el pedido entero y lo deja como entrega activa. */
+  adoptWonOrder: (orderId: string) => Promise<boolean>
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
+  /** Mandado nuevo anunciado por socket: entra en la lista de disponibles. */
+  addAvailableOrder: (order: Order) => void
+  /** Lo tomó otro repartidor: sale de la lista, sin tocar lo que ya es mío. */
+  removeAvailableOrder: (orderId: string) => void
   applyRemoteStatus: (orderId: string, status: OrderStatus) => void
   updateDeliveryFee: (orderId: string, fee: number) => Promise<boolean>
   applyRemoteFee: (orderId: string, fee: number) => void
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
   confirmDelivery: (orderId: string) => Promise<void>
-  uploadReceipt: (orderId: string, imageUri: string, actualProductCost?: number) => Promise<boolean>
+  /** @deprecated Ciclo 19 — la app ya no lo llama. Vuelve como prueba de recojo por chat (D3). */
+  uploadReceipt: (orderId: string, imageUri: string) => Promise<boolean>
 }
+
 
 export const selectAvailableOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status === 'PENDING_ASSIGNMENT')
@@ -48,17 +64,31 @@ export const selectVisibleOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status !== 'CANCELLED')
 
 /** Estados en los que ya hay un repartidor trabajando el pedido. */
-const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT', 'DELIVERED']
+const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
 /**
- * Hay algo que seguir en vivo. Mientras el pedido espera repartidor no hay
- * posición que mostrar, así que el seguimiento no se ofrece como destino fijo.
+ * Se puede seguir en vivo: hay un repartidor asignado y en movimiento.
  *
- * Devuelve un booleano, no una colección: se consume sin `useShallow`.
+ * Seguir un mandado que todavía nadie tomó no tiene sentido —no hay posición ni
+ * avance que mostrar—, así que el seguimiento se ofrece solo a partir de acá.
  */
-export const selectHasTrackableOrder = (state: OrderState) =>
-  state.orders.some((o) => TRACKABLE.includes(o.status)) ||
-  (state.activeOrder !== null && TRACKABLE.includes(state.activeOrder.status))
+export const isTrackable = (order: Order | null | undefined): boolean =>
+  !!order && TRACKABLE.includes(order.status)
+
+/**
+ * El mandado en curso al que se vuelve desde el aviso de "Pedir".
+ *
+ * Devuelve una referencia del array, no un objeto nuevo, así que se consume sin
+ * `useShallow`. El más reciente si hay varios: es el que el usuario acaba de
+ * dejar.
+ */
+export const selectTrackableOrder = (state: OrderState): Order | null => {
+  if (isTrackable(state.activeOrder)) return state.activeOrder
+  for (let i = state.orders.length - 1; i >= 0; i--) {
+    if (isTrackable(state.orders[i])) return state.orders[i]
+  }
+  return null
+}
 
 export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
@@ -70,8 +100,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       const orders = await orderService.list()
       set({ orders, isLoading: false })
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      // Una lectura que falla deja la lista como estaba, así que el aviso es lo
+      // único que distingue "no tienes mandados" de "no pudimos consultarlos".
+      notifyError(err, 'No pudimos cargar tus mandados')
     }
   },
 
@@ -82,8 +115,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       const orders = await orderService.getAvailable()
       set({ orders, isLoading: false })
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No pudimos cargar los mandados disponibles')
     }
   },
 
@@ -106,9 +140,15 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         pickupCoordinates: data.pickupCoordinates,
         deliveryAddress: data.deliveryAddress,
         deliveryCoordinates: data.deliveryCoordinates,
-        estimatedBudget: data.estimatedBudget,
         deliveryFee: data.deliveryFee,
         paymentMethod: data.paymentMethod,
+        deliveryMode: data.deliveryMode,
+        itemCategory: data.itemCategory,
+        senderPhone: data.senderPhone,
+        recipientPhone: data.recipientPhone,
+        driverNotes: data.driverNotes,
+        recipientType: data.recipientType,
+        recipientName: data.recipientName,
       })
 
       set((state) => ({
@@ -118,24 +158,37 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       }))
 
       return order.id
-    } catch {
+    } catch (err) {
+      // Antes devolvía `null` en silencio y la hoja mostraba un "No se pudo
+      // crear el pedido" fijo, sin decir por qué. El motivo lo tiene el
+      // servidor —un teléfono inválido, una tarifa por debajo del mínimo— y
+      // desde el ciclo 28 llega hasta acá intacto.
       set({ isLoading: false })
+      notifyError(err, 'No se pudo crear el mandado')
       return null
     }
   },
 
-  acceptOrder: async (orderId) => {
-    set({ isLoading: true })
+  /**
+   * El mandado que acabo de ganar (ciclo 27).
+   *
+   * Sustituye a `acceptOrder`: aceptar ya no lo decide el repartidor, así que
+   * lo único que queda de aquel camino es traerse el pedido entero cuando el
+   * servidor avisa por `bid:accepted`.
+   */
+  adoptWonOrder: async (orderId) => {
     try {
-      await orderService.accept(orderId)
-      const updated = await orderService.getById(orderId)
+      const order = await orderService.getById(orderId)
       set((state) => ({
-        orders: state.orders.map((o) => (o.id === orderId ? updated : o)),
-        activeOrder: updated,
-        isLoading: false,
+        orders: state.orders.some((o) => o.id === orderId)
+          ? state.orders.map((o) => (o.id === orderId ? order : o))
+          : [...state.orders, order],
+        activeOrder: order,
       }))
-    } catch {
-      set({ isLoading: false })
+      return true
+    } catch (err) {
+      notifyError(err, 'Ganaste el mandado, pero no pudimos cargarlo. Revisa tu conexión')
+      return false
     }
   },
 
@@ -164,8 +217,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         }))
       }
       return true
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No se pudo actualizar el mandado')
       return false
     }
   },
@@ -174,6 +228,25 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     set((state) => ({
       orders: state.orders.filter((o) => o.id !== orderId),
       activeOrder: state.activeOrder?.id === orderId ? null : state.activeOrder,
+    }))
+  },
+
+  addAvailableOrder: (order) => {
+    set((state) =>
+      state.orders.some((o) => o.id === order.id)
+        ? state
+        : { orders: [order, ...state.orders] },
+    )
+  },
+
+  // Solo saca pedidos que siguen esperando repartidor. El que acepta recibe su
+  // propio `order:taken`, y sin este filtro se borraría a sí mismo el pedido
+  // que acaba de tomar: para entonces ya está en ASSIGNED.
+  removeAvailableOrder: (orderId) => {
+    set((state) => ({
+      orders: state.orders.filter(
+        (o) => o.id !== orderId || o.status !== 'PENDING_ASSIGNMENT',
+      ),
     }))
   },
 
@@ -201,7 +274,12 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     try {
       await orderService.updateDeliveryFee(orderId, fee)
       return true
-    } catch {
+    } catch (err) {
+      // Se revierte al valor anterior. Sin esto, la pantalla se quedaba
+      // mostrando una tarifa que el servidor nunca aceptó: el cliente creía
+      // haber subido su oferta y los repartidores seguían viendo la de antes.
+      set({ orders, activeOrder })
+      notifyError(err, 'No se pudo cambiar la tarifa')
       return false
     }
   },
@@ -227,8 +305,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         activeOrder: updated,
         isLoading: false,
       }))
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      // Encolado sin red: `api.ts` ya lo puso en la cola offline, y avisar de
+      // "error" sería mentir. El resto sí es un fallo que hay que contar.
+      notifyError(err, 'No se pudo guardar el avance de la entrega')
     }
   },
 
@@ -246,17 +327,18 @@ export const useOrderStore = create<OrderState>((set, get) => ({
             : state.activeOrder,
         isLoading: false,
       }))
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No se pudo confirmar la entrega')
     }
   },
 
-  uploadReceipt: async (orderId, imageUri, actualProductCost) => {
+  uploadReceipt: async (orderId, imageUri) => {
     set({ isLoading: true })
     try {
       const { useAuthStore } = await import('./authStore')
       const token = useAuthStore.getState().token
-      const result = await orderService.uploadReceipt(orderId, imageUri, actualProductCost, token ?? undefined)
+      const result = await orderService.uploadReceipt(orderId, imageUri, token ?? undefined)
       set((state) => ({
         orders: state.orders.map((o) =>
           o.id === orderId ? { ...o, receiptImageUrl: result.receiptUrl } : o
@@ -268,8 +350,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         isLoading: false,
       }))
       return true
-    } catch {
+    } catch (err) {
       set({ isLoading: false })
+      notifyError(err, 'No se pudo subir la foto')
       return false
     }
   },

@@ -14,6 +14,24 @@ const RETURN_URL = 'mandaditos://payment-return'
 export type PaymentGateway = 'CARD' | 'QR'
 
 /**
+ * Tarjeta (Stripe) **en standby**. La integración queda entera —Edge Functions,
+ * webhook, variables de entorno, columnas— y se reactiva poniendo esto en
+ * `true`.
+ *
+ * El motivo no es técnico: el cobro con tarjeta funciona, pero ese dinero entra
+ * a la cuenta de la plataforma y **no hay forma de hacerlo llegar al
+ * repartidor**. Stripe no soporta negocios domiciliados en Perú, así que ni
+ * Connect (cuentas conectadas) ni Issuing (tarjetas virtuales) están
+ * disponibles: no hay payout posible hacia él. Cobrar así es quedarse con plata
+ * que no se puede liquidar.
+ *
+ * Para reactivar hace falta, además de esta bandera, resolver la liquidación:
+ * el registro de saldos por repartidor y su retiro. Mientras tanto, los métodos
+ * que sí cierran el círculo son los que cobra el repartidor en mano.
+ */
+export const CARD_PAYMENTS_ENABLED = false
+
+/**
  * Método de negocio → pasarela, o `null` si se cobra fuera de la app.
  *
  * `YAPE`/`PLIN` devuelven `null` a propósito: TAYPI está **en standby** porque
@@ -25,7 +43,9 @@ export type PaymentGateway = 'CARD' | 'QR'
 export function gatewayForMethod(method: OrderPaymentMethod): PaymentGateway | null {
   switch (method) {
     case 'TARJETA':
-      return 'CARD'
+      // Con la tarjeta en standby no se abre ninguna pasarela. Es una red por
+      // si llega un pedido viejo con este método: sin esto intentaría cobrar.
+      return CARD_PAYMENTS_ENABLED ? 'CARD' : null
     case 'YAPE':
     case 'PLIN':
     case 'EFECTIVO':

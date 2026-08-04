@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
+import { notify } from '../../store/feedbackStore'
 import { orderService } from '../../services'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
@@ -14,18 +15,37 @@ import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { ContactCard } from '../../components/ContactCard'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
-import { ReceiptCapture } from '../../components/ReceiptCapture'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
-import { formatCurrency } from '../../utils'
-import type { DeliveryStatus, Coordinates, PaymentMethod } from '../../types'
+import { formatCurrency, toE164Peru } from '../../utils'
+import { openExternalNavigation } from '../../utils/externalNavigation'
+import {
+  categoryLabel,
+  deliveryModeLabel,
+  DELIVERY_MODE_LABELS,
+  type DeliveryMode,
+} from '../../config/errandDetails'
+import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
 import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
+/** Mientras el mandado está en curso los teléfonos se muestran; después no. */
+const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
+
+/**
+ * Cada botón reporta el estado al que se PASA, no en el que se está.
+ *
+ * Estaba corrido una posición: "Llegué al punto de recojo" mandaba `ASSIGNED`,
+ * que es donde el pedido ya estaba. El resultado es que ningún botón hacía
+ * avanzar nada — en la base, todas las entregas quedaron en `ASSIGNED`, con
+ * `picked_up_at` y `delivered_at` en NULL, y ningún pedido llegó nunca a
+ * `DELIVERED`. Las etiquetas siempre describieron bien la acción; el estado
+ * que viajaba era el equivocado.
+ */
 const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { status: 'ASSIGNED', label: 'Llegué a la tienda', icon: 'storefront-outline' },
-  { status: 'ARRIVED_TO_STORE', label: 'Producto comprado, en camino', icon: 'car-outline' },
-  { status: 'IN_TRANSIT', label: 'Producto entregado', icon: 'checkmark-circle-outline' },
+  { status: 'ARRIVED_TO_PICKUP', label: 'Llegué al punto de recojo', icon: 'cube-outline' },
+  { status: 'IN_TRANSIT', label: 'Encargo recogido, en camino', icon: 'car-outline' },
+  { status: 'DELIVERED', label: 'Encargo entregado', icon: 'checkmark-circle-outline' },
 ]
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -44,7 +64,7 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 
 export const ActiveDeliveryScreen = () => {
   const insets = useSafeAreaInsets()
-  const { activeOrder, isLoading, updateDeliveryStatus, uploadReceipt } = useOrderStore()
+  const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
   const navigation = useNavigation<BottomTabNavigationProp<DriverTabParamList, 'ActiveDelivery'>>()
   const order = activeOrder
@@ -105,18 +125,18 @@ export const ActiveDeliveryScreen = () => {
       ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
       : null
 
-  // Antes de pasar por la tienda el repartidor va a comprar; después, a entregar.
-  const headingToStore = order?.status === 'ASSIGNED' || order?.status === 'PENDING_ASSIGNMENT'
+  // Antes del recojo el repartidor va hacia el encargo; después, a entregarlo.
+  const headingToPickup = order?.status === 'ASSIGNED' || order?.status === 'PENDING_ASSIGNMENT'
 
-  // Tramo hacia la compra (ámbar): solo mientras no haya llegado a la tienda.
+  // Tramo hacia el recojo (ámbar): solo mientras no haya recogido el encargo.
   const routeToStore = useNavigationRoute(
-    headingToStore ? currentLocation : null,
-    headingToStore ? storeCoords : null,
+    headingToPickup ? currentLocation : null,
+    headingToPickup ? storeCoords : null,
   )
-  // Tramo hacia la entrega (teal): parte de la tienda mientras va a comprar, y
-  // de la posición del repartidor una vez que ya salió con el producto.
+  // Tramo hacia la entrega (teal): parte del punto de recojo mientras va hacia
+  // él, y de la posición del repartidor una vez que ya salió con el encargo.
   const routeToDelivery = useNavigationRoute(
-    headingToStore ? storeCoords : currentLocation,
+    headingToPickup ? storeCoords : currentLocation,
     deliveryCoords,
   )
 
@@ -146,23 +166,48 @@ export const ActiveDeliveryScreen = () => {
   const deliveryStatus = ((): DeliveryStatus => {
     if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') return 'DELIVERED'
     if (order.status === 'IN_TRANSIT') return 'IN_TRANSIT'
-    if (order.status === 'PURCHASING') return 'ARRIVED_TO_STORE'
+    if (order.status === 'PICKED_UP') return 'ARRIVED_TO_PICKUP'
     return 'ASSIGNED'
   })()
 
   const currentStepIndex = (() => {
     if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') return 3
     if (order.status === 'IN_TRANSIT') return 2
-    if (order.status === 'PURCHASING') return 1
+    if (order.status === 'PICKED_UP') return 1
     return 0
   })()
 
   const currentAction = NEXT_ACTIONS[currentStepIndex]
-  const needsPhoto = deliveryStatus === 'ARRIVED_TO_STORE'
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
 
-  const handleReceiptCaptured = (uri: string) => {
-    uploadReceipt(order.id, uri)
+  // Solo `paid` cuenta como prepagado, y lo escribe el webhook de la pasarela.
+  // La condición es estricta a propósito: dar por pagado algo que no lo está
+  // hace que el repartidor entregue gratis, que es peor que el doble cobro.
+  const isPrepaid = order.paymentStatus === 'paid'
+  const isUnconfirmedCard = order.paymentMethod === 'TARJETA' && !isPrepaid
+
+  // Mismo ciclo de vida que `ContactCard`: los teléfonos están a mano mientras
+  // el mandado se está haciendo, no después.
+  const showContactPhones = PHONE_VISIBLE_STATUSES.includes(order.status)
+
+  // A dónde tiene que ir ahora: al encargo si todavía no lo recogió, y al
+  // destino una vez que salió con él.
+  const navTarget = headingToPickup ? storeCoords : deliveryCoords
+
+  const handleOpenMaps = async () => {
+    if (!navTarget) return
+    const opened = await openExternalNavigation(navTarget)
+    if (!opened) {
+      notify.error('No se pudo abrir el navegador', 'Instala Google Maps o abre la dirección a mano')
+    }
+  }
+
+  const callPhone = async (phone: string) => {
+    try {
+      await Linking.openURL(`tel:${toE164Peru(phone)}`)
+    } catch {
+      notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
+    }
   }
 
   const handleNext = () => {
@@ -192,7 +237,18 @@ export const ActiveDeliveryScreen = () => {
 
       <DeliveryStepIndicator currentStatus={deliveryStatus} />
 
-      <ContactCard orderId={order.id} status={order.status} />
+      <ContactCard
+        orderId={order.id}
+        status={order.status}
+        // El chat y la llamada de esta tarjeta son con quien pidió el mandado.
+        // Cuando el encargo es para un tercero son dos personas distintas, y el
+        // destinatario ni siquiera tiene la app.
+        hint={
+          order.recipientType === 'OTHER'
+            ? 'Pidió el mandado, pero no es quien lo recibe'
+            : undefined
+        }
+      />
 
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
@@ -234,11 +290,29 @@ export const ActiveDeliveryScreen = () => {
         </View>
       </Modal>
 
+      {/* El mapa de arriba dibuja el recorrido, pero no dice "gira a la derecha
+          en 200 m". Sin esto el repartidor copiaba la dirección a mano en otra
+          app. El destino cambia solo según dónde esté del mandado. */}
+      {navTarget && !isComplete && (
+        <TouchableOpacity style={styles.navButton} onPress={handleOpenMaps}>
+          <Ionicons name="navigate-circle" size={22} color={Colors.textPrimary} />
+          <View style={styles.navTexts}>
+            <Text style={styles.navTitle}>
+              {headingToPickup ? 'Navegar al recojo' : 'Navegar a la entrega'}
+            </Text>
+            <Text style={styles.navHint} numberOfLines={1}>
+              {headingToPickup ? order.pickupAddress : order.deliveryAddress}
+            </Text>
+          </View>
+          <Ionicons name="open-outline" size={18} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      )}
+
       <View style={styles.addressCard}>
         <View style={styles.addressRow}>
           <View style={[styles.dot, { backgroundColor: Colors.mapStore }]} />
           <View style={styles.addressContent}>
-            <Text style={styles.addressLabel}>Compra</Text>
+            <Text style={styles.addressLabel}>Recojo</Text>
             <Text style={styles.addressText}>{order.pickupAddress}</Text>
           </View>
         </View>
@@ -252,27 +326,135 @@ export const ActiveDeliveryScreen = () => {
         </View>
       </View>
 
-      <View style={styles.receiptCard}>
-        <Text style={styles.receiptTitle}>Ticket de compra</Text>
-        <Text style={styles.receiptAmount}>{formatCurrency(order.actualProductCost || order.estimatedBudget)}</Text>
-        <View style={styles.paymentMethodRow}>
+      {/*
+        Ciclo 23: lo que el cliente detalló al pedirlo. El teléfono del
+        destinatario puede ser el de otra persona —quien recibe no siempre es
+        quien pidió— y por eso va aparte del `ContactCard`, que llama al cliente.
+      */}
+      <View style={styles.deliveryDetailsCard}>
+        <View style={styles.detailRow}>
           <Ionicons
-            name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
-            size={16}
+            name={order.deliveryMode === 'AL_INMUEBLE' ? 'business-outline' : 'walk-outline'}
+            size={18}
             color={Colors.textSecondary}
           />
-          <Text style={styles.paymentMethodText}>
-            Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
+          <View style={styles.detailTexts}>
+            <Text style={styles.detailTitle}>{deliveryModeLabel(order.deliveryMode)}</Text>
+            <Text style={styles.detailHint}>
+              {DELIVERY_MODE_LABELS[(order.deliveryMode ?? 'A_LA_PUERTA') as DeliveryMode]?.hint ?? ''}
+            </Text>
+          </View>
+        </View>
+
+        {/* El último metro: a quién hay que buscar al llegar. Sin esto el
+            repartidor tocaba una puerta sin saber por quién preguntar. */}
+        {order.recipientType === 'OTHER' && (
+          <View style={styles.detailRow}>
+            <Ionicons name="person-circle-outline" size={18} color={Colors.primary} />
+            <View style={styles.detailTexts}>
+              <Text style={styles.detailTitle}>
+                Entregar a {order.recipientName ?? 'otra persona'}
+              </Text>
+              <Text style={styles.detailHint}>
+                No es quien pidió el mandado: pregunta por esta persona
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {categoryLabel(order.itemCategory) && (
+          <View style={styles.detailRow}>
+            <Ionicons name="pricetag-outline" size={18} color={Colors.textSecondary} />
+            <View style={styles.detailTexts}>
+              <Text style={styles.detailTitle}>{categoryLabel(order.itemCategory)}</Text>
+              <Text style={styles.detailHint}>Qué estás llevando</Text>
+            </View>
+          </View>
+        )}
+
+        {order.driverNotes ? (
+          <View style={styles.detailRow}>
+            <Ionicons name="chatbubble-ellipses-outline" size={18} color={Colors.textSecondary} />
+            <View style={styles.detailTexts}>
+              <Text style={styles.detailTitle}>Nota del cliente</Text>
+              <Text style={styles.detailHint}>{order.driverNotes}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Los números se ocultan al cerrar el mandado, igual que en
+            `ContactCard`: terminado el trabajo, dejan de estar a mano. */}
+        {showContactPhones && (order.senderPhone || order.recipientPhone) ? (
+          <View style={styles.phoneRow}>
+            {order.senderPhone ? (
+              <TouchableOpacity
+                style={styles.phoneButton}
+                onPress={() => callPhone(order.senderPhone!)}
+              >
+                <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
+                <Text style={styles.phoneText}>Quien entrega</Text>
+              </TouchableOpacity>
+            ) : null}
+            {order.recipientPhone ? (
+              <TouchableOpacity
+                style={styles.phoneButton}
+                onPress={() => callPhone(order.recipientPhone!)}
+              >
+                <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
+                {/* Con nombre cuando lo hay: "Llamar a María" es más útil en la
+                    puerta que un genérico "Quien recibe". */}
+                <Text style={styles.phoneText} numberOfLines={1}>
+                  {order.recipientName ? `Llamar a ${order.recipientName}` : 'Quien recibe'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {/*
+        Qué tiene que hacer el repartidor con el dinero. Antes decía siempre "A
+        cobrar al entregar", también en los pedidos que el cliente ya había
+        pagado con tarjeta: el repartidor le pedía la plata otra vez.
+      */}
+      {isPrepaid ? (
+        <View style={[styles.receiptCard, styles.receiptCardPaid]}>
+          <View style={styles.receiptTextBlock}>
+            <Text style={styles.receiptTitlePaid}>Ya pagado por la app</Text>
+            <Text style={styles.receiptSubtitle}>No le cobres nada al entregar</Text>
+          </View>
+          <Ionicons name="checkmark-circle" size={26} color={Colors.success} />
+        </View>
+      ) : (
+        <View style={styles.receiptCard}>
+          <Text style={styles.receiptTitle}>A cobrar al entregar</Text>
+          <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
+          <View style={styles.paymentMethodRow}>
+            <Ionicons
+              name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
+              size={16}
+              color={Colors.textSecondary}
+            />
+            <Text style={styles.paymentMethodText}>
+              Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {/*
+        Eligió tarjeta pero el pago no está confirmado. No es lo mismo que un
+        pedido en efectivo: cobrarlo a mano sería cobrar por fuera de lo que el
+        cliente aceptó, y entregarlo sin más puede terminar en encargo sin pagar.
+      */}
+      {isUnconfirmedCard && (
+        <View style={styles.paymentWarning}>
+          <Ionicons name="alert-circle" size={18} color={Colors.warning} />
+          <Text style={styles.paymentWarningText}>
+            Pago con tarjeta sin confirmar. Verifica antes de entregar.
           </Text>
         </View>
-        {needsPhoto && (
-          <ReceiptCapture
-            onImageSelected={handleReceiptCaptured}
-            hasImage={!!order.receiptImageUrl}
-            imageUri={order.receiptImageUrl ?? undefined}
-          />
-        )}
-      </View>
+      )}
 
       {currentAction && !isComplete && (
         <TouchableOpacity
@@ -409,6 +591,75 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     marginVertical: 6,
   },
+  navButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 12,
+    ...clayShadow,
+  },
+  navTexts: {
+    flex: 1,
+  },
+  navTitle: {
+    ...typography.bodyBold,
+  },
+  navHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  deliveryDetailsCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginTop: 12,
+    gap: 12,
+    ...clayShadow,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  detailTexts: {
+    flex: 1,
+  },
+  detailTitle: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  detailHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingTop: 12,
+  },
+  phoneButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.background,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+  },
+  phoneText: {
+    ...typography.caption,
+    fontWeight: '600',
+  },
   receiptCard: {
     backgroundColor: Colors.surface,
     marginHorizontal: 16,
@@ -426,6 +677,36 @@ const styles = StyleSheet.create({
   },
   receiptAmount: {
     ...typography.bodyBold,
+  },
+  receiptCardPaid: {
+    backgroundColor: Colors.success + '18',
+  },
+  receiptTextBlock: {
+    flex: 1,
+    gap: 2,
+  },
+  receiptTitlePaid: {
+    ...typography.bodyBold,
+    color: Colors.success,
+  },
+  receiptSubtitle: {
+    ...typography.caption,
+  },
+  paymentWarning: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.warning + '1A',
+  },
+  paymentWarningText: {
+    ...typography.caption,
+    flex: 1,
+    color: Colors.textPrimary,
   },
   paymentMethodRow: {
     flexDirection: 'row',

@@ -9,6 +9,8 @@ export interface DbUser {
   phone?: string;
   role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN';
   public_key?: string;
+  /** Ciclo 31: versión de sesión; cada reset de contraseña la sube y mata los JWT viejos. */
+  token_version?: number;
   created_at: Date;
 }
 
@@ -26,10 +28,27 @@ export interface DbOrder {
   delivery_address?: string;
   delivery_lat?: number;
   delivery_lng?: number;
+  /** @deprecated Ciclo 19 — modelo "compra por mí". NULL en pedidos nuevos; se borra en `14_drop_columnas_compra.sql`. */
   estimated_budget?: number;
+  /** @deprecated Ciclo 19 — modelo "compra por mí". NULL en pedidos nuevos; se borra en `14_drop_columnas_compra.sql`. */
   actual_product_cost?: number;
   receipt_image_url?: string;
+  /** Ciclo 19: precio TOTAL del mandado, lo único que paga el cliente. */
   delivery_fee?: number;
+  // ── Detalles de la solicitud (ciclo 23) ──
+  /** AL_INMUEBLE | A_LA_PUERTA. Con DEFAULT en la base: nunca llega vacío. */
+  delivery_mode?: string;
+  /** Qué lleva. NULL en los pedidos anteriores al ciclo 23. */
+  item_category?: string;
+  /** 9 dígitos, sin prefijo. PII: solo para el repartidor asignado. */
+  sender_phone?: string;
+  /** Quien recibe, que puede no ser el cliente. PII de un tercero. */
+  recipient_phone?: string;
+  /** SELF | OTHER (ciclo 26). Con DEFAULT en la base: nunca llega vacío. */
+  recipient_type?: string;
+  /** Por quién preguntar al entregar. PII de un tercero, como el teléfono. */
+  recipient_name?: string;
+  driver_notes?: string;
   created_at: Date;
 }
 
@@ -51,6 +70,9 @@ export interface DbDelivery {
   driver_id: string;
   status: string;
   assigned_at: Date;
+  /** Ciclo 22: llegó al punto de recojo. Todavía no tiene el encargo. */
+  arrived_at?: Date;
+  /** Ciclo 22: tiene el encargo y salió. Antes se escribía al llegar al punto. */
   picked_up_at?: Date;
   delivered_at?: Date;
 }

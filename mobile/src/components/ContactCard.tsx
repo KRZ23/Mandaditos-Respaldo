@@ -7,25 +7,32 @@
 // Sin contacto (sin repartidor asignado, 403, sin red) → no renderiza nada.
 
 import React, { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, Linking, Alert, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, Linking, StyleSheet } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Ionicons } from '@expo/vector-icons'
 import { orderService } from '../services'
+import { notify } from '../store/feedbackStore'
 import { Colors } from '../theme/colors'
 import { clay, typography, radius, clayShadow, clayPrimaryShadow } from '../theme/claymorphism'
 import { toE164Peru, toWhatsappNumber } from '../utils'
 import type { OrderContact, OrderStatus } from '../types'
 import type { RootStackParamList } from '../types/navigation'
 
-const ACTIVE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PURCHASING', 'IN_TRANSIT']
+const ACTIVE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 interface ContactCardProps {
   orderId: string
   status: OrderStatus
+  /**
+   * Aclaración bajo el nombre. La usa la entrega activa cuando el mandado es
+   * para un tercero: ahí "Tu cliente" es correcto pero se confunde con quien
+   * abre la puerta, y son dos personas distintas.
+   */
+  hint?: string
 }
 
-export const ContactCard = ({ orderId, status }: ContactCardProps) => {
+export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
   const [contact, setContact] = useState<OrderContact | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -55,7 +62,7 @@ export const ContactCard = ({ orderId, status }: ContactCardProps) => {
     try {
       await Linking.openURL(`tel:${toE164Peru(contact.phone)}`)
     } catch {
-      Alert.alert('No se pudo llamar', 'Abre el marcador manualmente e ingresa el número.')
+      notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
     }
   }
 
@@ -63,7 +70,7 @@ export const ContactCard = ({ orderId, status }: ContactCardProps) => {
     try {
       await Linking.openURL(`https://wa.me/${toWhatsappNumber(contact.phone)}`)
     } catch {
-      Alert.alert('WhatsApp no disponible', 'Intenta desde la app de WhatsApp.')
+      notify.error('WhatsApp no disponible', 'Abre la conversación desde la app de WhatsApp')
     }
   }
 
@@ -80,6 +87,7 @@ export const ContactCard = ({ orderId, status }: ContactCardProps) => {
           <Text style={styles.roleLabel}>
             {contact.counterpartRole === 'DRIVER' ? 'Tu repartidor' : 'Tu cliente'}
           </Text>
+          {hint ? <Text style={styles.hint}>{hint}</Text> : null}
         </View>
       </View>
 
@@ -130,6 +138,11 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
     marginTop: 1,
+  },
+  hint: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    marginTop: 2,
   },
   actions: {
     flexDirection: 'row',

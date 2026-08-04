@@ -9,8 +9,26 @@ interface ApiConfig {
 
 interface ApiError {
   status: number
+  /** Texto del servidor cuando lo hay; si no, el `HTTP <status>` de siempre. */
   message: string
+  /** Motivo en clave (`bid_gone`, `driver_busy`…), para decidir sin parsear texto. */
+  code?: string
   queued?: boolean
+}
+
+interface RequestOptions {
+  /**
+   * Códigos que son un desenlace normal y no un fallo, para que no salgan como
+   * `console.error`.
+   *
+   * El caso que lo motivó: los polls de la espera (`nearby-drivers`,
+   * `fee-suggestion`) pueden salir un instante antes de que el cliente cancele
+   * el mandado. El servidor borra el pedido, las respuestas vuelven 404 y el log
+   * mostraba dos errores rojos por algo que funcionó exactamente como debía.
+   *
+   * Sigue lanzando: quien llama decide qué hacer, solo cambia cómo se registra.
+   */
+  silentStatuses?: number[]
 }
 
 class ApiService {
@@ -26,7 +44,12 @@ class ApiService {
     this.token = token
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'ngrok-skip-browser-warning': 'true',
@@ -51,12 +74,29 @@ class ApiService {
       })
 
       if (!response.ok) {
-        throw { status: response.status, message: `HTTP ${response.status}: ${response.statusText}` } as ApiError
+        // El servidor manda `{ error, code }` en sus rechazos, y hasta acá se
+        // tiraba a la basura: la app solo veía "HTTP 409" y tenía que inventar
+        // un texto genérico. Con las ofertas (ciclo 27) eso deja de servir —"esa
+        // oferta venció" y "ese repartidor ya tomó otro mandado" son dos cosas
+        // distintas para quien está eligiendo— así que el motivo viaja entero.
+        const payload = (await response.json().catch(() => null)) as
+          | { error?: string; code?: string }
+          | null
+        throw {
+          status: response.status,
+          message: payload?.error ?? `HTTP ${response.status}: ${response.statusText}`,
+          code: payload?.code,
+        } as ApiError
       }
 
       return (await response.json()) as T
     } catch (err) {
-      console.error(`[API] ${method} ${path} error:`, err)
+      const status = (err as { status?: number } | null)?.status
+      if (status !== undefined && options?.silentStatuses?.includes(status)) {
+        console.log(`[API] ${method} ${path} → ${status} (esperado)`)
+      } else {
+        console.error(`[API] ${method} ${path} error:`, err)
+      }
       if (err && typeof err === 'object' && 'status' in err && 'message' in err) {
         throw err
       }
@@ -77,8 +117,8 @@ class ApiService {
     }
   }
 
-  async get<T>(path: string): Promise<T> {
-    return this.request<T>('GET', path)
+  async get<T>(path: string, options?: RequestOptions): Promise<T> {
+    return this.request<T>('GET', path, undefined, options)
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {

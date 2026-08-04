@@ -19,7 +19,7 @@ interface AutocompleteInputProps {
   onChangeText: (text: string) => void
   onSelectAddress: (address: string, coords: Coordinates) => void
   placeholder?: string
-  /** Icono a la izquierda, para distinguir compra de entrega de un vistazo. */
+  /** Icono a la izquierda, para distinguir recojo de entrega de un vistazo. */
   icon?: keyof typeof Ionicons.glyphMap
   iconColor?: string
   /**

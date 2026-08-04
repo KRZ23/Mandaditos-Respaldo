@@ -3,24 +3,97 @@ import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
+import * as Location from 'expo-location'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
+import { useBidStore } from '../../store/bidStore'
+import { notify } from '../../store/feedbackStore'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
+import { BidSheet } from '../../components/BidSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
-import { apiService } from '../../services'
+import { gpsService } from '../../services'
+import { haversineMeters } from '../../services/maps'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
+import { useDriverGps } from '../../hooks/useDriverGps'
+import { useDeviceLocation } from '../../hooks/useDeviceLocation'
+import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
-import type { Order } from '../../types'
+import type { Order, Coordinates } from '../../types'
+import type {
+  AvailableOrderEvent,
+  BidAcceptedEvent,
+  BidRejectedEvent,
+  DriverOfflineEvent,
+  OrderDeletedEvent,
+  OrderFeeEvent,
+  OrderTakenEvent,
+} from '../../ws/types'
 import type { DriverTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 
 type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
+
+/** Cuánto hay que moverse para recalcular las distancias de la lista. */
+const DISTANCE_REFRESH_M = 100
+
+/** Mandado con lo que el repartidor necesita para decidir antes de ofertar. */
+interface OrderWithDistance {
+  order: Order
+  /** Metros hasta el punto de recojo. `undefined` sin posición fiable. */
+  toPickup?: number
+  /** Metros del recorrido, recojo a entrega. */
+  trip?: number
+}
+
+/** Coordenada del pedido, si la tiene. Los mandados viejos pueden no tenerla. */
+function coordsOf(lat?: number | null, lng?: number | null): Coordinates | null {
+  return lat != null && lng != null ? { latitude: Number(lat), longitude: Number(lng) } : null
+}
+
+/**
+ * El pedido que anuncia el socket, con el shape que espera el store.
+ *
+ * Las direcciones son nullable en la base, así que llegan opcionales. La
+ * tarjeta necesita un string: sin esto, un pedido viejo sin descripción rompía
+ * el render en vez de mostrarse incompleto.
+ */
+function toOrder(event: AvailableOrderEvent): Order {
+  return {
+    ...event,
+    status: event.status as Order['status'],
+    itemDescription: event.itemDescription ?? '',
+    pickupAddress: event.pickupAddress ?? '',
+    deliveryAddress: event.deliveryAddress ?? '',
+    // El evento no trae teléfonos a propósito: quien lo recibe todavía no
+    // aceptó el mandado. Llegan con `GET /orders/:id` una vez asignado.
+    deliveryMode: event.deliveryMode,
+    itemCategory: event.itemCategory ?? null,
+    driverNotes: event.driverNotes ?? null,
+    // El nombre de quien recibe tampoco viene: llega con `GET /orders/:id` una
+    // vez asignado, como los teléfonos.
+    recipientType: event.recipientType,
+  }
+}
+
+/**
+ * Dónde está el repartidor ahora mismo, para registrarlo al ponerse en línea.
+ *
+ * Si el permiso no está dado o el GPS no engancha, esto lanza y el interruptor
+ * revierte: mejor no entrar en línea que entrar con una posición inventada, que
+ * es lo que hacía antes con el centro de Piura fijo.
+ */
+async function getCurrentCoords(): Promise<Coordinates> {
+  const { status } = await Location.requestForegroundPermissionsAsync()
+  if (status !== 'granted') throw new Error('Location permission denied')
+  const position = await Location.getCurrentPositionAsync({})
+  return { latitude: position.coords.latitude, longitude: position.coords.longitude }
+}
 
 export const HomeScreen = () => {
   const insets = useSafeAreaInsets()
@@ -30,51 +103,253 @@ export const HomeScreen = () => {
   // y entra en un bucle de renders.
   const availableOrders = useOrderStore(useShallow(selectAvailableOrders))
   const isLoading = useOrderStore((s) => s.isLoading)
-  const acceptOrder = useOrderStore((s) => s.acceptOrder)
+  const adoptWonOrder = useOrderStore((s) => s.adoptWonOrder)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
   const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
+  const addAvailableOrder = useOrderStore((s) => s.addAvailableOrder)
+  const removeAvailableOrder = useOrderStore((s) => s.removeAvailableOrder)
+  const activeOrder = useOrderStore((s) => s.activeOrder)
+  const myBids = useBidStore((s) => s.byOrderId)
+  const outcomes = useBidStore((s) => s.outcomes)
+  const isPlacingBid = useBidStore((s) => s.isPlacing)
+  const refreshBids = useBidStore((s) => s.refresh)
+  const withdrawBid = useBidStore((s) => s.withdraw)
+  const markBidLost = useBidStore((s) => s.markLost)
+  const clearOutcome = useBidStore((s) => s.clearOutcome)
+  const clearBid = useBidStore((s) => s.clear)
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
 
   const [isOnline, setIsOnline] = React.useState(false)
+  const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
+
+  // ── Dónde estoy, para saber a qué distancia queda cada mandado ──
+  //
+  // Una lectura al abrir (sirve aunque el interruptor esté apagado: mirar la
+  // lista antes de activarse es lo normal) y, mientras está en línea, la
+  // posición fresca que ya reporta el GPS — sin pedirla dos veces.
+  //
+  // `isReal` importa: `useDeviceLocation` cae al centro de Piura si el permiso
+  // falla, y calcular distancias desde un punto inventado es peor que no
+  // mostrarlas. Con eso en false, las tarjetas salen sin distancia.
+  const { location: deviceLocation, isReal: locationIsReal } = useDeviceLocation()
+  const [liveCoords, setLiveCoords] = React.useState<Coordinates | null>(null)
+  const myCoords = liveCoords ?? (locationIsReal ? deviceLocation : null)
 
   useFocusEffect(
     React.useCallback(() => {
       fetchAvailableOrders()
+      // Mis ofertas vivas no se guardan en disco —viven dos minutos—, así que la
+      // única forma de saber qué tengo puesto es preguntárselo al servidor.
+      refreshBids()
     }, [])
   )
 
+  // La disponibilidad vive en el servidor, no acá: al abrir la app el
+  // interruptor arrancaba siempre en "desconectado" aunque el repartidor
+  // siguiera en línea, y tocarlo para "activarse" lo apagaba.
+  React.useEffect(() => {
+    gpsService
+      .getMyStatus()
+      .then((status) => setIsOnline(status.isOnline))
+      .catch(() => {})
+  }, [])
+
   React.useEffect(() => {
     const socket = getTrackingSocket()
-    const handler = (data: { orderId: string; deliveryFee: number }) => {
-      applyRemoteFee(data.orderId, data.deliveryFee)
+    const handleFee = (data: OrderFeeEvent) => applyRemoteFee(data.orderId, data.deliveryFee)
+    // Un mandado nuevo entra en la lista sin esperar al próximo `focus`.
+    const handleNew = (data: AvailableOrderEvent) => addAvailableOrder(toOrder(data))
+    // Y sale de ella en cuanto otro lo acepta o el cliente lo cancela, en vez
+    // de quedarse ahí invitando a tocar Aceptar sobre algo que ya no está.
+    const handleTaken = (data: OrderTakenEvent) => removeAvailableOrder(data.orderId)
+    const handleDeleted = (data: OrderDeletedEvent) => removeAvailableOrder(data.orderId)
+    // Me eligieron: el mandado pasa a ser mío. Se trae entero —el evento no lo
+    // lleva— y recién ahí se navega a la entrega.
+    const handleBidAccepted = (data: BidAcceptedEvent) => {
+      clearBid(data.orderId)
+      adoptWonOrder(data.orderId).then((ok) => {
+        if (ok) navigation.navigate('ActiveDelivery')
+      })
     }
-    socket.on('order:fee', handler)
-    return () => { socket.off('order:fee', handler) }
-  }, [applyRemoteFee])
+    // Mi oferta se cayó: la tarjeta lo dice y vuelve a ofrecer ofertar. Sin
+    // esto se quedaría con un cronómetro en cero esperando algo que no llega.
+    const handleBidRejected = (data: BidRejectedEvent) => markBidLost(data.orderId, data.reason)
+    // El servidor nos sacó de línea por dejar de reportar posición. El
+    // interruptor tiene que bajar: si se queda arriba, el repartidor cree estar
+    // disponible mientras no le llega ni un mandado y no hay forma de que
+    // entienda por qué.
+    const handleForcedOffline = (_data: DriverOfflineEvent) => {
+      setIsOnline(false)
+      notify.warning(
+        'Te desconectamos',
+        'Dejamos de recibir tu ubicación. Vuelve a activarte cuando tengas GPS',
+      )
+    }
+
+    socket.on('order:fee', handleFee)
+    socket.on('order:new', handleNew)
+    socket.on('order:taken', handleTaken)
+    socket.on('order:deleted', handleDeleted)
+    socket.on('bid:accepted', handleBidAccepted)
+    socket.on('bid:rejected', handleBidRejected)
+    socket.on('driver:offline', handleForcedOffline)
+    return () => {
+      socket.off('order:fee', handleFee)
+      socket.off('order:new', handleNew)
+      socket.off('order:taken', handleTaken)
+      socket.off('order:deleted', handleDeleted)
+      socket.off('bid:accepted', handleBidAccepted)
+      socket.off('bid:rejected', handleBidRejected)
+      socket.off('driver:offline', handleForcedOffline)
+    }
+  }, [
+    applyRemoteFee,
+    addAvailableOrder,
+    removeAvailableOrder,
+    adoptWonOrder,
+    clearBid,
+    markBidLost,
+    navigation,
+  ])
+
+  // Mientras hay una entrega en curso, quien reporta el GPS es la pantalla de
+  // entrega: dos `watchPositionAsync` a la vez solo gastan batería.
+  const hasActiveDelivery =
+    !!activeOrder &&
+    activeOrder.status !== 'COMPLETED_CONFIRMED' &&
+    activeOrder.status !== 'CANCELLED' &&
+    activeOrder.status !== 'PENDING_ASSIGNMENT'
+
+  const { reportLocation } = useTrackingSocket({ enabled: isOnline && !hasActiveDelivery })
+
+  const handleAvailableLocation = React.useCallback(
+    (coords: { latitude: number; longitude: number }) => {
+      reportLocation(coords.latitude, coords.longitude)
+      // Solo si se movió de verdad. El GPS reporta cada 7 s o cada 20 m, y
+      // volver a renderizar la lista entera por cada tic no cambia ninguna
+      // distancia de forma perceptible.
+      setLiveCoords((prev) =>
+        prev && haversineMeters(prev, coords) < DISTANCE_REFRESH_M ? prev : coords,
+      )
+    },
+    [reportLocation],
+  )
+
+  // Estar disponible también reporta posición. Antes el GPS solo corría durante
+  // una entrega, así que `driver_gps_track.updated_at` de un repartidor libre
+  // nunca se refrescaba: quedaba fuera del filtro de frescura y "repartidores
+  // cerca" respondía cero a los clientes que esperaban.
+  useDriverGps({
+    isActive: isOnline && !hasActiveDelivery,
+    sendLocation: handleAvailableLocation,
+  })
 
   const handleToggleOnline = async (online: boolean) => {
     setIsOnline(online)
+    setIsTogglingOnline(true)
     try {
-      await apiService.post('/gps/online', {
-        isOnline: online,
-        latitude: -5.1941, // default Piura center
-        longitude: -80.6327,
-      })
+      // Con la posición real. Antes iba el centro de Piura fijo, así que todos
+      // los repartidores se registraban en el mismo punto y la distancia que
+      // calcula el servidor no significaba nada.
+      const coords = await getCurrentCoords()
+      await gpsService.setOnlineStatus(online, coords)
     } catch (err) {
       console.error('[GPS] online toggle error:', err)
       setIsOnline(!online) // revert on failure
+    } finally {
+      setIsTogglingOnline(false)
     }
   }
 
-  const handleAccept = async (orderId: string) => {
-    await acceptOrder(orderId)
-    navigation.navigate('ActiveDelivery')
+  // ── Ofertas (ciclo 27) ──
+  //
+  // Aceptar dejó de asignar: ahora manda una oferta por la tarifa publicada, y
+  // quien decide es el cliente. Por eso la tarjeta no navega a la entrega — se
+  // queda esperando con su cronómetro hasta que llegue `bid:accepted`.
+  const [bidOrder, setBidOrder] = React.useState<Order | null>(null)
+  const [bidError, setBidError] = React.useState<string | null>(null)
+
+  const placeBid = React.useCallback(
+    async (orderId: string, amount: number) => {
+      const result = await useBidStore.getState().place(orderId, amount)
+      if (result.ok) {
+        setBidOrder(null)
+        setBidError(null)
+        return
+      }
+      // Con la hoja abierta el motivo va dentro, que es donde está mirando. Sin
+      // hoja —el botón Aceptar— va por el canal común del ciclo 29.
+      if (bidOrder) setBidError(result.message)
+      else notify.error(result.message)
+    },
+    [bidOrder],
+  )
+
+  const handleAccept = (orderId: string) => {
+    const order = availableOrders.find((o) => o.id === orderId)
+    if (order) void placeBid(orderId, order.deliveryFee)
   }
 
-  const renderOrder = ({ item }: { item: Order }) => (
-    <OrderCard order={item} onAccept={handleAccept} showAccept />
+  /**
+   * Los mandados con sus distancias, del más cercano al más lejano.
+   *
+   * Hasta acá el repartidor ofertaba a ciegas sobre lo único que determina su
+   * costo real: cuánto tiene que moverse. La tarjeta ya tenía el sitio para el
+   * dato —`OrderCard` acepta `distance` desde siempre— pero nadie se lo pasaba.
+   *
+   * Se calcula en el dispositivo: el pedido trae sus coordenadas y la posición
+   * propia ya la tenemos, así que no hace falta pedirle nada al servidor.
+   */
+  const ordersWithDistance = React.useMemo<OrderWithDistance[]>(() => {
+    const items = availableOrders.map((order) => {
+      const pickup = coordsOf(order.pickupLat, order.pickupLng)
+      const delivery = coordsOf(order.deliveryLat, order.deliveryLng)
+      return {
+        order,
+        toPickup: myCoords && pickup ? haversineMeters(myCoords, pickup) : undefined,
+        trip: pickup && delivery ? haversineMeters(pickup, delivery) : undefined,
+      }
+    })
+
+    // Manda lo que paga. La distancia queda de desempate: entre dos mandados de
+    // la misma tarifa, primero el que está más cerca.
+    //
+    // No es el orden con el que más gana el repartidor —S/20 a 40 km rinde peor
+    // que S/8 a la vuelta de la esquina—, y por eso la distancia se ve en cada
+    // tarjeta: el orden propone, pero la decisión se toma con los dos números
+    // delante.
+    return items.sort(
+      (a, b) =>
+        b.order.deliveryFee - a.order.deliveryFee ||
+        (a.toPickup ?? Infinity) - (b.toPickup ?? Infinity),
+    )
+  }, [availableOrders, myCoords])
+
+  // Las distancias del mandado que se está ofertando: la hoja las necesita para
+  // que el precio no se decida a ciegas.
+  const bidDistances = React.useMemo(
+    () => ordersWithDistance.find((i) => i.order.id === bidOrder?.id),
+    [ordersWithDistance, bidOrder],
+  )
+
+  const renderOrder = ({ item }: { item: OrderWithDistance }) => (
+    <OrderCard
+      order={item.order}
+      distance={item.toPickup}
+      tripDistance={item.trip}
+      onAccept={handleAccept}
+      onBid={(order) => {
+        setBidError(null)
+        setBidOrder(order)
+      }}
+      onWithdraw={(orderId) => void withdrawBid(orderId)}
+      onDismissOutcome={clearOutcome}
+      myBid={myBids[item.order.id] ?? null}
+      bidOutcome={outcomes[item.order.id] ?? null}
+      showAccept
+    />
   )
 
   return (
@@ -82,7 +357,7 @@ export const HomeScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <View>
           <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
-          <Text style={styles.subtitle}>Pedidos cerca de ti</Text>
+          <Text style={styles.subtitle}>Mandados, mejor pagados primero</Text>
         </View>
         <TouchableOpacity
           style={styles.profileButton}
@@ -92,13 +367,13 @@ export const HomeScreen = () => {
         </TouchableOpacity>
       </View>
 
-      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} />
+      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} busy={isTogglingOnline} />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 
       <FlatList
-        data={availableOrders}
-        keyExtractor={(item) => item.id}
+        data={ordersWithDistance}
+        keyExtractor={(item) => item.order.id}
         renderItem={renderOrder}
         contentContainerStyle={styles.list}
         ListEmptyComponent={
@@ -118,6 +393,21 @@ export const HomeScreen = () => {
         <Text style={styles.earningsText}>Mis Ganancias</Text>
         <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
       </TouchableOpacity>
+
+      <BidSheet
+        order={bidOrder}
+        toPickup={bidDistances?.toPickup}
+        trip={bidDistances?.trip}
+        onClose={() => {
+          setBidOrder(null)
+          setBidError(null)
+        }}
+        onSubmit={(amount) => {
+          if (bidOrder) void placeBid(bidOrder.id, amount)
+        }}
+        busy={isPlacingBid}
+        error={bidError}
+      />
     </View>
   )
 }

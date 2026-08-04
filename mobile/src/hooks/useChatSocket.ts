@@ -2,9 +2,37 @@
 // (RootNavigator). Escucha los eventos de socket y los vierte al chatStore.
 
 import { useEffect } from 'react'
+import { AppState } from 'react-native'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import { useChatStore } from '../store/chatStore'
+import { useAuthStore } from '../store/authStore'
+import { notify } from '../store/feedbackStore'
 import type { ChatMessage, ChatReceiptEvent, ChatErrorEvent } from '../ws/types'
+
+/**
+ * El mensaje entrante avisa por el canal común (ciclo 32), pero solo cuando
+ * tiene sentido:
+ *
+ *   · Nunca un eco de mi propia burbuja (optimista → canónica).
+ *   · Con el chat abierto no: el mensaje ya se está viendo, el toast sería ruido.
+ *   · En segundo plano no: ahí manda el push; el toast se guardaría para cuando
+ *     la app vuelva y ya se leyó todo.
+ *   · Reentregas del socket no: si el mensaje ya está en el store, no hay noticia.
+ */
+function maybeToastIncomingMessage(msg: ChatMessage): void {
+  const me = useAuthStore.getState().user?.id
+  if (!me || msg.senderId === me) return
+  const { activeChatOrderId, messagesByOrder } = useChatStore.getState()
+  if (activeChatOrderId === msg.orderId) return
+  if (AppState.currentState !== 'active') return
+  const known = messagesByOrder[msg.orderId]?.some(
+    (m) => m.id === msg.id || (m.clientMsgId === msg.clientMsgId && m.senderId === msg.senderId),
+  )
+  if (known) return
+  // El texto viaja cifrado (E2EE): nunca se descifra para un aviso. El título
+  // dice lo único que el usuario necesita para decidir si abrir o no.
+  notify.info('Nuevo mensaje', `En el chat del mandado #${msg.orderId.slice(0, 8)}`)
+}
 
 export function useChatSocket() {
   useEffect(() => {
@@ -12,6 +40,7 @@ export function useChatSocket() {
 
     const onMessage = (msg: ChatMessage) => {
       useChatStore.getState().receiveMessage(msg)
+      maybeToastIncomingMessage(msg)
     }
     const onReceipt = (receipt: ChatReceiptEvent) => {
       useChatStore.getState().applyReceipt(receipt)

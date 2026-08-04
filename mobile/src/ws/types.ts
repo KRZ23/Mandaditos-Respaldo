@@ -9,6 +9,13 @@ export interface ServerToClientEvents {
   'order:status': (data: OrderStatusEvent) => void
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
+  'order:new': (data: AvailableOrderEvent) => void
+  'order:taken': (data: OrderTakenEvent) => void
+  'bid:new': (data: BidNewEvent) => void
+  'bid:gone': (data: BidGoneEvent) => void
+  'bid:accepted': (data: BidAcceptedEvent) => void
+  'bid:rejected': (data: BidRejectedEvent) => void
+  'driver:offline': (data: DriverOfflineEvent) => void
   'error': (data: { message: string }) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
@@ -89,6 +96,104 @@ export interface OrderFeeEvent {
 /** Orden cancelada y borrada de la BD — la UI debe sacarla del store. */
 export interface OrderDeletedEvent {
   orderId: string
+}
+
+/**
+ * Mandado nuevo esperando repartidor, para la lista de disponibles.
+ *
+ * Mismo shape que un elemento de `GET /orders/available`: lo produce el mismo
+ * `mapOrder` del servidor. Sin `clientName` — esa PII solo la ve el repartidor
+ * ya asignado.
+ */
+export interface AvailableOrderEvent {
+  id: string
+  clientId: string
+  status: string
+  // Opcionales porque las columnas son nullable en el servidor (hay pedidos
+  // viejos sin dirección). Se normalizan antes de entrar al store.
+  itemDescription?: string
+  pickupAddress?: string
+  pickupLat: number | null
+  pickupLng: number | null
+  deliveryAddress?: string
+  deliveryLat: number | null
+  deliveryLng: number | null
+  deliveryFee: number
+  createdAt: string
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Sin teléfonos: el mandado todavía no tiene repartidor asignado.
+  deliveryMode?: string
+  itemCategory?: string | null
+  driverNotes?: string | null
+  /** SELF | OTHER. Sin el nombre de quien recibe: eso es PII de un tercero. */
+  recipientType?: string
+}
+
+/** Alguien lo aceptó: sale de la lista de disponibles de los demás. */
+export interface OrderTakenEvent {
+  orderId: string
+}
+
+// ── Ofertas (ciclo 27) ──
+//
+// `bid:new` y `bid:gone` llegan por la room del pedido, donde mientras no tiene
+// dueño solo está el cliente. `bid:accepted` y `bid:rejected` llegan por la room
+// de usuario: el repartidor que ofertó no entra en la del pedido hasta que se lo
+// asignan, y así se entera de que ganó sin ver lo que ofertan los demás.
+
+/**
+ * Oferta tal como la ve el cliente. Sin teléfono ni apellido completo: quien
+ * ofertó todavía no tiene nada que ver con este pedido.
+ */
+export interface BidPayload {
+  id: string
+  orderId: string
+  driverId: string
+  amount: number
+  publishedFee: number
+  createdAt: string
+  expiresAt: string
+  /** "Carlos L." */
+  driverName: string
+  completedErrands: number
+  distanceKm: number | null
+  etaMinutes: number | null
+}
+
+export interface BidNewEvent {
+  bid: BidPayload
+}
+
+/** Sale de la lista del cliente. El motivo cambia lo que se le dice al que ofertó. */
+export interface BidGoneEvent {
+  orderId: string
+  bidId: string
+  reason: 'withdrawn' | 'expired' | 'rejected'
+}
+
+/** Te eligieron. La app del repartidor navega a la entrega. */
+export interface BidAcceptedEvent {
+  orderId: string
+  bidId: string
+  amount: number
+  deliveryId: string
+}
+
+/** Eligieron a otro, o el mandado ya no está. */
+export interface BidRejectedEvent {
+  orderId: string
+  bidId: string
+  reason: 'other_driver' | 'expired' | 'busy'
+}
+
+/**
+ * El servidor dio de baja la disponibilidad del repartidor por falta de
+ * reportes de GPS. El interruptor de la pantalla de inicio tiene que bajar:
+ * seguir mostrando "En línea" es mentirle sobre por qué no le llegan mandados.
+ */
+export interface DriverOfflineEvent {
+  reason: 'stale'
+  timestamp: string
 }
 
 export interface DriverGpsPayload {

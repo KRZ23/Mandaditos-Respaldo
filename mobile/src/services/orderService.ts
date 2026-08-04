@@ -9,9 +9,19 @@ export interface CreateOrderInput {
   pickupCoordinates?: Coordinates
   deliveryAddress: string
   deliveryCoordinates?: Coordinates
-  estimatedBudget: number
   deliveryFee: number
   paymentMethod: PaymentMethod
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Opcionales de punta a punta: el servidor pone el valor por defecto de la
+  // modalidad y deja el resto en NULL.
+  deliveryMode?: string
+  itemCategory?: string
+  senderPhone?: string
+  recipientPhone?: string
+  driverNotes?: string
+  /** SELF | OTHER. Con OTHER, nombre y teléfono de quien recibe son obligatorios. */
+  recipientType?: string
+  recipientName?: string
 }
 
 export interface UpdateOrderStatusInput {
@@ -27,6 +37,26 @@ export interface DriverLocationInput {
   latitude: number
   longitude: number
   timestamp: string
+}
+
+export interface NearbyDrivers {
+  /** Conteo real de repartidores dentro del radio. */
+  count: number
+  /** Posiciones difuminadas, solo para dibujar. Máx. 12. */
+  points: { lat: number; lng: number }[]
+  radiusKm: number
+}
+
+export type FeeSuggestionReason = 'no_drivers' | 'below_average' | 'waiting_too_long' | 'ok'
+
+export interface FeeSuggestion {
+  /** Tarifa recomendada, ya redondeada. `null` si no hay nada que sugerir. */
+  suggested: number | null
+  reason: FeeSuggestionReason
+  /** Promedio aceptado en la zona; `null` con muestra insuficiente. */
+  acceptedAverage: number | null
+  sampleSize: number
+  nearbyCount: number
 }
 
 export interface CompletedDelivery {
@@ -52,9 +82,15 @@ class OrderService {
       deliveryAddress: data.deliveryAddress,
       deliveryLat: data.deliveryCoordinates?.latitude,
       deliveryLng: data.deliveryCoordinates?.longitude,
-      estimatedBudget: data.estimatedBudget,
       deliveryFee: data.deliveryFee,
       paymentMethod: data.paymentMethod,
+      deliveryMode: data.deliveryMode,
+      itemCategory: data.itemCategory,
+      senderPhone: data.senderPhone,
+      recipientPhone: data.recipientPhone,
+      driverNotes: data.driverNotes,
+      recipientType: data.recipientType,
+      recipientName: data.recipientName,
     })
   }
 
@@ -64,6 +100,28 @@ class OrderService {
 
   async getById(orderId: string): Promise<Order> {
     return this.api.get<Order>(`/orders/${orderId}`)
+  }
+
+  /**
+   * Repartidores cerca del punto de recojo, para pintarlos mientras se espera.
+   * Los puntos vienen anónimos y difuminados desde el servidor: no hay id ni
+   * nombre, y la coordenada no es la real.
+   */
+  // 404 silencioso en los dos: se sondean cada 15 s mientras el mandado espera,
+  // y cancelarlo lo borra del servidor. Una consulta que sale justo antes de la
+  // cancelación vuelve 404, que acá significa "ya no hay nada que consultar",
+  // no un fallo.
+  async getNearbyDrivers(orderId: string): Promise<NearbyDrivers> {
+    return this.api.get<NearbyDrivers>(`/orders/${orderId}/nearby-drivers`, {
+      silentStatuses: [404],
+    })
+  }
+
+  /** Recomendación de tarifa basada en repartidores cerca y precios de la zona. */
+  async getFeeSuggestion(orderId: string): Promise<FeeSuggestion> {
+    return this.api.get<FeeSuggestion>(`/orders/${orderId}/fee-suggestion`, {
+      silentStatuses: [404],
+    })
   }
 
   async updateStatus(orderId: string, data: UpdateOrderStatusInput): Promise<Order> {
@@ -82,9 +140,8 @@ class OrderService {
     return this.api.get<Order[]>('/orders/available')
   }
 
-  async accept(orderId: string): Promise<Order> {
-    return this.api.post<Order>(`/orders/${orderId}/accept`, {})
-  }
+  // `accept` se retiró en el ciclo 27: aceptar es ofertar (`bidService.place`) y
+  // quien asigna es el cliente. La ruta ya no existe en el servidor.
 
   async getDriverEarnings(): Promise<CompletedDelivery[]> {
     return this.api.get<CompletedDelivery[]>('/orders/driver/earnings')
@@ -104,7 +161,32 @@ class OrderService {
     return this.api.post<void>(`/orders/${orderId}/driver-location`, data)
   }
 
-  async uploadReceipt(orderId: string, imageUri: string, actualProductCost?: number, token?: string): Promise<{ receiptUrl: string; actualProductCost?: number }> {
+  /**
+   * Cómo cargar la foto de un encargo (ciclo 28).
+   *
+   * Ya no hay URL pública: `/uploads` se retiró porque servía las fotos a
+   * cualquiera que tuviera el enlace. La ruta de abajo exige sesión y comprueba
+   * que quien pide sea el cliente dueño o el repartidor asignado, así que hay
+   * que pasarle la cabecera a mano:
+   *
+   * ```tsx
+   * <Image source={{ uri: `${API_BASE_URL}${order.receiptImageUrl}`,
+   *                  headers: { Authorization: `Bearer ${token}` } }} />
+   * ```
+   *
+   * `order.receiptImageUrl` ya viene como `/orders/:id/receipt` desde el
+   * servidor; no hay que construirla.
+   */
+  receiptUrl(orderId: string): string {
+    return `${API_BASE_URL}/orders/${orderId}/receipt`
+  }
+
+  /**
+   * @deprecated Ciclo 19 — no hay compra que rendir. La app ya no lo llama.
+   * La foto vuelve como prueba de recojo dentro del chat (D3). El fix de
+   * `/uploads` ya está hecho (ciclo 28), así que eso dejó de bloquearla.
+   */
+  async uploadReceipt(orderId: string, imageUri: string, token?: string): Promise<{ receiptUrl: string }> {
     const formData = new FormData()
     const filename = imageUri.split('/').pop() || 'receipt.jpg'
     const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
@@ -115,10 +197,6 @@ class OrderService {
       name: filename,
       type: mimeType,
     } as unknown as Blob)
-
-    if (actualProductCost !== undefined) {
-      formData.append('actualProductCost', String(actualProductCost))
-    }
 
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/receipt`, {
       method: 'POST',

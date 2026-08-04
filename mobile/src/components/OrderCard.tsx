@@ -4,27 +4,75 @@ import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { clay, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
 import { formatCurrency, formatDistance } from '../utils'
+import {
+  CATEGORY_LABELS,
+  categoryLabel,
+  deliveryModeLabel,
+  type ErrandCategory,
+} from '../config/errandDetails'
+import { formatCountdown, secondsLeft } from '../config/bids'
+import type { BidOutcome } from '../store/bidStore'
 import type { Order } from '../types'
 
 interface OrderCardProps {
   order: Order
+  /** Ofertar por la tarifa publicada — un toque, sin abrir nada. */
   onAccept?: (orderId: string) => void
+  /** Abre la hoja para proponer otro precio. */
+  onBid?: (order: Order) => void
+  onWithdraw?: (orderId: string) => void
   showAccept?: boolean
+  /**
+   * Metros desde donde está el repartidor hasta el punto de recojo.
+   *
+   * Es lo primero que necesita para decidir: cuánto tiene que moverse antes de
+   * empezar a cobrar. `undefined` cuando no hay posición fiable — inventarla
+   * sería peor que no mostrarla.
+   */
   distance?: number
+  /** Metros del recorrido, de recojo a entrega. Lo que dura el mandado. */
+  tripDistance?: number
+  /** Mi oferta viva en este mandado, si la tengo. */
+  myBid?: { amount: number; expiresAt: string } | null
+  /** Cómo se cayó mi última oferta. Se muestra hasta que el repartidor lo descarta. */
+  bidOutcome?: BidOutcome | null
+  onDismissOutcome?: (orderId: string) => void
 }
 
-export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardProps) => {
+/** Qué se le dice al repartidor cuando su oferta ya no está. */
+const OUTCOME_TEXT: Record<BidOutcome, string> = {
+  other_driver: 'Eligieron a otro repartidor',
+  expired: 'Tu oferta venció',
+  busy: 'Tu oferta se retiró',
+}
+
+export const OrderCard = ({
+  order,
+  onAccept,
+  onBid,
+  onWithdraw,
+  showAccept,
+  distance,
+  tripDistance,
+  myBid,
+  bidOutcome,
+  onDismissOutcome,
+}: OrderCardProps) => {
+  const category = categoryLabel(order.itemCategory)
+  const categoryIcon =
+    CATEGORY_LABELS[order.itemCategory as ErrandCategory]?.icon ?? 'pricetag-outline'
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <View style={styles.storeBadge}>
-          <Ionicons name="storefront-outline" size={16} color={Colors.mapStore} />
-          <Text style={styles.badgeText}>Compra en tienda</Text>
+          <Ionicons name="cube-outline" size={16} color={Colors.mapStore} />
+          <Text style={styles.badgeText}>Recojo y entrega</Text>
         </View>
         {distance !== undefined && (
           <View style={styles.distanceBadge}>
             <Ionicons name="navigate-outline" size={14} color={Colors.warning} />
-            <Text style={styles.distanceText}>{formatDistance(distance)}</Text>
+            <Text style={styles.distanceText}>a {formatDistance(distance)}</Text>
           </View>
         )}
       </View>
@@ -33,32 +81,138 @@ export const OrderCard = ({ order, onAccept, showAccept, distance }: OrderCardPr
         {order.itemDescription}
       </Text>
 
+      {/* Ciclo 23: qué lleva y hasta dónde hay que subir, antes de aceptar. La
+          categoría falta en los mandados anteriores al ciclo — se omite en vez
+          de mostrar un valor inventado. */}
+      <View style={styles.tagRow}>
+        {category && (
+          <View style={styles.tag}>
+            <Ionicons name={categoryIcon} size={12} color={Colors.textSecondary} />
+            <Text style={styles.tagText}>{category}</Text>
+          </View>
+        )}
+        <View style={styles.tag}>
+          <Ionicons
+            name={order.deliveryMode === 'AL_INMUEBLE' ? 'business-outline' : 'walk-outline'}
+            size={12}
+            color={Colors.textSecondary}
+          />
+          <Text style={styles.tagText}>{deliveryModeLabel(order.deliveryMode)}</Text>
+        </View>
+        {/* No es lo mismo entregarle a quien pidió el mandado que a un tercero
+            que quizá no espera nada: se prepara distinto. El nombre no llega
+            hasta aceptarlo — es PII de alguien que no usa la app. */}
+        {order.recipientType === 'OTHER' && (
+          <View style={styles.tag}>
+            <Ionicons name="person-outline" size={12} color={Colors.textSecondary} />
+            <Text style={styles.tagText}>Para otra persona</Text>
+          </View>
+        )}
+      </View>
+
+      {order.driverNotes ? (
+        <View style={styles.noteRow}>
+          <Ionicons name="chatbubble-ellipses-outline" size={13} color={Colors.textDisabled} />
+          <Text style={styles.noteText} numberOfLines={2}>{order.driverNotes}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.addressSection}>
         <View style={styles.addressRow}>
           <View style={[styles.addressDot, { backgroundColor: Colors.mapStore }]} />
           <Text style={styles.addressText} numberOfLines={1}>{order.pickupAddress}</Text>
         </View>
-        <View style={styles.addressLine} />
+        <View style={styles.tripRow}>
+          <View style={styles.addressLine} />
+          {tripDistance !== undefined && (
+            <Text style={styles.tripText}>{formatDistance(tripDistance)} de recorrido</Text>
+          )}
+        </View>
         <View style={styles.addressRow}>
           <View style={[styles.addressDot, { backgroundColor: Colors.mapDelivery }]} />
           <Text style={styles.addressText} numberOfLines={1}>{order.deliveryAddress}</Text>
         </View>
       </View>
 
-      <View style={styles.footer}>
-        <View>
-          <Text style={styles.payLabel}>Pago estimado</Text>
-          <Text style={styles.payAmount}>{formatCurrency(order.deliveryFee)}</Text>
+      {/* Ciclo 27: la oferta enviada reemplaza a los botones en la misma
+          tarjeta, no aparece otra. El cronómetro es lo que le dice al
+          repartidor que sigue vivo lo que puso. */}
+      {myBid ? (
+        <View style={styles.footer}>
+          <View>
+            <Text style={styles.payLabel}>Ofertaste</Text>
+            <Text style={styles.payAmount}>{formatCurrency(myBid.amount)}</Text>
+          </View>
+          <View style={styles.bidWaiting}>
+            <Countdown expiresAt={myBid.expiresAt} />
+            {onWithdraw && (
+              <TouchableOpacity style={styles.withdrawButton} onPress={() => onWithdraw(order.id)}>
+                <Ionicons name="close" size={16} color={Colors.error} />
+                <Text style={styles.withdrawText}>Retirar</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-        {showAccept && onAccept && (
-          <TouchableOpacity style={styles.acceptButton} onPress={() => onAccept(order.id)}>
-            <Ionicons name="checkmark-circle" size={20} color={Colors.textPrimary} />
-            <Text style={styles.acceptText}>Aceptar</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      ) : bidOutcome ? (
+        <View style={styles.footer}>
+          <View style={styles.outcomeRow}>
+            <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} />
+            <Text style={styles.outcomeText}>{OUTCOME_TEXT[bidOutcome]}</Text>
+          </View>
+          {onDismissOutcome && (
+            <TouchableOpacity
+              style={styles.withdrawButton}
+              onPress={() => onDismissOutcome(order.id)}
+            >
+              <Text style={styles.retryText}>Volver a ofertar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ) : (
+        <View style={styles.footer}>
+          <View>
+            <Text style={styles.payLabel}>Ganas</Text>
+            <Text style={styles.payAmount}>{formatCurrency(order.deliveryFee)}</Text>
+          </View>
+          {showAccept && (
+            <View style={styles.actionsRow}>
+              {onBid && (
+                <TouchableOpacity style={styles.bidButton} onPress={() => onBid(order)}>
+                  <Ionicons name="pricetag-outline" size={18} color={Colors.primary} />
+                  <Text style={styles.bidText}>Ofertar</Text>
+                </TouchableOpacity>
+              )}
+              {onAccept && (
+                <TouchableOpacity style={styles.acceptButton} onPress={() => onAccept(order.id)}>
+                  <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+                  <Text style={styles.acceptText}>Aceptar</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </View>
   )
+}
+
+/**
+ * Lo que le queda a la oferta, contado en el propio dispositivo.
+ *
+ * El servidor manda `expiresAt` una sola vez: pedirle la cuenta atrás cada
+ * segundo sería un sondeo por cada tarjeta en pantalla. Quien decide de verdad
+ * si la oferta vale sigue siendo él — esto solo lo muestra.
+ */
+const Countdown = ({ expiresAt }: { expiresAt: string }) => {
+  const [left, setLeft] = React.useState(() => secondsLeft(expiresAt))
+
+  React.useEffect(() => {
+    setLeft(secondsLeft(expiresAt))
+    const id = setInterval(() => setLeft(secondsLeft(expiresAt)), 1000)
+    return () => clearInterval(id)
+  }, [expiresAt])
+
+  return <Text style={styles.countdown}>{formatCountdown(left)}</Text>
 }
 
 const styles = StyleSheet.create({
@@ -109,6 +263,38 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     marginBottom: 12,
   },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  tag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: Colors.background,
+    borderRadius: radius.sm,
+  },
+  tagText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  noteRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginBottom: 10,
+  },
+  noteText: {
+    flex: 1,
+    fontSize: 12,
+    color: Colors.textDisabled,
+    fontStyle: 'italic',
+  },
   addressSection: {
     marginBottom: 12,
     paddingLeft: 4,
@@ -124,11 +310,21 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
   },
+  tripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   addressLine: {
     width: 2,
     height: 16,
     backgroundColor: Colors.border,
     marginLeft: 3,
+  },
+  tripText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textDisabled,
   },
   addressText: {
     fontSize: 13,
@@ -152,6 +348,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.success,
   },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   acceptButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -166,5 +367,61 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  bidButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: Colors.primary + '18',
+    borderWidth: 1,
+    borderColor: Colors.primary,
+  },
+  bidText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  bidWaiting: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  countdown: {
+    fontSize: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    color: Colors.warning,
+  },
+  withdrawButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: Colors.background,
+  },
+  withdrawText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.error,
+  },
+  retryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  outcomeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  outcomeText: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    flex: 1,
   },
 })

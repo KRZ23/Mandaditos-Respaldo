@@ -10,7 +10,7 @@ interface UseRoutePreviewResult {
 }
 
 /**
- * Trazado del recorrido compra → entrega. Devuelve vacío mientras falte alguno
+ * Trazado del recorrido recojo → entrega. Devuelve vacío mientras falte alguno
  * de los dos puntos o si OSRM no responde (el mapa se queda con los dos pines,
  * que ya dicen lo esencial).
  */

@@ -4,26 +4,31 @@ flowchart TB
     Admin["Administrador"]
 
     subgraph Sistema ["Sistema de Mandados & Delivery"]
-        UC1(["Solicitar Mandado (Detalle, Destino)"])
-        UC2(["Autorizar Pago (Stripe)"])
+        UC1(["Solicitar Mandado (Qué recoger, Recojo, Destino, Tarifa)"])
+        UC2(["Elegir Método de Pago"])
         UC3(["Seguir Repartidor en Mapa (WS)"])
         UC4(["Confirmar Pedido Recibido OK"])
         UC5(["Recibir Notificación / Asignación Híbrida"])
-        UC6(["Registrar Compra y Subir Recibo"])
+        UC6(["Confirmar Recojo del Encargo"])
         UC7(["Entregar Pedido"])
         UC8(["Sincronizar Datos Offline (Hive)"])
         UC9(["Gestionar Tarifas y Comisiones"])
+        UC10(["Chatear con la Contraparte (E2EE)"])
+        UC11(["Cancelar Mandado"])
     end
 
-    Cliente --> UC12
+    Cliente --> UC1
     Cliente --> UC2
     Cliente --> UC3
     Cliente --> UC4
+    Cliente --> UC10
+    Cliente --> UC11
 
     Repartidor --> UC5
     Repartidor --> UC6
     Repartidor --> UC7
     Repartidor --> UC8
     Repartidor --> UC3
+    Repartidor --> UC10
 
     Admin --> UC9

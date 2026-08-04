@@ -62,7 +62,11 @@ export const PaymentScreen = () => {
     const success = await finishPayment(status, orderId)
 
     if (success) {
-      navigation.navigate('ClientTabs', { screen: 'Tracking' })
+      // Al Home, no a Tracking: pagar no asigna repartidor, el mandado sigue en
+      // PENDING_ASSIGNMENT. El borrador ya está en el paso `searching`, así que
+      // el usuario cae en el mapa con las ondas — no en una pantalla de
+      // seguimiento sin nadie a quien seguir.
+      navigation.navigate('ClientTabs', { screen: 'Home' })
     } else {
       navigation.goBack()
     }

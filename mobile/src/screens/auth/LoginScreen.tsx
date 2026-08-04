@@ -37,11 +37,18 @@ export const LoginScreen = () => {
     try {
       await login(email, password)
     } catch (err: any) {
+      const status = err?.status
       const msg = err?.message || ''
-      if (msg.includes('Network error') || msg.includes('queued') || err?.status === 0) {
+      if (msg.includes('Network error') || msg.includes('queued') || status === 0) {
         setError('Sin conexión a internet. Verifica tu red.')
-      } else {
+      } else if (status === 429) {
+        // El servidor explica cuánto esperar; repetirle "credenciales
+        // inválidas" lo empuja a reintentar y a alargar su propio bloqueo.
+        setError(msg || 'Demasiados intentos. Espera unos minutos.')
+      } else if (status === 401) {
         setError('Credenciales inválidas. Verifica tu email y contraseña.')
+      } else {
+        setError('No pudimos iniciar sesión. Inténtalo de nuevo en un momento.')
       }
     } finally {
       setIsSubmitting(false)
@@ -92,6 +99,13 @@ export const LoginScreen = () => {
         ) : (
           <Text style={styles.buttonText}>Iniciar Sesión</Text>
         )}
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.linkButton}
+        onPress={() => navigate('ForgotPassword')}
+      >
+        <Text style={styles.linkText}>¿Olvidaste tu contraseña?</Text>
       </TouchableOpacity>
 
       <TouchableOpacity

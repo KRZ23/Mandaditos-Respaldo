@@ -5,27 +5,72 @@ import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
-import type { DbOrder, DbDelivery } from '../types/db'
-import { getIo } from '../ws/io'
+import type { DbOrder } from '../types/db'
+import { getIo, DRIVERS_ROOM } from '../ws/io'
+import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
+import {
+  canTransition,
+  CLIENT_SETTABLE_STATUSES,
+  type OrderStatus,
+} from '../config/orderStatus'
+import { MIN_FEE, priceOrder, roundFee } from '../config/pricing'
+import {
+  DELIVERY_MODES,
+  DEFAULT_DELIVERY_MODE,
+  DEFAULT_RECIPIENT_TYPE,
+  DRIVER_NOTES_MAX,
+  ERRAND_CATEGORIES,
+  RECIPIENT_TYPES,
+  normalizePeruPhone,
+} from '../config/errandDetails'
+import {
+  NEARBY_RADIUS_KM,
+  MIN_SAMPLE_FOR_AVERAGE,
+  SLOW_WAIT_SECONDS,
+  SLOW_WAIT_BUMP,
+  DRIVER_STALE_MINUTES,
+  blurCoordinate,
+} from '../config/nearby'
+import { findNearbyDrivers } from '../services/nearby'
+import {
+  UPLOADS_DIR,
+  RECEIPT_MAX_BYTES,
+  RECEIPT_MIME_TO_EXT,
+  generateReceiptFilename,
+  resolveReceiptPath,
+} from '../config/uploads'
 
 const router = Router()
 
-// ── Multer config for receipt uploads ──
+// ── Multer: subida de la foto del encargo (endurecido en el ciclo 28) ──
+//
+// Lo que cambió y por qué:
+//
+//   · El nombre del archivo ya NO se deriva del que mandó el cliente. Antes la
+//     extensión salía de `path.extname(file.originalname)`, o sea de una cadena
+//     que controla quien sube.
+//   · El nombre es aleatorio de 16 bytes, no `<timestamp>_<6 chars>`. El
+//     anterior se podía adivinar, que con `/uploads` abierto era todo lo que
+//     hacía falta para ver la foto de otro.
+//   · El tipo se comprueba contra una lista cerrada. El filtro anterior usaba
+//     `/jpeg|jpg|png|webp/.test(mimetype)` sin anclas: `image/jpeg-loquesea`
+//     pasaba.
 const storage = multer.diskStorage({
-  destination: path.join(__dirname, '../../uploads'),
+  destination: UPLOADS_DIR,
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.jpg'
-    cb(null, `receipt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`)
+    const filename = generateReceiptFilename(file.mimetype)
+    if (!filename) {
+      cb(new Error('Tipo de imagen no permitido'), '')
+      return
+    }
+    cb(null, filename)
   },
 })
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  limits: { fileSize: RECEIPT_MAX_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const allowed = /jpeg|jpg|png|webp/
-    const ext = allowed.test(path.extname(file.originalname).toLowerCase())
-    const mime = allowed.test(file.mimetype)
-    cb(null, ext && mime)
+    cb(null, file.mimetype in RECEIPT_MIME_TO_EXT)
   },
 })
 
@@ -56,14 +101,20 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
       [user.userId]
     )
 
-    res.json(rows.map((r) => mapOrder(r)))
+    // Con `viewer`: la consulta ya filtra por `client_id`, así que quien mira
+    // es el dueño de todos estos pedidos y tiene que ver los teléfonos que él
+    // mismo escribió.
+    res.json(rows.map((r) => mapOrder(r, user)))
   } catch (err) {
     console.error('[Orders] list error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
 
-router.get('/orders/available', requireAuth, async (_req: Request, res: Response) => {
+// La bolsa de trabajo de los repartidores. Sin `requireRole` cualquier cliente
+// con sesión podía listar los pedidos pendientes de todos los demás, con sus
+// direcciones de recojo y entrega. Solo la pantalla del repartidor la consume.
+router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req: Request, res: Response) => {
   try {
     const rows = await query<OrderRow>(
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
@@ -151,23 +202,87 @@ const createSchema = z.object({
   deliveryAddress: z.string().min(1),
   deliveryLat: z.number().optional(),
   deliveryLng: z.number().optional(),
-  estimatedBudget: z.number().positive().max(100),
-  deliveryFee: z.number().min(0).default(0),
+  // Ciclo 19: el presupuesto del producto ya no existe. Se sigue aceptando —y
+  // se ignora— para que una app vieja no coma un 400 durante la transición.
+  estimatedBudget: z.number().positive().max(100).optional(),
+  deliveryFee: z.number().min(MIN_FEE),
   paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
+  // ── Detalles de la solicitud (ciclo 23) ──
+  // Todos opcionales: pedir un mandado sin detallar nada tiene que seguir
+  // funcionando, y una app vieja no puede empezar a comer 400.
+  deliveryMode: z.enum(DELIVERY_MODES).default(DEFAULT_DELIVERY_MODE),
+  itemCategory: z.enum(ERRAND_CATEGORIES).optional(),
+  // El teléfono se valida acá y no en la base: un número mal escrito no sirve
+  // para llamar, y descubrirlo cuando el repartidor está en la puerta es tarde.
+  senderPhone: z.string().optional(),
+  recipientPhone: z.string().optional(),
+  driverNotes: z.string().max(DRIVER_NOTES_MAX).optional(),
+  // ── Para quién es el mandado (ciclo 26) ──
+  recipientType: z.enum(RECIPIENT_TYPES).default(DEFAULT_RECIPIENT_TYPE),
+  recipientName: z.string().max(100).optional(),
 })
+  // D2/D5 del ciclo 26: declarar que el mandado es para otra persona sin decir
+  // para quién ni cómo avisarle deja al repartidor en la puerta adivinando, que
+  // es exactamente el problema que este ciclo resuelve.
+  .superRefine((data, ctx) => {
+    if (data.recipientType !== 'OTHER') return
+    if (!data.recipientName?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['recipientName'],
+        message: 'Falta el nombre de quien recibe el mandado',
+      })
+    }
+    if (!data.recipientPhone?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['recipientPhone'],
+        message: 'Falta el teléfono de quien recibe el mandado',
+      })
+    }
+  })
 
 router.post('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
     const data = createSchema.parse(req.body)
+    const fee = roundFee(data.deliveryFee)
 
+    // Un número que no se puede marcar no vale la pena guardarlo, y guardarlo
+    // igual haría creer al repartidor que tiene con quién comunicarse.
+    const phones: Record<'senderPhone' | 'recipientPhone', string | null> = {
+      senderPhone: null,
+      recipientPhone: null,
+    }
+    for (const field of ['senderPhone', 'recipientPhone'] as const) {
+      const raw = data[field]?.trim()
+      if (!raw) continue
+      const normalized = normalizePeruPhone(raw)
+      if (!normalized) {
+        res.status(400).json({ error: 'Teléfono inválido: debe ser un móvil peruano de 9 dígitos' })
+        return
+      }
+      phones[field] = normalized
+    }
+
+    // `estimated_budget` queda fuera del INSERT: la columna sigue existiendo
+    // (se borra en `14_drop_columnas_compra.sql`) pero los pedidos nuevos la
+    // dejan en NULL.
     const row = await queryOne<DbOrder>(
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
-        delivery_address, delivery_lat, delivery_lng, estimated_budget, delivery_fee, payment_method)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
+        delivery_mode, item_category, sender_phone, recipient_phone, driver_notes,
+        recipient_type, recipient_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
-       data.deliveryLat, data.deliveryLng, data.estimatedBudget, data.deliveryFee, data.paymentMethod]
+       data.deliveryLat, data.deliveryLng, fee, data.paymentMethod,
+       data.deliveryMode, data.itemCategory ?? null,
+       phones.senderPhone, phones.recipientPhone, data.driverNotes?.trim() || null,
+       // Con 'SELF' no se guarda nombre: el destinatario es el cliente y sus
+       // datos ya viven en `users`. Copiarlos sería PII duplicada.
+       data.recipientType,
+       data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null]
     )
 
     if (!row) {
@@ -175,29 +290,44 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       return
     }
 
+    const pricing = priceOrder(fee)
     const payment = await queryOne(
       `INSERT INTO payments (order_id, total_amount, platform_commission, driver_earnings)
        VALUES ($1, $2, $3, $4)
        RETURNING id`,
-      [row.id, data.estimatedBudget + data.deliveryFee,
-       (data.estimatedBudget + data.deliveryFee) * 0.15,
-       data.deliveryFee]
+      [row.id, pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings]
     )
 
+    // En vivo a los repartidores conectados: sin esto el mandado no aparecía en
+    // su lista hasta que salieran de la pantalla y volvieran (la lista se
+    // refresca en `useFocusEffect`). La push de abajo tampoco lo cubría: no
+    // llega con la app en primer plano.
+    getIo().to(DRIVERS_ROOM).emit('order:new', mapOrder(row))
+
     // Notify all online drivers of new order
+    //
+    // El filtro por frescura va además de `is_online` aunque el barrido de
+    // presencia apague a los que dejaron de reportar: entre barrido y barrido
+    // hay hasta un minuto de ventana, y la push le llegaría a un teléfono
+    // apagado hace rato.
     const drivers = await query<{ driver_id: string }>(
-      "SELECT driver_id FROM driver_gps_track WHERE is_online = true"
+      `SELECT driver_id FROM driver_gps_track
+        WHERE is_online = true
+          AND updated_at > now() - ($1 || ' minutes')::interval`,
+      [String(DRIVER_STALE_MINUTES)]
     )
     if (drivers.length > 0) {
       notifyUsers(
         drivers.map((d) => d.driver_id),
         'Nueva orden disponible',
-        `${data.itemDescription.slice(0, 50)} — S/. ${data.estimatedBudget}`,
+        `${data.itemDescription.slice(0, 50)} — Tarifa S/ ${fee.toFixed(2)}`,
         { type: 'new_order', orderId: row.id }
       ).catch(() => {})
     }
 
-    res.status(201).json({ ...mapOrder(row), paymentId: payment?.id })
+    // Con `viewer`: le responde al cliente que acaba de crearlo, con los
+    // teléfonos que él mismo mandó. El `order:new` de arriba va sin viewer.
+    res.status(201).json({ ...mapOrder(row, req.user), paymentId: payment?.id })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -208,77 +338,110 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
   }
 })
 
-router.post('/orders/:id/accept', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
-  try {
-    const order = await queryOne<DbOrder>('SELECT * FROM orders WHERE id = $1', [req.params.id])
-    if (!order || order.status !== 'PENDING_ASSIGNMENT') {
-      res.status(400).json({ error: 'Order not available' })
-      return
-    }
+// ── `POST /orders/:id/accept` se retiró en el ciclo 27 ──
+//
+// Asignaba el mandado al primero que tocaba el botón: el estado se comprobaba
+// dentro del propio UPDATE y el segundo se iba por un 409, así que la carrera
+// estaba bien resuelta. Lo que no había era competencia — ganaba el más rápido,
+// no el que estaba más cerca ni el que cobraba menos.
+//
+// Ahora aceptar es ofertar (`POST /orders/:id/bids`) y quien asigna es el
+// cliente (`POST /orders/:id/bids/:bidId/accept`, en `routes/bids.ts`). Ese es
+// el único punto de asignación del sistema: dejar este vivo era dejar abierta
+// una puerta que se salta la elección del cliente.
 
-    await query('UPDATE orders SET status = $1 WHERE id = $2', ['ASSIGNED', req.params.id])
-
-    const delivery = await queryOne<DbDelivery>(
-      `INSERT INTO deliveries (order_id, driver_id) VALUES ($1, $2) RETURNING *`,
-      [req.params.id, req.user!.userId]
-    )
-
-    // Notify client that their order was accepted
-    notifyUser(
-      order.client_id,
-      'Orden aceptada',
-      `Un conductor ha aceptado tu orden #${req.params.id.slice(0, 8)}`,
-      { type: 'status_change', orderId: req.params.id }
-    ).catch(() => {})
-
-    res.json({ orderId: req.params.id, deliveryId: delivery?.id })
-  } catch (err) {
-    console.error('[Orders] accept error:', err)
-    res.status(500).json({ error: 'Internal server error' })
-  }
-})
-
-router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res: Response) => {
+router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
     const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
 
-    const statusMap: Record<string, string> = {
-      ASSIGNED: 'ASSIGNED',
-      ARRIVED_TO_STORE: 'PURCHASING',
-      IN_TRANSIT: 'IN_TRANSIT',
-      DELIVERED: 'DELIVERED',
-    }
-
-    const orderStatus = statusMap[status]
+    const orderStatus = DELIVERY_TO_ORDER_STATUS[status]
     if (!orderStatus) {
       res.status(400).json({ error: 'Invalid delivery status' })
       return
     }
 
-    await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
-    await query('UPDATE deliveries SET status = $1 WHERE order_id = $2', [status, req.params.id])
-
-    if (status === 'DELIVERED') {
-      await query('UPDATE deliveries SET delivered_at = now() WHERE order_id = $1', [req.params.id])
+    // Solo el repartidor asignado mueve el pedido. Esta ruta llevaba únicamente
+    // `requireAuth`: con un id de pedido, cualquier usuario con sesión —incluido
+    // un cliente— podía marcar como entregado el mandado de otro.
+    //
+    // El mismo agujero se cerró en su día en `POST /offline/sync`, que hace
+    // exactamente esta comprobación antes de tocar nada; el camino online se
+    // quedó sin ella.
+    const assigned = await queryOne<{ status: string }>(
+      `SELECT o.status
+         FROM deliveries d
+         JOIN orders o ON o.id = d.order_id
+        WHERE d.order_id = $1 AND d.driver_id = $2`,
+      [req.params.id, req.user!.userId]
+    )
+    if (!assigned) {
+      res.status(403).json({ error: 'Not your delivery' })
+      return
     }
-    if (status === 'ARRIVED_TO_STORE') {
-      await query('UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1', [req.params.id])
+
+    // El recorrido va en orden: recoger, salir, entregar. Sin esto se podía
+    // marcar `DELIVERED` un mandado recién asignado, o retroceder uno ya
+    // entregado. Repetir el estado actual sí se acepta — la cola offline
+    // reenvía eventos que pueden haberse aplicado ya.
+    if (!canTransition(assigned.status, orderStatus as OrderStatus)) {
+      res.status(409).json({
+        error: `No se puede pasar de ${assigned.status} a ${orderStatus}`,
+      })
+      return
+    }
+
+    await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
+    await query(
+      'UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3',
+      [status, req.params.id, req.user!.userId]
+    )
+
+    // Llegar al punto y tener el encargo son dos momentos, y entre medio está
+    // la espera a que se lo entreguen. `picked_up_at` se escribía al llegar, así
+    // que esa espera se contaba como tiempo de entrega en el DW.
+    if (status === 'ARRIVED_TO_PICKUP') {
+      await query(
+        'UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2',
+        [req.params.id, req.user!.userId]
+      )
+    }
+    if (status === 'IN_TRANSIT') {
+      await query(
+        'UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2',
+        [req.params.id, req.user!.userId]
+      )
+    }
+    if (status === 'DELIVERED') {
+      await query(
+        'UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2',
+        [req.params.id, req.user!.userId]
+      )
     }
 
     // Notify client of delivery status change
     const statusMessages: Record<string, string> = {
-      ARRIVED_TO_STORE: 'El conductor llegó a la tienda',
+      ARRIVED_TO_PICKUP: 'El repartidor llegó al punto de recojo',
       IN_TRANSIT: 'Tu pedido está en camino',
       DELIVERED: 'Tu pedido fue entregado',
     }
     const msg = statusMessages[status]
     if (msg) {
-      const order = await queryOne<DbOrder>('SELECT client_id FROM orders WHERE id = $1', [req.params.id])
+      const order = await queryOne<DbOrder>(
+        'SELECT client_id, recipient_type, recipient_name FROM orders WHERE id = $1',
+        [req.params.id]
+      )
       if (order) {
+        // "Tu pedido fue entregado" a quien no estaba en la puerta no le dice
+        // nada. Si el mandado era para otra persona, el aviso nombra a quien lo
+        // recibió, que es lo que el cliente necesita saber.
+        const text =
+          status === 'DELIVERED' && order.recipient_type === 'OTHER' && order.recipient_name
+            ? `Tu encargo fue entregado a ${order.recipient_name}`
+            : msg
         notifyUser(
           order.client_id,
           'Actualización de pedido',
-          msg,
+          text,
           { type: 'status_change', orderId: req.params.id }
         ).catch(() => {})
       }
@@ -297,10 +460,16 @@ router.put('/orders/:id/delivery-status', requireAuth, async (req: Request, res:
 
 router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
+    // Antes era `z.string().min(1)`: entraba cualquier texto y quedaba guardado
+    // como estado del pedido. El cliente además solo decide dos cosas —dar la
+    // entrega por buena o cancelar—; el resto del recorrido lo mueve el
+    // repartidor por `delivery-status`.
+    const { status } = z
+      .object({ status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]) })
+      .parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
-      `SELECT o.client_id, d.driver_id
+      `SELECT o.client_id, o.status, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        WHERE o.id = $1`,
@@ -315,11 +484,25 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
 
+    // Confirmar solo tiene sentido sobre algo ya entregado, y cancelar solo
+    // mientras nadie salió a hacerlo. Sin esto se podía saltar de `ASSIGNED` a
+    // `COMPLETED_CONFIRMED` —capturando el pago— sin que el encargo se hubiera
+    // recogido ni entregado.
+    if (!canTransition(order.status, status)) {
+      res.status(409).json({
+        error: `No se puede pasar de ${order.status} a ${status}`,
+      })
+      return
+    }
+
     await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
 
     if (status === 'COMPLETED_CONFIRMED') {
+      // `PAID`, no `CAPTURED`: acá no se captura nada en Stripe —el checkout
+      // cobra de una— sino que se da por cobrado el mandado. Con la tarjeta en
+      // standby, el cobro fue en mano al entregar.
       await query(
-        `UPDATE payments SET status = 'CAPTURED', captured_at = now()
+        `UPDATE payments SET status = 'PAID', captured_at = now()
          WHERE order_id = $1`,
         [req.params.id]
       )
@@ -361,8 +544,11 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }
-      // Avisa en vivo a clientes/repartidor conectados a la room del pedido.
+      // Avisa en vivo a clientes/repartidor conectados a la room del pedido, y
+      // a los repartidores que lo tenían en su lista de disponibles sin haberlo
+      // aceptado (esos no están en la room del pedido).
       getIo().to(`order:${req.params.id}`).emit('order:deleted', { orderId: String(req.params.id) })
+      getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId: String(req.params.id) })
       // Historial solo con pedidos completados: la cancelada se borra de la BD
       // (payments y deliveries caen por CASCADE).
       await query('DELETE FROM orders WHERE id = $1', [req.params.id])
@@ -383,12 +569,13 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
 // el pedido espera repartidor. Broadcast en vivo a los drivers conectados.
 router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { deliveryFee } = z.object({ deliveryFee: z.number().min(1).max(50) }).parse(req.body)
-    // Múltiplo de 0.50, como el stepper del cliente.
-    const fee = Math.round(deliveryFee * 2) / 2
+    // Rango desde `pricing.ts`: el literal duplicado se desincronizaba con el
+    // stepper del cliente.
+    const { deliveryFee } = z.object({ deliveryFee: z.number().min(MIN_FEE) }).parse(req.body)
+    const fee = roundFee(deliveryFee)
 
-    const order = await queryOne<{ client_id: string; status: string; estimated_budget: number }>(
-      'SELECT client_id, status, estimated_budget FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; status: string }>(
+      'SELECT client_id, status FROM orders WHERE id = $1',
       [req.params.id]
     )
     if (!order) { res.status(404).json({ error: 'Order not found' }); return }
@@ -397,17 +584,26 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
 
     await query('UPDATE orders SET delivery_fee = $1 WHERE id = $2', [fee, req.params.id])
     // Mantener el registro de pago coherente con la nueva tarifa.
+    const pricing = priceOrder(fee)
     await query(
-      `UPDATE payments SET total_amount = $1, platform_commission = $1 * 0.15, driver_earnings = $2
-       WHERE order_id = $3 AND status = 'AUTHORIZED'`,
-      [Number(order.estimated_budget) + fee, fee, req.params.id]
+      `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
+       WHERE order_id = $4 AND status = 'PENDING'`,
+      [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, req.params.id]
     )
 
-    getIo().emit('order:fee', {
+    // A los repartidores (que ven el pedido en su lista de disponibles) y a la
+    // room del pedido (el propio cliente, por si tiene la app en otro
+    // dispositivo). Antes era un `getIo().emit` a todos los sockets conectados:
+    // le contaba a cada cliente de la plataforma el id y la tarifa de un pedido
+    // ajeno, y era el mismo patrón de "emitir sin destinatario" que provocó el
+    // bug de la pantalla de espera.
+    const feePayload = {
       orderId: String(req.params.id),
       deliveryFee: fee,
       timestamp: new Date().toISOString(),
-    })
+    }
+    getIo().to(DRIVERS_ROOM).emit('order:fee', feePayload)
+    getIo().to(`order:${req.params.id}`).emit('order:fee', feePayload)
 
     res.json({ success: true, deliveryFee: fee })
   } catch (err) {
@@ -417,17 +613,56 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
   }
 })
 
-router.post('/orders/:id/driver-location', requireAuth, async (req: Request, res: Response) => {
+/**
+ * Posición del repartidor por HTTP, para cuando el socket no está disponible:
+ * con la app en segundo plano —por ejemplo mientras navega en Google Maps— el
+ * seguimiento del cliente se congelaba justo en el tramo en que más lo mira.
+ *
+ * Hace lo mismo que `driver:gps` por socket: historial, última posición conocida
+ * y aviso en vivo a la room del pedido.
+ */
+router.post('/orders/:id/driver-location', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
     const { latitude, longitude, timestamp } = z.object({
       latitude: z.number(), longitude: z.number(), timestamp: z.string(),
     }).parse(req.body)
+
+    // Solo el repartidor asignado. Antes bastaba con `requireAuth` porque esto
+    // solo escribía el historial propio; ahora que emite a la room del pedido,
+    // sin esta comprobación cualquiera podría mandarle al cliente la posición
+    // que se le antoje sobre un mandado ajeno.
+    const delivery = await queryOne<{ driver_id: string }>(
+      'SELECT driver_id FROM deliveries WHERE order_id = $1',
+      [req.params.id]
+    )
+    if (!delivery || delivery.driver_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your delivery' })
+      return
+    }
 
     await query(
       `INSERT INTO driver_gps_history (driver_id, latitude, longitude, recorded_at)
        VALUES ($1, $2, $3, $4)`,
       [req.user!.userId, latitude, longitude, timestamp]
     )
+
+    // Sin esto el repartidor seguía contando como "sin reportar" y el barrido de
+    // presencia lo sacaba de línea a los cinco minutos de abrir el navegador.
+    await query(
+      `INSERT INTO driver_gps_track (driver_id, last_lat, last_lng, is_online, updated_at)
+       VALUES ($1, $2, $3, true, now())
+       ON CONFLICT (driver_id)
+       DO UPDATE SET last_lat = $2, last_lng = $3, updated_at = now()`,
+      [req.user!.userId, latitude, longitude]
+    )
+
+    getIo().to(`order:${req.params.id}`).emit('driver:location', {
+      driverId: req.user!.userId,
+      latitude,
+      longitude,
+      orderId: String(req.params.id),
+      timestamp,
+    })
 
     res.json({ success: true })
   } catch (err) {
@@ -463,19 +698,19 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
       return
     }
 
-    const receiptUrl = `/uploads/${req.file.filename}`
-    const { actualProductCost } = z.object({
-      actualProductCost: z.number().positive().max(200).optional(),
-    }).parse(req.body)
+    // Ciclo 19: no hay compra que rendir. El endpoint sigue dormido (la app no
+    // lo llama) hasta que la foto vuelva como prueba de recojo dentro del chat.
+    //
+    // Ciclo 28: en la base va SOLO el nombre del archivo, no `/uploads/<x>`.
+    // Guardar una ruta invitaba a construir la URL pública con ella, y esa URL
+    // ya no existe: la foto se pide por `GET /orders/:id/receipt`, que
+    // comprueba quién es el que pregunta.
+    await query('UPDATE orders SET receipt_image_url = $1 WHERE id = $2', [
+      req.file.filename,
+      req.params.id,
+    ])
 
-    await query(
-      `UPDATE orders SET receipt_image_url = $1,
-       actual_product_cost = COALESCE($2, actual_product_cost)
-       WHERE id = $3`,
-      [receiptUrl, actualProductCost ?? null, req.params.id]
-    )
-
-    res.json({ receiptUrl, actualProductCost: actualProductCost ?? order.actual_product_cost })
+    res.json({ receiptUrl: `/orders/${req.params.id}/receipt` })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -486,8 +721,79 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
   }
 })
 
+/**
+ * La foto del encargo, solo para quien tiene algo que ver con el pedido.
+ *
+ * Sustituye a `express.static('/uploads')`, que la servía a cualquiera que
+ * tuviera la URL — sin sesión siquiera. Con los nombres adivinables de entonces,
+ * eso era un álbum abierto de encargos ajenos.
+ *
+ * El nombre viene de la base, pero igual se valida: `POST /offline/sync` deja
+ * escribir esa columna con lo que le manden, así que tratarla como confiable
+ * sería confiar en el cliente con un rodeo.
+ */
+router.get('/orders/:id/receipt', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const row = await queryOne<{
+      client_id: string
+      driver_id: string | null
+      receipt_image_url: string | null
+    }>(
+      `SELECT o.client_id, d.driver_id, o.receipt_image_url
+         FROM orders o
+         LEFT JOIN deliveries d ON d.order_id = o.id
+        WHERE o.id = $1`,
+      [req.params.id],
+    )
+
+    if (!row || !row.receipt_image_url) {
+      res.status(404).json({ error: 'Receipt not found' })
+      return
+    }
+
+    const user = req.user!
+    const canView =
+      user.role === 'PLATFORM_ADMIN' ||
+      row.client_id === user.userId ||
+      row.driver_id === user.userId
+    if (!canView) {
+      console.warn(
+        `[Orders] 403 receipt — usuario ${user.userId} pidió la foto del pedido ${req.params.id}`,
+      )
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    const filePath = resolveReceiptPath(row.receipt_image_url)
+    if (!filePath) {
+      // El nombre guardado no tiene la forma que este servidor genera. O es de
+      // antes del ciclo 28, o alguien lo escribió por la cola offline.
+      console.error(
+        `[Orders] nombre de foto inválido en el pedido ${req.params.id}: ${row.receipt_image_url}`,
+      )
+      res.status(404).json({ error: 'Receipt not found' })
+      return
+    }
+
+    // Sin caché intermedia: es una foto privada y no debe quedarse en ningún
+    // proxy por el que pase.
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: 'Receipt not found' })
+    })
+  } catch (err) {
+    console.error('[Orders] receipt read error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
   const isAssignedDriver = viewer?.role === 'DRIVER' && viewer.userId === row.driver_id
+  // Los teléfonos los ve el repartidor asignado y el cliente que los escribió.
+  // Nadie más: sin `viewer` esto alimenta `GET /orders/available` y el
+  // `order:new` de la room `drivers`, o sea a repartidores que todavía no
+  // aceptaron nada.
+  const canSeeContacts = isAssignedDriver || viewer?.userId === row.client_id
   return {
     id: row.id,
     clientId: row.client_id,
@@ -499,12 +805,19 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
     deliveryAddress: row.delivery_address,
     deliveryLat: row.delivery_lat != null ? Number(row.delivery_lat) : null,
     deliveryLng: row.delivery_lng != null ? Number(row.delivery_lng) : null,
-    estimatedBudget: Number(row.estimated_budget),
-    actualProductCost: row.actual_product_cost ? Number(row.actual_product_cost) : undefined,
+    // Ciclo 19: ambas quedan NULL en pedidos nuevos. `Number(null)` da 0, no
+    // `undefined` — sin el guard el cliente vería "Presupuesto S/ 0.00".
+    estimatedBudget: row.estimated_budget != null ? Number(row.estimated_budget) : null,
+    actualProductCost: row.actual_product_cost != null ? Number(row.actual_product_cost) : null,
     deliveryFee: Number(row.delivery_fee),
     paymentStatus: row.payment_status,
     paymentMethod: row.payment_method,
-    receiptImageUrl: row.receipt_image_url,
+    // Ciclo 28: la ruta autenticada, no el nombre del archivo — y solo para
+    // quien puede verla. Antes salía el valor crudo de la columna para
+    // cualquiera que viera el pedido, incluido un repartidor que solo lo tenía
+    // en su lista de disponibles.
+    receiptImageUrl:
+      canSeeContacts && row.receipt_image_url ? `/orders/${row.id}/receipt` : null,
     createdAt: row.created_at,
     driverId: row.driver_id,
     driverName: row.driver_first_name ? `${row.driver_first_name} ${row.driver_last_name}` : undefined,
@@ -513,12 +826,172 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
       isAssignedDriver && row.client_first_name
         ? `${row.client_first_name} ${row.client_last_name}`
         : undefined,
+    // ── Detalles de la solicitud (ciclo 23) ──
+    // Modalidad, categoría y nota van también en la lista de disponibles: son
+    // justo lo que el repartidor necesita para decidir si acepta el mandado.
+    deliveryMode: row.delivery_mode,
+    itemCategory: row.item_category ?? null,
+    driverNotes: row.driver_notes ?? null,
+    // Saber que el encargo es para un tercero también ayuda a decidir: no es lo
+    // mismo entregárselo a quien lo pidió que a alguien que quizá no espera nada.
+    recipientType: row.recipient_type,
+    // El nombre y los teléfonos, en cambio, no ayudan a decidir nada, y son de
+    // alguien que ni siquiera usa la app.
+    recipientName: canSeeContacts ? row.recipient_name ?? null : undefined,
+    senderPhone: canSeeContacts ? row.sender_phone ?? null : undefined,
+    recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
   }
 }
 
 // ── Contacto (Parte 1) ──
 // Un solo punto de control: la contraparte del pedido (nombre + teléfono), solo
 // en estados activos y solo para el cliente dueño o el repartidor asignado.
+// ── Repartidores cerca (ciclo 20) ──
+// Alimenta los puntos que el cliente ve moverse mientras espera. Devuelve
+// posiciones ANÓNIMAS y difuminadas: nunca `driver_id`, nunca el nombre, nunca
+// la coordenada real. `GET /gps/drivers`, que sí devuelve todo eso, no puede
+// usarse acá — sería un rastreador de personas al alcance de cualquier cliente.
+router.get('/orders/:id/nearby-drivers', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{
+      client_id: string
+      status: string
+      pickup_lat: string | null
+      pickup_lng: string | null
+    }>(
+      'SELECT client_id, status, pickup_lat, pickup_lng FROM orders WHERE id = $1',
+      [req.params.id]
+    )
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    // Mismo criterio que `GET /orders/:id/contact`: solo el dueño del pedido.
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    const empty = { count: 0, points: [], radiusKm: NEARBY_RADIUS_KM }
+
+    // Fuera de la espera no hay nada que mostrar, y sin punto de recojo no hay
+    // desde dónde medir. Se responde 200 con lista vacía en vez de un error: el
+    // cliente está haciendo poll y una transición de estado no es un fallo.
+    if (order.status !== 'PENDING_ASSIGNMENT' || order.pickup_lat == null || order.pickup_lng == null) {
+      res.json(empty)
+      return
+    }
+
+    const lat = Number(order.pickup_lat)
+    const lng = Number(order.pickup_lng)
+
+    const rows = await findNearbyDrivers(lat, lng)
+
+    res.json({
+      // El conteo es real; los puntos son ilustrativos por el difuminado. No
+      // inflar este número: es lo único verificable que ve el cliente.
+      count: rows.length,
+      points: rows.map((r) =>
+        blurCoordinate(Number(r.last_lat), Number(r.last_lng), r.driver_id, String(req.params.id))
+      ),
+      radiusKm: NEARBY_RADIUS_KM,
+    })
+  } catch (err) {
+    console.error('[Orders] nearby-drivers error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Precio sugerido durante la espera (ciclo 20) ──
+// Reemplaza los textos por tiempo, que no miraban nada real.
+router.get('/orders/:id/fee-suggestion', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{
+      client_id: string
+      status: string
+      delivery_fee: string
+      created_at: Date
+      pickup_lat: string | null
+      pickup_lng: string | null
+    }>(
+      'SELECT client_id, status, delivery_fee, created_at, pickup_lat, pickup_lng FROM orders WHERE id = $1',
+      [req.params.id]
+    )
+
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    if (order.status !== 'PENDING_ASSIGNMENT' || order.pickup_lat == null || order.pickup_lng == null) {
+      res.json({ suggested: null, reason: 'ok', acceptedAverage: null, sampleSize: 0, nearbyCount: 0 })
+      return
+    }
+
+    const lat = Number(order.pickup_lat)
+    const lng = Number(order.pickup_lng)
+    const fee = Number(order.delivery_fee)
+
+    const nearbyCount = (await findNearbyDrivers(lat, lng)).length
+
+    // Promedio de lo que SÍ se aceptó cerca, en los últimos 14 días.
+    const stats = await queryOne<{ avg_fee: string | null; sample: string }>(
+      `SELECT avg(o.delivery_fee) AS avg_fee, count(*) AS sample
+         FROM orders o
+         JOIN deliveries d ON d.order_id = o.id
+        WHERE o.id <> $3
+          AND o.created_at > now() - interval '14 days'
+          AND o.pickup_lat IS NOT NULL
+          AND o.pickup_lng IS NOT NULL
+          AND 6371 * acos(LEAST(1, GREATEST(-1,
+                cos(radians($1)) * cos(radians(o.pickup_lat)) * cos(radians(o.pickup_lng) - radians($2))
+                + sin(radians($1)) * sin(radians(o.pickup_lat))
+              ))) <= $4`,
+      [lat, lng, req.params.id, NEARBY_RADIUS_KM]
+    )
+
+    const sampleSize = Number(stats?.sample ?? 0)
+    // Con menos de 5 datos el promedio no significa nada: una recomendación
+    // construida sobre tres pedidos es peor que ninguna.
+    const acceptedAverage =
+      sampleSize >= MIN_SAMPLE_FOR_AVERAGE && stats?.avg_fee != null
+        ? roundFee(Number(stats.avg_fee))
+        : null
+
+    const waitedSeconds = (Date.now() - new Date(order.created_at).getTime()) / 1000
+    const base = { acceptedAverage, sampleSize, nearbyCount }
+
+    // 1. Sin repartidores cerca, subir el precio no cambia nada. Decirlo es más
+    //    honesto que empujar una subida que no va a mejorar el resultado.
+    if (nearbyCount === 0) {
+      res.json({ suggested: null, reason: 'no_drivers', ...base })
+      return
+    }
+
+    // 2. La tarifa está por debajo de lo que se acepta en la zona.
+    if (acceptedAverage != null && fee < acceptedAverage) {
+      res.json({ suggested: acceptedAverage, reason: 'below_average', ...base })
+      return
+    }
+
+    // 3. Hay gente cerca, la tarifa no está baja, y sigue sin tomarse.
+    if (waitedSeconds > SLOW_WAIT_SECONDS) {
+      res.json({ suggested: roundFee(fee + SLOW_WAIT_BUMP), reason: 'waiting_too_long', ...base })
+      return
+    }
+
+    res.json({ suggested: null, reason: 'ok', ...base })
+  } catch (err) {
+    console.error('[Orders] fee-suggestion error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Response) => {
   try {
     const row = await queryOne<{
@@ -598,7 +1071,7 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE d.driver_id = $1
-         AND o.status IN ('ASSIGNED', 'PURCHASING', 'IN_TRANSIT')
+         AND o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
        ORDER BY o.created_at DESC
        LIMIT 1`,
       [req.user!.userId]

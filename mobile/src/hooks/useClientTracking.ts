@@ -11,7 +11,7 @@ type ConnectionStatus = 'connected' | 'disconnected'
 // PUT /orders/:id/delivery-status.
 const DELIVERY_TO_ORDER_STATUS: Record<string, OrderStatus> = {
   ASSIGNED: 'ASSIGNED',
-  ARRIVED_TO_STORE: 'PURCHASING',
+  ARRIVED_TO_PICKUP: 'PICKED_UP',
   IN_TRANSIT: 'IN_TRANSIT',
   DELIVERED: 'DELIVERED',
 }

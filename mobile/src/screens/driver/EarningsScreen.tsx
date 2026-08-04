@@ -6,6 +6,7 @@ import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import { orderService } from '../../services'
+import { notifyError } from '../../utils/errorMessage'
 import type { CompletedDelivery } from '../../services/orderService'
 
 export const EarningsScreen = () => {
@@ -17,7 +18,10 @@ export const EarningsScreen = () => {
     try {
       const data = await orderService.getDriverEarnings()
       setDeliveries(data)
-    } catch {
+    } catch (err) {
+      // Sin esto, un fallo de red se veía igual que "todavía no ganaste nada":
+      // lista vacía y ninguna pista de que la consulta ni siquiera llegó.
+      notifyError(err, 'No pudimos cargar tus ganancias')
       // keep previous data on failure
     }
   }, [])
@@ -64,8 +68,7 @@ export const EarningsScreen = () => {
       <View style={styles.infoCard}>
         <Ionicons name="information-circle-outline" size={20} color={Colors.warning} />
         <Text style={styles.infoText}>
-          Las ganancias se liberan después de que el cliente confirma la entrega.
-          El pago se realiza a través de Stripe Connect.
+          Cobras la tarifa directamente al cliente cuando entregas el encargo.
         </Text>
       </View>
 

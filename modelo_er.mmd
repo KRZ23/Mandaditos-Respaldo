@@ -17,16 +17,15 @@ erDiagram
     ORDER {
         uuid id PK
         uuid client_id FK
-        string status "PENDING_ASSIGNMENT / ASSIGNED / PURCHASING / IN_TRANSIT / DELIVERED / COMPLETED_CONFIRMED / CANCELLED"
-        string item_description "Detalle de qué comprar"
-        string pickup_address "Dirección sugerida de compra"
-        point pickup_coordinates "Coordenadas aproximadas de compra"
+        string status "PENDING_ASSIGNMENT / ASSIGNED / PICKED_UP / IN_TRANSIT / DELIVERED / COMPLETED_CONFIRMED / CANCELLED"
+        string item_description "Qué hay que recoger"
+        string pickup_address "Punto de recojo"
+        point pickup_coordinates "Coordenadas del punto de recojo"
         string delivery_address "Dirección final de entrega"
         point delivery_coordinates "Coordenadas exactas de entrega"
-        decimal estimated_budget "Presupuesto estimado del cliente"
-        decimal actual_product_cost "Costo real del producto ingresado por repartidor"
-        string receipt_image_url "Foto del ticket de compra"
-        decimal delivery_fee "Costo de envío dinámico por distancia"
+        decimal delivery_fee "Precio total del mandado (min. S/3, negociable)"
+        string payment_method "YAPE / PLIN / TARJETA / EFECTIVO"
+        string payment_status "pending / paid / failed"
         timestamp created_at
     }
 
@@ -35,9 +34,9 @@ erDiagram
         uuid order_id FK
         string stripe_payment_intent_id UK
         string status "AUTHORIZED / CAPTURED / REFUNDED / FAILED"
-        decimal total_amount "actual_product_cost + delivery_fee"
-        decimal platform_commission "Porcentaje o tarifa fija"
-        decimal driver_earnings "delivery_fee + incentivos"
+        decimal total_amount "= delivery_fee (el cliente solo paga la tarifa)"
+        decimal platform_commission "Tasa parametrizable; 0 en el MVP (cobro fuera de la app)"
+        decimal driver_earnings "= delivery_fee - comisión (hoy comisión 0)"
         timestamp created_at
         timestamp captured_at
     }

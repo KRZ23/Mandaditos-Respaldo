@@ -35,6 +35,14 @@ class AuthService {
     return this.api.post<AuthResponse>('/auth/register', data)
   }
 
+  async forgotPassword(email: string): Promise<{ ok: boolean }> {
+    return this.api.post<{ ok: boolean }>('/auth/forgot-password', { email })
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<{ ok: boolean }> {
+    return this.api.post<{ ok: boolean }>('/auth/reset-password', { token, newPassword })
+  }
+
   async me(): Promise<User> {
     return this.api.get<User>('/auth/me')
   }

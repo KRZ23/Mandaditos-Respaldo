@@ -6,9 +6,11 @@ import { clay, clayShadow, radius } from '../theme/claymorphism'
 interface OnlineToggleProps {
   isOnline: boolean
   onToggle: (value: boolean) => void
+  /** Ponerse en línea pide la ubicación real: mientras tanto, no se toca. */
+  busy?: boolean
 }
 
-export const OnlineToggle = ({ isOnline, onToggle }: OnlineToggleProps) => {
+export const OnlineToggle = ({ isOnline, onToggle, busy = false }: OnlineToggleProps) => {
   return (
     <View style={[styles.container, isOnline ? styles.onlineBg : styles.offlineBg]}>
       <View style={styles.left}>
@@ -18,6 +20,7 @@ export const OnlineToggle = ({ isOnline, onToggle }: OnlineToggleProps) => {
       <Switch
         value={isOnline}
         onValueChange={onToggle}
+        disabled={busy}
         trackColor={{ false: Colors.border, true: Colors.success }}
         thumbColor={Colors.textPrimary}
       />

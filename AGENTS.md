@@ -1,5 +1,30 @@
 # Mandaditos — Contexto del Proyecto
 
+## Modelo de negocio (ciclo 19)
+
+**El repartidor recoge y traslada; no compra nada.** Encargos, recados o compras
+que el cliente ya pagó por su cuenta. El cliente paga **una sola cosa: la tarifa
+del repartidor** (`orders.delivery_fee`), mínimo S/3 y sin tope — puede subirla
+para que alguien la tome más rápido, nunca bajarla.
+
+Lo que **ya no existe**: presupuesto de producto, dinero adelantado por el
+repartidor, ticket de compra que rendir. `estimated_budget` y
+`actual_product_cost` quedan obsoletas (NULL en pedidos nuevos) y el flujo de
+foto de recibo salió de la app — vuelve más adelante como prueba de recojo
+dentro del chat. El fix de `/uploads` ya está hecho (ciclo 28): las fotos se
+sirven por `GET /orders/:id/receipt`, con sesión y comprobando quién pregunta.
+
+Desde el **ciclo 23** el mandado lleva además cómo se entrega (al inmueble o a la
+puerta), qué es (una categoría), a quién se le entrega (teléfonos de quien
+entrega y quien recibe) y una nota para el repartidor. Nada de eso es
+obligatorio y nada toca el precio: existe para que el repartidor decida con
+información antes de aceptar, en vez de descubrirlo por chat después.
+
+La comisión de plataforma se acuerda y se cobra **fuera de la app**
+(`PLATFORM_COMMISSION_RATE = 0`). La fórmula está parametrizada en
+`backend/src/config/pricing.ts` para el día que se cobre por dentro; ese archivo
+es la fuente única del rango de tarifa y del reparto del monto.
+
 ## Stack Tecnológico (Actual)
 
 | Componente | Tecnología | Estado |
@@ -39,21 +64,32 @@ Mandaditos-SAC/
 │   │   ├── index.ts             # Entry point (puerto 3000 + Socket.IO)
 │   │   ├── db.ts                # Conexión PostgreSQL (Pool)
 │   │   ├── middleware/
-│   │   │   └── auth.ts          # JWT + role-based auth
+│   │   │   ├── auth.ts          # JWT (secreto obligatorio, HS256 explícito) + roles
+│   │   │   └── rateLimit.ts     # Límites: login, ofertas, escrituras
 │   │   ├── routes/
 │   │   │   ├── auth.ts          # login, register, me
-│   │   │   ├── orders.ts        # CRUD + delivery-status + accept + receipt upload
+│   │   │   ├── orders.ts        # CRUD + delivery-status + receipt upload
+│   │   │   ├── bids.ts          # Ofertas: ofertar, retirar, listar, aceptar (ciclo 27)
 │   │   │   ├── gps.ts           # online status, track location
 │   │   │   ├── offline.ts       # sync offline events
 │   │   │   ├── push.ts          # Push notifications (FCM)
 │   │   │   └── admin.ts         # Admin routes
+│   │   ├── services/
+│   │   │   ├── nearby.ts        # Repartidores cerca (Haversine en SQL, sin PostGIS)
+│   │   │   ├── bids.ts          # Ofertas: colocar, listar, aceptar (transacción + advisory lock)
+│   │   │   ├── bidSweep.ts      # Barrido: vence ofertas y retira las de quien sale de línea
+│   │   │   ├── presence.ts      # Barrido: offline automático a los 5 min sin reportar
+│   │   │   ├── chat.ts
+│   │   │   └── notifications.ts
+│   │   ├── config/              # pricing, orderStatus, deliveryStatus, nearby, errandDetails, bids, uploads
 │   │   ├── ws/
-│   │   │   ├── events.ts        # Tipos compartidos Socket.IO
+│   │   │   ├── events.ts        # Tipos compartidos Socket.IO (⚠ espejo de mobile/src/ws/types.ts)
+│   │   │   ├── io.ts            # Instancia + rooms (DRIVERS_ROOM) + presencia de chat
 │   │   │   └── tracking.ts      # Socket.IO server (rooms, auth middleware)
 │   │   ├── schema/              # SQL scripts (OLTP + DW)
 │   │   └── types/
 │   │       └── db.ts            # Tipos TypeScript para DB
-│   ├── uploads/                 # Receipt photos (multer)
+│   ├── uploads/                 # Fotos de encargos — SIN url pública (ciclo 28)
 │   ├── .env / .env.example
 │   ├── package.json
 │   └── tsconfig.json
@@ -71,7 +107,12 @@ Mandaditos-SAC/
 │   │   │   ├── CenterPinMap.tsx       # Mapa full-screen con pin fijo al centro (elegir punto)
 │   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
 │   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
-│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + presupuesto + método de pago (4 opciones, registro)
+│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + tarifa + método de pago (4 opciones, registro)
+│   │   │   ├── ErrandExtrasSheet.tsx  # Detalles de la entrega: modalidad, teléfonos, categoría, nota
+│   │   │   ├── OrderActionsSheet.tsx  # Long press en la lista: eliminar u ocultar (hoja propia, no Alert)
+│   │   │   ├── BidSheet.tsx           # El repartidor propone su precio (stepper, hoja propia)
+│   │   │   ├── SearchingSheet.tsx     # Espera del cliente: ondas o lista de ofertas para elegir
+│   │   │   ├── FeedbackOverlay.tsx    # Franja de avisos arriba — ÚNICO canal (ciclo 29)
 │   │   │   ├── ErrorBoundary.tsx
 │   │   │   ├── OrderStatusBadge.tsx
 │   │   │   ├── OrderCard.tsx
@@ -86,12 +127,16 @@ Mandaditos-SAC/
 │   │   ├── store/
 │   │   │   ├── authStore.ts        # JWT persistido en AsyncStorage
 │   │   │   ├── orderStore.ts       # CRUD de órdenes + uploadReceipt
-│   │   │   └── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords)
+│   │   │   ├── errandDraftStore.ts # Borrador del mandado (paso + direcciones + coords + detalles)
+│   │   │   ├── bidStore.ts         # Mis ofertas vivas (sin persistir: viven 2 min)
+│   │   │   ├── feedbackStore.ts    # Cola de avisos; se llama con `notify.error/warning/...`
+│   │   │   └── hiddenOrdersStore.ts # Completados ocultos — solo en este teléfono, no en la cuenta
 │   │   ├── services/
 │   │   │   ├── api.ts           # ApiService + QueueManager integration
 │   │   │   ├── index.ts         # exports
 │   │   │   ├── authService.ts   # login, register, me
 │   │   │   ├── orderService.ts  # CRUD + uploadReceipt (FormData)
+│   │   │   ├── bidService.ts    # Ofertar, retirar, listar, elegir
 │   │   │   └── gpsService.ts    # GPS API service
 │   │   ├── hooks/
 │   │   │   ├── useTrackingSocket.ts   # Socket.IO hook (reemplaza useTrackingWs)
@@ -99,10 +144,12 @@ Mandaditos-SAC/
 │   │   │   ├── useDriverGps.ts
 │   │   │   ├── useDeviceLocation.ts   # Ubicación del cliente (one-shot + refresh)
 │   │   │   ├── useReverseGeocode.ts   # Punto del mapa → dirección (debounce + filtro 15 m)
-│   │   │   ├── useRoutePreview.ts     # Trazado OSRM compra → entrega
+│   │   │   ├── useRoutePreview.ts     # Trazado OSRM recojo → entrega
 │   │   │   ├── useOfflineSync.ts
 │   │   │   ├── useNetworkStatus.ts
-│   │   │   └── useNotifications.ts
+│   │   │   ├── useNotifications.ts
+│   │   │   ├── useChatSocket.ts        # Chat E2EE: mensajes, leídos, presencia + toast de mensaje nuevo (ciclo 32)
+│   │   │   └── useAppNotifications.ts  # Avisos in-app: hitos de socket → notify.* (ciclo 32)
 │   │   ├── ws/
 │   │   │   ├── types.ts         # Tipos Socket.IO + Queue
 │   │   │   └── trackingSocket.ts # Singleton Socket.IO client
@@ -164,6 +211,7 @@ CREATE TABLE users (
     last_name VARCHAR(100) NOT NULL,
     phone VARCHAR(20),
     role VARCHAR(20) NOT NULL CHECK (role IN ('CLIENT','DRIVER','PLATFORM_ADMIN')),
+    token_version INTEGER NOT NULL DEFAULT 0,  -- Ciclo 31: cada reset de contraseña la sube y mata los JWT viejos
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -178,10 +226,24 @@ CREATE TABLE orders (
     delivery_address TEXT,
     delivery_lat DECIMAL(10,7),
     delivery_lng DECIMAL(10,7),
-    estimated_budget DECIMAL(10,2),
-    actual_product_cost DECIMAL(10,2),
-    receipt_image_url TEXT,
-    delivery_fee DECIMAL(10,2),
+    estimated_budget DECIMAL(10,2),      -- OBSOLETA (ciclo 19): NULL en pedidos nuevos
+    actual_product_cost DECIMAL(10,2),   -- OBSOLETA (ciclo 19): NULL en pedidos nuevos
+    receipt_image_url TEXT,              -- dormida (ciclo 19)
+    delivery_fee DECIMAL(10,2) NOT NULL DEFAULT 5.00 CHECK (delivery_fee >= 3.00),
+    payment_status TEXT DEFAULT 'pending',
+    payment_method VARCHAR(20),          -- YAPE | PLIN | TARJETA | EFECTIVO (ciclo 17)
+    -- Detalles de la solicitud (ciclo 23)
+    delivery_mode VARCHAR(20) NOT NULL DEFAULT 'A_LA_PUERTA'
+        CHECK (delivery_mode IN ('AL_INMUEBLE','A_LA_PUERTA')),
+    item_category VARCHAR(20)            -- NULL en pedidos anteriores al ciclo 23
+        CHECK (item_category IN ('ALIMENTOS','ROPA','DOCUMENTOS','ELECTRONICOS','FARMACIA','OTROS')),
+    sender_phone VARCHAR(20),            -- PII: solo repartidor asignado y cliente dueño
+    recipient_phone VARCHAR(20),         -- PII de un TERCERO que no usa la app
+    driver_notes TEXT,                   -- máx. 300 caracteres
+    -- Para quién es el mandado (ciclo 26)
+    recipient_type VARCHAR(10) NOT NULL DEFAULT 'SELF'
+        CHECK (recipient_type IN ('SELF','OTHER')),
+    recipient_name VARCHAR(100),         -- obligatorio con OTHER. PII de un TERCERO
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -199,13 +261,35 @@ CREATE TABLE payments (
 
 CREATE TABLE deliveries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    order_id UUID NOT NULL REFERENCES orders(id),
+    -- UNIQUE `deliveries_order_id_unico` (ciclo 22): dos repartidores que
+    -- aceptaban a la vez dejaban el pedido con dos filas acá.
+    order_id UUID NOT NULL UNIQUE REFERENCES orders(id),
     driver_id UUID NOT NULL REFERENCES users(id),
     status VARCHAR(20) NOT NULL DEFAULT 'ASSIGNED',
     assigned_at TIMESTAMP DEFAULT now(),
     picked_up_at TIMESTAMP,
     delivered_at TIMESTAMP
 );
+
+-- Ciclo 27. CASCADE obligatorio: el ciclo 18 BORRA el pedido al cancelarlo, y
+-- sin él cancelar un mandado con ofertas falla por clave foránea.
+CREATE TABLE order_bids (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    driver_id UUID NOT NULL REFERENCES users(id),
+    amount DECIMAL(10,2) NOT NULL,
+    -- Tarifa publicada al ofertar: el cliente puede subirla mientras espera, y
+    -- comparar después contra `orders.delivery_fee` diría que hubo contraoferta
+    -- donde no la hubo.
+    published_fee DECIMAL(10,2) NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',  -- PENDING|ACCEPTED|REJECTED|WITHDRAWN|EXPIRED
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    expires_at TIMESTAMP NOT NULL                   -- BID_TTL_SECONDS = 120
+);
+-- Una oferta viva por repartidor y pedido; re-ofertar retira la anterior e
+-- inserta otra fila, que es lo que hace medible el regateo.
+CREATE UNIQUE INDEX order_bids_una_viva
+    ON order_bids (order_id, driver_id) WHERE status = 'PENDING';
 
 CREATE TABLE driver_gps_track (
     driver_id UUID PRIMARY KEY REFERENCES users(id),
@@ -232,7 +316,7 @@ CREATE TABLE driver_gps_history (
 | driver@mandaditos.pe | DRIVER | password123 |
 | admin@mandaditos.pe | PLATFORM_ADMIN | password123 |
 
-La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 123", delivery="Calle Los Olivos 456, Piura", presupuesto=45, delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
+La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 123", delivery="Calle Los Olivos 456, Piura", delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
 
 ---
 
@@ -244,19 +328,56 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /auth/login | No | Login, retorna JWT + user |
 | POST | /auth/register | No | Registro, retorna JWT + user |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
+| POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
+| POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
 
 ### Orders
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | /orders | JWT | Órdenes del cliente autenticado |
-| GET | /orders/available | JWT (opcional) | Órdenes PENDING_ASSIGNMENT |
+| GET | /orders | JWT | Órdenes del cliente autenticado (con sus teléfonos: es el dueño) |
+| GET | /orders/available | JWT (DRIVER) | Órdenes PENDING_ASSIGNMENT — **sin teléfonos ni nombre del cliente** |
 | GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
-| POST | /orders/:id/accept | JWT (DRIVER) | Aceptar orden |
-| PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_STORE / IN_TRANSIT / DELIVERED |
-| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED |
-| POST | /orders/:id/driver-location | JWT (DRIVER) | Reportar ubicación GPS |
-| POST | /orders/:id/receipt | JWT (DRIVER) | Subir foto del ticket (multipart/form-data) |
+| PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
+| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra) |
+| PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
+| GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
+| GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
+| GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
+| POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
+| POST | /orders/:id/receipt | JWT (DRIVER asignado) | Subir foto del encargo (multipart, máx 5 MB, solo jpeg/png/webp) |
+| GET | /orders/:id/receipt | JWT (dueño o repartidor asignado) | **Sirve la foto.** Sustituye a `/uploads`, que era público |
+
+> `POST /orders/:id/accept` **ya no existe** (ciclo 27): aceptar es ofertar, y quien asigna es el
+> cliente eligiendo una oferta.
+
+### Ofertas (ciclo 27)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /orders/:id/bids | JWT (DRIVER) | Ofertar. "Aceptar" en la app es una oferta al precio publicado |
+| DELETE | /orders/:id/bids/mine | JWT (DRIVER) | Retirar la oferta viva |
+| GET | /bids/mine | JWT (DRIVER) | Mis ofertas vivas (no se persisten en el móvil: viven 2 min) |
+| GET | /orders/:id/bids | JWT (dueño) | Ofertas recibidas — **sin teléfono ni apellido completo** |
+| POST | /orders/:id/bids/:bidId/accept | JWT (dueño) | **Único punto de asignación.** 409 con `bid_gone` / `driver_busy` / `order_taken` |
+
+Ofertar exige estar **en línea y con GPS fresco** (`driver_offline`) y **sin entrega en curso**
+(`driver_busy`); el monto va entre `MIN_FEE` y el triple de la tarifa publicada. Aceptar corre en
+transacción (`withTransaction`) con `pg_advisory_xact_lock` **por repartidor**: la carrera que
+introduce este ciclo es que dos clientes elijan al mismo a la vez, y ninguna cerradura sobre el
+pedido la ve. La del mismo pedido la sigue cerrando el `UPDATE ... WHERE status =
+'PENDING_ASSIGNMENT'`, con `deliveries_order_id_unico` debajo.
+
+`order_bids` tiene `ON DELETE CASCADE` sobre `orders` **por obligación**: el ciclo 18 borra el
+pedido al cancelarlo, y sin la cascada cancelar falla por clave foránea. El índice único parcial
+`order_bids_una_viva (order_id, driver_id) WHERE status = 'PENDING'` deja una sola oferta viva por
+repartidor y pedido; re-ofertar retira la anterior e inserta otra fila, que es lo que hace medible
+el regateo.
+
+**Regla de PII (ciclos 23 y 26):** `mapOrder(row, viewer?)` decide qué sale. Sin `viewer` —que es lo
+que alimenta `/orders/available` y el `order:new` de la room `drivers`— no van `senderPhone`,
+`recipientPhone`, `recipientName` ni `clientName`. Modalidad, categoría, nota y `recipientType` sí:
+son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfono de quien recibe son
+de un tercero que ni siquiera usa la app.
 
 ### Payments (Supabase Edge Functions — fuera del backend)
 | Método | Ruta | Auth | Descripción |
@@ -269,8 +390,13 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 ### GPS
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /gps/online | JWT (DRIVER) | Marcar online + ubicación |
-| GET | /gps/drivers | No | Listar conductores online |
+| POST | /gps/online | JWT (DRIVER) | Marcar online + ubicación (real, nunca el centro de Piura) |
+| GET | /gps/me | JWT (DRIVER) | Mi disponibilidad — el interruptor la consulta al abrir |
+| GET | /gps/drivers | JWT (PLATFORM_ADMIN) | Conductores online con nombre y coordenada exacta |
+| GET | /gps/track/:driverId | JWT | Última posición — solo el propio repartidor o su cliente |
+
+Un repartidor que lleva más de `DRIVER_STALE_MINUTES` (5) sin reportar posición pasa a offline
+solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `driver:offline`.
 
 ### Offline
 | Método | Ruta | Auth | Descripción |
@@ -291,9 +417,23 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 |---|---|---|
 | `driver:location` | `{ driverId, latitude, longitude, orderId, timestamp }` | Room `order:{id}` |
 | `order:status` | `{ orderId, status, timestamp }` | Room `order:{id}` |
-| `order:fee` | `{ orderId, deliveryFee, timestamp }` | Todos (drivers ven la tarifa subir) |
-| `order:deleted` | `{ orderId }` | Room `order:{id}` (orden cancelada y borrada) |
+| `order:fee` | `{ orderId, deliveryFee, timestamp }` | Room `order:{id}` + room `drivers` |
+| `order:deleted` | `{ orderId }` | Room `order:{id}` + room `drivers` (cancelada y borrada) |
+| `order:new` | Pedido completo, **sin teléfonos** | Room `drivers` (mandado nuevo disponible) |
+| `order:taken` | `{ orderId }` | Room `drivers` (ya lo eligieron) |
+| `bid:new` | `{ bid }` — oferta completa, **sin teléfono** | Room `order:{id}` (solo el cliente está ahí mientras el pedido no tiene dueño) |
+| `bid:gone` | `{ orderId, bidId, reason }` | Room `order:{id}` (sale de la lista del cliente) |
+| `bid:accepted` | `{ orderId, bidId, amount, deliveryId }` | `user:{driverId}` (ganó) |
+| `bid:rejected` | `{ orderId, bidId, reason }` | `user:{driverId}` (perdió, venció o quedó ocupado) |
+| `driver:offline` | `{ reason: 'stale', timestamp }` | `user:{driverId}` (el barrido lo sacó de línea) |
 | `error` | `{ message }` | Emisor |
+
+**Rooms:** `user:{userId}` (todos), `order:{orderId}` (previa autorización), `drivers` (todo
+repartidor conectado). Nada se emite con `io.emit` global: eso llegaba también a los clientes.
+
+Los eventos de oferta van por dos caminos a propósito: el repartidor que ofertó **no entra** en la
+room del pedido —`authorizeOrder` no lo deja hasta que se lo asignan—, así que se entera de que ganó
+por su room de usuario, sin ver lo que ofertan los demás.
 
 ### Eventos Client → Server
 | Evento | Payload | Desde |
@@ -316,7 +456,7 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 Mobile App
   ├─→ Socket.IO ──→ Tracking (GPS, status)
   │     └── Desconectado? → Cola en memoria
-  ├─→ API REST ──→ CRUD (create, accept, status)
+  ├─→ API REST ──→ CRUD (create, bids, status)
   │     └── Sin conexión? → Cola en AsyncStorage
   └─→ QueueManager
         ├── Detecta conectividad (NetInfo + Socket.IO state)
@@ -328,7 +468,7 @@ Mobile App
 | Operación | Encolar | Razón |
 |---|---|---|
 | `POST /orders` | ✅ | Crear orden crítico |
-| `POST /orders/:id/accept` | ✅ | Aceptar orden crítico |
+| `POST /orders/:id/bids` | ❌ | Una oferta vive 2 min: encolarla la reenviaría vencida |
 | `PUT /orders/:id/delivery-status` | ✅ | Status update crítico |
 | `PUT /orders/:id/status` | ✅ | Confirmar/cancelar crítico |
 | `POST /gps/online` | ✅ | Toggle online importante |
@@ -348,18 +488,19 @@ Mobile App
 ## Flujo de Estados de Orden
 
 ```
-PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERED → COMPLETED_CONFIRMED
+PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVERED → COMPLETED_CONFIRMED
                                                                        ↘ CANCELLED
 ```
 
-- **PENDING_ASSIGNMENT:** Cliente creó, esperando driver
-- **ASSIGNED:** Driver aceptó
-- **ARRIVED_TO_STORE:** Driver llegó a la tienda (marca picked_up_at)
-- **PURCHASING:** Orden pasa a este estado automáticamente (no se envía directo)
+- **PENDING_ASSIGNMENT:** Cliente creó, recibiendo ofertas de los repartidores (ciclo 27)
+- **ASSIGNED:** El cliente eligió una oferta. `delivery_fee` pasa a ser el monto ofertado, y
+  `payments` se ajusta con `priceOrder()`
+- **ARRIVED_TO_PICKUP:** Driver llegó al punto de recojo (marca picked_up_at)
+- **PICKED_UP:** Orden pasa a este estado automáticamente (no se envía directo)
 - **IN_TRANSIT:** Driver va hacia el cliente
 - **DELIVERED:** Driver entregó (marca delivered_at)
 - **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA; se archiva snapshot en `order_audit`
-- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments y deliveries caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
+- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments, deliveries y order_bids caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
 
 ---
 
@@ -389,11 +530,33 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 | `dim_ubicaciones` | Ubicaciones normalizadas |
 | `dim_estados_pedido` | Estados de órdenes |
 | `dim_estados_pago` | Estados de pagos |
+| `dim_categorias_encargo` | Qué lleva el mandado (ciclo 23). Nullable en el hecho: los pedidos anteriores no tienen categoría y no se les inventa una |
 
 ### Tabla de Hechos
 | Tabla | Métricas |
 |---|---|
-| `fact_pedidos` | presupuesto_estimado, costo_real_producto, tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor |
+| `fact_pedidos` | tarifa_delivery, monto_total, comision_plataforma, ganancia_conductor (+ presupuesto_estimado y costo_real_producto, OBSOLETAS desde el ciclo 19: NULL en pedidos nuevos) |
+
+`modalidad_entrega`, `es_para_tercero` y las métricas de oferta del ciclo 27
+(`ofertas_recibidas`, `precio_publicado`, `fue_contraoferta`,
+`segundos_primera_oferta`) van como **atributos degenerados** (columnas en el
+hecho, sin dimensión propia): son pocos valores fijos y una dimensión de dos
+filas solo agregaría un JOIN a cada consulta.
+
+`ofertas_recibidas` cuenta **repartidores distintos**, no filas: quien baja su
+precio tres veces deja tres filas en `order_bids` y sigue siendo uno compitiendo.
+La foto se toma en el siguiente UPDATE de `orders` —aceptar pone `ASSIGNED`,
+cancelar pone `CANCELLED` antes de borrar—, así que un mandado que nunca se
+acepta ni se cancela queda con el contador en 0 aunque haya recibido ofertas.
+
+⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `25_dw_ofertas.sql`.
+Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio;
+partiendo de `13_dw_modelo_recojo.sql` o `21_dw_categorias.sql`, los ciclos 23 y 26;
+y partiendo de `23_dw_destinatario.sql`, el 27.
+
+Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
+los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
+recalculaba con una fórmula propia que ni siquiera cuadraba.
 
 ### Scripts SQL (`backend/src/schema/`)
 | Archivo | Contenido |
@@ -404,6 +567,27 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 | `03_triggers.sql` | Triggers sync OLTP → DW |
 | `04_vistas_reportes.sql` | Vistas de reportes |
 | `05_migracion_datos.sql` | Migración datos existentes |
+| `06_push_tokens.sql` | Tokens de notificaciones push |
+| `07_order_messages.sql` | Mensajes del chat E2EE |
+| `08_pagos_yape_plin.sql` | Pagos QR (TAYPI, en standby) |
+| `09_metodo_pago_orden.sql` | `orders.payment_method` |
+| `10_cancel_audit.sql` | Auditoría de cancelación |
+| `11_payment_status.sql` | `orders.payment_status` (sincroniza el esquema con la base real) |
+| `12_modelo_recojo.sql` | Ciclo 19: `delivery_fee NOT NULL`, `CHECK (>= 3.00)`, columnas de compra marcadas obsoletas |
+| `13_dw_modelo_recojo.sql` | Ciclo 19 en el DW: los montos salen solo de `payments` |
+| `14_drop_columnas_compra.sql` | **Diferido.** Borra `estimated_budget` / `actual_product_cost`. Leer sus requisitos antes de correrlo |
+| `15_rename_estados.sql` | Ciclo 19 / D4: `PURCHASING → PICKED_UP`, `ARRIVED_TO_STORE → ARRIVED_TO_PICKUP`. **Aplicar antes de desplegar el backend nuevo** |
+| `16_deliveries_unicas.sql` | UNIQUE en `deliveries.order_id`: dos repartidores que aceptaban a la vez dejaban dos filas |
+| `17_estados_pago_reales.sql` | Estados de pago que la app usa de verdad |
+| `18_llegada_vs_recojo.sql` | Llegar al punto de recojo deja de contar como tener el encargo |
+| `19_sincronizar_banderas_pago.sql` | `orders.payment_status` y `payments.status` dejan de poder contradecirse |
+| `20_detalles_solicitud.sql` | Ciclo 23: `delivery_mode`, `item_category`, teléfonos y `driver_notes` |
+| `21_dw_categorias.sql` | Ciclo 23 en el DW: `dim_categorias_encargo`, `categoria_key`, `modalidad_entrega`, `v_categorias_populares` |
+| `22_destinatario.sql` | Ciclo 26: `recipient_type` + `recipient_name` — el mandado dice si es para el cliente o para otro |
+| `23_dw_destinatario.sql` | Ciclo 26 en el DW: `es_para_tercero` + `v_destinatario_resumen` |
+| `24_ofertas.sql` | Ciclo 27: `order_bids` (CASCADE obligatorio + índice único parcial de una oferta viva) |
+| `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
+| `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 
 ---
 
@@ -457,7 +641,7 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_STORE → IN_TRANSIT → DELIVERE
 - `orders: Order[]`, `activeOrder: Order | null`, `isLoading: boolean`
 - `fetchOrders()` → GET /orders
 - `createOrder(data)` → POST /orders (cliente)
-- `acceptOrder(orderId)` → POST /orders/:id/accept (driver)
+- `adoptWonOrder(orderId)` → GET /orders/:id tras `bid:accepted` (driver, ciclo 27)
 - `updateDeliveryStatus(orderId, status)` → PUT /orders/:id/delivery-status (driver)
 - `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
 - `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)
@@ -502,6 +686,16 @@ Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las p
 
 ### Teléfono
 - `GET /orders/:id/contact` (JWT, participante): `{ counterpartRole, counterpartId, name, phone, canCall }`
+- `GET /orders/:id/nearby-drivers` (JWT, **solo el dueño**): `{ count, points: [{lat,lng}], radiusKm }`.
+  Alimenta los puntos de la pantalla de espera. Los puntos son **anónimos y difuminados**: sin
+  `driverId` ni nombre, y con un desplazamiento derivado de `hash(driver_id + order_id)` —estable
+  dentro del pedido, distinto en otro—. `GET /gps/drivers`, que devuelve nombre y coordenada exacta
+  de todos los repartidores online, **no debe usarse desde el cliente**: sería un rastreador de
+  personas.
+- `GET /orders/:id/fee-suggestion` (JWT, solo el dueño): `{ suggested, reason, acceptedAverage,
+  sampleSize, nearbyCount }`. `reason` ∈ `no_drivers | below_average | waiting_too_long | ok`.
+  Con `no_drivers` **no se sugiere subir**: subir el precio no hace aparecer repartidores. El
+  promedio de la zona se omite (`null`) con menos de 5 muestras.
 - Visible solo en `ASSIGNED`…`IN_TRANSIT`; el servidor corta, la UI esconde
 - `ContactCard` en `TrackingScreen` (cliente) y `ActiveDeliveryScreen` (driver)
 
@@ -541,11 +735,100 @@ Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las p
 
 ---
 
+## Seguridad (ciclo 28)
+
+Ver [`plan/28-endurecimiento.md`](plan/28-endurecimiento.md) para el detalle y las pruebas.
+
+**Reglas que no se rompen:**
+
+- **`JWT_SECRET` no tiene valor por defecto y el servidor no arranca sin él.** Había uno escrito en
+  el código (y otro distinto en `ws/tracking.ts`): un despliegue sin la variable firmaba con un
+  secreto público, y con él cualquiera se fabrica un token `PLATFORM_ADMIN`. **No volver a poner un
+  `|| 'algo'` ahí.**
+- **Una sola copia de la verificación**, en `middleware/auth.ts`. El socket usa `verifyToken()`; no
+  duplicar `jwt.verify` en ningún otro sitio.
+- **`algorithms: ['HS256']` explícito**, más `issuer` y `audience`.
+- **SQL siempre con parámetros posicionales.** Ninguna consulta se arma con plantillas; lo único
+  interpolado son constantes del código (`ORDER_COLUMNS`, `BID_SELECT`).
+- **El login tarda lo mismo exista o no el correo**: compare contra hash de relleno, rehasheo
+  progresivo al coste actual y piso de 600 ms en los fallos. Cualquiera de las tres que se quite
+  vuelve a abrir la enumeración por tiempo.
+- **`requireRole` registra los 403.** Una escalada de privilegios tiene que dejar rastro.
+
+**Límites** (`middleware/rateLimit.ts`): login y registro 10/15 min por IP; ofertas 30/min por
+repartidor; escrituras 120/min. `userOrIp` usa `ipKeyGenerator` de express-rate-limit — hace falta
+para normalizar IPv6, no quitarlo.
+
+**Cabeceras**: `helmet()` con los valores por defecto — ya no hay estáticos que servir a otro origen.
+Cuerpo máximo 64 KB.
+
+**Variables nuevas**: `TRUST_PROXY` (solo `true` si hay proxy delante — si no, cualquiera se inventa
+su IP con `X-Forwarded-For` y esquiva los límites) y `CORS_ORIGINS`.
+
+**Archivos subidos**: no hay URL pública. `express.static('/uploads')` se retiró — servía las fotos a
+cualquiera con el enlace, y los nombres (`receipt_<timestamp>_<6 chars>`) eran adivinables. Ahora el
+nombre son 16 bytes aleatorios, la extensión sale del mimetype contra una lista cerrada (sin SVG: es
+XML y admite `<script>`), en la base va solo el nombre, y `GET /orders/:id/receipt` comprueba quién
+pregunta. **No volver a montar un estático ahí.**
+
+`RECEIPT_UPLOAD` de la cola offline **no escribe nada**: escribía esa columna con la cadena que
+mandara el repartidor, y validar la forma del nombre no alcanza —uno bien formado de otro pedido pasa
+igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
+que recibe el archivo.
+
+**Sigue abierto**: refresco de tokens (hoy duran 7 días y solo se revocan al resetear contraseña); el registro revela si un correo ya existe;
+contraseña mínima de 6 sin comprobar contra listas filtradas.
+
+---
+
+## Avisos de error (ciclo 29)
+
+Ver [`plan/29-errores-visibles.md`](plan/29-errores-visibles.md).
+
+**Un solo canal.** `notify.error/warning/success/info` desde cualquier sitio —incluidos stores y
+servicios— y `notifyError(err, fallback)` en los `catch`. **Cero `Alert.alert` en la app**: eso se ve
+como una caja del sistema en medio de una interfaz claymorphism, y ya se pidió quitarlo en el ciclo
+24. No reintroducirlo.
+
+**Quién escribe el texto**: en los 4xx manda el mensaje del servidor (llega intacto desde el ciclo 28
+y sabe cosas que la app no); en los 5xx **nunca** se muestra, porque puede traer detalles del motor
+de base de datos o rutas internas.
+
+**No todo fallo es rojo**: encolado por falta de red va como info (la cola lo reenviará), un 401 como
+aviso (el login ya aparece solo), y los sondeos automáticos no avisan. La regla: **avisa si el
+usuario tocó algo y no pasó lo que esperaba; calla si la consulta la decidió la app**.
+
+`ErrorBoundary` solo captura errores de render — para lo demás está `globalErrorHandler`, que es
+también el sitio donde engancharía un Sentry el día que se quiera reporte remoto.
+
+## Notificaciones in-app (ciclo 32)
+
+Ver [`plan/32-notificaciones-in-app.md`](plan/32-notificaciones-in-app.md).
+
+Los errores avisan por `notifyError`; los **hitos de socket** avisan por el mismo canal desde
+`hooks/useAppNotifications.ts` (montado en `NotificationGate`):
+
+- **Cliente**: repartidor asignado, en camino, entregado, nueva oferta (con monto), mandado cancelado.
+- **Repartidor**: te eligieron, oferta no elegida (motivo), cancelación **solo** de la entrega en
+  curso — la room `drivers` recibe la cancelación de todos los mandados, y avisar de cada uno sería
+  ruido.
+- **Chat**: `useChatSocket` avisa "Nuevo mensaje" solo si el chat no está abierto, la app está en
+  primer plano y el mensaje no es un eco propio ni una reentrega. **Nunca se descifra para un aviso**
+  (E2EE): el texto del mensaje no viaja en el toast.
+
+Lo que calla a propósito: `order:new`/`order:taken`/`order:fee` para el repartidor (la lista lo
+muestra), `driver:offline` (ya avisa `HomeScreen`), `bid:gone` y estados intermedios. Sin centro de
+notificaciones: solo toasts, por decisión de alcance (ver el plan).
+
+---
+
 ## Pendientes para producción
 
 | Tarea | Prioridad |
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
+| Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); falta refresco de tokens (hoy 7 días) |
+| **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |

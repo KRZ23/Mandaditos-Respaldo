@@ -1,8 +1,24 @@
 import { create } from 'zustand'
+import { persist, createJSONStorage } from 'zustand/middleware'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { Coordinates } from '../types'
+import {
+  DEFAULT_DELIVERY_MODE,
+  DEFAULT_RECIPIENT_TYPE,
+  type DeliveryMode,
+  type ErrandCategory,
+  type RecipientType,
+} from '../config/errandDetails'
 
-/** Paso del flujo de pedido: primero dónde comprar, luego dónde entregar, luego el detalle. */
-export type ErrandStep = 'pickup' | 'delivery' | 'details'
+/**
+ * Paso del flujo de pedido: dónde recoger, dónde entregar, el detalle, y
+ * —una vez creado— la espera en el mapa hasta que un repartidor lo tome.
+ *
+ * `extras` es hijo de `details`: la hoja de "Detalles de la entrega" (ciclo 23).
+ * Va como paso y no como modal porque la hoja ya cambia de contenido según el
+ * paso; un `Modal` encima del bottom sheet pelea con sus gestos en Android.
+ */
+export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'searching'
 
 interface ErrandDraftState {
   step: ErrandStep
@@ -11,23 +27,70 @@ interface ErrandDraftState {
   deliveryAddress: string
   deliveryCoords: Coordinates | null
   description: string
-  budget: string
   fee: number
+  // ── Detalles de la solicitud (ciclo 23) ──
+  deliveryMode: DeliveryMode
+  itemCategory: ErrandCategory | null
+  /** Quien entrega el encargo en el origen. Vacío = el propio cliente. */
+  senderPhone: string
+  /** Quien lo recibe, que puede no ser el cliente. */
+  recipientPhone: string
+  driverNotes: string
+  /** Para quién es el mandado (ciclo 26). */
+  recipientType: RecipientType
+  /** Por quién pregunta el repartidor al entregar. Obligatorio con `OTHER`. */
+  recipientName: string
+  /** Pedido ya creado que espera repartidor. Solo se usa en el paso `searching`. */
+  searchingOrderId: string | null
+  /** Epoch ms en que empezó la espera. Persistido para que el cronómetro
+   *  sobreviva al cierre de la app en vez de reiniciarse en cero. */
+  searchingStartedAt: number | null
 
   setStep: (step: ErrandStep) => void
   setPickup: (address: string, coords: Coordinates | null) => void
   setDelivery: (address: string, coords: Coordinates | null) => void
   setDescription: (description: string) => void
-  setBudget: (budget: string) => void
   setFee: (fee: number) => void
+  setDeliveryMode: (mode: DeliveryMode) => void
+  /** Volver a tocar la categoría elegida la deselecciona: es opcional. */
+  setItemCategory: (category: ErrandCategory | null) => void
+  setSenderPhone: (phone: string) => void
+  setRecipientPhone: (phone: string) => void
+  setDriverNotes: (notes: string) => void
+  /** Cambiar a `SELF` limpia nombre y teléfono: dejan de tener sentido. */
+  setRecipientType: (type: RecipientType) => void
+  setRecipientName: (name: string) => void
+  /** Pasa a la espera en el mapa conservando los puntos, para poder dibujarlos. */
+  startSearching: (orderId: string) => void
   reset: () => void
 }
 
-/** Tarifa de delivery que el cliente ofrece al repartidor. */
+/** Clave de AsyncStorage. Cambiarla descarta los borradores guardados. */
+const STORAGE_KEY = 'errand-draft'
+/**
+ * Subir esto invalida lo guardado cuando cambia la forma del borrador.
+ *
+ * Los campos del ciclo 23 NO la subieron, a propósito: descartar el borrador
+ * puede tirar un `searching` con un mandado vivo en el servidor, y el cliente
+ * perdería la pantalla de espera de un pedido que sigue existiendo. El `merge`
+ * de abajo (`{...current, ...saved}`) ya deja los valores por defecto en los
+ * campos que un JSON viejo no trae.
+ */
+const STORAGE_VERSION = 1
+
+/**
+ * Ciclo 19: la tarifa es el precio TOTAL del mandado, lo único que paga el
+ * cliente. Ya no es un extra sobre el precio de un producto.
+ *
+ * Sin tope (D2): el cliente puede ofrecer lo que quiera por un encargo urgente
+ * o pesado, pero nunca bajar del mínimo. Debe coincidir con
+ * `backend/src/config/pricing.ts` — el backend valida el mismo mínimo.
+ */
 export const DEFAULT_FEE = 5
-export const MIN_FEE = 1
-export const MAX_FEE = 50
+export const MIN_FEE = 3
 export const FEE_STEP = 0.5
+/** Solo para la barra de progreso del stepper: no limita cuánto se puede ofrecer. */
+export const FEE_BAR_MAX = 30
 
 const EMPTY_DRAFT = {
   step: 'pickup' as ErrandStep,
@@ -36,8 +99,16 @@ const EMPTY_DRAFT = {
   deliveryAddress: '',
   deliveryCoords: null,
   description: '',
-  budget: '',
   fee: DEFAULT_FEE,
+  deliveryMode: DEFAULT_DELIVERY_MODE,
+  itemCategory: null,
+  senderPhone: '',
+  recipientPhone: '',
+  driverNotes: '',
+  recipientType: DEFAULT_RECIPIENT_TYPE,
+  recipientName: '',
+  searchingOrderId: null,
+  searchingStartedAt: null,
 }
 
 /**
@@ -46,15 +117,86 @@ const EMPTY_DRAFT = {
  * Vive en un store y no en la pantalla porque ahora el mapa es el tab de
  * inicio: cambiar de tab para mirar los pedidos y volver no puede borrar el
  * punto que el usuario acaba de elegir en el mapa.
+ *
+ * Persistido en AsyncStorage: cerrar la app a mitad del alta ya no borra las
+ * direcciones cargadas, y sobre todo no deja huérfana la espera —un mandado
+ * creado y esperando repartidor seguía vivo en el servidor mientras la app
+ * volvía al primer paso como si nada—.
+ *
+ * La rehidratación es asíncrona: el store arranca vacío y el estado guardado
+ * llega un tick después. Quien dependa de eso debe tolerar ese instante; el
+ * "sembrado" de la ubicación en HomeScreen ya lo hace, porque comprueba
+ * `pickupCoords` antes de escribir y la rehidratación gana igual.
+ *
+ * Lo guardado NO es la fuente de verdad del pedido: al volver a `searching` el
+ * HomeScreen contrasta el estado real contra el servidor, así que un mandado
+ * ya aceptado, entregado o cancelado no deja la espera girando.
  */
-export const useErrandDraftStore = create<ErrandDraftState>((set) => ({
-  ...EMPTY_DRAFT,
+export const useErrandDraftStore = create<ErrandDraftState>()(
+  persist(
+    (set) => ({
+      ...EMPTY_DRAFT,
 
-  setStep: (step) => set({ step }),
-  setPickup: (pickupAddress, pickupCoords) => set({ pickupAddress, pickupCoords }),
-  setDelivery: (deliveryAddress, deliveryCoords) => set({ deliveryAddress, deliveryCoords }),
-  setDescription: (description) => set({ description }),
-  setBudget: (budget) => set({ budget }),
-  setFee: (fee) => set({ fee }),
-  reset: () => set(EMPTY_DRAFT),
-}))
+      setStep: (step) => set({ step }),
+      setPickup: (pickupAddress, pickupCoords) => set({ pickupAddress, pickupCoords }),
+      setDelivery: (deliveryAddress, deliveryCoords) => set({ deliveryAddress, deliveryCoords }),
+      setDescription: (description) => set({ description }),
+      setFee: (fee) => set({ fee }),
+      setDeliveryMode: (deliveryMode) => set({ deliveryMode }),
+      setItemCategory: (itemCategory) => set({ itemCategory }),
+      setSenderPhone: (senderPhone) => set({ senderPhone }),
+      setRecipientPhone: (recipientPhone) => set({ recipientPhone }),
+      setDriverNotes: (driverNotes) => set({ driverNotes }),
+      // Volver a "Para mí" borra los datos del tercero. Si se quedaran, el
+      // pedido viajaría con el nombre y el teléfono de alguien que ya no tiene
+      // nada que ver, y el servidor los guardaría igual.
+      setRecipientType: (recipientType) =>
+        set(recipientType === 'SELF'
+          ? { recipientType, recipientName: '', recipientPhone: '' }
+          : { recipientType }),
+      setRecipientName: (recipientName) => set({ recipientName }),
+      startSearching: (orderId) =>
+        set({ step: 'searching', searchingOrderId: orderId, searchingStartedAt: Date.now() }),
+      reset: () => set(EMPTY_DRAFT),
+    }),
+    {
+      name: STORAGE_KEY,
+      version: STORAGE_VERSION,
+      storage: createJSONStorage(() => AsyncStorage),
+      // Solo los datos. Las acciones se recrean en cada arranque y guardarlas
+      // dejaría funciones muertas en el JSON.
+      partialize: (state) => ({
+        step: state.step,
+        pickupAddress: state.pickupAddress,
+        pickupCoords: state.pickupCoords,
+        deliveryAddress: state.deliveryAddress,
+        deliveryCoords: state.deliveryCoords,
+        description: state.description,
+        fee: state.fee,
+        deliveryMode: state.deliveryMode,
+        itemCategory: state.itemCategory,
+        senderPhone: state.senderPhone,
+        recipientPhone: state.recipientPhone,
+        driverNotes: state.driverNotes,
+        recipientType: state.recipientType,
+        recipientName: state.recipientName,
+        searchingOrderId: state.searchingOrderId,
+        searchingStartedAt: state.searchingStartedAt,
+      }),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<ErrandDraftState>
+        // Un `searching` sin id de pedido no se puede resolver contra el
+        // servidor: la pantalla quedaría esperando algo que no sabe identificar.
+        // Puede pasar si el proceso muere entre crear el pedido y guardar.
+        const isOrphanSearch = saved.step === 'searching' && !saved.searchingOrderId
+        return {
+          ...current,
+          ...saved,
+          ...(isOrphanSearch
+            ? { step: 'pickup' as ErrandStep, searchingOrderId: null, searchingStartedAt: null }
+            : {}),
+        }
+      },
+    },
+  ),
+)

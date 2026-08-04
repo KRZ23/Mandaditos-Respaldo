@@ -89,7 +89,7 @@ CREATE TABLE dim_estados_pedido (
 -- ============================================================
 CREATE TABLE dim_estados_pago (
     pago_estado_key    SERIAL PRIMARY KEY,
-    codigo_estado      VARCHAR(20) NOT NULL UNIQUE,     -- AUTHORIZED / CAPTURED / REFUNDED / FAILED
+    codigo_estado      VARCHAR(20) NOT NULL UNIQUE,     -- PENDING / PAID / VOIDED / FAILED (ciclo 22; antes AUTHORIZED / CAPTURED / REFUNDED)
     nombre_estado      VARCHAR(50) NOT NULL,            -- Autorizado / Capturado / Reembolsado / Fallido
     categoria          VARCHAR(30) NOT NULL,            -- PENDIENTE / PROCESADO / RECHAZADO
     descripcion        TEXT,                            -- Descripción del estado

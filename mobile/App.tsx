@@ -8,8 +8,10 @@ import * as SplashScreen from 'expo-splash-screen'
 import { useEffect } from 'react'
 import { RootNavigator } from './src/navigation/RootNavigator'
 import { ErrorBoundary } from './src/components/ErrorBoundary'
+import { FeedbackOverlay } from './src/components/FeedbackOverlay'
 import { PaymentProvider } from './src/context/PaymentContext'
 import { useAutoQueueSync } from './src/hooks/useAutoQueueSync'
+import { installGlobalErrorHandler } from './src/lib/globalErrorHandler'
 import {
   NunitoSans_400Regular,
   NunitoSans_500Medium,
@@ -18,6 +20,9 @@ import {
 } from '@expo-google-fonts/nunito-sans'
 
 SplashScreen.preventAutoHideAsync()
+
+// Antes de que React monte nada: los errores de arranque también cuentan.
+installGlobalErrorHandler()
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -51,6 +56,11 @@ export default function App() {
           <PaymentProvider>
             <StatusBar style="dark" />
             <RootNavigator />
+            {/* Después del navegador y fuera de él: así se pinta por encima de
+                cualquier pantalla, del mapa a pantalla completa y de las hojas
+                inferiores. Dentro del ErrorBoundary porque si la app se cae del
+                todo, la pantalla de error manda. */}
+            <FeedbackOverlay />
           </PaymentProvider>
         </ErrorBoundary>
       </SafeAreaProvider>

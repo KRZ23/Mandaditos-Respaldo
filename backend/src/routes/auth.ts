@@ -1,11 +1,55 @@
 import { Router, Request, Response } from 'express'
 import bcrypt from 'bcryptjs'
+import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { queryOne } from '../db'
 import { generateToken, requireAuth } from '../middleware/auth'
+import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter } from '../middleware/rateLimit'
+import { sendPasswordResetEmail } from '../services/mailer'
+import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
 import type { DbUser } from '../types/db'
 
 const router = Router()
+
+/**
+ * Coste del hasheo. 12 en vez de 10: cada punto duplica el trabajo, y lo que
+ * para quien inicia sesión son ~200 ms, para quien prueba un diccionario robado
+ * multiplica por cuatro el tiempo de toda la campaña.
+ *
+ * Los hashes que ya existen con coste 10 siguen validando —el coste va dentro
+ * del propio hash—, así que esto solo aplica a contraseñas nuevas.
+ */
+const SALT_ROUNDS = 12
+
+/**
+ * Hash de relleno para cuando el correo no existe, y así el login tarda lo
+ * mismo en los dos casos.
+ *
+ * Se calcula al arrancar sobre 32 bytes aleatorios, en vez de pegar un hash
+ * literal: nadie —ni quien lea el código— conoce la contraseña que le
+ * corresponde, y el coste es exactamente el mismo que el de un hash real, que
+ * es justo lo que tiene que ser para que los tiempos no se distingan.
+ */
+const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), SALT_ROUNDS)
+
+/**
+ * Piso de tiempo para las respuestas de login fallido.
+ *
+ * El hash de relleno iguala el trabajo, pero no lo iguala del todo: un hash
+ * guardado con coste 10 se verifica cuatro veces más rápido que el de relleno,
+ * que usa el coste actual, y esa diferencia se mide desde fuera —medida acá:
+ * 0.20 s contra 0.42 s—. El rehasheo progresivo la cierra con el tiempo; este
+ * piso la cierra ahora y la deja cerrada aunque el coste vuelva a cambiar.
+ *
+ * Solo aplica a los fallos: quien acierta la contraseña no gana nada esperando,
+ * y su respuesta ya no revela si el correo existía.
+ */
+const MIN_FAILED_LOGIN_MS = 600
+
+async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOGIN_MS): Promise<void> {
+  const restante = minMs - (Date.now() - startedAt)
+  if (restante > 0) await new Promise((resolve) => setTimeout(resolve, restante))
+}
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -29,27 +73,55 @@ const publicKeySchema = z.object({
     .regex(/^[0-9a-fA-F]{64}$/, 'publicKey must be a 32-byte hex string'),
 })
 
-router.post('/auth/login', async (req: Request, res: Response) => {
+router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
   try {
     const { email, password } = loginSchema.parse(req.body)
 
-    const user = await queryOne<DbUser>('SELECT * FROM users WHERE email = $1', [email])
+    // Sin `SELECT *`: traía el hash y todo lo demás para usar cinco columnas.
+    const user = await queryOne<DbUser>(
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version FROM users WHERE email = $1',
+      [email],
+    )
 
-    if (!user) {
+    // El compare se hace SIEMPRE, exista el usuario o no.
+    //
+    // Antes se devolvía 401 de inmediato cuando el correo no estaba: esa
+    // respuesta llegaba en un milisegundo, y la de una contraseña equivocada
+    // tardaba los ~200 ms de bcrypt. Con esa diferencia se puede averiguar qué
+    // correos tienen cuenta sin adivinar ni una contraseña.
+    const hash = user?.password_hash ?? DUMMY_HASH
+    const valid = await bcrypt.compare(password, hash)
+
+    if (!user || !valid) {
+      // Un solo mensaje para los dos casos: decir "ese correo no existe" es
+      // regalar la mitad de las credenciales.
+      console.warn(`[Auth] login fallido desde ${req.ip ?? 'ip desconocida'}`)
+      await padResponseTime(startedAt)
       res.status(401).json({ error: 'Invalid credentials' })
       return
     }
 
-    const valid = await bcrypt.compare(password, user.password_hash)
-    if (!valid) {
-      res.status(401).json({ error: 'Invalid credentials' })
-      return
+    // Hash antiguo: se rehace con el coste actual, ahora que la contraseña está
+    // acá en claro y ya se comprobó que es la correcta. Las cuentas creadas con
+    // coste 10 se ponen al día solas, sin pedirle nada al usuario.
+    //
+    // No solo endurece los hashes viejos: mientras convivan dos costes, el
+    // tiempo de `bcrypt.compare` los distingue, y esa diferencia es la misma
+    // señal que `DUMMY_HASH` viene a tapar.
+    if (bcrypt.getRounds(user.password_hash) < SALT_ROUNDS) {
+      const nuevo = await bcrypt.hash(password, SALT_ROUNDS)
+      await queryOne('UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING id', [
+        user.id,
+        nuevo,
+      ]).catch((err) => console.error('[Auth] no se pudo actualizar el hash:', err))
     }
 
     const token = generateToken({
       userId: user.id,
       email: user.email,
       role: user.role as 'CLIENT' | 'DRIVER',
+      tokenVersion: user.token_version,
     })
 
     res.json({
@@ -73,22 +145,92 @@ router.post('/auth/login', async (req: Request, res: Response) => {
   }
 })
 
-router.post('/auth/register', async (req: Request, res: Response) => {
+const forgotPasswordSchema = z.object({
+  email: z.string().email(),
+})
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  newPassword: z.string().min(6),
+})
+
+router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
+  try {
+    const { email } = forgotPasswordSchema.parse(req.body)
+
+    const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE email = $1', [email])
+
+    if (user) {
+      const token = await createResetToken(user.id)
+      // El correo arma solo el enlace mandaditos://reset?token=… — el código en
+      // texto va de respaldo para la web (ver services/mailer.ts).
+      await sendPasswordResetEmail({ to: email, token })
+    }
+
+    // Piso de tiempo común a los dos caminos. Con RESEND_API_KEY el envío
+    // tarda del orden de un segundo y suma encima de esto; en desarrollo sin
+    // la clave el correo se imprime en consola al instante, y este piso es lo
+    // único que impide que responder más rápido delate la existencia del correo.
+    await padResponseTime(startedAt, 1500)
+
+    // Misma respuesta siempre, exista el correo o no: si dijera "no existe",
+    // este endpoint sería la lista de cuentas del sistema.
+    res.json({ ok: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] forgot-password error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, res: Response) => {
+  try {
+    const { token, newPassword } = resetPasswordSchema.parse(req.body)
+
+    // Invalida la contraseña vieja y, de paso, todos los JWT emitidos antes
+    // (token_version sube en la misma transacción).
+    await resetPassword(token, newPassword)
+
+    res.json({ ok: true })
+  } catch (err) {
+    if (err instanceof InvalidResetTokenError) {
+      res.status(400).json({
+        error: 'El enlace de recuperación no es válido o ya expiró. Solicita uno nuevo.',
+      })
+      return
+    }
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] reset-password error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/auth/register', authLimiter, async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body)
 
+    // Este 409 permite averiguar qué correos tienen cuenta. El email de
+    // recuperación ya existe (ciclo 31), pero cambiar la respuesta del registro
+    // es otra decisión: el 409 sigue siendo lo más claro para quien registra.
     const existing = await queryOne('SELECT id FROM users WHERE email = $1', [data.email])
     if (existing) {
       res.status(409).json({ error: 'Email already registered' })
       return
     }
 
-    const password_hash = await bcrypt.hash(data.password, 10)
+    const password_hash = await bcrypt.hash(data.password, SALT_ROUNDS)
 
     const user = await queryOne<DbUser>(
       `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
        VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, email, first_name, last_name, phone, role`,
+       RETURNING id, email, first_name, last_name, phone, role, token_version`,
       [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role]
     )
 
@@ -101,6 +243,7 @@ router.post('/auth/register', async (req: Request, res: Response) => {
       userId: user.id,
       email: user.email,
       role: user.role as 'CLIENT' | 'DRIVER',
+      tokenVersion: user.token_version,
     })
 
     res.status(201).json({

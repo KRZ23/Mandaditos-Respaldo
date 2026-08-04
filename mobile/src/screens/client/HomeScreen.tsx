@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Keyboard,
 } from 'react-native'
 import BottomSheet, {
   BottomSheetView,
@@ -16,26 +17,52 @@ import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
 import { ErrandDetailsSheet } from '../../components/ErrandDetailsSheet'
-import { MAPS_ENABLED, toLngLat, type CameraRef } from '../../components/MapViewSafe'
+import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
+import { SearchingSheet } from '../../components/SearchingSheet'
+import {
+  MAPS_ENABLED,
+  toLngLat,
+  runCameraCommand,
+  type CameraRef,
+} from '../../components/MapViewSafe'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
+import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
+import { useChatStore } from '../../store/chatStore'
+import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
+import { orderService } from '../../services'
+import { useTrackingSocket } from '../../hooks/useTrackingSocket'
+import { useSearchInsights } from '../../hooks/useSearchInsights'
+import { useOrderBids } from '../../hooks/useOrderBids'
+import { useNavigation } from '@react-navigation/native'
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { ClientTabParamList } from '../../types/navigation'
 import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
-import type { Coordinates } from '../../types'
+import type { Coordinates, Order } from '../../types'
 
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
 // vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
 const PICKING_SNAP_POINTS = ['32%', '62%']
+// `details` y `extras` comparten esta lista, y comparten la referencia: darle a
+// la hoja un array nuevo la obliga a reconfigurar sus posiciones justo cuando
+// además está montando el formulario entero, y eso se ve como un tirón. Así,
+// pasar a los extras es solo animar del índice 0 al 1.
 const DETAILS_SNAP_POINTS = ['48%', '88%']
+// La espera no tiene campos ni teclado: una sola posición, y baja, para dejar
+// las ondas a la vista.
+// Dos posiciones desde el ciclo 27: sin ofertas alcanza con la baja, y con la
+// lista en pantalla la hoja sube sola para que se vean sin arrastrar.
+const SEARCHING_SNAP_POINTS = ['42%', '85%']
 
 const STEP_COPY = {
   pickup: {
-    title: '¿Dónde compramos?',
-    subtitle: 'Mueve el mapa para poner el punto en la tienda',
-    cta: 'Confirmar punto de compra',
-    icon: 'storefront-outline' as const,
+    title: '¿Dónde recogemos?',
+    subtitle: 'Mueve el mapa hasta el punto de recojo',
+    cta: 'Confirmar punto de recojo',
+    icon: 'cube-outline' as const,
     color: Colors.mapStore,
   },
   delivery: {
@@ -47,9 +74,23 @@ const STEP_COPY = {
   },
   details: {
     title: 'Detalles del mandado',
-    subtitle: 'Cuéntanos qué comprar y cuánto gastar',
+    subtitle: 'Cuéntanos qué recoger y cuánto pagas',
     cta: '',
     icon: 'receipt-outline' as const,
+    color: Colors.primary,
+  },
+  extras: {
+    title: 'Detalles de la entrega',
+    subtitle: 'A quién se entrega, qué lleva y hasta dónde sube',
+    cta: '',
+    icon: 'options-outline' as const,
+    color: Colors.primary,
+  },
+  searching: {
+    title: 'Buscando repartidor',
+    subtitle: 'Te avisamos apenas alguien tome tu mandado',
+    cta: '',
+    icon: 'radio-outline' as const,
     color: Colors.primary,
   },
 }
@@ -63,6 +104,14 @@ export const HomeScreen = () => {
   const setStep = useErrandDraftStore((s) => s.setStep)
   const setPickup = useErrandDraftStore((s) => s.setPickup)
   const setDelivery = useErrandDraftStore((s) => s.setDelivery)
+  const fee = useErrandDraftStore((s) => s.fee)
+  const setFee = useErrandDraftStore((s) => s.setFee)
+  const searchingOrderId = useErrandDraftStore((s) => s.searchingOrderId)
+  const searchingStartedAt = useErrandDraftStore((s) => s.searchingStartedAt)
+
+  const updateDeliveryFee = useOrderStore((s) => s.updateDeliveryFee)
+  const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
+  const navigation = useNavigation<BottomTabNavigationProp<ClientTabParamList, 'Home'>>()
 
   const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
@@ -72,7 +121,18 @@ export const HomeScreen = () => {
   const [sheetHeight, setSheetHeight] = useState(260)
   const [containerHeight, setContainerHeight] = useState(0)
 
-  const isPicking = step !== 'details'
+  // El mandado en curso, para ofrecer la vuelta a su seguimiento: sin pestaña
+  // propia, este aviso y la lista de "Mis Mandados" son los dos caminos.
+  const trackableOrder = useOrderStore(selectTrackableOrder)
+  const unreadForTrackable = useChatStore((s) =>
+    trackableOrder ? (s.unreadByOrder[trackableOrder.id] ?? 0) : 0,
+  )
+
+  const isSearching = step === 'searching'
+  // `extras` es una hoja hija de `details`: el mapa se comporta igual en las
+  // dos (recorrido dibujado, sin pin que colocar).
+  const isDetails = step === 'details' || step === 'extras'
+  const isPicking = !isDetails && !isSearching
   const activeCoords = step === 'delivery' ? deliveryCoords : pickupCoords
   const activeAddress = step === 'delivery' ? deliveryAddress : pickupAddress
 
@@ -82,16 +142,19 @@ export const HomeScreen = () => {
 
   // OSRM solo se consulta al final, con los dos puntos fijos — no en cada
   // arrastre (el demo server admite ~1 req/s).
+  const showsRoute = isDetails || step === 'searching'
   const { route, info } = useRoutePreview(
-    step === 'details' ? pickupCoords : null,
-    step === 'details' ? deliveryCoords : null,
+    showsRoute ? pickupCoords : null,
+    showsRoute ? deliveryCoords : null,
   )
 
   const moveCameraTo = useCallback((coords: Coordinates) => {
-    cameraRef.current?.easeTo({ center: toLngLat(coords), zoom: 16, duration: 500 })
+    const camera = cameraRef.current
+    if (!camera) return
+    runCameraCommand(() => camera.easeTo({ center: toLngLat(coords), zoom: 16, duration: 500 }))
   }, [])
 
-  // Arranque estilo inDrive: al abrir, el punto de compra ya está donde el
+  // Arranque estilo inDrive: al abrir, el punto de recojo ya está donde el
   // usuario está parado, con su dirección resuelta, sin tocar nada.
   useEffect(() => {
     if (!location || seededRef.current) return
@@ -143,6 +206,34 @@ export const HomeScreen = () => {
     }
   }, [setPickup, setDelivery])
 
+  // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
+  // descripción y tocabas "Detalles de la entrega", el teclado seguía abierto
+  // sobre la hoja nueva y la tapaba entera: la hoja cambia de contenido sin
+  // desmontar nada, así que nada le quitaba el foco al campo anterior.
+  // Al entrar en la espera, la cámara vuelve al punto de recojo.
+  //
+  // Venía de encuadrar el recorrido entero (`fitPoints` en el paso `details`), y
+  // durante la espera el mapa se bloquea y `fitPoints` queda vacío —lo que hace
+  // que nadie la mueva—. Las ondas son un overlay fijo en el centro de la
+  // pantalla, así que sobre ese encuadre caían en cualquier lugar menos sobre el
+  // punto de recojo, que es justo lo que dicen estar señalando.
+  //
+  // Con retardo: la hoja de la espera cambia de alto y el `contentInset` del
+  // mapa se aplica un tick después. Recentrar antes deja el punto corrido.
+  useEffect(() => {
+    if (!isSearching) return
+    const timer = setTimeout(() => {
+      const coords = useErrandDraftStore.getState().pickupCoords
+      if (coords) moveCameraTo(coords)
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [isSearching, moveCameraTo])
+
+  const handleOpenExtras = useCallback(() => {
+    Keyboard.dismiss()
+    setStep('extras')
+  }, [setStep])
+
   const handleLocateMe = useCallback(async () => {
     const coords = await refresh()
     handleCenterSettled(coords)
@@ -165,7 +256,13 @@ export const HomeScreen = () => {
   // pin aparecería sobre un lugar distinto al que dice el campo.
   const handleBack = useCallback(() => {
     const draft = useErrandDraftStore.getState()
-    if (draft.step === 'details') {
+    if (draft.step === 'extras') {
+      // La cámara no se movió al abrir los extras: no hay que devolverla. El
+      // teclado sí, por lo mismo que al entrar: la hoja de vuelta es más corta
+      // y el teclado abierto le tapaba el botón de pedir.
+      Keyboard.dismiss()
+      setStep('details')
+    } else if (draft.step === 'details') {
       setStep('delivery')
       if (draft.deliveryCoords) moveCameraTo(draft.deliveryCoords)
     } else if (draft.step === 'delivery') {
@@ -174,15 +271,189 @@ export const HomeScreen = () => {
     }
   }, [setStep, moveCameraTo])
 
+  // ── Espera en el mapa (paso `searching`) ──
+  //
+  // El pedido ya existe; acá solo se espera a que alguien lo tome. El aviso
+  // llega por socket: `POST /orders/:id/accept` emite `order:status` a la room
+  // del pedido. El push no sirve como único canal — no llega con la app en
+  // primer plano ni en el simulador.
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [searchBusy, setSearchBusy] = useState(false)
+
+  // Repartidores cerca y recomendación de tarifa, ambos del servidor.
+  const { nearbyPoints, nearbyCount, suggestion } = useSearchInsights(
+    searchingOrderId,
+    isSearching,
+  )
+
+  // El inicio viene del store persistido, no de cuando se montó la pantalla:
+  // si la app se cerró durante la espera, el cronómetro sigue contando desde
+  // que se creó el mandado en vez de reiniciarse en cero.
+  useEffect(() => {
+    if (!isSearching || !searchingStartedAt) {
+      setElapsedSeconds(0)
+      return
+    }
+    const tick = () =>
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - searchingStartedAt) / 1000)))
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [isSearching, searchingStartedAt])
+
+  // Las ondas son un overlay centrado en el área visible, así que al entrar en
+  // la espera la cámara tiene que ir al punto de recojo: si no, se verían sobre
+  // donde hubiera quedado el mapa.
+  useEffect(() => {
+    if (!isSearching || !pickupCoords) return
+    moveCameraTo(pickupCoords)
+  }, [isSearching, pickupCoords, moveCameraTo])
+
+  const leaveSearching = useCallback(() => {
+    // El borrador se limpia recién acá: durante la espera lo necesitábamos
+    // para dibujar los puntos y el recorrido.
+    useErrandDraftStore.getState().reset()
+  }, [])
+
+  /**
+   * Ya hay repartidor: sale de la espera y abre el seguimiento.
+   *
+   * Antes de navegar hay que dejar el pedido al día en el store, porque nadie
+   * más lo hacía: se quedaba en `PENDING_ASSIGNMENT` y sin `driverId` hasta el
+   * próximo `fetchOrders`. Con eso, la pestaña de Seguimiento —que aparece solo
+   * si hay algo que seguir— se esfumaba en cuanto salías de ella, aunque el
+   * mandado ya tuviera repartidor, y el mapa arrancaba sin la última posición
+   * conocida.
+   *
+   * Si el refresco falla se navega igual con el estado aplicado a mano: lo que
+   * no puede pasar es quedarse girando en la espera de un mandado ya aceptado.
+   */
+  const handleDriverFound = useCallback(
+    (order?: Order) => {
+      const orderId = order?.id ?? searchingOrderId ?? undefined
+      leaveSearching()
+
+      if (order) {
+        useOrderStore.getState().setActiveOrder(order)
+        navigation.navigate('Tracking', { orderId })
+        return
+      }
+
+      if (!orderId) return
+      orderService
+        .getById(orderId)
+        .then((fresh) => useOrderStore.getState().setActiveOrder(fresh))
+        .catch(() => useOrderStore.getState().applyRemoteStatus(orderId, 'ASSIGNED'))
+        .finally(() => navigation.navigate('Tracking', { orderId }))
+    },
+    [leaveSearching, navigation, searchingOrderId],
+  )
+
+  const { isConnected } = useTrackingSocket({
+    orderId: searchingOrderId ?? undefined,
+    enabled: isSearching && !!searchingOrderId,
+    onOrderStatus: (status) => {
+      // Cualquier estado distinto de la espera significa que ya hay repartidor.
+      if (status && status !== 'PENDING_ASSIGNMENT') handleDriverFound()
+    },
+    // Cancelado desde otro lado (o expirado): volver al inicio, no dejar la
+    // pantalla girando sobre un pedido que ya no existe.
+    onOrderDeleted: () => leaveSearching(),
+  })
+
+  // Red de seguridad para todo lo que el socket no puede contar:
+  //
+  //   · Aceptaron con la app en segundo plano o sin señal — el evento no llegó
+  //     a nadie y la espera se quedaría girando para siempre.
+  //   · La app se cerró durante la espera. El borrador se rehidrata desde
+  //     AsyncStorage, pero lo guardado no es la fuente de verdad: el mandado
+  //     pudo haberse aceptado, entregado o cancelado mientras tanto.
+  //
+  // Corre al entrar en la espera y otra vez en cada (re)conexión.
+  useEffect(() => {
+    if (!isSearching || !searchingOrderId) return
+    let cancelled = false
+    orderService
+      .getById(searchingOrderId)
+      .then((order) => {
+        if (cancelled) return
+        if (order.status === 'CANCELLED') leaveSearching()
+        // Ya lo tenemos entero: se lo pasamos para ahorrarle el refresco.
+        else if (order.status !== 'PENDING_ASSIGNMENT') handleDriverFound(order)
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        // 404: cancelado y borrado del servidor. Cualquier otro error (red,
+        // 5xx) no dice nada del pedido — el socket sigue siendo el canal
+        // principal, así que se deja la espera como está.
+        const status = (err as { status?: number } | null)?.status
+        if (status === 404) leaveSearching()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isSearching, searchingOrderId, isConnected, handleDriverFound, leaveSearching])
+
+  const handleRaiseFee = useCallback(
+    async (nextFee: number) => {
+      if (!searchingOrderId) return
+      setSearchBusy(true)
+      const ok = await updateDeliveryFee(searchingOrderId, nextFee)
+      if (ok) setFee(nextFee)
+      setSearchBusy(false)
+    },
+    [searchingOrderId, updateDeliveryFee, setFee],
+  )
+
+  // ── Ofertas recibidas (ciclo 27) ──
+  //
+  // La espera deja de ser pasiva: en vez de que el primer repartidor que toque
+  // el botón se lleve el mandado, acá se eligen.
+  const { bids, choose } = useOrderBids(searchingOrderId, isSearching)
+  const [chooseError, setChooseError] = useState<string | null>(null)
+
+  const handleChooseBid = useCallback(
+    async (bidId: string) => {
+      setSearchBusy(true)
+      const result = await choose(bidId)
+      setSearchBusy(false)
+      if (result.ok) {
+        setChooseError(null)
+        // La respuesta del servidor ya es la confirmación: esperar al
+        // `order:status` del socket dejaría la espera girando sobre un mandado
+        // ya asignado si ese evento no llega. Si llega igual, `handleDriverFound`
+        // navega al mismo destino con los mismos parámetros y no apila nada.
+        handleDriverFound()
+        return
+      }
+      setChooseError(result.message)
+    },
+    [choose, handleDriverFound],
+  )
+
+  const handleCancelSearch = useCallback(async () => {
+    if (!searchingOrderId) return
+    setSearchBusy(true)
+    const ok = await updateOrderStatus(searchingOrderId, 'CANCELLED')
+    setSearchBusy(false)
+    if (ok) leaveSearching()
+  }, [searchingOrderId, updateOrderStatus, leaveSearching])
+
   const snapPoints = useMemo(
-    () => (step === 'details' ? DETAILS_SNAP_POINTS : PICKING_SNAP_POINTS),
-    [step],
+    () =>
+      isDetails
+        ? DETAILS_SNAP_POINTS
+        : step === 'searching'
+          ? SEARCHING_SNAP_POINTS
+          : PICKING_SNAP_POINTS,
+    [isDetails, step],
   )
 
   // Cada paso tiene su propio par de posiciones: al cambiar, la hoja vuelve a
-  // la baja para que el mapa quede despejado.
+  // la baja para que el mapa quede despejado. Los extras son la excepción —son
+  // un formulario entero, y en la posición baja no se ve ni la primera sección.
   useEffect(() => {
-    sheetRef.current?.snapToIndex(0)
+    sheetRef.current?.snapToIndex(step === 'extras' ? 1 : 0)
   }, [step])
 
   // `position` es la coordenada Y del borde superior de la hoja dentro del
@@ -202,11 +473,41 @@ export const HomeScreen = () => {
     }
   }, [containerHeight])
 
+  // Subir la hoja a su posición más alta al enfocar un campo.
+  //
+  // El índice se calcula, no va fijo en 1: los pasos con un solo snap point
+  // (`extras`, `searching`) reventaban con "'index' was provided but out of the
+  // provided snap points range", porque ahí el único índice válido es 0.
+  const snapToTop = useCallback(() => {
+    sheetRef.current?.snapToIndex(snapPoints.length - 1)
+  }, [snapPoints.length])
+
+  // La primera oferta sube la hoja: el mapa con las ondas deja de ser lo
+  // importante en cuanto hay algo que elegir. Solo en el salto de cero a una —si
+  // subiera con cada oferta nueva, le pelearía la hoja a quien la bajó a
+  // propósito para mirar el mapa.
+  const hadBidsRef = useRef(false)
+  useEffect(() => {
+    if (!isSearching) {
+      hadBidsRef.current = false
+      return
+    }
+    if (bids.length > 0 && !hadBidsRef.current) snapToTop()
+    hadBidsRef.current = bids.length > 0
+  }, [isSearching, bids.length, snapToTop])
+
   // Al escribir una dirección aparecen las sugerencias: la hoja sube para que
   // no queden cortadas.
   const handleSearchFocusChange = useCallback((focused: boolean) => {
-    if (focused) sheetRef.current?.snapToIndex(1)
-  }, [])
+    if (focused) snapToTop()
+  }, [snapToTop])
+
+  // Lo mismo al escribir la descripción del mandado. `keyboardBehavior` no
+  // alcanza desde el snap point bajo (48%): el teclado tapaba el campo, el
+  // precio y el botón de confirmar, y no se veía lo que se escribía.
+  const handleDetailsFocus = useCallback(() => {
+    snapToTop()
+  }, [snapToTop])
 
   // Con `keyboardBehavior="interactive"` la hoja sube por encima de su snap
   // point al abrirse el teclado, así que `sheetHeight` puede acercarse al alto
@@ -221,23 +522,40 @@ export const HomeScreen = () => {
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
-  const markers = [
-    step !== 'pickup' && pickupCoords ? { coords: pickupCoords, color: Colors.mapStore } : null,
-    step === 'details' && deliveryCoords ? { coords: deliveryCoords, color: Colors.mapDelivery } : null,
-  ].filter((m): m is { coords: Coordinates; color: string } => m !== null)
+  // Memoizado para no darle al mapa un array nuevo en cada render: cada
+  // reconciliación de sus hijos re-adjunta vistas nativas.
+  const markers = useMemo(
+    () =>
+      [
+        // En la espera el punto de recojo lo marcan las ondas, no un pin.
+        step !== 'pickup' && !isSearching && pickupCoords
+          ? { coords: pickupCoords, color: Colors.mapStore }
+          : null,
+        (isDetails || isSearching) && deliveryCoords
+          ? { coords: deliveryCoords, color: Colors.mapDelivery }
+          : null,
+      ].filter((m): m is { coords: Coordinates; color: string } => m !== null),
+    [step, isDetails, isSearching, pickupCoords, deliveryCoords],
+  )
 
-  const fitPoints =
-    step === 'details'
-      ? route.length > 0
-        ? route
-        : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
-      : []
+  // En la espera no se encuadra el recorrido: las ondas son un overlay fijo en
+  // el centro, así que la cámara tiene que quedarse sobre el punto de recojo o
+  // se verían sobre cualquier otro lugar.
+  const fitPoints = useMemo(
+    () =>
+      isDetails
+        ? route.length > 0
+          ? route
+          : [pickupCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
+        : [],
+    [isDetails, route, pickupCoords, deliveryCoords],
+  )
 
   const pickingContent = (
     <>
       {step === 'delivery' && (
         <TouchableOpacity style={styles.fixedRow} onPress={handleBack}>
-          <Ionicons name="storefront" size={16} color={Colors.mapStore} />
+          <Ionicons name="cube" size={16} color={Colors.mapStore} />
           <Text style={styles.fixedRowText} numberOfLines={1}>{pickupAddress}</Text>
           <Ionicons name="create-outline" size={16} color={Colors.textDisabled} />
         </TouchableOpacity>
@@ -247,7 +565,7 @@ export const HomeScreen = () => {
         value={activeAddress}
         onChangeText={handleChangeText}
         onSelectAddress={handleSelectSuggestion}
-        placeholder={step === 'pickup' ? 'Busca la tienda o mueve el mapa' : 'Busca la dirección o mueve el mapa'}
+        placeholder={step === 'pickup' ? 'Busca el punto de recojo o mueve el mapa' : 'Busca la dirección o mueve el mapa'}
         icon={copy.icon}
         iconColor={copy.color}
         InputComponent={MAPS_ENABLED ? BottomSheetTextInput : undefined}
@@ -289,6 +607,11 @@ export const HomeScreen = () => {
         onCenterSettled={handleCenterSettled}
         bottomInset={mapInset}
         markers={markers}
+        pulse={isSearching}
+        nearbyPoints={isSearching ? nearbyPoints : []}
+        // Mapa quieto mientras espera: el overlay de las ondas está centrado,
+        // así que moverlo las despegaría del punto de recojo.
+        gesturesEnabled={!isSearching}
         route={route}
         fitPoints={fitPoints}
         cameraRef={cameraRef}
@@ -298,7 +621,7 @@ export const HomeScreen = () => {
           barra de estado: el inset real evita que quede debajo del notch. */}
       <View style={[styles.topCard, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
         <View style={styles.topCardInner}>
-          {step !== 'pickup' && (
+          {step !== 'pickup' && !isSearching && (
             <TouchableOpacity style={styles.backButton} onPress={handleBack}>
               <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
             </TouchableOpacity>
@@ -308,14 +631,35 @@ export const HomeScreen = () => {
             <Text style={styles.topSubtitle}>{copy.subtitle}</Text>
           </View>
           <View style={styles.steps}>
-            {(['pickup', 'delivery', 'details'] as const).map((s) => (
+            {(isSearching ? [] : (['pickup', 'delivery', 'details'] as const)).map((s) => (
               <View
                 key={s}
-                style={[styles.stepDot, step === s && { backgroundColor: copy.color, width: 18 }]}
+                style={[
+                  styles.stepDot,
+                  // `extras` no tiene punto propio: es una hoja hija del último
+                  // paso, no un cuarto paso del alta.
+                  (step === s || (step === 'extras' && s === 'details')) && {
+                    backgroundColor: copy.color,
+                    width: 18,
+                  },
+                ]}
               />
             ))}
           </View>
         </View>
+
+        {/* La vuelta al seguimiento, ahora que no es una pestaña. Durante la
+            espera no se muestra: ahí la tarjeta de arriba ya habla de este
+            mandado y dos avisos apilados tapan medio mapa. */}
+        {trackableOrder && !isSearching && (
+          <View style={styles.activeBanner}>
+            <ActiveOrderBanner
+              order={trackableOrder}
+              unreadCount={unreadForTrackable}
+              onPress={() => navigation.navigate('Tracking', { orderId: trackableOrder.id })}
+            />
+          </View>
+        )}
       </View>
 
       {isPicking && MAPS_ENABLED && (
@@ -344,7 +688,38 @@ export const HomeScreen = () => {
           backgroundStyle={styles.sheetBackground}
           handleIndicatorStyle={styles.sheetHandleIndicator}
         >
-          {step === 'details' ? (
+          {isSearching ? (
+            // Scroll y no vista fija: con varias ofertas la hoja crece más allá
+            // de su snap point y las últimas quedarían fuera de alcance.
+            <BottomSheetScrollView contentContainerStyle={styles.sheetContent}>
+              <SearchingSheet
+                fee={fee}
+                pickupAddress={pickupAddress}
+                deliveryAddress={deliveryAddress}
+                elapsedSeconds={elapsedSeconds}
+                nearbyCount={nearbyCount}
+                suggestion={suggestion}
+                onRaiseFee={handleRaiseFee}
+                onCancel={handleCancelSearch}
+                busy={searchBusy}
+                bids={bids}
+                onChooseBid={handleChooseBid}
+                chooseError={chooseError}
+                onDismissChooseError={() => setChooseError(null)}
+              />
+            </BottomSheetScrollView>
+          ) : step === 'extras' ? (
+            <BottomSheetScrollView
+              contentContainerStyle={styles.sheetContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              <ErrandExtrasSheet
+                onDone={handleBack}
+                InputComponent={BottomSheetTextInput}
+                onInputFocus={handleDetailsFocus}
+              />
+            </BottomSheetScrollView>
+          ) : step === 'details' ? (
             <BottomSheetScrollView
               contentContainerStyle={styles.sheetContent}
               keyboardShouldPersistTaps="handled"
@@ -352,7 +727,9 @@ export const HomeScreen = () => {
               <ErrandDetailsSheet
                 routeInfo={info}
                 onBack={handleBack}
+                onOpenExtras={handleOpenExtras}
                 InputComponent={BottomSheetTextInput}
+                onInputFocus={handleDetailsFocus}
               />
             </BottomSheetScrollView>
           ) : (
@@ -363,8 +740,14 @@ export const HomeScreen = () => {
         // Sin mapa (web) una hoja arrastrable no tiene sentido: no hay nada
         // debajo que despejar.
         <View style={styles.sheetNoMap}>
-          {step === 'details' ? (
-            <ErrandDetailsSheet routeInfo={info} onBack={handleBack} />
+          {step === 'extras' ? (
+            <ErrandExtrasSheet onDone={handleBack} />
+          ) : step === 'details' ? (
+            <ErrandDetailsSheet
+              routeInfo={info}
+              onBack={handleBack}
+              onOpenExtras={handleOpenExtras}
+            />
           ) : (
             pickingContent
           )}
@@ -396,6 +779,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     ...clayShadow,
+  },
+  activeBanner: {
+    marginTop: 10,
   },
   backButton: {
     width: 32,

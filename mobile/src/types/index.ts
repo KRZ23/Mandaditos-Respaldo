@@ -12,7 +12,7 @@ export interface User {
 export type OrderStatus =
   | 'PENDING_ASSIGNMENT'
   | 'ASSIGNED'
-  | 'PURCHASING'
+  | 'PICKED_UP'
   | 'IN_TRANSIT'
   | 'DELIVERED'
   | 'COMPLETED_CONFIRMED'
@@ -29,8 +29,11 @@ export interface Order {
   deliveryAddress: string
   deliveryLat?: number | null
   deliveryLng?: number | null
-  estimatedBudget: number
-  actualProductCost?: number
+  /** @deprecated Ciclo 19 — modelo "compra por mí". `null` en pedidos nuevos. */
+  estimatedBudget?: number | null
+  /** @deprecated Ciclo 19 — modelo "compra por mí". `null` en pedidos nuevos. */
+  actualProductCost?: number | null
+  /** Ciclo 19: precio TOTAL del mandado, lo único que paga el cliente. */
   deliveryFee: number
   receiptImageUrl?: string | null
   createdAt: string
@@ -41,6 +44,21 @@ export interface Order {
   paymentStatus?: PaymentStatus
   /** Cómo pagará el cliente: YAPE | PLIN | TARJETA | EFECTIVO (cobro externo). */
   paymentMethod?: PaymentMethod
+  // ── Detalles de la solicitud (ciclo 23) ──
+  /** AL_INMUEBLE | A_LA_PUERTA. Ausente en pedidos servidos por una API vieja. */
+  deliveryMode?: string
+  /** Qué lleva. `null` en los pedidos anteriores al ciclo 23. */
+  itemCategory?: string | null
+  driverNotes?: string | null
+  /** Solo para el repartidor asignado y el cliente dueño (PII). */
+  senderPhone?: string | null
+  /** Quien recibe, que puede no ser el cliente. PII de un tercero. */
+  recipientPhone?: string | null
+  // ── Para quién es el mandado (ciclo 26) ──
+  /** SELF | OTHER. Viaja también en la lista de disponibles. */
+  recipientType?: string
+  /** Por quién preguntar al entregar. Solo para el asignado y el dueño (PII). */
+  recipientName?: string | null
 }
 
 /** Respuesta de GET /orders/:id/contact — solo la contraparte, nunca ambos. */
@@ -54,7 +72,7 @@ export interface OrderContact {
 
 export type DeliveryStatus =
   | 'ASSIGNED'
-  | 'ARRIVED_TO_STORE'
+  | 'ARRIVED_TO_PICKUP'
   | 'IN_TRANSIT'
   | 'DELIVERED'
 

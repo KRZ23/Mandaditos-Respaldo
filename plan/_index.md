@@ -32,6 +32,21 @@
 | 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
 | 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 🔒 Standby (RUC 10 no pasa KYB) — solo se registra el método de pago |
 | 18 | Historial solo completadas: cancelación audita y borra la orden | ✅ |
+| 19 | Modelo de recojo: el repartidor ya no compra, solo traslada | ✅ (fases 1-6 y 8; falta la 7, foto por chat) |
+| 20 | Espera en el mapa estilo inDrive: ondas, repartidores cerca, sugerencia de tarifa | ✅ |
+| 21 | Liquidación al repartidor — tarjeta en standby hasta que exista forma de pagarle | 🔒 Standby aplicado; ledger y retiros planificados |
+| 22 | Coherencia del flujo de datos: lo que el código dice vs. lo que la base guarda | ✅ (6 de 6) |
+| 23 | Detalles de la solicitud: modalidad, teléfonos, categoría y notas para el repartidor | ✅ (4 de 4) |
+| 24 | Disponibilidad que se apaga sola y mandados que se pueden eliminar u ocultar | ✅ |
+| 25 | Navegar en Google Maps sin perder el seguimiento | ⏳ Fases 1 y 3 ✅; la 2 (GPS en background) espera el build del dev-client |
+| 26 | ¿El mandado es para ti o para otra persona? Destinatario explícito | ✅ (4 de 4) |
+| 27 | Ofertas: el repartidor propone precio y el cliente elige entre varios | ✅ (5 de 5) |
+| 28 | Endurecimiento: secreto obligatorio, límites de intentos, cabeceras y fugas por tiempo | ✅ |
+| 29 | Que la app diga cuando algo falla: un solo canal de avisos | ✅ (4 de 4) |
+| 30 | El repartidor ve a qué distancia está el mandado | ✅ (la distancia); ⏳ filtro por región, diferido hasta operar fuera de Paita |
+| 31 | Recuperación de contraseña (email + token de un solo uso) | ✅ |
+| 32 | Notificaciones in-app: toasts de estados, ofertas y chat | ✅ |
+| — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
 
@@ -64,10 +79,19 @@
 |---|---|
 | Contrato de eventos Socket.IO, mapeo de estados, throttling de GPS | [`07-websocket-tracking.md`](07-websocket-tracking.md) |
 | Autocomplete de direcciones y preview de mapa en el alta de pedido | [`05-cliente.md`](05-cliente.md) |
-| Elegir compra y entrega arrastrando el mapa bajo un pin fijo | [`16-mapa-indrive.md`](16-mapa-indrive.md) |
+| Elegir recojo y entrega arrastrando el mapa bajo un pin fijo | [`16-mapa-indrive.md`](16-mapa-indrive.md) |
 | Pagos Stripe vía Supabase Edge Functions | [`09-pagos.md`](09-pagos.md) |
 | Pagos Yape/Plin con TAYPI (QR interoperable) | [`17-pagos-yape-plin.md`](17-pagos-yape-plin.md) |
 | Historial solo completadas, cancelación audita y borra, tarifa editable | [`18-historial-cancelacion.md`](18-historial-cancelacion.md) |
+| Modelo de recojo: sin presupuesto de producto, solo la tarifa; rename de estados y DW | [`19-modelo-recojo.md`](19-modelo-recojo.md) |
+| Espera en el mapa: ondas, repartidores cerca, precio sugerido | [`20-espera-indrive.md`](20-espera-indrive.md) |
+| Ofertas de los repartidores y elección del cliente; cómo se resuelve la carrera por un pedido | [`27-ofertas.md`](27-ofertas.md) |
+| Seguridad: JWT, fuerza bruta, enumeración por tiempo, cabeceras, límites y PII | [`28-endurecimiento.md`](28-endurecimiento.md) |
+| Avisos de error en la app: feedbackStore, traducción de ApiError, franja y handler global | [`29-errores-visibles.md`](29-errores-visibles.md) |
+| Distancia al mandado en la lista del repartidor, y el filtro por región que queda pendiente | [`30-distancia-y-region.md`](30-distancia-y-region.md) |
+| Recuperación de contraseña: token de un solo uso, anti-enumeración e invalidación de sesiones | [`31-recuperacion-contrasena.md`](31-recuperacion-contrasena.md) |
+| Notificaciones in-app: toasts de estados, ofertas y chat por el canal del ciclo 29 | [`32-notificaciones-in-app.md`](32-notificaciones-in-app.md) |
+| Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
