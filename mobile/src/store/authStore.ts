@@ -41,6 +41,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
       publishPublicKey()
       refreshSocketToken()
+      // T1 (ciclo 35): el token push pudo quedar sin registrar si la app
+      // arrancó sin sesión. Ahora que hay token de auth, se registra.
+      notificationService.registerCurrentToken()
     } catch (err) {
       // El error se relanza tal cual. Antes se sustituía por un
       // `new Error('Invalid credentials')` fijo, así que la pantalla no podía
@@ -64,6 +67,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user, token, isLoading: false })
     publishPublicKey()
     refreshSocketToken()
+    notificationService.registerCurrentToken()
   },
 
   updateUser: (patch) => {
@@ -98,6 +102,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ user, token: storedToken, isLoading: false })
       publishPublicKey()
       refreshSocketToken()
+      notificationService.registerCurrentToken()
     } catch {
       await AsyncStorage.removeItem(TOKEN_KEY)
       apiService.setToken(null)

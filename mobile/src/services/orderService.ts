@@ -31,6 +31,9 @@ export interface UpdateOrderStatusInput {
 export interface UpdateDeliveryStatusInput {
   deliveryStatus: DeliveryStatus
   receiptImageUrl?: string
+  /** Ciclo 35: posición del repartidor al tocar el botón, para la geocerca. */
+  latitude?: number
+  longitude?: number
 }
 
 export interface DriverLocationInput {
@@ -133,7 +136,11 @@ class OrderService {
   }
 
   async updateDeliveryStatus(orderId: string, data: UpdateDeliveryStatusInput): Promise<Order> {
-    return this.api.put<Order>(`/orders/${orderId}/delivery-status`, { status: data.deliveryStatus })
+    return this.api.put<Order>(`/orders/${orderId}/delivery-status`, {
+      status: data.deliveryStatus,
+      latitude: data.latitude,
+      longitude: data.longitude,
+    })
   }
 
   async getAvailable(): Promise<Order[]> {
@@ -160,6 +167,16 @@ class OrderService {
   /** Ciclo 34: calificar al repartidor de un pedido confirmado. Una sola vez. */
   async submitReview(orderId: string, data: { rating: number; comment?: string }): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/review`, data)
+  }
+
+  /** Ciclo 35: el cliente genera el código de confirmación. Se devuelve UNA vez. */
+  async generateDeliveryCode(orderId: string): Promise<{ code: string; expiresAt: string }> {
+    return this.api.post<{ code: string; expiresAt: string }>(`/orders/${orderId}/delivery-code`, {})
+  }
+
+  /** Ciclo 35: el repartidor presenta el código para poder marcar DELIVERED. */
+  async verifyDeliveryCode(orderId: string, code: string): Promise<void> {
+    return this.api.post<void>(`/orders/${orderId}/delivery-code/verify`, { code })
   }
 
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {

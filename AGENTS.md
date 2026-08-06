@@ -398,6 +398,9 @@ son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfo
 de un tercero que ni siquiera usa la app.
 
 ### Payments (Supabase Edge Functions — fuera del backend)
+> **Desactivadas en producción** (auditoría 2026-08): las 5 funciones fueron borradas del proyecto
+> `wdxfknrrsguhlbavdjai` — los cobros se acuerdan fuera de la app. Los archivos quedan en
+> `supabase/functions/` como referencia. Secrets y checklist de reactivación en `plan/13-deploy.md`.
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | POST | /functions/v1/stripe-checkout | Anon Key | Crea Checkout Session (monto real desde DB) |

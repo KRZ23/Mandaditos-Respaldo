@@ -46,6 +46,7 @@
 | 30 | El repartidor ve a qué distancia está el mandado | ✅ (la distancia); ⏳ filtro por región, diferido hasta operar fuera de Paita |
 | 31 | Recuperación de contraseña (email + token de un solo uso) | ✅ |
 | 32 | Notificaciones in-app: toasts de estados, ofertas y chat | ✅ |
+| 36 | Push reales con la pantalla apagada | ⏳ Código listo; falta `eas init` + credenciales FCM + rebuild |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
@@ -92,6 +93,7 @@
 | Distancia al mandado en la lista del repartidor, y el filtro por región que queda pendiente | [`30-distancia-y-region.md`](30-distancia-y-region.md) |
 | Recuperación de contraseña: token de un solo uso, anti-enumeración e invalidación de sesiones | [`31-recuperacion-contrasena.md`](31-recuperacion-contrasena.md) |
 | Notificaciones in-app: toasts de estados, ofertas y chat por el canal del ciclo 29 | [`32-notificaciones-in-app.md`](32-notificaciones-in-app.md) |
+| Push que suenan con la app cerrada: projectId de EAS, credenciales FCM, prioridad alta | [`36-push-real.md`](36-push-real.md) |
 | Calificaciones, comentarios, perfil público del repartidor y stats reales en su perfil | [`34-clasificaciones.md`](34-clasificaciones.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |

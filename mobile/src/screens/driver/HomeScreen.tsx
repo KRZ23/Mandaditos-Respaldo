@@ -27,7 +27,6 @@ import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from
 import type { Order, Coordinates } from '../../types'
 import type {
   AvailableOrderEvent,
-  BidAcceptedEvent,
   BidRejectedEvent,
   DriverOfflineEvent,
   OrderDeletedEvent,
@@ -103,7 +102,6 @@ export const HomeScreen = () => {
   // y entra en un bucle de renders.
   const availableOrders = useOrderStore(useShallow(selectAvailableOrders))
   const isLoading = useOrderStore((s) => s.isLoading)
-  const adoptWonOrder = useOrderStore((s) => s.adoptWonOrder)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
   const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
   const addAvailableOrder = useOrderStore((s) => s.addAvailableOrder)
@@ -116,7 +114,6 @@ export const HomeScreen = () => {
   const withdrawBid = useBidStore((s) => s.withdraw)
   const markBidLost = useBidStore((s) => s.markLost)
   const clearOutcome = useBidStore((s) => s.clearOutcome)
-  const clearBid = useBidStore((s) => s.clear)
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
@@ -165,14 +162,10 @@ export const HomeScreen = () => {
     // de quedarse ahí invitando a tocar Aceptar sobre algo que ya no está.
     const handleTaken = (data: OrderTakenEvent) => removeAvailableOrder(data.orderId)
     const handleDeleted = (data: OrderDeletedEvent) => removeAvailableOrder(data.orderId)
-    // Me eligieron: el mandado pasa a ser mío. Se trae entero —el evento no lo
-    // lleva— y recién ahí se navega a la entrega.
-    const handleBidAccepted = (data: BidAcceptedEvent) => {
-      clearBid(data.orderId)
-      adoptWonOrder(data.orderId).then((ok) => {
-        if (ok) navigation.navigate('ActiveDelivery')
-      })
-    }
+    // `bid:accepted` se maneja en `useNotifications` (ciclo 35): escuchar acá
+    // dejaba la navegación a la entrega atada a esta pantalla — en otra tab o
+    // con la app en segundo plano, el mandado ganado no abría. El gate global
+    // adopta el pedido y navega a la entrega desde cualquier parte.
     // Mi oferta se cayó: la tarjeta lo dice y vuelve a ofrecer ofertar. Sin
     // esto se quedaría con un cronómetro en cero esperando algo que no llega.
     const handleBidRejected = (data: BidRejectedEvent) => markBidLost(data.orderId, data.reason)
@@ -192,7 +185,6 @@ export const HomeScreen = () => {
     socket.on('order:new', handleNew)
     socket.on('order:taken', handleTaken)
     socket.on('order:deleted', handleDeleted)
-    socket.on('bid:accepted', handleBidAccepted)
     socket.on('bid:rejected', handleBidRejected)
     socket.on('driver:offline', handleForcedOffline)
     return () => {
@@ -200,7 +192,6 @@ export const HomeScreen = () => {
       socket.off('order:new', handleNew)
       socket.off('order:taken', handleTaken)
       socket.off('order:deleted', handleDeleted)
-      socket.off('bid:accepted', handleBidAccepted)
       socket.off('bid:rejected', handleBidRejected)
       socket.off('driver:offline', handleForcedOffline)
     }
@@ -208,8 +199,6 @@ export const HomeScreen = () => {
     applyRemoteFee,
     addAvailableOrder,
     removeAvailableOrder,
-    adoptWonOrder,
-    clearBid,
     markBidLost,
     navigation,
   ])

@@ -61,6 +61,8 @@ export interface Order {
   recipientType?: string
   /** Por quién preguntar al entregar. Solo para el asignado y el dueño (PII). */
   recipientName?: string | null
+  /** Ciclo 35: el cliente generó un código que el repartidor debe presentar antes de entregar. */
+  deliveryCodeRequired?: boolean
 }
 
 /** Respuesta de GET /orders/:id/contact — solo la contraparte, nunca ambos. */

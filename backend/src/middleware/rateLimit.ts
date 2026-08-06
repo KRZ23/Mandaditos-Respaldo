@@ -98,3 +98,20 @@ export const writeLimiter = rateLimit({
   keyGenerator: userOrIp,
   message: { error: 'Demasiadas peticiones seguidas. Espera un momento.' },
 })
+
+/**
+ * Verificación del código de entrega: 5 intentos por minuto y repartidor.
+ *
+ * El código son 6 dígitos — 10^6 combinaciones — y sin límite un repartidor
+ * podría forzarlo a la fuerza. Con 5 intentos por minuto, adivinar todos los
+ * códigos posibles llevaría horas, y el TTL de 15 min hace que los intentos
+ * viejos no acumulen. El cliente puede regenerar si el código se quema.
+ */
+export const deliveryCodeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIp,
+  message: { error: 'Demasiados intentos de código. Espera un momento.' },
+})

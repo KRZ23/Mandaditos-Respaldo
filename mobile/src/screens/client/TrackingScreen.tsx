@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet 
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
+import * as Clipboard from 'expo-clipboard'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore, isTrackable } from '../../store/orderStore'
@@ -83,6 +84,38 @@ export const TrackingScreen = () => {
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewComment, setReviewComment] = useState('')
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
+
+  // Ciclo 35: código de confirmación. Se genera acá (el servidor lo devuelve
+  // UNA vez y guarda solo su hash) y se dicta al repartidor EN PERSONA — por
+  // chat o push no viaja. El estado local es el único lugar donde el código
+  // vive en este teléfono; si la app se reinicia, se regenera.
+  const [deliveryCode, setDeliveryCode] = useState<string | null>(null)
+  const [codeExpiresAt, setCodeExpiresAt] = useState<number | null>(null)
+  const [generatingCode, setGeneratingCode] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const handleGenerateCode = async () => {
+    if (!order) return
+    setGeneratingCode(true)
+    try {
+      const res = await orderService.generateDeliveryCode(order.id)
+      setDeliveryCode(res.code)
+      setCodeExpiresAt(new Date(res.expiresAt).getTime())
+      notify.success('Código generado. Dictáselo al repartidor en persona.')
+    } catch (err) {
+      notifyError(err, 'No se pudo generar el código')
+    } finally {
+      setGeneratingCode(false)
+    }
+  }
+
+  const handleCopyCode = async () => {
+    if (!deliveryCode) return
+    await Clipboard.setStringAsync(deliveryCode)
+    setCopied(true)
+    notify.success('Código copiado al portapapeles')
+    setTimeout(() => setCopied(false), 2000)
+  }
 
   // Todos los hooks van ANTES del early return de "sin pedido activo": si
   // alguno queda debajo, al pasar de tener pedido a no tenerlo React ve menos
@@ -286,6 +319,58 @@ export const TrackingScreen = () => {
           <Text style={styles.infoValue}>{formatCurrency(order.deliveryFee)}</Text>
         </View>
       </View>
+
+      {/*
+        Ciclo 35: código de confirmación de la entrega. Solo con repartidor
+        asignado, y se dicta EN PERSONA. El botón de copiar existe para que el
+        cliente lo envíe por chat si ÉL quiere — el código nunca se manda solo.
+      */}
+      {hasDriver && !isDelivered && !isCompleted && (
+        <View style={styles.codeCard}>
+          {deliveryCode ? (
+            <>
+              <View style={styles.codeHeaderRow}>
+                <Ionicons name="keypad" size={18} color={Colors.primary} />
+                <Text style={styles.codeTitle}>Código de confirmación</Text>
+              </View>
+              <View style={styles.codeValueRow}>
+                <Text style={styles.codeValue}>{deliveryCode}</Text>
+                <TouchableOpacity
+                  style={styles.codeCopyButton}
+                  onPress={handleCopyCode}
+                  accessibilityLabel="Copiar código de confirmación"
+                >
+                  <Ionicons
+                    name={copied ? 'checkmark' : 'copy-outline'}
+                    size={16}
+                    color="#FFFFFF"
+                  />
+                  <Text style={styles.codeCopyText}>{copied ? 'Copiado' : 'Copiar'}</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.codeTooltip}>
+                <Ionicons name="information-circle" size={16} color={Colors.warning} />
+                <Text style={styles.codeTooltipText}>
+                  Este código sirve para VALIDAR la entrega: el repartidor debe
+                  pedírtelo en persona y tú dictárselo cara a cara. No lo envíes
+                  por chat a menos que tú quieras.
+                </Text>
+              </View>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={styles.codeGenerateButton}
+              onPress={handleGenerateCode}
+              disabled={generatingCode}
+            >
+              <Ionicons name="keypad-outline" size={22} color={Colors.textPrimary} />
+              <Text style={styles.codeGenerateText}>
+                {generatingCode ? 'Generando...' : 'Generar código de confirmación'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {canCancel && (
         <TouchableOpacity
@@ -824,5 +909,78 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: '#FFFFFF',
     textAlign: 'center',
+  },
+  codeCard: {
+    backgroundColor: Colors.surface,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 16,
+    borderRadius: radius.lg,
+    gap: 12,
+    ...clayShadow,
+  },
+  codeHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  codeTitle: {
+    ...typography.bodyBold,
+  },
+  codeValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  codeValue: {
+    fontFamily: typography.metric.fontFamily,
+    fontSize: 34,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+    letterSpacing: 8,
+  },
+  codeCopyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    ...clayPrimaryShadow,
+  },
+  codeCopyText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  codeTooltip: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: Colors.warning + '1A',
+  },
+  codeTooltipText: {
+    ...typography.small,
+    flex: 1,
+    color: Colors.textPrimary,
+  },
+  codeGenerateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  codeGenerateText: {
+    ...typography.bodyBold,
   },
 })

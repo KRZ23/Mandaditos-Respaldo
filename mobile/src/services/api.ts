@@ -44,6 +44,10 @@ class ApiService {
     this.token = token
   }
 
+  getToken(): string | null {
+    return this.token
+  }
+
   private async request<T>(
     method: string,
     path: string,

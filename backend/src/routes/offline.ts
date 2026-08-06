@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
-import { query } from '../db'
+import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import { canTransition, type OrderStatus } from '../config/orderStatus'
+import { enforceGeofence } from '../services/geofence'
 import {
   ChatError,
   assertCanChat,
@@ -65,6 +66,42 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         // repartidor estaba sin señal. Repetir el estado actual sí pasa, así
         // que un evento ya aplicado no se queda reintentando.
         if (!canTransition(assigned[0].status, orderStatus as OrderStatus)) continue
+
+        // Ciclo 35: la geocerca también se aplica al drenar la cola. El evento
+        // offline no lleva coordenadas — se usa la última reportada y fresca;
+        // si no está en el punto, el evento se descarta (la cola no puede dar
+        // 409, y dejarlo reintentando tampoco lo acercaría al punto).
+        const gateOrder = await queryOne<{
+          pickup_lat: string | null
+          pickup_lng: string | null
+          delivery_lat: string | null
+          delivery_lng: string | null
+          delivery_code_hash: string | null
+          delivery_code_expires_at: Date | null
+          delivery_code_verified_at: Date | null
+        }>(
+          `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng,
+                  delivery_code_hash, delivery_code_expires_at, delivery_code_verified_at
+             FROM orders WHERE id = $1`,
+          [orderId]
+        )
+        if (!gateOrder) continue
+        const gate = await enforceGeofence(req.user!.userId, status, gateOrder)
+        if (!gate.ok) continue
+
+        // Ciclo 35: sin código confirmado no se entrega. El evento offline de
+        // DELIVERED solo se aplica cuando el cliente ya lo verificó en persona
+        // — si no, se descarta y el repartidor sigue sin señal con la entrega
+        // pendiente de confirmar por su pantalla.
+        if (
+          status === 'DELIVERED' &&
+          gateOrder.delivery_code_hash != null &&
+          gateOrder.delivery_code_expires_at != null &&
+          new Date(gateOrder.delivery_code_expires_at).getTime() > Date.now() &&
+          gateOrder.delivery_code_verified_at == null
+        ) {
+          continue
+        }
 
         await query(
           `UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3`,
