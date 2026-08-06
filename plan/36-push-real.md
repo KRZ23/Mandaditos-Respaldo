@@ -124,11 +124,25 @@ tarde y sin contexto.
 Verificado en el servidor: el flujo del código **funciona entero** de punta a punta. Lo único que
 falla es el aviso.
 
-## 5. Recordatorio para el día del rebranding
+## 5. El package se queda como está — decisión tomada
 
-`app.json` todavía dice `name: "Mandaditos"`, `slug: "mandaditos"` y package
-`com.anonymous.mandaditos`. El nombre comercial ya es **Tu Encargo Ya!**.
+`app.json` sigue con `name: "Mandaditos"`, `slug: "mandaditos"` y package
+`com.anonymous.mandaditos`, mientras el nombre comercial ya es **Tu Encargo Ya!**. Se decidió no
+tocarlo para no frenar el piloto.
 
-Cambiar el package **después** de haber subido credenciales FCM obliga a rehacer el paso 2 y 3
-completos, porque `google-services.json` está atado al nombre del paquete. **Conviene decidir el
-package definitivo antes de crear el proyecto de Firebase**, no después.
+Lo que eso implica, para que no sorprenda después:
+
+- **`google-services.json` queda atado a `com.anonymous.mandaditos`.** El día que se cambie el
+  package hay que crear la app de Android otra vez en Firebase, bajar el archivo nuevo, volver a
+  subir las credenciales y recompilar. Es rehacer los pasos 2, 3 y 4 de §3.
+- **Con `com.anonymous.*` no se puede publicar en Google Play.** Sirve para el piloto con APK
+  interno, no para la tienda.
+
+Cuando toque el rebranding, el orden correcto es: decidir el package, cambiarlo en `app.json`,
+rehacer Firebase y recién entonces compilar.
+
+## 6. GPS en segundo plano — fuera de este build
+
+`expo-task-manager` no se instaló: este build es solo para las push. El seguimiento sigue
+congelándose cuando el repartidor pasa a segundo plano o navega en Google Maps (ciclo 25, fase 2),
+y eso espera otro rebuild.
