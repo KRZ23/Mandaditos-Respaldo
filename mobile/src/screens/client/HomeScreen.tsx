@@ -399,10 +399,25 @@ export const HomeScreen = () => {
       if (!searchingOrderId) return
       setSearchBusy(true)
       const ok = await updateDeliveryFee(searchingOrderId, nextFee)
-      if (ok) setFee(nextFee)
+      if (ok) {
+        setFee(nextFee)
+        setSearchBusy(false)
+        return
+      }
       setSearchBusy(false)
+      // El raise falló. Puede ser el servidor — la tarifa mínima — o que el
+      // mandado ya tenga repartidor y la espera siga girando sin saberlo (el
+      // socket no llegó, o lo eligieron en otro dispositivo). En ese caso hay
+      // que salir de la espera, no dejar el botón "Subir" clavado sobre un
+      // pedido ya asignado.
+      orderService
+        .getById(searchingOrderId)
+        .then((fresh) => {
+          if (fresh.status !== 'PENDING_ASSIGNMENT') handleDriverFound(fresh)
+        })
+        .catch(() => leaveSearching())
     },
-    [searchingOrderId, updateDeliveryFee, setFee],
+    [searchingOrderId, updateDeliveryFee, setFee, handleDriverFound, leaveSearching],
   )
 
   // ── Ofertas recibidas (ciclo 27) ──

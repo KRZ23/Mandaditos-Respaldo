@@ -7,6 +7,8 @@ export type RootStackParamList = {
   DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
   Payment: undefined
   Chat: { orderId: string; counterpartName?: string }
+  /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
+  DriverProfile: { driverId: string }
 }
 
 export type AuthStackParamList = {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, TextInput } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
@@ -116,6 +116,14 @@ export const ActiveDeliveryScreen = () => {
 
   const [mapExpanded, setMapExpanded] = useState(false)
 
+  // Ciclo 35: el cliente genera un código de confirmación y lo dicta EN
+  // PERSONA. El repartidor lo ingresa acá antes de marcar la entrega como
+  // hecha; sin verificación el servidor rechaza el DELIVERED con 409.
+  const [codeModalVisible, setCodeModalVisible] = useState(false)
+  const [codeInput, setCodeInput] = useState('')
+  const [codeError, setCodeError] = useState<string | null>(null)
+  const [verifyingCode, setVerifyingCode] = useState(false)
+
   const storeCoords: Coordinates | null =
     order?.pickupLat != null && order?.pickupLng != null
       ? { latitude: order.pickupLat, longitude: order.pickupLng }
@@ -210,6 +218,70 @@ export const ActiveDeliveryScreen = () => {
     }
   }
 
+  // Marca la entrega como hecha y refresca el pedido del store. Se llama por
+  // el botón "Encargo entregado" o tras confirmar el código en el modal. El
+  // servidor responde 409 `delivery_code_required` si el cliente generó un
+  // código y todavía no se verificó — ahí se abre el modal en vez de fallar.
+  const deliverOrder = useCallback(async () => {
+    const orderId = order?.id
+    if (!orderId) return
+    const coords = currentLocation ?? undefined
+    try {
+      await orderService.updateDeliveryStatus(orderId, {
+        deliveryStatus: 'DELIVERED',
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
+      })
+      const fresh = await orderService.getById(orderId)
+      useOrderStore.getState().setActiveOrder(fresh)
+      reportStatus('DELIVERED')
+    } catch (err) {
+      const code = (err as { code?: string })?.code
+      if (code === 'delivery_code_required') {
+        setCodeModalVisible(true)
+        return
+      }
+      notify.error(
+        'No se pudo marcar la entrega',
+        (err as { message?: string })?.message ?? 'Revisa tu conexión e inténtalo de nuevo',
+      )
+    }
+  }, [order?.id, currentLocation, reportStatus])
+
+  const handleConfirmCode = async () => {
+    const orderId = order?.id
+    if (!orderId) return
+    const clean = codeInput.trim()
+    if (!/^\d{6}$/.test(clean)) {
+      setCodeError('El código tiene 6 dígitos')
+      return
+    }
+    setVerifyingCode(true)
+    setCodeError(null)
+    try {
+      await orderService.verifyDeliveryCode(orderId, clean)
+      setCodeModalVisible(false)
+      setCodeInput('')
+      deliverOrder()
+    } catch (err) {
+      const code = (err as { code?: string })?.code
+      if (code === 'no_active_code') {
+        // Expiró o ya se verificó en otro lado: refrescar el pedido para que
+        // el flag `deliveryCodeRequired` baje solo.
+        orderService
+          .getById(orderId)
+          .then((fresh) => useOrderStore.getState().setActiveOrder(fresh))
+          .catch(() => {})
+      }
+      setCodeError(
+        (err as { message?: string })?.message ??
+          'No se pudo validar el código. Revisa tu conexión.',
+      )
+    } finally {
+      setVerifyingCode(false)
+    }
+  }
+
   const handleNext = () => {
     if (!currentAction) return
 
@@ -222,7 +294,17 @@ export const ActiveDeliveryScreen = () => {
       return
     }
 
-    updateDeliveryStatus(order.id, currentAction.status)
+    if (currentAction.status === 'DELIVERED') {
+      // El cliente generó un código sin confirmar: primero pedirlo en persona.
+      if (order.deliveryCodeRequired) {
+        setCodeModalVisible(true)
+        return
+      }
+      deliverOrder()
+      return
+    }
+
+    updateDeliveryStatus(order.id, currentAction.status, currentLocation ?? undefined)
     reportStatus(currentAction.status)
   }
 
@@ -456,6 +538,21 @@ export const ActiveDeliveryScreen = () => {
         </View>
       )}
 
+      {/*
+        Ciclo 35: el cliente generó un código de confirmación que todavía no se
+        verifica. Se recuerda antes del botón para que el repartidor lo pida EN
+        PERSONA — el código nunca viaja por chat ni por push.
+      */}
+      {order.deliveryCodeRequired && !isComplete && (
+        <View style={styles.codeRequiredBanner}>
+          <Ionicons name="keypad-outline" size={20} color={Colors.warning} />
+          <Text style={styles.codeRequiredText}>
+            El cliente tiene un código de confirmación. Pídelo en persona para
+            poder marcar la entrega como hecha.
+          </Text>
+        </View>
+      )}
+
       {currentAction && !isComplete && (
         <TouchableOpacity
           style={styles.actionButton}
@@ -464,7 +561,11 @@ export const ActiveDeliveryScreen = () => {
         >
           <Ionicons name={currentAction.icon} size={24} color={Colors.textPrimary} />
           <Text style={styles.actionText}>
-            {isLoading ? 'Actualizando...' : currentAction.label}
+            {isLoading
+              ? 'Actualizando...'
+              : currentAction.status === 'DELIVERED' && order.deliveryCodeRequired
+                ? 'Pedir código de confirmación'
+                : currentAction.label}
           </Text>
         </TouchableOpacity>
       )}
@@ -475,6 +576,68 @@ export const ActiveDeliveryScreen = () => {
           <Text style={styles.completedText}>Entrega completada</Text>
         </View>
       )}
+
+      <Modal
+        visible={codeModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (verifyingCode) return
+          setCodeModalVisible(false)
+          setCodeInput('')
+          setCodeError(null)
+        }}
+      >
+        <View style={styles.codeModalBackdrop}>
+          <View style={styles.codeModalCard}>
+            <Text style={styles.codeModalTitle}>Código de confirmación</Text>
+            <Text style={styles.codeModalHint}>
+              Pídelo al cliente EN PERSONA y escríbelo. Sin ese código no se
+              puede marcar la entrega como hecha.
+            </Text>
+            <TextInput
+              style={styles.codeInput}
+              value={codeInput}
+              onChangeText={(text) => {
+                setCodeInput(text.replace(/[^0-9]/g, '').slice(0, 6))
+                setCodeError(null)
+              }}
+              keyboardType="number-pad"
+              placeholder="000000"
+              placeholderTextColor={Colors.textDisabled}
+              maxLength={6}
+              autoFocus
+              editable={!verifyingCode}
+            />
+            {codeError ? <Text style={styles.codeError}>{codeError}</Text> : null}
+            <View style={styles.codeModalActions}>
+              <TouchableOpacity
+                style={styles.codeModalCancel}
+                onPress={() => {
+                  setCodeModalVisible(false)
+                  setCodeInput('')
+                  setCodeError(null)
+                }}
+                disabled={verifyingCode}
+              >
+                <Text style={styles.codeModalCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.codeModalConfirm,
+                  codeInput.length !== 6 && styles.codeModalConfirmDisabled,
+                ]}
+                onPress={handleConfirmCode}
+                disabled={verifyingCode || codeInput.length !== 6}
+              >
+                <Text style={styles.codeModalConfirmText}>
+                  {verifyingCode ? 'Validando...' : 'Confirmar código'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   )
 }
@@ -749,5 +912,96 @@ const styles = StyleSheet.create({
   completedText: {
     ...typography.bodyBold,
     color: Colors.success,
+  },
+  codeRequiredBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.warning + '1A',
+  },
+  codeRequiredText: {
+    ...typography.caption,
+    flex: 1,
+    color: Colors.textPrimary,
+  },
+  codeModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(45,27,78,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  codeModalCard: {
+    alignSelf: 'stretch',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: 20,
+    gap: 12,
+    ...clayShadow,
+  },
+  codeModalTitle: {
+    ...typography.title,
+    textAlign: 'center',
+  },
+  codeModalHint: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  codeInput: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    textAlign: 'center',
+    fontSize: 28,
+    fontWeight: '800',
+    fontFamily: typography.metric.fontFamily,
+    color: Colors.textPrimary,
+    letterSpacing: 8,
+    backgroundColor: Colors.background,
+  },
+  codeError: {
+    ...typography.caption,
+    color: Colors.error,
+    textAlign: 'center',
+  },
+  codeModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  codeModalCancel: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: Colors.background,
+  },
+  codeModalCancelText: {
+    ...typography.bodyBold,
+    color: Colors.textSecondary,
+  },
+  codeModalConfirm: {
+    flex: 1.4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: Colors.primary,
+    ...clayPrimaryShadow,
+  },
+  codeModalConfirmDisabled: {
+    opacity: 0.5,
+  },
+  codeModalConfirmText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
 })

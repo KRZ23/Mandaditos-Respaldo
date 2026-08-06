@@ -5,3 +5,7 @@ dist/
 *.log
 .DS_Store
 supabase/.temp/
+
+# Documentos legales con datos reales rellenados (los .docx generados sí se versionan)
+legal/*_FIRMADO*.docx
+legal/*_completado*.docx

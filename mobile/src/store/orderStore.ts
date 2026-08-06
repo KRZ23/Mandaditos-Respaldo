@@ -43,7 +43,7 @@ interface OrderState {
   applyRemoteStatus: (orderId: string, status: OrderStatus) => void
   updateDeliveryFee: (orderId: string, fee: number) => Promise<boolean>
   applyRemoteFee: (orderId: string, fee: number) => void
-  updateDeliveryStatus: (orderId: string, status: DeliveryStatus) => Promise<void>
+  updateDeliveryStatus: (orderId: string, status: DeliveryStatus, coordinates?: Coordinates) => Promise<void>
   confirmDelivery: (orderId: string) => Promise<void>
   /** @deprecated Ciclo 19 — la app ya no lo llama. Vuelve como prueba de recojo por chat (D3). */
   uploadReceipt: (orderId: string, imageUri: string) => Promise<boolean>
@@ -295,10 +295,14 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }))
   },
 
-  updateDeliveryStatus: async (orderId, deliveryStatus) => {
+  updateDeliveryStatus: async (orderId, deliveryStatus, coordinates) => {
     set({ isLoading: true })
     try {
-      await orderService.updateDeliveryStatus(orderId, { deliveryStatus })
+      await orderService.updateDeliveryStatus(orderId, {
+        deliveryStatus,
+        latitude: coordinates?.latitude,
+        longitude: coordinates?.longitude,
+      })
       const updated = await orderService.getById(orderId)
       set((state) => ({
         orders: state.orders.map((o) => (o.id === orderId ? updated : o)),

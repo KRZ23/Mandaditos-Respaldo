@@ -270,7 +270,7 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = await queryOne<DbUser>(
-      'SELECT id, email, first_name, last_name, phone, role, public_key FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate FROM users WHERE id = $1',
       [req.user!.userId]
     )
 
@@ -288,6 +288,8 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       role: user.role,
       // Para que el mobile sepa si ya publicó su clave E2EE al restaurar sesión.
       publicKey: user.public_key,
+      // Ciclo 34: matrícula del repartidor, para el perfil propio.
+      vehiclePlate: user.vehicle_plate ?? null,
     })
   } catch (err) {
     console.error('[Auth] me error:', err)
@@ -325,5 +327,66 @@ router.put('/auth/public-key', requireAuth, async (req: Request, res: Response) 
 
 // La clave pública no es PII: cualquier autenticado puede pedirla, pero solo
 // desde routes/messages.ts, que exige pedido activo compartido (Parte 2).
+
+// ── Perfil (ciclo 34) ──
+// El repartidor edita su matrícula (y de paso el resto de su perfil). Todo es
+// opcional: se actualiza solo lo que viene. `vehiclePlate` no sale por
+// `login`/`register` (que devuelven lo mínimo para arrancar), pero sí por
+// `me` y por el perfil público del repartidor.
+const updateProfileSchema = z.object({
+  firstName: z.string().min(1).max(100).optional(),
+  lastName: z.string().min(1).max(100).optional(),
+  phone: z.string().min(1).max(20).optional(),
+  vehiclePlate: z.string().max(20).optional(),
+})
+
+router.put('/auth/me', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const data = updateProfileSchema.parse(req.body)
+    const sets: string[] = []
+    const params: unknown[] = []
+    const push = (col: string, val: unknown) => {
+      params.push(val)
+      sets.push(`${col} = $${params.length}`)
+    }
+    if (data.firstName !== undefined) push('first_name', data.firstName)
+    if (data.lastName !== undefined) push('last_name', data.lastName)
+    if (data.phone !== undefined) push('phone', data.phone)
+    if (data.vehiclePlate !== undefined) push('vehicle_plate', data.vehiclePlate)
+    if (sets.length === 0) {
+      res.status(400).json({ error: 'Nada que actualizar' })
+      return
+    }
+
+    params.push(req.user!.userId)
+    const user = await queryOne<DbUser>(
+      `UPDATE users SET ${sets.join(', ')}
+       WHERE id = $${params.length}
+       RETURNING id, email, first_name, last_name, phone, role, vehicle_plate`,
+      params
+    )
+    if (!user) {
+      res.status(404).json({ error: 'User not found' })
+      return
+    }
+
+    res.json({
+      id: user.id,
+      email: user.email,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      phone: user.phone,
+      role: user.role,
+      vehiclePlate: user.vehicle_plate ?? null,
+    })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] update profile error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
 
 export default router

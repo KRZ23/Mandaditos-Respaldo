@@ -25,7 +25,14 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.mandaditos",
-      "usesCleartextTraffic": true
+      "usesCleartextTraffic": true,
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE",
+        "POST_NOTIFICATIONS",
+        "WAKE_LOCK"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -43,7 +50,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/icon.png",
+          "icon": "./assets/android-icon-monochrome.png",
           "color": "#FF6B40",
           "defaultChannel": "default"
         }
@@ -64,6 +71,12 @@
       "@maplibre/maplibre-react-native",
       "expo-dev-client",
       "expo-secure-store"
-    ]
+    ],
+    "notification": {
+      "icon": "./assets/android-icon-monochrome.png",
+      "color": "#FF6B40",
+      "androidMode": "default",
+      "androidCollapsedTitle": "Tu Encargo Ya!"
+    }
   }
 }

@@ -11,6 +11,8 @@ export interface DbUser {
   public_key?: string;
   /** Ciclo 31: versión de sesión; cada reset de contraseña la sube y mata los JWT viejos. */
   token_version?: number;
+  /** Ciclo 34: matrícula del vehículo. Solo repartidores; la edita el propio repartidor. */
+  vehicle_plate?: string;
   created_at: Date;
 }
 

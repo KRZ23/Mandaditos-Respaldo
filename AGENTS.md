@@ -70,6 +70,7 @@ Mandaditos-SAC/
 │   │   │   ├── auth.ts          # login, register, me
 │   │   │   ├── orders.ts        # CRUD + delivery-status + receipt upload
 │   │   │   ├── bids.ts          # Ofertas: ofertar, retirar, listar, aceptar (ciclo 27)
+│   │   │   ├── drivers.ts       # Perfil público + stats del repartidor (ciclo 34)
 │   │   │   ├── gps.ts           # online status, track location
 │   │   │   ├── offline.ts       # sync offline events
 │   │   │   ├── push.ts          # Push notifications (FCM)
@@ -98,7 +99,7 @@ Mandaditos-SAC/
 │   ├── src/
 │   │   ├── screens/
 │   │   │   ├── auth/            # LoginScreen, RegisterScreen
-│   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen
+│   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen, DriverProfileScreen (ciclo 34)
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
 │   │   │   ├── PaymentScreen.tsx # WebView Stripe (CARD) o QR Yape/Plin (TAYPI) — STANDBY, sin entrada
 │   │   │   └── SplashScreen.tsx
@@ -137,6 +138,7 @@ Mandaditos-SAC/
 │   │   │   ├── authService.ts   # login, register, me
 │   │   │   ├── orderService.ts  # CRUD + uploadReceipt (FormData)
 │   │   │   ├── bidService.ts    # Ofertar, retirar, listar, elegir
+│   │   │   ├── driverService.ts # Perfil público y stats del repartidor (ciclo 34)
 │   │   │   └── gpsService.ts    # GPS API service
 │   │   ├── hooks/
 │   │   │   ├── useTrackingSocket.ts   # Socket.IO hook (reemplaza useTrackingWs)
@@ -211,6 +213,7 @@ CREATE TABLE users (
     last_name VARCHAR(100) NOT NULL,
     phone VARCHAR(20),
     role VARCHAR(20) NOT NULL CHECK (role IN ('CLIENT','DRIVER','PLATFORM_ADMIN')),
+    vehicle_plate VARCHAR(20),              -- Ciclo 34: matrícula del repartidor, editable por él
     token_version INTEGER NOT NULL DEFAULT 0,  -- Ciclo 31: cada reset de contraseña la sube y mata los JWT viejos
     created_at TIMESTAMP DEFAULT now()
 );
@@ -291,6 +294,19 @@ CREATE TABLE order_bids (
 CREATE UNIQUE INDEX order_bids_una_viva
     ON order_bids (order_id, driver_id) WHERE status = 'PENDING';
 
+-- Ciclo 34. RLS enabled sin políticas (patrón order_messages): solo el backend
+-- expresa. UNIQUE sobre order_id: una review por pedido, doble voto → 409.
+CREATE TABLE driver_reviews (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+    driver_id UUID NOT NULL REFERENCES users(id),
+    client_id UUID NOT NULL REFERENCES users(id),
+    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment TEXT,
+    created_at TIMESTAMP DEFAULT now()
+);
+CREATE INDEX driver_reviews_driver_id_idx ON driver_reviews (driver_id);
+
 CREATE TABLE driver_gps_track (
     driver_id UUID PRIMARY KEY REFERENCES users(id),
     is_online BOOLEAN DEFAULT false,
@@ -328,6 +344,7 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /auth/login | No | Login, retorna JWT + user |
 | POST | /auth/register | No | Registro, retorna JWT + user |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
+| PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
 
@@ -347,6 +364,7 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
 | POST | /orders/:id/receipt | JWT (DRIVER asignado) | Subir foto del encargo (multipart, máx 5 MB, solo jpeg/png/webp) |
 | GET | /orders/:id/receipt | JWT (dueño o repartidor asignado) | **Sirve la foto.** Sustituye a `/uploads`, que era público |
+| POST | /orders/:id/review | JWT (CLIENT dueño) | Ciclo 34: calificar `{ rating 1..5, comment? ≤500 }`. 409 `review_exists` = doble voto |
 
 > `POST /orders/:id/accept` **ya no existe** (ciclo 27): aceptar es ofertar, y quien asigna es el
 > cliente eligiendo una oferta.
@@ -380,12 +398,21 @@ son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfo
 de un tercero que ni siquiera usa la app.
 
 ### Payments (Supabase Edge Functions — fuera del backend)
+> **Desactivadas en producción** (auditoría 2026-08): las 5 funciones fueron borradas del proyecto
+> `wdxfknrrsguhlbavdjai` — los cobros se acuerdan fuera de la app. Los archivos quedan en
+> `supabase/functions/` como referencia. Secrets y checklist de reactivación en `plan/13-deploy.md`.
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | POST | /functions/v1/stripe-checkout | Anon Key | Crea Checkout Session (monto real desde DB) |
 | POST | /functions/v1/stripe-webhook | Webhook signature | Webhook handler: checkout.session.completed → payment_status |
 | POST | /functions/v1/taypi-checkout | Anon Key | Crea pago QR TAYPI (Yape/Plin) — firma HMAC + Idempotency-Key |
 | POST | /functions/v1/taypi-webhook | Webhook signature | payment.completed/expired → payment_status + payments (payer_wallet) |
+
+### Drivers (ciclo 34)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /drivers/:id/profile | JWT | Perfil público: nombre, matrícula, rating, entregas, comentarios — **sin email/teléfono** (PII, ciclo 28); el autor de cada comentario sale como primer nombre + inicial |
+| GET | /drivers/me/stats | JWT (DRIVER) | Stats del perfil propio (entregas, rating, días activos) + `vehiclePlate` |
 
 ### GPS
 | Método | Ruta | Auth | Descripción |
@@ -588,6 +615,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `24_ofertas.sql` | Ciclo 27: `order_bids` (CASCADE obligatorio + índice único parcial de una oferta viva) |
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
+| `27_reviews.sql` | Ciclo 34: `users.vehicle_plate` + `driver_reviews` (UNIQUE por pedido, CASCADE, RLS) |
 
 ---
 
