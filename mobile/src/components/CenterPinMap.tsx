@@ -70,6 +70,10 @@ interface CenterPinMapProps {
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
+  /** Callback cuando el mapa empieza a moverse o está moviéndose. */
+  onRegionIsChanging?: () => void
+  /** Callback cuando el mapa termina de moverse. */
+  onRegionDidChange?: () => void
   /** Cámara compartida con el padre, para saltar a una dirección buscada. */
   cameraRef?: React.RefObject<CameraRef | null>
   style?: any
@@ -87,6 +91,8 @@ export const CenterPinMap = ({
   nearbyPoints = [],
   route = [],
   fitPoints = [],
+  onRegionIsChanging,
+  onRegionDidChange,
   cameraRef,
   style,
 }: CenterPinMapProps) => {
@@ -121,17 +127,19 @@ export const CenterPinMap = ({
 
   const handleRegionIsChanging = useCallback(() => {
     animateLift(true)
-  }, [animateLift])
+    onRegionIsChanging?.()
+  }, [animateLift, onRegionIsChanging])
 
   const handleRegionDidChange = useCallback(
     (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
       animateLift(false)
       const { center, userInteraction } = event.nativeEvent
       lastCenterRef.current = fromLngLat(center)
+      onRegionDidChange?.()
       if (!userInteraction) return
       onCenterSettled?.(lastCenterRef.current)
     },
-    [animateLift, onCenterSettled],
+    [animateLift, onCenterSettled, onRegionDidChange],
   )
 
   // Re-centra la cámara cuando la hoja cambia de posición y se asienta. Sin
