@@ -16,14 +16,27 @@ router.post('/push/register', requireAuth, async (req: Request, res: Response) =
     const { token, platform } = registerSchema.parse(req.body)
     const userId = req.user!.userId
 
+    // `ON CONFLICT (token)`, no `(user_id, token)`: un token identifica un
+    // DISPOSITIVO, y su dueño es quien tiene la sesión activa ahí — uno solo.
+    //
+    // Con el conflicto sobre la pareja, iniciar sesión con otra cuenta en el
+    // mismo teléfono insertaba una fila más en vez de reasignar, y el aparato
+    // quedaba suscrito a las notificaciones de las dos identidades. Pasó de
+    // verdad: un teléfono recibía el "Te calificaron" dirigido al repartidor
+    // mientras tenía abierta la sesión del cliente.
     await query(
       `INSERT INTO push_tokens (user_id, token, platform, updated_at)
        VALUES ($1, $2, $3, now())
-       ON CONFLICT (user_id, token) DO UPDATE SET updated_at = now()`,
+       ON CONFLICT (token)
+       DO UPDATE SET user_id = EXCLUDED.user_id,
+                     platform = EXCLUDED.platform,
+                     updated_at = now()`,
       [userId, token, platform]
     )
 
-    // Remove stale tokens for this user (older than 30 days, different from current)
+    // Tokens viejos de ESTE usuario en otros dispositivos que ya no reportan.
+    // Los de otras cuentas no se tocan acá: cada aparato se reasigna solo
+    // cuando alguien inicia sesión en él.
     await query(
       `DELETE FROM push_tokens
        WHERE user_id = $1 AND token != $2

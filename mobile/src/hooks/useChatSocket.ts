@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import { useChatStore } from '../store/chatStore'
+import { useOrderStore } from '../store/orderStore'
 import { useAuthStore } from '../store/authStore'
 import { notify } from '../store/feedbackStore'
 import type { ChatMessage, ChatReceiptEvent, ChatErrorEvent } from '../ws/types'
@@ -31,7 +32,17 @@ function maybeToastIncomingMessage(msg: ChatMessage): void {
   if (known) return
   // El texto viaja cifrado (E2EE): nunca se descifra para un aviso. El título
   // dice lo único que el usuario necesita para decidir si abrir o no.
-  notify.info('Nuevo mensaje', `En el chat del mandado #${msg.orderId.slice(0, 8)}`)
+  //
+  // Se nombra el mandado por su descripción, no por un trozo de UUID: "#a1b2c3d4"
+  // no le dice nada a nadie. Si el pedido no está en el store —la app acaba de
+  // abrir, por ejemplo— se omite antes que mostrar un identificador técnico.
+  const mandado = useOrderStore
+    .getState()
+    .orders.find((o) => o.id === msg.orderId)?.itemDescription
+  notify.info(
+    'Nuevo mensaje',
+    mandado ? `En el chat de "${mandado.slice(0, 40)}"` : 'Tienes un mensaje en un mandado',
+  )
 }
 
 export function useChatSocket() {

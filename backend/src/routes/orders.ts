@@ -651,7 +651,10 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       .parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
-      `SELECT o.client_id, o.status, d.driver_id
+      // `item_description` la usa el texto de la notificación de cancelación.
+      // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
+      // siempre al texto genérico.
+      `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        WHERE o.id = $1`,
@@ -725,8 +728,10 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       if (order.driver_id && !cancelledByDriver) {
         notifyUser(
           order.driver_id,
-          'Orden cancelada',
-          `La orden #${req.params.id.slice(0, 8)} fue cancelada.`,
+          'Mandado cancelado',
+          order.item_description
+            ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
+            : 'El mandado que tenías asignado fue cancelado.',
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }
@@ -1303,7 +1308,10 @@ router.post('/orders/:id/review', requireAuth, requireRole('CLIENT'), async (req
     const { rating, comment } = reviewSchema.parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
-      `SELECT o.client_id, o.status, d.driver_id
+      // `item_description` la usa el texto de la notificación de cancelación.
+      // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
+      // siempre al texto genérico.
+      `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        WHERE o.id = $1`,
@@ -1346,7 +1354,11 @@ router.post('/orders/:id/review', requireAuth, requireRole('CLIENT'), async (req
     notifyUser(
       order.driver_id,
       'Te calificaron',
-      `Recibiste ${rating} ${rating === 1 ? 'estrella' : 'estrellas'} en el pedido #${req.params.id.slice(0, 8)}`,
+      // Por la descripción del encargo, no por el id: un fragmento de UUID no
+      // le dice nada a nadie y es ruido técnico en una notificación.
+      order.item_description
+        ? `${rating} ${rating === 1 ? 'estrella' : 'estrellas'} por "${order.item_description.slice(0, 40)}"`
+        : `Recibiste ${rating} ${rating === 1 ? 'estrella' : 'estrellas'}`,
       { type: 'driver_review', orderId: String(req.params.id) }
     ).catch(() => {})
 
