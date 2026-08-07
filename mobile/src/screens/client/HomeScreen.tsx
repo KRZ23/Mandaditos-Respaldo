@@ -258,8 +258,9 @@ export const HomeScreen = () => {
   // libre, así que sobre ese encuadre caían en cualquier lugar menos sobre el
   // punto de recojo, que es justo lo que dicen estar señalando.
   //
-  // De que siga ahí cuando la hoja cambie de alto se ocupa `anchorPoint`: este
-  // encuadre solo lo pone en su sitio la primera vez.
+  // Es el único movimiento de cámara de toda la espera, a propósito: a partir
+  // de acá el punto no se mueve más, ni siquiera cuando la hoja cambia de alto.
+  // De eso se ocupa `CenterPinMap` congelando dónde dibuja las ondas.
   useEffect(() => {
     if (!isSearching || !pickupCoords) return
     moveCameraTo(pickupCoords)
@@ -740,10 +741,6 @@ export const HomeScreen = () => {
         showPin={isPicking}
         onCenterSettled={handleCenterSettled}
         bottomInset={mapInset}
-        // Durante la espera el punto de recojo queda clavado en el centro del
-        // área libre: es lo que señalan las ondas, y la hoja cambia de alto
-        // varias veces —al asentarse, al llegar la primera oferta—.
-        anchorPoint={isSearching ? pickupCoords : null}
         markers={markers}
         pulse={isSearching}
         nearbyPoints={isSearching ? nearbyPoints : []}
