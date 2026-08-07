@@ -40,4 +40,13 @@ yarn-error.*
 /ios
 /android
 supabase/.temp/
-google-services.json
+
+# `google-services.json` SÍ se versiona: no lleva secretos. Trae el project_id,
+# el app_id y una API key de cliente que viaja dentro del APK — cualquiera la
+# extrae descompilando la app, y Google la documenta como no sensible.
+# Versionarla evita perderla en cada clon, merge o `prebuild --clean`.
+#
+# Lo que NO puede subir nunca es la clave de la cuenta de servicio, que sí
+# permite enviar en nombre del proyecto:
+*firebase-adminsdk*.json
+service-account*.json

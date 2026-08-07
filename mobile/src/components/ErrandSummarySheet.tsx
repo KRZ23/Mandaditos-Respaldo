@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   title: {
-    ...typography.h3,
+    ...typography.title,
     color: Colors.textPrimary,
   },
   locationsContainer: {

@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   title: {
-    ...typography.h3,
+    ...typography.title,
     color: Colors.textPrimary,
   },
   closeButton: {

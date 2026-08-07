@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
+import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
 import { ErrandSummarySheet } from '../../components/ErrandSummarySheet'
 import { PriceOfferSheet } from '../../components/PriceOfferSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
@@ -88,6 +89,13 @@ const STEP_COPY = {
     subtitle: 'A quién se entrega, qué lleva y hasta dónde sube',
     cta: '',
     icon: 'options-outline' as const,
+    color: Colors.primary,
+  },
+  price: {
+    title: '¿Cuánto ofreces?',
+    subtitle: 'Los repartidores verán tu oferta y pueden proponer otra',
+    cta: '',
+    icon: 'cash-outline' as const,
     color: Colors.primary,
   },
   searching: {
@@ -278,7 +286,10 @@ export const HomeScreen = () => {
   // pin aparecería sobre un lugar distinto al que dice el campo.
   const handleBack = useCallback(() => {
     const draft = useErrandDraftStore.getState()
-      // La cámara no se movió al abrir los extras o precio
+    if (draft.step === 'extras') {
+      // La cámara no se movió al abrir los extras: no hay que devolverla. El
+      // teclado sí, por lo mismo que al entrar: la hoja de vuelta es más corta
+      // y el teclado abierto le tapaba el botón de pedir.
       Keyboard.dismiss()
       setStep('details')
     } else if (draft.step === 'price') {
@@ -739,7 +750,6 @@ export const HomeScreen = () => {
                 ]}
               />
             ))}
-          </View>
         </View>
 
         {/* La vuelta al seguimiento, ahora que no es una pestaña. */}

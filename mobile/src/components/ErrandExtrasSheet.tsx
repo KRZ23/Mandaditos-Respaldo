@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   title: {
-    ...typography.h3,
+    ...typography.title,
     color: Colors.textPrimary,
   },
   closeButton: {
@@ -414,7 +414,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
   },
   footerPrice: {
-    ...typography.h3,
+    ...typography.title,
     color: Colors.textPrimary,
   },
   saveButton: {
