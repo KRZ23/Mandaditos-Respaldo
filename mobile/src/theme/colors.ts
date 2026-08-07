@@ -47,3 +47,35 @@ export const NavigationTheme = {
 
 // Keep backward compatibility
 export const NavigationDarkTheme = NavigationTheme;
+
+/**
+ * Mezcla un color con el fondo y devuelve el resultado OPACO.
+ *
+ * Existe por un artefacto de Android: `elevation` dibuja la sombra según el
+ * contorno de la vista, y si el fondo es semitransparente —`Colors.primary +
+ * '22'` y compañía— la sombra se ve A TRAVÉS del relleno y aparece como un
+ * rectángulo gris dentro del componente. Se veía en el interruptor de
+ * disponibilidad del repartidor y en el botón de chat.
+ *
+ * Con el color ya compuesto, el fondo es opaco, la sombra queda por fuera y el
+ * aspecto es idéntico al que se buscaba con el alfa.
+ *
+ * @param color color de acento, en `#RRGGBB`
+ * @param alpha 0..1 — la misma proporción que tendría el sufijo hexadecimal
+ * @param base  sobre qué se apoya; por defecto la superficie de las tarjetas
+ */
+export function tint(color: string, alpha: number, base: string = Colors.surface): string {
+  const leer = (hex: string): [number, number, number] => {
+    const limpio = hex.replace('#', '')
+    return [
+      parseInt(limpio.slice(0, 2), 16),
+      parseInt(limpio.slice(2, 4), 16),
+      parseInt(limpio.slice(4, 6), 16),
+    ]
+  }
+  const [r1, g1, b1] = leer(base)
+  const [r2, g2, b2] = leer(color)
+  const mezclar = (a: number, b: number) => Math.round(a * (1 - alpha) + b * alpha)
+  const hex = (n: number) => n.toString(16).padStart(2, '0')
+  return `#${hex(mezclar(r1, r2))}${hex(mezclar(g1, g2))}${hex(mezclar(b1, b2))}`
+}

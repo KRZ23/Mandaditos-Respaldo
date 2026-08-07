@@ -148,6 +148,7 @@ export const HomeScreen = () => {
     }).start()
   }, [isMapMoving, fadeAnim])
 
+
   // El mandado en curso, para ofrecer la vuelta a su seguimiento: sin pestaña
   // propia, este aviso y la lista de "Mis Mandados" son los dos caminos.
   const trackableOrder = useOrderStore(selectTrackableOrder)
@@ -159,6 +160,20 @@ export const HomeScreen = () => {
   // `extras` y `price` son hojas hijas de `details`: el mapa se comporta igual
   const isDetails = step === 'details' || step === 'extras' || step === 'price'
   const isPicking = !isDetails && !isSearching
+// Y la hoja se va con él. Desvanecer solo su CONTENIDO dejaba el panel
+  // blanco ocupando media pantalla: se veía igual de tapado, solo que vacío.
+  //
+  // Se mueve la hoja entera con su propia animación —`close` y `snapToIndex`—
+  // en vez de envolverla en un `Animated.View`, porque el `BottomSheet` maneja
+  // su posición internamente y animarlo por fuera lo desincroniza.
+  //
+  // Solo en los pasos de elegir punto: en los demás el mapa no se arrastra.
+  useEffect(() => {
+    if (!isPicking) return
+    if (isMapMoving) sheetRef.current?.close()
+    else sheetRef.current?.snapToIndex(0)
+  }, [isMapMoving, isPicking])
+
   const activeCoords = step === 'delivery' ? deliveryCoords : pickupCoords
   const activeAddress = step === 'delivery' ? deliveryAddress : pickupAddress
 
@@ -568,8 +583,13 @@ export const HomeScreen = () => {
   const sheetPositionRef = useRef<number | null>(null)
   const handleSheetChange = useCallback((_index: number, position: number) => {
     sheetPositionRef.current = position
+    // Mientras la hoja se esconde por el arrastre, su altura NO se propaga al
+    // mapa. Si se propagara, el `contentInset` cambiaría en mitad del gesto, la
+    // cámara se recentraría y el pin —que marca el punto que se está
+    // eligiendo— daría un salto justo cuando el dedo está encima.
+    if (isMapMoving) return
     if (containerHeight > 0) setSheetHeight(Math.max(0, containerHeight - position))
-  }, [containerHeight])
+  }, [containerHeight, isMapMoving])
 
   // El primer `onChange` puede llegar antes de que midamos el contenedor; sin
   // esto el `contentInset` del mapa se quedaría con el valor por defecto.
@@ -728,7 +748,15 @@ export const HomeScreen = () => {
 
       {/* El mapa va a pantalla completa, así que esta tarjeta flota sobre la
           barra de estado: el inset real evita que quede debajo del notch. */}
-      <Animated.View style={[styles.topOverlay, { paddingTop: insets.top + 12, opacity: fadeAnim }]} pointerEvents={isMapMoving ? 'none' : 'box-none'}>
+      {/* `renderToHardwareTextureAndroid`: sin esto, animar la opacidad sobre
+          hijos con `elevation` hace que Android componga la sombra en una capa
+          aparte y se vea un halo gris durante la transición. Con la textura, el
+          bloque entero se desvanece de una pieza. */}
+      <Animated.View
+        style={[styles.topOverlay, { paddingTop: insets.top + 12, opacity: fadeAnim }]}
+        pointerEvents={isMapMoving ? 'none' : 'box-none'}
+        renderToHardwareTextureAndroid
+      >
         <View style={styles.topHeaderRow}>
           <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
@@ -860,33 +888,7 @@ export const HomeScreen = () => {
               />
             </BottomSheetView>
           ) : (
-            <BottomSheetView style={styles.sheetContent}>
-              {/* Mientras se arrastra el mapa, la tarjeta de la dirección
-                  estorba: tapa parte de lo que se está eligiendo y muestra una
-                  dirección que ya no corresponde al punto. Se va con un
-                  desvanecido hacia abajo y vuelve al soltar, igual que la
-                  tarjeta de arriba.
-
-                  Se anima el CONTENIDO, no la hoja: mover el `BottomSheet`
-                  cambiaría su altura y con ella el `contentInset` del mapa, y
-                  el pin daría un salto en mitad del gesto. */}
-              <Animated.View
-                style={{
-                  opacity: fadeAnim,
-                  transform: [
-                    {
-                      translateY: fadeAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [24, 0],
-                      }),
-                    },
-                  ],
-                }}
-                pointerEvents={isMapMoving ? 'none' : 'auto'}
-              >
-                {pickingContent}
-              </Animated.View>
-            </BottomSheetView>
+            <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
           )}
         </BottomSheet>
       ) : (
