@@ -42,9 +42,9 @@ export const ErrandSummarySheet = ({
   // Qué hay que recoger. Es el único dato del mandado que NO se puede deducir
   // del mapa, y sin él el repartidor no sabe qué va a buscar.
   //
-  // Vivía en `ErrandDetailsSheet`, que el rediseño dejó de renderizar: el campo
-  // desapareció de la pantalla pero `createOrder` seguía leyendo
-  // `draft.description`, así que pedir un mandado era imposible.
+  // Vivía en la hoja de detalles que el rediseño retiró: el campo desapareció
+  // de la pantalla pero `createOrder` seguía leyendo `draft.description`, así
+  // que pedir un mandado era imposible.
   const description = useErrandDraftStore((s) => s.description)
   const setDescription = useErrandDraftStore((s) => s.setDescription)
 

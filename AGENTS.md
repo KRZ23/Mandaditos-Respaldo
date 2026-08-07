@@ -108,7 +108,8 @@ Mandaditos-SAC/
 │   │   │   ├── CenterPinMap.tsx       # Mapa full-screen con pin fijo al centro (elegir punto)
 │   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
 │   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
-│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + tarifa + método de pago (4 opciones, registro)
+│   │   │   ├── ErrandSummarySheet.tsx  # Paso `details`: descripción del encargo + accesos a extras y precio + crear
+│   │   │   ├── PriceOfferSheet.tsx     # Paso `price`: cuánto ofrece el cliente
 │   │   │   ├── ErrandExtrasSheet.tsx  # Detalles de la entrega: modalidad, teléfonos, categoría, nota
 │   │   │   ├── OrderActionsSheet.tsx  # Long press en la lista: eliminar u ocultar (hoja propia, no Alert)
 │   │   │   ├── BidSheet.tsx           # El repartidor propone su precio (stepper, hoja propia)

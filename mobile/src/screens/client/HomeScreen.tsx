@@ -30,6 +30,7 @@ import {
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
+import { isValidPeruPhone } from '../../config/errandDetails'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
 import { useChatStore } from '../../store/chatStore'
@@ -503,6 +504,17 @@ export const HomeScreen = () => {
     }
     if (draft.recipientType === 'OTHER' && (!draft.recipientName.trim() || !draft.recipientPhone.trim())) {
       notify.warning('Falta quién recibe', 'Pon su nombre y teléfono en Detalles de la solicitud.')
+      return
+    }
+    // El servidor devuelve 400 por un teléfono que no se puede marcar. Avisar
+    // acá evita el viaje y, sobre todo, dice en qué hoja está el número malo:
+    // `ErrandExtrasSheet` lo pinta en rojo mientras se escribe, pero no impedía
+    // enviar el pedido. Vacío cuenta como válido — los teléfonos son opcionales.
+    if (!isValidPeruPhone(draft.senderPhone) || !isValidPeruPhone(draft.recipientPhone)) {
+      notify.warning(
+        'Revisa los teléfonos',
+        'En Detalles de la solicitud hay un número que no es un móvil peruano de 9 dígitos.',
+      )
       return
     }
 
