@@ -160,8 +160,11 @@ export const HomeScreen = () => {
   // `extras` y `price` son hojas hijas de `details`: el mapa se comporta igual
   const isDetails = step === 'details' || step === 'extras' || step === 'price'
   const isPicking = !isDetails && !isSearching
-// Y la hoja se va con él. Desvanecer solo su CONTENIDO dejaba el panel
-  // blanco ocupando media pantalla: se veía igual de tapado, solo que vacío.
+
+  // Al arrastrar el mapa, la tarjeta de arriba se desvanece para no tapar el
+  // punto que se está eligiendo. Y la hoja se va con ella: desvanecer solo su
+  // CONTENIDO dejaba el panel blanco ocupando media pantalla, se veía igual de
+  // tapado, solo que vacío.
   //
   // Se mueve la hoja entera con su propia animación —`close` y `snapToIndex`—
   // en vez de envolverla en un `Animated.View`, porque el `BottomSheet` maneja
@@ -646,6 +649,22 @@ export const HomeScreen = () => {
   const mapInset =
     containerHeight > 0 ? Math.min(sheetHeight, containerHeight * 0.62) : sheetHeight
 
+  // El botón de centrar viaja con la hoja: se apoya en su borde superior, así
+  // que cuando la hoja se va al arrastrar el mapa tiene que irse con ella. Si
+  // no, queda flotando a media pantalla, anclado a un panel que ya no está.
+  //
+  // Baja justo lo que mide la hoja, hasta quedar sobre el borde inferior
+  // seguro. Va sobre `fadeAnim` —el mismo valor que desvanece la tarjeta de
+  // arriba— para que las dos cosas se muevan a la vez y no en cascada.
+  const locateShift = useMemo(
+    () =>
+      fadeAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [Math.max(0, mapInset - insets.bottom), 0],
+      }),
+    [fadeAnim, mapInset, insets.bottom],
+  )
+
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
@@ -804,13 +823,21 @@ export const HomeScreen = () => {
         )}
       </Animated.View>
 
+      {/* El desplazamiento va en el contenedor y la sombra en el botón: animar
+          un `transform` sobre una vista con `elevation` vuelve a dejar el halo
+          gris de Android durante el movimiento. */}
       {isPicking && MAPS_ENABLED && (
-        <TouchableOpacity
-          style={[styles.locateButton, { bottom: mapInset + 16 }]}
-          onPress={handleLocateMe}
+        <Animated.View
+          style={[
+            styles.locateWrapper,
+            { bottom: mapInset + 16, transform: [{ translateY: locateShift }] },
+          ]}
+          pointerEvents="box-none"
         >
-          <Ionicons name="locate" size={20} color={Colors.primary} />
-        </TouchableOpacity>
+          <TouchableOpacity style={styles.locateButton} onPress={handleLocateMe}>
+            <Ionicons name="locate" size={20} color={Colors.primary} />
+          </TouchableOpacity>
+        </Animated.View>
       )}
 
       {MAPS_ENABLED ? (
@@ -993,9 +1020,11 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: Colors.border,
   },
-  locateButton: {
+  locateWrapper: {
     position: 'absolute',
     right: 16,
+  },
+  locateButton: {
     width: 46,
     height: 46,
     borderRadius: 23,
