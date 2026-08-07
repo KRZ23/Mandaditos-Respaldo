@@ -23,10 +23,13 @@
       "usesCleartextTraffic": true,
       "googleServicesFile": "./google-services.json",
       "permissions": [
-        "RECEIVE_BOOT_COMPLETED",
-        "VIBRATE",
-        "POST_NOTIFICATIONS",
-        "WAKE_LOCK"
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.VIBRATE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -72,6 +75,12 @@
       "color": "#FF6B40",
       "androidMode": "default",
       "androidCollapsedTitle": "Tu Encargo Ya!"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "302e2516-c8a7-449f-a95f-641852acb590"
+      }
+    },
+    "owner": "krz23"
   }
 }

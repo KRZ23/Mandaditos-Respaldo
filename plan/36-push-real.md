@@ -2,9 +2,11 @@
 
 **Depende de:** Ciclo 12 (push), Ciclo 32 (avisos in-app), Ciclo 35 (código de entrega)
 
-> **ESTADO: código listo, infraestructura PENDIENTE.** Lo que falta no se resuelve programando: hay
-> que crear el proyecto en EAS y en Firebase, y volver a compilar el dev-client. Los pasos están
-> en §3.
+> **ESTADO: configuración COMPLETA. Falta compilar e instalar.**
+>
+> Firebase, EAS y la credencial FCM V1 quedaron configurados el 6 de agosto de 2026 (§3). Lo único
+> pendiente es `npx expo run:android` con el teléfono conectado, y verificar que el token se
+> registre.
 
 ## 1. Por qué hoy no llega ninguna notificación
 
@@ -64,117 +66,90 @@ envío.
 **`eas.json`** con tres perfiles: `development` (dev-client, APK), `preview` (APK para repartidores
 del piloto) y `production` (AAB). Las URL del servidor están como marcadores para reemplazar.
 
-## 3. Configurar FCM, paso a paso
+## 3. Configuración — hecha
 
-Requiere tus cuentas, así que van los comandos exactos y cómo comprobar cada paso.
+**Por qué Firebase si el proyecto usa Supabase:** son cosas distintas y no se solapan. Supabase
+sigue siendo la base de datos, la autenticación y el almacenamiento. De Firebase se usa **solo Cloud
+Messaging (FCM)**, que es el único canal por el que Google entrega notificaciones a un Android — con
+la pantalla apagada la app está congelada por Doze y el único proceso despierto es Google Play
+Services. Ni Firestore, ni Firebase Auth, ni Storage.
 
-**Por qué Firebase si el proyecto usa Supabase:** son cosas distintas. Supabase sigue siendo la base
-de datos, la autenticación y el almacenamiento. De Firebase se usa **solo Cloud Messaging (FCM)**,
-que es el único canal por el que Google permite entregar notificaciones a un Android — con la
-pantalla apagada la app está congelada por Doze y el único proceso despierto es Google Play
-Services. Ni Firestore, ni Firebase Auth, ni Storage: nada se migra ni se duplica, y no cuesta nada.
+Se descartó explícitamente migrar a Firebase como backend: habría reemplazado Express, Supabase y el
+modelo estrella del informe, y obligado a rehacer ofertas, geocerca, código de entrega y chat E2EE.
 
-### Paso 1 — Proyecto en Firebase
+### Lo que quedó configurado
 
-En <https://console.firebase.google.com>: **Crear proyecto**, nombre libre (por ejemplo
-`tu-encargo-ya`). Google Analytics se puede desactivar, no hace falta para esto.
+| Pieza | Valor |
+|---|---|
+| Proyecto Firebase | `tuencargoya` (número 37459208076) |
+| App Android | `1:37459208076:android:3dcb4a75a5d406154dd8a9`, package `com.anonymous.mandaditos` |
+| `google-services.json` | En `mobile/`, ignorado por git, copiado a `android/app/` por el prebuild |
+| Proyecto EAS | `@krz23/mandaditos`, `projectId` `302e2516-c8a7-449f-a95f-641852acb590` |
+| Credencial de envío | Google Service Account Key para **FCM V1**, cuenta `firebase-adminsdk-fbsvc@tuencargoya.iam.gserviceaccount.com` |
 
-### Paso 2 — Registrar la app Android
-
-Dentro del proyecto, icono de Android. El campo que importa es el **nombre del paquete**, y tiene
-que coincidir **exactamente** con el de `app.json`:
-
-```
-com.anonymous.mandaditos
-```
-
-Un carácter distinto y las notificaciones no llegan, sin ningún mensaje de error útil.
-
-Descargar `google-services.json` y guardarlo en:
-
-```
-mobile/google-services.json
-```
-
-Está en `.gitignore`: no lleva secretos —son identificadores del proyecto y del remitente— pero no
-tiene por qué versionarse.
-
-### Paso 3 — Clave de la cuenta de servicio
-
-Es lo que autoriza a Expo a enviar mensajes **en tu nombre**. En la consola:
-
-*Configuración del proyecto → Cuentas de servicio → Firebase Admin SDK → Generar nueva clave
-privada.*
-
-Baja un `.json`. **Ese sí es un secreto**: no va al repositorio ni al chat, y da acceso al proyecto
-de Firebase.
-
-> La API antigua de FCM (server key) está desactivada desde 2024. Lo que se usa hoy es **FCM V1**
-> con esta cuenta de servicio.
-
-### Paso 4 — Cuenta de Expo y projectId
-
-Tener cuenta de Expo **no obliga a compilar en la nube**. Solo registra el proyecto para que pueda
-emitir tokens de notificación; el build sigue siendo local.
+### Cómo se hizo, por si hay que repetirlo
 
 ```bash
-cd mobile
-npx expo login          # o crear la cuenta si no hay
-npx eas init
-```
+# 1. Registrar la app Android en el proyecto de Firebase que ya existía
+firebase apps:create android "Tu Encargo Ya" \
+  --package-name com.anonymous.mandaditos --project tuencargoya
 
-**Comprobar que funcionó:**
+# 2. Bajar la configuración del cliente
+firebase apps:sdkconfig ANDROID <appId> --project tuencargoya --out google-services.json
 
-```bash
-grep -A2 '"eas"' app.json     # tiene que aparecer projectId
-```
-
-Sin este paso no hay token, y sin token no hay notificación — es el corte principal descrito en §1.
-
-### Paso 5 — Subir la credencial a Expo
-
-```bash
-npx eas credentials
-```
-
-Elegir **Android** → perfil `development` → **Google Service Account** → **FCM V1** → subir el
-`.json` del paso 3.
-
-### Paso 6 — Regenerar el proyecto nativo y compilar en local
-
-`android/` está en `.gitignore` y se regenera desde `app.json`, así que los permisos nuevos
-—`POST_NOTIFICATIONS` entre ellos— solo entran al hacer prebuild. Sin ese permiso, **Android 13+ no
-muestra ninguna notificación aunque llegue**.
-
-```bash
+# 3. Regenerar el proyecto nativo (android/ está en .gitignore y sale de app.json)
 npx expo prebuild --clean --platform android
+
+# 4. Crear el proyecto en EAS y obtener el projectId
+EXPO_TOKEN=$(cat ~/.expo-token) npx eas-cli init --non-interactive --force
+
+# 5. Subir la clave de servicio (interactivo)
+EXPO_TOKEN=$(cat ~/.expo-token) npx eas-cli credentials
+#   Android → development → Google Service Account
+#   → Manage your Google Service Account Key for Push Notifications (FCM V1)
+#   → Set up a Google Service Account Key
+```
+
+### Cuatro tropiezos que costaron tiempo
+
+1. **`firebase-tools` no genera claves de cuenta de servicio.** Eso es de Google Cloud IAM. Se hace
+   en la consola (*Configuración del proyecto → Cuentas de servicio → Generar nueva clave privada*)
+   o con `gcloud iam service-accounts keys create`, que exige instalar el SDK de Google Cloud.
+
+2. **`google-services.json` NO es la clave de servicio.** Son dos archivos distintos y el menú los
+   pide en momentos parecidos. El bueno empieza con `"type": "service_account"` y trae
+   `"private_key"`; el otro empieza con `"project_info"`. Expo rechaza el equivocado con un mensaje
+   claro, por suerte.
+
+3. **"Push Notifications (Legacy)" no sirve.** Google apagó la API antigua de FCM en 2024. La opción
+   correcta del menú es **Google Service Account → FCM V1**.
+
+4. **La sección de credenciales no aparece en la web** hasta que existe un *Application Identifier*
+   en EAS, y eso solo se crea al compilar con EAS o al pasar por `eas credentials`. Con build local
+   hay que ir por la CLI.
+
+### Lo que queda
+
+```bash
+# Con el teléfono conectado por USB y depuración activada
 npx expo run:android
 ```
 
-**Comprobar antes de compilar:**
+Después: iniciar sesión en la app, aceptar el permiso, y comprobar el registro del token.
 
-```bash
-grep POST_NOTIFICATIONS android/app/src/main/AndroidManifest.xml
-ls android/app/google-services.json
+```sql
+SELECT u.email, u.role, left(p.token, 30) AS token, p.created_at
+  FROM push_tokens p JOIN users u ON u.id = p.user_id
+ ORDER BY p.created_at DESC;
 ```
 
-Los dos tienen que existir. Nada de esto sube a ningún servidor.
+Si esa tabla sigue vacía, el problema está en la app o en el `projectId`, no en Firebase. Si tiene
+token pero no suena, ahí sí mirar el log del servidor: los tickets de Expo se leen desde este ciclo
+y aparece `[Push] rechazado (...)` con el código del error.
 
-### Paso 7 — Verificar de punta a punta
-
-1. Abrir la app e iniciar sesión. Aceptar el permiso de notificaciones cuando lo pida.
-2. Comprobar que el token quedó registrado:
-   ```sql
-   SELECT u.email, u.role, left(p.token, 30) AS token, p.created_at
-     FROM push_tokens p JOIN users u ON u.id = p.user_id
-    ORDER BY p.created_at DESC;
-   ```
-   Si esa tabla sigue vacía, el problema está en los pasos 4 o 6, no en Firebase.
-3. **Cerrar la app del todo** y apagar la pantalla.
-4. Crear un mandado desde la otra cuenta. Debe sonar.
-
-Si no suena, ahora el log del servidor lo dice: los tickets de Expo se leen desde este ciclo y
-aparece `[Push] rechazado (...)` con el código del error.
+**El backend tiene que estar corriendo** y el teléfono tiene que alcanzar `EXPO_PUBLIC_API_URL` —
+hoy apunta a una IP de la red local, así que el teléfono debe estar en la misma WiFi, o hay que usar
+el túnel de ngrok y recompilar (ese valor queda horneado en el build).
 
 ## 4. Lo que arrastra este problema
 
@@ -209,3 +184,54 @@ rehacer Firebase y recién entonces compilar.
 `expo-task-manager` no se instaló: este build es solo para las push. El seguimiento sigue
 congelándose cuando el repartidor pasa a segundo plano o navega en Google Maps (ciclo 25, fase 2),
 y eso espera otro rebuild.
+
+---
+
+## 7. iOS — no está hecho, y cuesta dinero
+
+**Firebase no interviene en iOS.** Expo habla directo con APNs, el servicio de Apple, así que el
+proyecto `tuencargoya` no se toca.
+
+El requisito duro es el **Apple Developer Program: 99 USD al año**. Sin eso no hay notificaciones en
+iPhone ni siquiera para pruebas — Apple no emite certificados de APNs a cuentas gratuitas, y no hay
+forma de rodearlo.
+
+Si algún día se hace:
+
+1. Inscribirse en el Apple Developer Program.
+2. Crear una **APNs Key** en *Certificates, Identifiers & Profiles → Keys*, marcando *Apple Push
+   Notifications service*. Baja un `.p8` que **solo se puede descargar una vez**; anotar el Key ID y
+   el Team ID.
+3. `eas credentials` → iOS → *Push Notifications: Manage your Apple Push Notifications Key* → subir
+   el `.p8`.
+4. **Compilar para iOS exige macOS.** Desde Linux la única vía es EAS Build, que usa máquinas Mac en
+   la nube. Para instalar: registrar el UDID de cada iPhone de prueba, o TestFlight.
+
+El código no cambia: `expo-notifications` y `notifyUser()` sirven para las dos plataformas, y el
+`interruptionLevel: 'time-sensitive'` que se añadió ya está pensado para iOS.
+
+**Criterio:** para un piloto de un mes en Paita, los 99 USD/año compran una plataforma sin usuarios
+todavía. Android alcanza para empezar.
+
+---
+
+## 8. Cambiar el package — qué arrastra
+
+Hoy es `com.anonymous.mandaditos` en Android y en el `bundleIdentifier` de iOS, con el nombre
+comercial ya en Tu Encargo Ya!. Cambiarlo son tres líneas de `app.json`, pero mueve cinco cosas:
+
+| Qué | Por qué |
+|---|---|
+| Firebase | `google-services.json` está atado al package: hay que registrar **otra app Android** en el mismo proyecto y bajar el JSON nuevo. No hace falta proyecto nuevo |
+| Credenciales de Expo | La clave FCM está asignada al identificador viejo. Aparece uno nuevo y hay que reasignarla — mismo archivo, solo volver a elegirlo |
+| Proyecto nativo | `npx expo prebuild --clean` lo regenera |
+| La app instalada | Android la trata como otra app: se instala al lado, hay que desinstalar la vieja a mano |
+| Datos del teléfono | Se pierden sesión, borrador y preferencias locales. Todos vuelven a iniciar sesión |
+
+Los tokens push viejos quedan huérfanos, pero se limpian solos con el borrado por
+`DeviceNotRegistered`.
+
+**El momento barato es antes de publicar en Play Store.** Después, el package queda congelado: Google
+no permite cambiarlo, y hacerlo significaría una app nueva sin las reseñas ni los usuarios de la
+anterior. Y `com.anonymous.*` no se puede publicar, así que el cambio tendrá que ocurrir igual antes
+de la tienda.
