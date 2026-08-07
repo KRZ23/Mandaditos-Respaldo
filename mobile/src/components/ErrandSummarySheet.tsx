@@ -1,6 +1,15 @@
 import React from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native'
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  type TextInputProps,
+} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import { useErrandDraftStore } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { clay, typography, radius } from '../theme/claymorphism'
 
@@ -13,6 +22,9 @@ interface ErrandSummarySheetProps {
   busy: boolean
   isLoading: boolean
   paying: boolean
+  /** `BottomSheetTextInput` cuando la hoja vive dentro del bottom-sheet. */
+  InputComponent?: React.ComponentType<TextInputProps>
+  onInputFocus?: () => void
 }
 
 export const ErrandSummarySheet = ({
@@ -24,10 +36,35 @@ export const ErrandSummarySheet = ({
   busy,
   isLoading,
   paying,
+  InputComponent = TextInput,
+  onInputFocus,
 }: ErrandSummarySheetProps) => {
+  // Qué hay que recoger. Es el único dato del mandado que NO se puede deducir
+  // del mapa, y sin él el repartidor no sabe qué va a buscar.
+  //
+  // Vivía en `ErrandDetailsSheet`, que el rediseño dejó de renderizar: el campo
+  // desapareció de la pantalla pero `createOrder` seguía leyendo
+  // `draft.description`, así que pedir un mandado era imposible.
+  const description = useErrandDraftStore((s) => s.description)
+  const setDescription = useErrandDraftStore((s) => s.setDescription)
+
   return (
     <View style={styles.content}>
       <Text style={styles.title}>Entrega con repartidor</Text>
+
+      <View style={styles.descriptionBox}>
+        <Ionicons name="cube-outline" size={20} color={Colors.mapStore} />
+        <InputComponent
+          style={styles.descriptionInput}
+          value={description}
+          onChangeText={setDescription}
+          onFocus={onInputFocus}
+          placeholder="¿Qué recogemos? Ej: sobre con documentos"
+          placeholderTextColor={Colors.textDisabled}
+          multiline
+          maxLength={200}
+        />
+      </View>
 
       <View style={styles.locationsContainer}>
         <View style={styles.locationRow}>
@@ -94,6 +131,24 @@ const styles = StyleSheet.create({
   title: {
     ...typography.title,
     color: Colors.textPrimary,
+  },
+  descriptionBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  descriptionInput: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    flex: 1,
+    // `multiline` en Android arranca con una sola línea y crece; el mínimo
+    // evita que el campo se vea como un renglón suelto al lado del icono.
+    minHeight: 24,
+    padding: 0,
   },
   locationsContainer: {
     gap: 8,

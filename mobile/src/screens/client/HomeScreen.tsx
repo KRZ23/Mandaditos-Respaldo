@@ -843,10 +843,38 @@ export const HomeScreen = () => {
                 busy={searchBusy || isLoading || paying}
                 isLoading={isLoading}
                 paying={paying}
+                InputComponent={BottomSheetTextInput}
+                onInputFocus={handleDetailsFocus}
               />
             </BottomSheetView>
           ) : (
-            <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
+            <BottomSheetView style={styles.sheetContent}>
+              {/* Mientras se arrastra el mapa, la tarjeta de la dirección
+                  estorba: tapa parte de lo que se está eligiendo y muestra una
+                  dirección que ya no corresponde al punto. Se va con un
+                  desvanecido hacia abajo y vuelve al soltar, igual que la
+                  tarjeta de arriba.
+
+                  Se anima el CONTENIDO, no la hoja: mover el `BottomSheet`
+                  cambiaría su altura y con ella el `contentInset` del mapa, y
+                  el pin daría un salto en mitad del gesto. */}
+              <Animated.View
+                style={{
+                  opacity: fadeAnim,
+                  transform: [
+                    {
+                      translateY: fadeAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [24, 0],
+                      }),
+                    },
+                  ],
+                }}
+                pointerEvents={isMapMoving ? 'none' : 'auto'}
+              >
+                {pickingContent}
+              </Animated.View>
+            </BottomSheetView>
           )}
         </BottomSheet>
       ) : (
@@ -867,6 +895,8 @@ export const HomeScreen = () => {
               busy={searchBusy || isLoading || paying}
               isLoading={isLoading}
               paying={paying}
+              InputComponent={BottomSheetTextInput}
+              onInputFocus={handleDetailsFocus}
             />
           ) : (
             pickingContent

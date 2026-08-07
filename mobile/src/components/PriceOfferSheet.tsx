@@ -269,8 +269,11 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginLeft: 28,
   },
+  // Es la acción principal de la hoja: cierra el precio y vuelve al resumen.
+  // Estaba en blanco sobre blanco con el texto gris —copiado de una captura—
+  // y no se leía como algo pulsable.
   button: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.primary,
     paddingVertical: 16,
     borderRadius: radius.lg,
     alignItems: 'center',
@@ -278,6 +281,6 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: Colors.textSecondary, // Match screenshot (greyed out or subtle)
+    color: '#FFFFFF',
   },
 })
