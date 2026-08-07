@@ -68,10 +68,22 @@ SELECT cron.schedule('purge-gps-history', '30 3 * * *',
                      $$SELECT fn_purgar_gps_history(30)$$);
 ```
 
-**Por qué en la base y no en el servidor.** Los otros barridos (`presence.ts`, `bidSweep.ts`) viven
-en Node porque tienen que avisar por socket a quien apagan. Este no habla con nadie: es un `DELETE`
-y punto. En `pg_cron` corre aunque el backend esté caído, desplegándose o reiniciado, que es
-justamente cuando un `setInterval` se pierde una purga sin que nadie lo note.
+**Por qué en la base y no en el servidor.** El proyecto ya tiene dos barridos con `setInterval`
+—`presence.ts` y `bidSweep.ts`— así que la pregunta es legítima. Lo que los separa es si el trabajo
+tiene que **hablar con alguien conectado**: aquellos emiten `driver:offline`, `bid:gone` y
+`bid:rejected` por socket, y para eso necesitan `getIo()`, que solo existe dentro del proceso del
+servidor. Esta purga no le habla a nadie.
+
+Y ahí la base gana por tres motivos:
+
+- **Corre aunque el backend esté caído**, desplegándose o recién reiniciado. Un `setInterval` se
+  pierde la ejecución en cualquiera de esos casos sin que nadie se entere; con una purga diaria, un
+  despliegue a la hora equivocada la salta hasta el día siguiente.
+- **No depende de que haya una sola instancia del servidor.** Con dos procesos, cada uno correría su
+  propio `setInterval` y el `DELETE` se ejecutaría dos veces. `cron.job` vive una vez en la base.
+- **Se programa de madrugada** sin ocupar al servidor en horas de uso.
+
+El criterio general quedó escrito en `AGENTS.md`, en "Trabajos periódicos: en Node o en la base".
 
 **03:30 UTC** son las 22:30 en Perú: ya no hay mandados en curso y el `DELETE` no compite con el
 uso real. `pg_cron` trabaja siempre en UTC.

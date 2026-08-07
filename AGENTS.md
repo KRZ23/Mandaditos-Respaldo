@@ -754,7 +754,7 @@ Nota: MapLibre GL Native no tiene renderer web (`MAPS_ENABLED === false`). Las p
 | `ASSIGNED`…`IN_TRANSIT` | Lectura + escritura | Visible |
 | `DELIVERED` | Cerrado, solo lectura | Oculto |
 | `COMPLETED_CONFIRMED`/`CANCELLED` | Solo lectura + banner | Oculto |
-| +24 h cierre | Purga `pg_cron` (`purge-order-messages`, condicional) | — |
+| +24 h cierre | Purga por `pg_cron` — **planificada, no programada todavía**: `cron.job` no tiene ese trabajo (`plan/15-chat.md` §239 trae el SQL) | — |
 
 ### Store
 - `mobile/src/store/chatStore.ts` — store aparte (el `isLoading` global de orderStore rompería la UI de mensajes)

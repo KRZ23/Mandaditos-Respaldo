@@ -57,8 +57,31 @@ CREATE INDEX IF NOT EXISTS idx_gps_history_recorded_at
 -- ============================================================
 -- Trabajo programado: todos los días a las 03:30 UTC
 -- ============================================================
+-- POR QUÉ pg_cron Y NO UN BARRIDO EN NODE
+--
+-- El proyecto ya tiene dos barridos con `setInterval` en el servidor
+-- —`presence.ts` y `bidSweep.ts`— así que la pregunta es legítima. La
+-- diferencia está en si el trabajo tiene que HABLAR con alguien conectado:
+--
+--   · `sweepStaleDrivers` emite `driver:offline` al repartidor que apaga.
+--   · `sweepExpiredBids` emite `bid:gone` y `bid:rejected` a los dos lados.
+--
+-- Los dos necesitan `getIo()`, que solo existe dentro del proceso del servidor.
+-- Esta purga no le habla a nadie: es un DELETE y punto.
+--
+-- Y ahí gana la base:
+--
+--   · Corre aunque el backend esté caído, desplegándose o recién reiniciado.
+--     Un `setInterval` se pierde la ejecución en cualquiera de esos casos y
+--     nadie se entera — con una purga diaria, un despliegue a la hora
+--     equivocada la salta hasta el día siguiente.
+--   · No depende de que haya UNA sola instancia del servidor: con dos
+--     procesos, cada uno correría su propio `setInterval` y el DELETE se
+--     ejecutaría dos veces. `cron.job` vive una vez en la base.
+--   · Se programa de madrugada sin ocupar al servidor en horas de uso.
+--
 -- 03:30 UTC son las 22:30 en Perú (UTC-5): ya no hay mandados en curso y el
--- DELETE no compite con el uso real. pg_cron trabaja siempre en UTC.
+-- DELETE no compite con el tráfico real. pg_cron trabaja siempre en UTC.
 --
 -- `unschedule` antes de programar hace el script idempotente: correrlo dos
 -- veces no deja dos trabajos haciendo lo mismo.
