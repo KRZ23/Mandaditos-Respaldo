@@ -49,6 +49,16 @@ interface CenterPinMapProps {
   onCenterSettled?: (coords: Coordinates) => void
   /** Alto de la hoja inferior: el pin se centra en el área que queda libre. */
   bottomInset?: number
+  /**
+   * Coordenada que debe quedar clavada en el centro del área libre, pase lo que
+   * pase con la hoja. Es lo que necesita la espera: las ondas son un overlay
+   * centrado, así que si la cámara se corre dejan de señalar el punto de recojo.
+   *
+   * Sin esto, cada cambio de alto de la hoja movía el punto un poco más: el
+   * overlay sigue al `bottomInset` en el mismo frame, la cámara solo respeta el
+   * `contentInset` cuando se le manda animar.
+   */
+  anchorPoint?: Coordinates | null
   markers?: PinMarker[]
   /**
    * Ondas expansivas de "buscando repartidor", centradas en el mismo punto que
@@ -85,6 +95,7 @@ export const CenterPinMap = ({
   showPin = true,
   onCenterSettled,
   bottomInset = 0,
+  anchorPoint = null,
   markers = [],
   pulse = false,
   gesturesEnabled = true,
@@ -143,14 +154,21 @@ export const CenterPinMap = ({
   )
 
   // Re-centra la cámara cuando la hoja cambia de posición y se asienta. Sin
-  // esto, el pin (que sigue a la hoja al instante) y la cámara (que solo
-  // respeta el `contentInset` al animar) se desalinean y el pin "se va arriba".
-  // Se omite en `details` porque ahí no hay pin y el encuadre de la ruta
-  // (`fitBounds`) es el que manda.
+  // esto, el overlay (que sigue a la hoja al instante) y la cámara (que solo
+  // respeta el `contentInset` al animar) se desalinean: el pin "se va arriba" y
+  // las ondas se despegan del punto de recojo.
+  //
+  // Con `anchorPoint` se vuelve a esa coordenada exacta; si no, al punto que
+  // había bajo el pin. La diferencia importa en la espera: ahí el error no se
+  // corrige solo, cada movimiento de la hoja arrastraba el centro un poco más.
+  //
+  // Sin pin y sin ancla no se toca nada: es el caso de `details`, donde manda
+  // el encuadre de la ruta (`fitBounds`).
   useEffect(() => {
     const delta = Math.abs(bottomInset - lastInsetRef.current)
     lastInsetRef.current = bottomInset
-    if (delta < 4 || !showPin) return
+    if (delta < 4) return
+    if (!showPin && !anchorPoint) return
     if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
     insetSettleTimerRef.current = setTimeout(() => {
       // Si el usuario está arrastrando el mapa justo ahora, no lo pisamos.
@@ -158,13 +176,16 @@ export const CenterPinMap = ({
       const cam = camera.current
       if (!cam) return
       runCameraCommand(() =>
-        cam.easeTo({ center: toLngLat(lastCenterRef.current), duration: 300 }),
+        cam.easeTo({ center: toLngLat(anchorPoint ?? lastCenterRef.current), duration: 300 }),
       )
     }, 250)
     return () => {
       if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
     }
-  }, [bottomInset, showPin, camera])
+    // Las coordenadas sueltas y no el objeto: el padre puede recrearlo en cada
+    // render sin que el punto haya cambiado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bottomInset, showPin, camera, anchorPoint?.latitude, anchorPoint?.longitude])
 
   const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
   useEffect(() => {

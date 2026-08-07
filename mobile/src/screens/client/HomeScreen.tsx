@@ -250,29 +250,25 @@ export const HomeScreen = () => {
     }
   }, [setPickup, setDelivery])
 
-  // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
-  // descripción y tocabas "Detalles de la entrega", el teclado seguía abierto
-  // sobre la hoja nueva y la tapaba entera: la hoja cambia de contenido sin
-  // desmontar nada, así que nada le quitaba el foco al campo anterior.
   // Al entrar en la espera, la cámara vuelve al punto de recojo.
   //
   // Venía de encuadrar el recorrido entero (`fitPoints` en el paso `details`), y
   // durante la espera el mapa se bloquea y `fitPoints` queda vacío —lo que hace
-  // que nadie la mueva—. Las ondas son un overlay fijo en el centro de la
-  // pantalla, así que sobre ese encuadre caían en cualquier lugar menos sobre el
+  // que nadie la mueva—. Las ondas son un overlay fijo en el centro del área
+  // libre, así que sobre ese encuadre caían en cualquier lugar menos sobre el
   // punto de recojo, que es justo lo que dicen estar señalando.
   //
-  // Con retardo: la hoja de la espera cambia de alto y el `contentInset` del
-  // mapa se aplica un tick después. Recentrar antes deja el punto corrido.
+  // De que siga ahí cuando la hoja cambie de alto se ocupa `anchorPoint`: este
+  // encuadre solo lo pone en su sitio la primera vez.
   useEffect(() => {
-    if (!isSearching) return
-    const timer = setTimeout(() => {
-      const coords = useErrandDraftStore.getState().pickupCoords
-      if (coords) moveCameraTo(coords)
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [isSearching, moveCameraTo])
+    if (!isSearching || !pickupCoords) return
+    moveCameraTo(pickupCoords)
+  }, [isSearching, pickupCoords, moveCameraTo])
 
+  // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
+  // descripción y tocabas "Detalles de la solicitud", el teclado seguía abierto
+  // sobre la hoja nueva y la tapaba entera: la hoja cambia de contenido sin
+  // desmontar nada, así que nada le quitaba el foco al campo anterior.
   const handleOpenExtras = useCallback(() => {
     Keyboard.dismiss()
     setStep('extras')
@@ -352,14 +348,6 @@ export const HomeScreen = () => {
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)
   }, [isSearching, searchingStartedAt])
-
-  // Las ondas son un overlay centrado en el área visible, así que al entrar en
-  // la espera la cámara tiene que ir al punto de recojo: si no, se verían sobre
-  // donde hubiera quedado el mapa.
-  useEffect(() => {
-    if (!isSearching || !pickupCoords) return
-    moveCameraTo(pickupCoords)
-  }, [isSearching, pickupCoords, moveCameraTo])
 
   const leaveSearching = useCallback(() => {
     // El borrador se limpia recién acá: durante la espera lo necesitábamos
@@ -752,6 +740,10 @@ export const HomeScreen = () => {
         showPin={isPicking}
         onCenterSettled={handleCenterSettled}
         bottomInset={mapInset}
+        // Durante la espera el punto de recojo queda clavado en el centro del
+        // área libre: es lo que señalan las ondas, y la hoja cambia de alto
+        // varias veces —al asentarse, al llegar la primera oferta—.
+        anchorPoint={isSearching ? pickupCoords : null}
         markers={markers}
         pulse={isSearching}
         nearbyPoints={isSearching ? nearbyPoints : []}
