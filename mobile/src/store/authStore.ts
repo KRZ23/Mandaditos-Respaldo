@@ -22,6 +22,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>
   register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER' }) => Promise<{ user: User; token: string }>
   completeRegistration: (user: User, token: string) => void
+  updateUser: (patch: Partial<User>) => void
   logout: () => void
   restoreSession: () => Promise<void>
 }
@@ -40,6 +41,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
       publishPublicKey()
       refreshSocketToken()
+      // T1 (ciclo 35): el token push pudo quedar sin registrar si la app
+      // arrancó sin sesión. Ahora que hay token de auth, se registra.
+      notificationService.registerCurrentToken()
     } catch (err) {
       // El error se relanza tal cual. Antes se sustituía por un
       // `new Error('Invalid credentials')` fijo, así que la pantalla no podía
@@ -63,6 +67,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user, token, isLoading: false })
     publishPublicKey()
     refreshSocketToken()
+    notificationService.registerCurrentToken()
+  },
+
+  updateUser: (patch) => {
+    set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }))
   },
 
   logout: async () => {
@@ -93,6 +102,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({ user, token: storedToken, isLoading: false })
       publishPublicKey()
       refreshSocketToken()
+      notificationService.registerCurrentToken()
     } catch {
       await AsyncStorage.removeItem(TOKEN_KEY)
       apiService.setToken(null)

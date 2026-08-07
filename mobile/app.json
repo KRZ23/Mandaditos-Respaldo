@@ -9,7 +9,12 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.mandaditos"
+      "bundleIdentifier": "com.anonymous.mandaditos",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -20,7 +25,17 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.mandaditos",
-      "usesCleartextTraffic": true
+      "usesCleartextTraffic": true,
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.VIBRATE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WAKE_LOCK",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -38,7 +53,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/icon.png",
+          "icon": "./assets/android-icon-monochrome.png",
           "color": "#FF6B40",
           "defaultChannel": "default"
         }
@@ -59,6 +74,18 @@
       "@maplibre/maplibre-react-native",
       "expo-dev-client",
       "expo-secure-store"
-    ]
+    ],
+    "notification": {
+      "icon": "./assets/android-icon-monochrome.png",
+      "color": "#FF6B40",
+      "androidMode": "default",
+      "androidCollapsedTitle": "Tu Encargo Ya!"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "302e2516-c8a7-449f-a95f-641852acb590"
+      }
+    },
+    "owner": "krz23"
   }
 }

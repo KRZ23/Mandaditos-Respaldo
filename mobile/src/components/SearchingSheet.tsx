@@ -232,11 +232,19 @@ export const SearchingSheet = ({
         </View>
       </View>
 
+      {/* Subir la tarifa solo sirve MIENTRAS nadie ha ofertado. En cuanto hay
+          ofertas en pantalla, el precio ya no es el publicado sino el de cada
+          repartidor: subir el propio no cambia ninguna de las que están abajo
+          ni acelera nada, y encima confunde sobre cuál es el precio que se va a
+          pagar. Con ofertas se muestra el monto, sin el botón. */}
       <View style={styles.feeRow}>
         <View>
-          <Text style={styles.feeLabel}>Tu oferta</Text>
+          <Text style={styles.feeLabel}>{hasBids ? 'Tu oferta publicada' : 'Tu oferta'}</Text>
           <Text style={styles.feeValue}>{formatCurrency(fee)}</Text>
         </View>
+        {hasBids ? (
+          <Text style={styles.feeNote}>Elige una oferta de arriba</Text>
+        ) : (
         <TouchableOpacity
           style={styles.raiseButton}
           onPress={() => onRaiseFee(Math.max(MIN_FEE, Math.round((fee + FEE_STEP) * 2) / 2))}
@@ -245,6 +253,7 @@ export const SearchingSheet = ({
           <Ionicons name="trending-up" size={18} color={Colors.primary} />
           <Text style={styles.raiseText}>Subir {formatCurrency(FEE_STEP)}</Text>
         </TouchableOpacity>
+        )}
       </View>
 
       <TouchableOpacity style={styles.cancelButton} onPress={onCancel} disabled={busy}>
@@ -319,6 +328,12 @@ const styles = StyleSheet.create({
   feeValue: {
     ...typography.metric,
     color: Colors.primary,
+  },
+  feeNote: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    maxWidth: 130,
+    textAlign: 'right',
   },
   raiseButton: {
     flexDirection: 'row',

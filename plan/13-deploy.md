@@ -54,14 +54,53 @@ CORS actualmente abierto (`origin: '*'`) en `backend/src/index.ts` y `backend/sr
 
 ## Pagos (Supabase Edge Functions)
 
-`supabase/functions/stripe-checkout` y `supabase/functions/stripe-webhook` corren en la infraestructura de Supabase, no en el backend Express — no necesitan `EXPO_PUBLIC_API_URL`. Sus secrets se configuran aparte:
+**ESTADO: pasarelas en standby — funciones desactivadas en producción** (auditoría de seguridad,
+2026-08): `stripe-checkout`, `stripe-webhook`, `payment-redirect`, `taypi-checkout` y `taypi-webhook`
+fueron borradas del proyecto `wdxfknrrsguhlbavdjai`. La app no las invoca (los cobros se acuerdan
+fuera de la app: `CARD_PAYMENTS_ENABLED = false` y TAYPI en standby por KYB). Los archivos quedan en
+`supabase/functions/` como referencia de reactivación.
+
+### Secrets del proyecto (verificar con `supabase secrets list --project-ref wdxfknrrsguhlbavdjai`)
+
+| Secret | Origen | Uso | Estado hoy |
+|---|---|---|---|
+| `SUPABASE_URL` | Auto-inyectado | Base URL del proyecto para `createClient()` | ✅ presente |
+| `SUPABASE_ANON_KEY` | Auto-inyectado | Clave pública del cliente móvil (`EXPO_PUBLIC_SUPABASE_ANON_KEY`) | ✅ presente |
+| `SUPABASE_SERVICE_ROLE_KEY` | Auto-inyectado | Acceso privilegiado **solo dentro de Edge Functions** — jamás en el cliente ni en el repo | ✅ presente |
+| `SUPABASE_PUBLISHABLE_KEYS` / `SUPABASE_SECRET_KEYS` / `SUPABASE_JWKS` / `SUPABASE_DB_URL` | Auto-inyectado | Infraestructura del nuevo formato de keys de Supabase | ✅ presente |
+| `STRIPE_SECRET_KEY` | Custom | Stripe server-side (`new Stripe(...)`) | ✅ presente, en standby con las funciones |
+| `STRIPE_WEBHOOK_SECRET` | Custom | Validar `stripe-signature` en el webhook | ✅ presente, en standby |
+| `JWT_SECRET` | Custom — **debe ser el MISMO del backend** (`backend/.env`) | Validar el JWT del backend Express dentro de las funciones de checkout (fix de auth de la auditoría) | ❌ no seteado — setear **antes** de reactivar |
+| `TAYPI_BASE_URL` | Custom | `https://sandbox.taypi.pe` (dev) o `https://app.taypi.pe` (prod) | ❌ no seteado |
+| `TAYPI_PUBLIC_KEY` | Custom | Auth `Bearer` de requests a TAYPI | ❌ no seteado |
+| `TAYPI_SECRET_KEY` | Custom | Firma HMAC de requests a TAYPI | ❌ no seteado |
+| `TAYPI_WEBHOOK_SECRET` | Custom | Validar `Taypi-Signature` en el webhook | ❌ no seteado |
+
+> **Nunca commitear valores.** El digest de `secrets list` solo sirve para verificar presencia/rotación.
+
+### Checklist de reactivación (cuando el cobro entre a la app)
+
+1. Setear secrets: `JWT_SECRET` (mismo valor que `backend/.env`), `STRIPE_*` (si siguen válidos),
+   y `TAYPI_*` si se reactiva el QR.
+2. Redeployar con los fixes de la auditoría de seguridad:
+   - `stripe-checkout` y `taypi-checkout`: **validar el JWT del backend** (HS256, issuer
+     `mandaditos`, audience `mandaditos-app`), verificar dueño del pedido (`orders.client_id`),
+     estado pagable, no ya pagado, select mínimo de columnas, `Idempotency-Key: order_id`.
+   - Webhooks: `--verify-jwt false` (la auth real es la firma: `stripe-signature` /
+     `Taypi-Signature` HMAC).
+   - `payment-redirect`: escapar `<`/`>` en el JS (fix XSS) y validar `order` como UUID.
 
 ```
-supabase secrets set STRIPE_SECRET_KEY=sk_live_...
-supabase secrets set STRIPE_WEBHOOK_SECRET=whsec_...
+supabase secrets set JWT_SECRET=... --project-ref wdxfknrrsguhlbavdjai
+supabase functions deploy stripe-checkout --verify-jwt false --project-ref wdxfknrrsguhlbavdjai
+supabase functions deploy stripe-webhook --verify-jwt false --project-ref wdxfknrrsguhlbavdjai
+supabase functions deploy payment-redirect --verify-jwt false --project-ref wdxfknrrsguhlbavdjai
+supabase functions deploy taypi-checkout --verify-jwt false --project-ref wdxfknrrsguhlbavdjai
+supabase functions deploy taypi-webhook --verify-jwt false --project-ref wdxfknrrsguhlbavdjai
 ```
 
-`SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` los inyecta Supabase automáticamente en el runtime de Edge Functions — no hace falta setearlos a mano.
+`SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` los inyecta Supabase automáticamente en el runtime de
+Edge Functions — no hace falta setearlos a mano.
 
 ### Criterio de aceptación
 - Cambiar de LAN a túnel a producción no requiere tocar ningún `.ts`, solo `.env` / env vars del servicio de deploy.

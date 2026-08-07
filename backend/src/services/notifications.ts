@@ -10,6 +10,30 @@ interface ExpoPushMessage {
   sound?: string | null
   badge?: number
   channelId?: string
+  /**
+   * Prioridad de entrega. Sin esto, Android agrupa y retrasa el mensaje cuando
+   * el teléfono está en Doze —pantalla apagada, quieto un rato—, que es
+   * justamente cuando una notificación de mandado tiene que sonar. Con `high`,
+   * FCM despierta el dispositivo y la entrega es inmediata.
+   */
+  priority?: 'default' | 'normal' | 'high'
+  /** iOS: sin esto la notificación no interrumpe si el usuario tiene Focus. */
+  interruptionLevel?: 'active' | 'critical' | 'passive' | 'time-sensitive'
+  /** Cuánto vale la pena reintentar. Un mandado viejo no sirve de nada. */
+  ttl?: number
+}
+
+/**
+ * Todo lo que mandamos es accionable y perecedero: un mandado disponible, una
+ * oferta que vence en dos minutos, un código que hay que dictar. Nada de esto
+ * es informativo, así que todo va con prioridad alta.
+ */
+const PUSH_DEFAULTS = {
+  sound: 'default' as const,
+  channelId: 'default',
+  priority: 'high' as const,
+  interruptionLevel: 'time-sensitive' as const,
+  ttl: 60 * 30,
 }
 
 /**
@@ -35,6 +59,39 @@ export async function sendPushNotifications(messages: ExpoPushMessage[]): Promis
 
       if (!res.ok) {
         console.error('[Push] Expo API error:', res.status, await res.text())
+        continue
+      }
+
+      // La respuesta se leía y se tiraba. Expo devuelve un ticket por mensaje,
+      // y ahí está la única señal de que algo no llegó: un token de un teléfono
+      // desinstalado, credenciales de FCM mal configuradas, un mensaje
+      // rechazado. Sin mirarlos, "no me llegan las notificaciones" no deja
+      // rastro en ningún log y no hay por dónde empezar a buscar.
+      const cuerpo = (await res.json().catch(() => null)) as
+        | { data?: { status: string; message?: string; details?: { error?: string } }[] }
+        | null
+
+      const tickets = cuerpo?.data ?? []
+      const muertos: string[] = []
+
+      tickets.forEach((ticket, indice) => {
+        if (ticket.status !== 'error') return
+        const destino = batch[indice]?.to
+        console.error(
+          `[Push] rechazado (${ticket.details?.error ?? 'sin código'}): ${ticket.message ?? ''}`,
+        )
+        // El teléfono desinstaló la app o revocó el permiso: ese token ya no
+        // sirve y seguir usándolo solo genera errores en cada envío.
+        if (ticket.details?.error === 'DeviceNotRegistered' && destino) {
+          muertos.push(destino)
+        }
+      })
+
+      if (muertos.length > 0) {
+        await query('DELETE FROM push_tokens WHERE token = ANY($1)', [muertos]).catch((err) =>
+          console.error('[Push] no se pudieron borrar los tokens muertos:', err),
+        )
+        console.log(`[Push] ${muertos.length} token(s) sin registrar, eliminados`)
       }
     } catch (err) {
       console.error('[Push] Failed to send batch:', err)
@@ -63,8 +120,7 @@ export async function notifyUser(
     title,
     body,
     data: data ?? {},
-    sound: 'default',
-    channelId: 'default',
+    ...PUSH_DEFAULTS,
   }))
 
   await sendPushNotifications(messages)
@@ -93,8 +149,7 @@ export async function notifyUsers(
     title,
     body,
     data: data ?? {},
-    sound: 'default',
-    channelId: 'default',
+    ...PUSH_DEFAULTS,
   }))
 
   await sendPushNotifications(messages)

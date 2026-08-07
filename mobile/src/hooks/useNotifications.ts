@@ -5,17 +5,27 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import * as Notifications from 'expo-notifications'
 import { notificationService, type PushNotificationData } from '../services/notifications'
 import { useAuthStore } from '../store/authStore'
+import { useOrderStore } from '../store/orderStore'
+import { useBidStore } from '../store/bidStore'
+import { getTrackingSocket } from '../ws/trackingSocket'
+import type { BidAcceptedEvent } from '../ws/types'
 import type { RootStackParamList } from '../types/navigation'
 
 export function useNotifications() {
   const appState = useRef(AppState.currentState)
 
   useEffect(() => {
-    async function setup() {
-      const token = await notificationService.getPushToken()
-      if (token) {
-        await notificationService.registerToken(token)
-      }
+    // `registerCurrentToken` y no `registerToken` a secas: al arrancar la app
+    // todavía no hay sesión, y `/push/register` exige estar autenticado. Antes
+    // esto disparaba un 401 y un "[Push] Failed to register token" en cada
+    // arranque — ruido que parecía un fallo de las notificaciones sin serlo.
+    //
+    // Sin sesión no hace nada: ni pide el permiso ni saca token. Y está bien
+    // que así sea, porque pedirle permiso de notificaciones a alguien que aún
+    // no entró a la app es justo cuando más se deniega. Todo ocurre tras el
+    // login, donde `authStore` lo vuelve a llamar.
+    function setup() {
+      notificationService.registerCurrentToken()
     }
     setup()
 
@@ -72,16 +82,53 @@ export function useNotificationNavigator() {
           }
           break
         case 'order_cancelled':
-          navigation.navigate('Home' as never)
+          // El mandado fue borrado del servidor. El repartidor vuelve a su
+          // lista; el cliente a sus mandados, que ya no lo incluyen.
+          if (role === 'DRIVER') {
+            navigation.navigate('DriverTabs', { screen: 'Home' })
+          } else {
+            navigation.navigate('ClientTabs', { screen: 'MyErrands' })
+          }
           break
         case 'chat_message':
           if (data.orderId) {
             navigation.navigate('Chat', { orderId: data.orderId })
           }
           break
+        // Ciclo 35: el cliente generó el código de la entrega. El repartidor
+        // va directo a la entrega a pedirlo en persona.
+        case 'delivery_code':
+          if (role === 'DRIVER' && data.orderId) {
+            navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+          }
+          break
+        case 'driver_review':
+          if (role === 'DRIVER') {
+            navigation.navigate('DriverTabs', { screen: 'Profile' })
+          }
+          break
       }
     })
 
     return () => sub.remove()
+  }, [navigation])
+
+  // T4 (ciclo 35): te eligieron. Antes esto lo escuchaba solo la tab del
+  // repartidor — si estaba en Chat, Seguimiento o con la app en segundo plano,
+  // el pedido ganado no abría la entrega. Acá es global: esté donde esté,
+  // adopta el mandado y navega a la entrega activa.
+  useEffect(() => {
+    const socket = getTrackingSocket()
+    const handleBidAccepted = (data: BidAcceptedEvent) => {
+      if (useAuthStore.getState().user?.role !== 'DRIVER') return
+      useBidStore.getState().clear(data.orderId)
+      useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
+        if (ok) navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+      })
+    }
+    socket.on('bid:accepted', handleBidAccepted)
+    return () => {
+      socket.off('bid:accepted', handleBidAccepted)
+    }
   }, [navigation])
 }

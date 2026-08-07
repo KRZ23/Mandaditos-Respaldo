@@ -32,6 +32,14 @@ import {
   blurCoordinate,
 } from '../config/nearby'
 import { findNearbyDrivers } from '../services/nearby'
+import { enforceGeofence } from '../services/geofence'
+import {
+  DELIVERY_CODE_TTL_MINUTES,
+  generateDeliveryCode,
+  hashDeliveryCode,
+  isDeliveryCodeActive,
+} from '../config/deliveryCode'
+import { deliveryCodeLimiter } from '../middleware/rateLimit'
 import {
   UPLOADS_DIR,
   RECEIPT_MAX_BYTES,
@@ -81,6 +89,9 @@ type OrderRow = DbOrder & {
   driver_last_name?: string
   client_first_name?: string
   client_last_name?: string
+  delivery_code_hash?: string | null
+  delivery_code_expires_at?: Date | string | null
+  delivery_code_verified_at?: Date | string | null
 }
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
@@ -352,7 +363,12 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
 
 router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
-    const { status } = z.object({ status: z.string().min(1) }).parse(req.body)
+    const { status, latitude, longitude } = z.object({
+      status: z.string().min(1),
+      // Posición del repartidor al tocar el botón, para la geocerca (ciclo 35).
+      latitude: z.number().optional(),
+      longitude: z.number().optional(),
+    }).parse(req.body)
 
     const orderStatus = DELIVERY_TO_ORDER_STATUS[status]
     if (!orderStatus) {
@@ -390,6 +406,52 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       return
     }
 
+    // Ciclo 35: sin geocerca, marcar "llegué" o "entregué" desde cualquier
+    // lugar era tan válido como hacerlo en el punto. Acá se comprueba que el
+    // repartidor esté donde dice estar. Apagado por defecto (GEOFENCE_ENABLED).
+    const orderForGate = await queryOne<{
+      pickup_lat: string | null
+      pickup_lng: string | null
+      delivery_lat: string | null
+      delivery_lng: string | null
+      delivery_code_hash: string | null
+      delivery_code_expires_at: Date | null
+      delivery_code_verified_at: Date | null
+    }>(
+      `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng,
+              delivery_code_hash, delivery_code_expires_at, delivery_code_verified_at
+       FROM orders WHERE id = $1`,
+      [req.params.id]
+    )
+    if (!orderForGate) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+
+    const gate = await enforceGeofence(
+      req.user!.userId,
+      status,
+      orderForGate,
+      latitude,
+      longitude,
+    )
+    if (!gate.ok) {
+      res.status(409).json({ error: gate.error, code: gate.code })
+      return
+    }
+
+    // Ciclo 35: entregar un mandado con código de confirmación activo exige
+    // haberlo presentado antes (`delivery-code/verify`). Sin código generado
+    // por el cliente, el flujo es el de siempre.
+    const codeActive = isDeliveryCodeActive(orderForGate)
+    if (status === 'DELIVERED' && codeActive) {
+      res.status(409).json({
+        error: 'Este mandado tiene código de confirmación. Pídelo al cliente en persona e ingrésalo antes de entregar.',
+        code: 'delivery_code_required',
+      })
+      return
+    }
+
     await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
     await query(
       'UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3',
@@ -416,6 +478,15 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
         'UPDATE deliveries SET delivered_at = now() WHERE order_id = $1 AND driver_id = $2',
         [req.params.id, req.user!.userId]
       )
+      // Código de un solo uso: ya se presentó y se entregó, se limpia.
+      if (orderForGate.delivery_code_hash) {
+        await query(
+          `UPDATE orders
+           SET delivery_code_hash = NULL, delivery_code_expires_at = NULL, delivery_code_verified_at = NULL
+           WHERE id = $1`,
+          [req.params.id]
+        )
+      }
     }
 
     // Notify client of delivery status change
@@ -458,6 +529,117 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
   }
 })
 
+// ── Ciclo 35: código de confirmación de entrega ──
+//
+// El cliente genera un código de 6 dígitos cuando quiere asegurarse de que la
+// entrega se hace en persona. Se lo dicta al repartidor cara a cara — no por
+// chat ni por push — y el repartidor lo ingresa para poder marcar DELIVERED.
+// El servidor guarda solo el SHA-256, nunca el código en plano.
+
+router.post('/orders/:id/delivery-code', requireAuth, requireRole('CLIENT'), async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{ client_id: string; status: string; driver_id: string | null }>(
+      `SELECT o.client_id, o.status, d.driver_id
+       FROM orders o
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       WHERE o.id = $1`,
+      [req.params.id]
+    )
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    // Solo mientras el mandado se está haciendo: sin repartidor asignado no
+    // hay a quién pedirle que lo valide, y entregado no hay nada que validar.
+    if (!order.driver_id || order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED' || order.status === 'CANCELLED') {
+      res.status(409).json({ error: 'Solo se genera con un repartidor en camino' })
+      return
+    }
+
+    const code = generateDeliveryCode()
+    await query(
+      `UPDATE orders
+       SET delivery_code_hash = $1, delivery_code_expires_at = now() + ($2 || ' minutes')::interval, delivery_code_verified_at = NULL
+       WHERE id = $3`,
+      [hashDeliveryCode(String(req.params.id), code), String(DELIVERY_CODE_TTL_MINUTES), req.params.id]
+    )
+
+    // El repartidor se entera por push: está con la app en segundo plano o en
+    // otra pantalla. El código NO viaja — se lo dicta el cliente en persona.
+    notifyUser(
+      order.driver_id,
+      'Código de confirmación',
+      'El cliente generó un código para validar la entrega. Pídelo en persona antes de entregar.',
+      { type: 'delivery_code', orderId: String(req.params.id) }
+    ).catch(() => {})
+
+    res.status(201).json({
+      // Única vez que el código sale del servidor. Si se pierde, se regenera
+      // (invalida el anterior).
+      code,
+      expiresAt: new Date(Date.now() + DELIVERY_CODE_TTL_MINUTES * 60_000).toISOString(),
+    })
+  } catch (err) {
+    console.error('[Orders] delivery-code error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Verificar el código antes de entregar. Sin rate limit sería forzable a la
+// fuerza: 6 dígitos, 10^6 combinaciones, y el servidor no tendría por qué
+// aceptar 10^6 peticiones. Con 5/min por repartidor, un ataque lleva horas.
+router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER'), deliveryCodeLimiter, async (req: Request, res: Response) => {
+  try {
+    const { code } = z.object({
+      code: z.string().regex(/^\d{6}$/),
+    }).parse(req.body)
+
+    const order = await queryOne<{
+      driver_id: string | null
+      delivery_code_hash: string | null
+      delivery_code_expires_at: Date | null
+      delivery_code_verified_at: Date | null
+    }>(
+      `SELECT d.driver_id, o.delivery_code_hash, o.delivery_code_expires_at, o.delivery_code_verified_at
+       FROM orders o
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       WHERE o.id = $1`,
+      [req.params.id]
+    )
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.driver_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your delivery' })
+      return
+    }
+    if (!order.delivery_code_hash || !isDeliveryCodeActive(order)) {
+      res.status(409).json({ error: 'Este mandado no tiene un código activo', code: 'no_active_code' })
+      return
+    }
+
+    if (hashDeliveryCode(String(req.params.id), code) !== order.delivery_code_hash) {
+      res.status(409).json({ error: 'Código incorrecto. Pídelo de nuevo al cliente.', code: 'invalid_code' })
+      return
+    }
+
+    await query('UPDATE orders SET delivery_code_verified_at = now() WHERE id = $1', [req.params.id])
+    res.json({ success: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Orders] delivery-code verify error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response) => {
   try {
     // Antes era `z.string().min(1)`: entraba cualquier texto y quedaba guardado
@@ -469,7 +651,10 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       .parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
-      `SELECT o.client_id, o.status, d.driver_id
+      // `item_description` la usa el texto de la notificación de cancelación.
+      // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
+      // siempre al texto genérico.
+      `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id
        WHERE o.id = $1`,
@@ -535,12 +720,28 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
          VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5)`,
         [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId]
       )
-      // Notify driver of cancellation
-      if (order.driver_id) {
+      // Notificar la cancelación. Quien cancela no necesita que le avisen de
+      // su propia acción — el cliente que ve cómo su mandado desaparece sin
+      // aviso (lo canceló el repartidor o el admin) sí.
+      const cancelledByDriver = order.driver_id != null && req.user!.userId === order.driver_id
+      const cancelledByClient = req.user!.userId === order.client_id
+      if (order.driver_id && !cancelledByDriver) {
         notifyUser(
           order.driver_id,
-          'Orden cancelada',
-          `La orden #${req.params.id.slice(0, 8)} fue cancelada.`,
+          'Mandado cancelado',
+          order.item_description
+            ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
+            : 'El mandado que tenías asignado fue cancelado.',
+          { type: 'order_cancelled', orderId: req.params.id }
+        ).catch(() => {})
+      }
+      if (!cancelledByClient) {
+        notifyUser(
+          order.client_id,
+          'Mandado cancelado',
+          order.item_description
+            ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
+            : 'Tu mandado fue cancelado.',
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }
@@ -840,6 +1041,14 @@ function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
     recipientName: canSeeContacts ? row.recipient_name ?? null : undefined,
     senderPhone: canSeeContacts ? row.sender_phone ?? null : undefined,
     recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
+    // Ciclo 35: el repartidor tiene que pedir el código al cliente antes de
+    // entregar. Es un booleano, nunca el código — ese solo lo ve el cliente
+    // que lo generó, y solo en la respuesta de `delivery-code`.
+    deliveryCodeRequired:
+      row.delivery_code_hash != null &&
+      row.delivery_code_expires_at != null &&
+      row.delivery_code_verified_at == null &&
+      new Date(row.delivery_code_expires_at).getTime() > Date.now(),
   }
 }
 
@@ -1080,6 +1289,86 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
     res.json(row ? mapOrder(row, req.user) : null)
   } catch (err) {
     console.error('[Orders] driver active error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Ciclo 34: calificar al repartidor ──
+// Solo el cliente dueño, solo sobre un pedido COMPLETED_CONFIRMED (ya entregado
+// y confirmado), y una sola vez: el UNIQUE de `driver_reviews.order_id` es la
+// barrera real, y el 23505 que devuelve se traduce a `review_exists` para que
+// el móvil no lo muestre como error de servidor.
+const reviewSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().max(500).optional(),
+})
+
+router.post('/orders/:id/review', requireAuth, requireRole('CLIENT'), async (req: Request, res: Response) => {
+  try {
+    const { rating, comment } = reviewSchema.parse(req.body)
+
+    const order = await queryOne<DbOrder & { driver_id?: string }>(
+      // `item_description` la usa el texto de la notificación de cancelación.
+      // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
+      // siempre al texto genérico.
+      `SELECT o.client_id, o.status, o.item_description, d.driver_id
+       FROM orders o
+       LEFT JOIN deliveries d ON d.order_id = o.id
+       WHERE o.id = $1`,
+      [req.params.id]
+    )
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    if (order.status !== 'COMPLETED_CONFIRMED') {
+      res.status(409).json({ error: 'Solo se califica un pedido confirmado' })
+      return
+    }
+    if (!order.driver_id) {
+      res.status(409).json({ error: 'Este pedido no tiene repartidor' })
+      return
+    }
+
+    try {
+      await query(
+        `INSERT INTO driver_reviews (order_id, driver_id, client_id, rating, comment)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [req.params.id, order.driver_id, req.user!.userId, rating, comment?.trim() || null]
+      )
+    } catch (err) {
+      // 23505 = unique_violation sobre `driver_reviews_order_id_key`.
+      if ((err as { code?: string }).code === '23505') {
+        res.status(409).json({ error: 'Ya calificaste este pedido', code: 'review_exists' })
+        return
+      }
+      throw err
+    }
+
+    // Ciclo 35 (T1): el repartidor se entera de su calificación aunque tenga
+    // la app cerrada. Antes solo salía en su perfil, que nadie revisa solo.
+    notifyUser(
+      order.driver_id,
+      'Te calificaron',
+      // Por la descripción del encargo, no por el id: un fragmento de UUID no
+      // le dice nada a nadie y es ruido técnico en una notificación.
+      order.item_description
+        ? `${rating} ${rating === 1 ? 'estrella' : 'estrellas'} por "${order.item_description.slice(0, 40)}"`
+        : `Recibiste ${rating} ${rating === 1 ? 'estrella' : 'estrellas'}`,
+      { type: 'driver_review', orderId: String(req.params.id) }
+    ).catch(() => {})
+
+    res.status(201).json({ success: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Orders] review error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

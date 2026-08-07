@@ -78,6 +78,10 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
     navigation.navigate('Chat', { orderId, counterpartName: contact.name })
   }
 
+  const handleProfile = () => {
+    navigation.navigate('DriverProfile', { driverId: contact.counterpartId })
+  }
+
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
@@ -108,6 +112,12 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
           <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.textPrimary} />
           <Text style={[styles.actionText, styles.chatText]}>Chat</Text>
         </TouchableOpacity>
+        {contact.counterpartRole === 'DRIVER' && (
+          <TouchableOpacity style={[styles.actionButton, styles.profileButton]} onPress={handleProfile}>
+            <Ionicons name="person-circle-outline" size={20} color={Colors.textPrimary} />
+            <Text style={[styles.actionText, styles.profileText]}>Perfil</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   )
@@ -178,5 +188,14 @@ const styles = StyleSheet.create({
   },
   chatText: {
     color: Colors.primary,
+  },
+  profileButton: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...clayShadow,
+  },
+  profileText: {
+    color: Colors.textPrimary,
   },
 })

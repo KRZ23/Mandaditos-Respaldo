@@ -15,7 +15,7 @@ Notifications.setNotificationHandler({
 })
 
 export interface PushNotificationData {
-  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'chat_message' | 'sync_complete'
+  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'chat_message' | 'sync_complete' | 'delivery_code' | 'driver_review'
   orderId?: string
   message: string
 }
@@ -100,6 +100,19 @@ class NotificationService {
     if (!this.pushToken) return
     await this.unregisterToken(this.pushToken)
     this.pushToken = null
+  }
+
+  /**
+   * T1 (ciclo 35): registrar el token del dispositivo actual en el servidor.
+   *
+   * `useNotifications` lo llama al montar la app, pero si arranca sin sesión
+   * el register falla por 401. Este método se rellama desde `authStore` tras
+   * login/register/restore, que es cuando el token de auth ya existe.
+   */
+  async registerCurrentToken(): Promise<void> {
+    if (!apiService.getToken?.()) return
+    const token = await this.getPushToken()
+    if (token) await this.registerToken(token)
   }
 
   async sendLocalNotification(title: string, body: string, data?: PushNotificationData) {
