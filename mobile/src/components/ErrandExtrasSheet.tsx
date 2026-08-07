@@ -182,7 +182,7 @@ export const ErrandExtrasSheet = ({
               <Ionicons
                 name={active ? 'checkmark' : CATEGORY_LABELS[category].icon}
                 size={14}
-                color={active ? '#FFFFFF' : Colors.textPrimary}
+                color={active ? '#000000' : Colors.textPrimary}
               />
               <Text style={[styles.chipText, active && styles.chipTextActive]}>
                 {CATEGORY_LABELS[category].label}
@@ -299,20 +299,21 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: radius.lg,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    borderRadius: 9999,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   chipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
+    backgroundColor: '#CCFF00',
+    borderColor: '#CCFF00',
   },
   chipText: {
     ...typography.caption,
     fontWeight: '600',
+    color: Colors.textPrimary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: '#000000',
   },
   button: {
     ...clay.buttonPrimary,

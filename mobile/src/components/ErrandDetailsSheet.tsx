@@ -256,20 +256,18 @@ export const ErrandDetailsSheet = ({
           comprobar; nada de esto es obligatorio, así que quien no lo abre pide
           el mandado igual de rápido que antes. */}
       <TouchableOpacity style={styles.extrasRow} onPress={onOpenExtras}>
+        <Ionicons name="cube-outline" size={24} color={Colors.textSecondary} style={styles.extrasIcon} />
         <View style={styles.extrasTexts}>
           <Text style={styles.extrasTitle}>Detalles de la entrega</Text>
-          <Text style={styles.extrasSummary} numberOfLines={1}>{extrasSummary}</Text>
+          <Text style={styles.extrasSummary} numberOfLines={1}>{extrasSummary || 'Toca para añadir detalles'}</Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
       </TouchableOpacity>
 
       <View style={styles.feeCard}>
-        <View style={styles.feeCardRow}>
-          <Text style={styles.feeCardTitle}>Precio del mandado</Text>
-          <Text style={styles.feeValueBig}>{formatCurrency(fee)}</Text>
-        </View>
+        <Text style={styles.feeCardTitle}>Precio del mandado</Text>
         <Text style={styles.feeHint}>
-          Desde {formatCurrency(MIN_FEE)} · sube la tarifa para que un repartidor la acepte más rápido
+          Sube la tarifa para que un repartidor la acepte más rápido
         </Text>
         <View style={styles.feeStepperRow}>
           <TouchableOpacity
@@ -287,28 +285,29 @@ export const ErrandDetailsSheet = ({
               -{FEE_STEP.toFixed(2)}
             </Text>
           </TouchableOpacity>
-          {/* Mismo `InputComponent` que la descripción: dentro de la hoja
-              arrastrable tiene que ser el de Bottom Sheet para que suba con el
-              teclado en vez de quedar tapado. */}
-          <InputComponent
-            style={styles.feeInput}
-            value={feeInput}
-            onChangeText={setFeeInput}
-            onFocus={() => {
-              setFeeInputFocused(true)
-              onInputFocus?.()
-            }}
-            onBlur={() => {
-              setFeeInputFocused(false)
-              commitFee()
-            }}
-            onSubmitEditing={commitFee}
-            returnKeyType="done"
-            keyboardType="decimal-pad"
-            selectTextOnFocus
-            accessibilityLabel="Precio del mandado, editable"
-          />
-          {/* Sin tope (D2): subir siempre está habilitado. */}
+          
+          <View style={styles.giantInputContainer}>
+            <Text style={styles.giantInputPrefix}>S/</Text>
+            <InputComponent
+              style={styles.feeInput}
+              value={feeInput}
+              onChangeText={setFeeInput}
+              onFocus={() => {
+                setFeeInputFocused(true)
+                onInputFocus?.()
+              }}
+              onBlur={() => {
+                setFeeInputFocused(false)
+                commitFee()
+              }}
+              onSubmitEditing={commitFee}
+              returnKeyType="done"
+              keyboardType="decimal-pad"
+              selectTextOnFocus
+              accessibilityLabel="Precio del mandado, editable"
+            />
+          </View>
+          
           <TouchableOpacity
             style={styles.feeStepperButton}
             onPress={() => handleFeeStep(FEE_STEP)}
@@ -317,10 +316,6 @@ export const ErrandDetailsSheet = ({
             <Ionicons name="add" size={14} color={Colors.textPrimary} />
             <Text style={styles.feeStepperLabel}>+{FEE_STEP.toFixed(2)}</Text>
           </TouchableOpacity>
-        </View>
-        <View style={styles.feeTrack}>
-          {/* La barra satura en FEE_BAR_MAX; la tarifa en sí no tiene tope. */}
-          <View style={[styles.feeFill, { width: `${Math.min(100, ((fee - MIN_FEE) / (FEE_BAR_MAX - MIN_FEE)) * 100)}%` }]} />
         </View>
       </View>
 
@@ -349,13 +344,17 @@ export const ErrandDetailsSheet = ({
         disabled={busy}
       >
         {busy ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color="#000000" />
         ) : (
-          <Ionicons name="send" size={20} color="#FFFFFF" />
+          <View style={{ alignItems: 'center' }}>
+            <Text style={styles.buttonText}>
+              {isLoading ? 'Creando...' : paying ? 'Abriendo pago...' : 'Buscar un repartidor'}
+            </Text>
+            {!isLoading && !paying && (
+              <Text style={styles.buttonSubText}>desde {formatCurrency(MIN_FEE)}</Text>
+            )}
+          </View>
         )}
-        <Text style={styles.buttonText}>
-          {isLoading ? 'Creando...' : paying ? 'Abriendo pago...' : 'Solicitar Mandado'}
-        </Text>
       </TouchableOpacity>
     </View>
   )
@@ -412,19 +411,23 @@ const styles = StyleSheet.create({
   extrasRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     backgroundColor: Colors.background,
     borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     marginTop: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  extrasIcon: {
+    marginRight: 4,
   },
   extrasTexts: {
     flex: 1,
   },
   extrasTitle: {
-    ...typography.caption,
-    fontWeight: '700',
+    ...typography.bodyBold,
     color: Colors.textPrimary,
   },
   extrasSummary: {
@@ -439,26 +442,21 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     gap: 10,
   },
-  feeCardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   feeCardTitle: {
     ...typography.bodyBold,
-  },
-  feeValueBig: {
-    ...typography.title,
-    color: Colors.primary,
+    textAlign: 'center',
   },
   feeHint: {
     ...typography.small,
     color: Colors.textDisabled,
+    textAlign: 'center',
+    marginBottom: 8,
   },
   feeStepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginVertical: 10,
   },
   feeStepperButton: {
     width: 56,
@@ -480,29 +478,38 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.textPrimary,
   },
+  giantInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  giantInputPrefix: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: Colors.textPrimary,
+    marginRight: 4,
+  },
   feeInput: {
-    ...typography.title,
-    color: Colors.primary,
-    minWidth: 110,
-    textAlign: 'center',
-    paddingVertical: 4,
-    borderBottomWidth: 1.5,
-    borderBottomColor: Colors.border,
-  },
-  feeTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.border,
-    overflow: 'hidden',
-  },
-  feeFill: {
-    height: '100%',
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
+    fontSize: 48,
+    fontWeight: 'bold',
+    color: Colors.textPrimary,
+    minWidth: 100,
+    textAlign: 'left',
+    paddingVertical: 0,
   },
   button: {
-    ...clay.buttonPrimary,
-    marginTop: 16,
+    width: '100%',
+    backgroundColor: '#CCFF00',
+    paddingVertical: 16,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   methodRow: {
     flexDirection: 'row',
@@ -538,7 +545,15 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   buttonText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#000000',
+  },
+  buttonSubText: {
+    fontSize: 12,
+    fontWeight: '400',
+    color: '#000000',
+    opacity: 0.8,
+    marginTop: 2,
   },
 })
