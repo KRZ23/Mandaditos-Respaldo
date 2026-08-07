@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import type { Coordinates } from '../types'
+import type { Coordinates, PaymentMethod } from '../types'
 import {
   DEFAULT_DELIVERY_MODE,
   DEFAULT_RECIPIENT_TYPE,
@@ -18,7 +18,7 @@ import {
  * Va como paso y no como modal porque la hoja ya cambia de contenido según el
  * paso; un `Modal` encima del bottom sheet pelea con sus gestos en Android.
  */
-export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'searching'
+export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'price' | 'searching'
 
 interface ErrandDraftState {
   step: ErrandStep
@@ -40,6 +40,10 @@ interface ErrandDraftState {
   recipientType: RecipientType
   /** Por quién pregunta el repartidor al entregar. Obligatorio con `OTHER`. */
   recipientName: string
+  /** Método de pago seleccionado en la hoja de oferta (YAPE, PLIN, EFECTIVO). */
+  paymentMethod: PaymentMethod
+  /** Si el destinatario paga el envío al recibir. */
+  recipientPays: boolean
   /** Pedido ya creado que espera repartidor. Solo se usa en el paso `searching`. */
   searchingOrderId: string | null
   /** Epoch ms en que empezó la espera. Persistido para que el cronómetro
@@ -60,6 +64,8 @@ interface ErrandDraftState {
   /** Cambiar a `SELF` limpia nombre y teléfono: dejan de tener sentido. */
   setRecipientType: (type: RecipientType) => void
   setRecipientName: (name: string) => void
+  setPaymentMethod: (method: PaymentMethod) => void
+  setRecipientPays: (pays: boolean) => void
   /** Pasa a la espera en el mapa conservando los puntos, para poder dibujarlos. */
   startSearching: (orderId: string) => void
   reset: () => void
@@ -107,6 +113,8 @@ const EMPTY_DRAFT = {
   driverNotes: '',
   recipientType: DEFAULT_RECIPIENT_TYPE,
   recipientName: '',
+  paymentMethod: 'EFECTIVO' as PaymentMethod,
+  recipientPays: false,
   searchingOrderId: null,
   searchingStartedAt: null,
 }
@@ -155,6 +163,8 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
           ? { recipientType, recipientName: '', recipientPhone: '' }
           : { recipientType }),
       setRecipientName: (recipientName) => set({ recipientName }),
+      setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
+      setRecipientPays: (recipientPays) => set({ recipientPays }),
       startSearching: (orderId) =>
         set({ step: 'searching', searchingOrderId: orderId, searchingStartedAt: Date.now() }),
       reset: () => set(EMPTY_DRAFT),
@@ -180,6 +190,8 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
         driverNotes: state.driverNotes,
         recipientType: state.recipientType,
         recipientName: state.recipientName,
+        paymentMethod: state.paymentMethod,
+        recipientPays: state.recipientPays,
         searchingOrderId: state.searchingOrderId,
         searchingStartedAt: state.searchingStartedAt,
       }),

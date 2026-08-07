@@ -5,7 +5,7 @@ import { NavigationTheme } from '../theme/colors'
 import { Colors } from '../theme/colors'
 import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
-import { ClientTabs } from './ClientTabs'
+import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
 import { PaymentScreen } from '../screens/PaymentScreen'
 import { ChatScreen } from '../screens/chat/ChatScreen'
@@ -67,7 +67,7 @@ export const RootNavigator = () => {
           </>
         ) : (
           <>
-            <Stack.Screen name="ClientTabs" component={ClientTabs} />
+            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
             <Stack.Screen
               name="Payment"
               component={PaymentScreen}
