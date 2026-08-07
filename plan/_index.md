@@ -46,7 +46,7 @@
 | 30 | El repartidor ve a qué distancia está el mandado | ✅ (la distancia); ⏳ filtro por región, diferido hasta operar fuera de Paita |
 | 31 | Recuperación de contraseña (email + token de un solo uso) | ✅ |
 | 32 | Notificaciones in-app: toasts de estados, ofertas y chat | ✅ |
-| 36 | Push reales con la pantalla apagada | ⏳ Firebase, EAS y FCM V1 configurados; falta compilar e instalar |
+| 36 | Push reales con la pantalla apagada | ✅ verificado con la app cerrada |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 

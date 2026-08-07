@@ -2,11 +2,11 @@
 
 **Depende de:** Ciclo 12 (push), Ciclo 32 (avisos in-app), Ciclo 35 (código de entrega)
 
-> **ESTADO: configuración COMPLETA. Falta compilar e instalar.**
+> **ESTADO: FUNCIONANDO.** Verificado el 6 de agosto de 2026 con la app cerrada y la pantalla
+> apagada: la notificación llega al teléfono.
 >
-> Firebase, EAS y la credencial FCM V1 quedaron configurados el 6 de agosto de 2026 (§3). Lo único
-> pendiente es `npx expo run:android` con el teléfono conectado, y verificar que el token se
-> registre.
+> La cadena completa es `backend → Expo Push Service → FCM → Android`, y los recibos de Expo
+> confirman `ENTREGADO a FCM`. Queda cerrado el corte que venía desde el ciclo 12.
 
 ## 1. Por qué hoy no llega ninguna notificación
 
@@ -128,14 +128,22 @@ EXPO_TOKEN=$(cat ~/.expo-token) npx eas-cli credentials
    en EAS, y eso solo se crea al compilar con EAS o al pasar por `eas credentials`. Con build local
    hay que ir por la CLI.
 
-### Lo que queda
+### Cómo probarlo sin tocar la app
 
 ```bash
-# Con el teléfono conectado por USB y depuración activada
-npx expo run:android
+npx tsx scripts/probar-push.ts <correo> ["Título"] ["Cuerpo"]
 ```
 
-Después: iniciar sesión en la app, aceptar el permiso, y comprobar el registro del token.
+Manda por el mismo camino que la app en producción y consulta los **recibos**, no solo los tickets:
+el ticket dice que Expo aceptó el mensaje, el recibo dice si FCM llegó a entregarlo — que es la
+pregunta real cuando no llega nada. Traduce `MismatchSenderId` (el `google-services.json` y las
+credenciales son de proyectos distintos), `DeviceNotRegistered` y `MessageRateExceeded`.
+
+Si el recibo dice `ENTREGADO a FCM` y aun así no suena, el problema ya no es del código: es la
+optimización de batería del fabricante (Xiaomi, Huawei y Samsung son los habituales) o el canal de
+notificación silenciado en los ajustes del teléfono.
+
+### Comprobar el registro del token
 
 ```sql
 SELECT u.email, u.role, left(p.token, 30) AS token, p.created_at
