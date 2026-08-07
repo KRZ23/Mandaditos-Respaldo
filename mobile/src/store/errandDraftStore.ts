@@ -61,7 +61,7 @@ interface ErrandDraftState {
   setSenderPhone: (phone: string) => void
   setRecipientPhone: (phone: string) => void
   setDriverNotes: (notes: string) => void
-  /** Cambiar a `SELF` limpia nombre y teléfono: dejan de tener sentido. */
+  /** Cambiar a `SELF` limpia el nombre del tercero; el teléfono se conserva. */
   setRecipientType: (type: RecipientType) => void
   setRecipientName: (name: string) => void
   setPaymentMethod: (method: PaymentMethod) => void
@@ -155,12 +155,14 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       setSenderPhone: (senderPhone) => set({ senderPhone }),
       setRecipientPhone: (recipientPhone) => set({ recipientPhone }),
       setDriverNotes: (driverNotes) => set({ driverNotes }),
-      // Volver a "Para mí" borra los datos del tercero. Si se quedaran, el
-      // pedido viajaría con el nombre y el teléfono de alguien que ya no tiene
-      // nada que ver, y el servidor los guardaría igual.
+      // Al volver a "para mí" se borra el NOMBRE —el destinatario es quien
+      // pide, y su nombre ya está en la cuenta— pero NO el teléfono: la hoja lo
+      // rellena con el número registrado y queda editable. Limpiarlo acá para
+      // que el componente lo repusiera un instante después hacía parpadear el
+      // campo.
       setRecipientType: (recipientType) =>
         set(recipientType === 'SELF'
-          ? { recipientType, recipientName: '', recipientPhone: '' }
+          ? { recipientType, recipientName: '' }
           : { recipientType }),
       setRecipientName: (recipientName) => set({ recipientName }),
       setPaymentMethod: (paymentMethod) => set({ paymentMethod }),

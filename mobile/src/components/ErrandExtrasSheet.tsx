@@ -51,6 +51,28 @@ export const ErrandExtrasSheet = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  /**
+   * Con "Para mí", el teléfono de quien recibe se rellena con el registrado.
+   *
+   * Preguntarlo era redundante: el destinatario es quien está pidiendo, y su
+   * número ya está en la cuenta. Queda editable porque el número de la cuenta
+   * no siempre es el bueno para ese encargo — el del trabajo, el de casa, el
+   * de alguien que está esperando por ti.
+   *
+   * Solo se rellena al CAMBIAR a "para mí", no en cada render: si no, borrar el
+   * campo a propósito sería imposible, volvería a escribirse solo.
+   */
+  const tipoPrevio = React.useRef(recipientType)
+  React.useEffect(() => {
+    const cambioASelf = tipoPrevio.current !== 'SELF' && recipientType === 'SELF'
+    const primeraVezVacio = tipoPrevio.current === recipientType && !recipientPhone
+    if (recipientType === 'SELF' && userPhone && (cambioASelf || primeraVezVacio)) {
+      setRecipientPhone(userPhone)
+    }
+    tipoPrevio.current = recipientType
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipientType, userPhone])
+
   const [touched, setTouched] = React.useState({ sender: false, recipient: false })
   const senderInvalid = touched.sender && !isValidPeruPhone(senderPhone)
   const recipientInvalid = touched.recipient && !isValidPeruPhone(recipientPhone)
@@ -149,7 +171,9 @@ export const ErrandExtrasSheet = ({
           <Ionicons name="caret-down" size={10} color={Colors.textSecondary} style={{ marginLeft: 2 }} />
         </View>
         <View style={styles.phoneContent}>
-          <Text style={styles.phoneLabel}>Teléfono del destinatario</Text>
+          <Text style={styles.phoneLabel}>
+            {recipientType === 'SELF' ? 'Tu teléfono de contacto' : 'Teléfono de quien recibe'}
+          </Text>
           <View style={styles.phoneRow}>
             <Text style={styles.phonePrefix}>+51 </Text>
             <InputComponent
