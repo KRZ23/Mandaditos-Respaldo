@@ -15,11 +15,17 @@ export function useNotifications() {
   const appState = useRef(AppState.currentState)
 
   useEffect(() => {
-    async function setup() {
-      const token = await notificationService.getPushToken()
-      if (token) {
-        await notificationService.registerToken(token)
-      }
+    // `registerCurrentToken` y no `registerToken` a secas: al arrancar la app
+    // todavía no hay sesión, y `/push/register` exige estar autenticado. Antes
+    // esto disparaba un 401 y un "[Push] Failed to register token" en cada
+    // arranque — ruido que parecía un fallo de las notificaciones sin serlo.
+    //
+    // Sin sesión no hace nada: ni pide el permiso ni saca token. Y está bien
+    // que así sea, porque pedirle permiso de notificaciones a alguien que aún
+    // no entró a la app es justo cuando más se deniega. Todo ocurre tras el
+    // login, donde `authStore` lo vuelve a llamar.
+    function setup() {
+      notificationService.registerCurrentToken()
     }
     setup()
 
