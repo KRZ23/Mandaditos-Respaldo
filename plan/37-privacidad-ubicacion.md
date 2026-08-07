@@ -2,9 +2,10 @@
 
 **Depende de:** Ciclo 07 (seguimiento en vivo), Ciclo 20 (repartidores cerca), Ciclo 28 (PII)
 
-> **ESTADO: análisis, sin cambios de código.** Deja escrito qué protege el sistema hoy, qué no, y
-> tres opciones para endurecerlo. Ninguna es urgente para el piloto; la purga del historial (§4) sí
-> conviene antes de declarar el banco de datos en el RNPD.
+> **ESTADO: purga IMPLEMENTADA (§4). El resto sigue siendo análisis.**
+>
+> El historial se borra solo a los 30 días con un trabajo de `pg_cron`. Las opciones A y B de §5
+> quedan sin implementar, a la espera del piloto.
 
 ## 1. Por qué importa
 
@@ -58,9 +59,55 @@ Aunque hoy no se pueda consultar por API, **existe en la base**, y eso choca con
 exige conservar los datos solo el tiempo necesario para la finalidad declarada. La finalidad acá es
 acreditar la ejecución del servicio; para eso no hacen falta los recorridos de hace seis meses.
 
-**Lo razonable: purgar a los 30–60 días**, con el mismo patrón de los barridos que ya existen
-(`presence.ts`, `bidSweep.ts`). Es barato y alinea el sistema con lo que se va a declarar en el
-RNPD (ver `plan/33-legal-peru.md`).
+### Resuelto: `30_purga_gps_history.sql`
+
+Se purga a los **30 días** con un trabajo de `pg_cron`, no con un barrido en Node:
+
+```sql
+SELECT cron.schedule('purge-gps-history', '30 3 * * *',
+                     $$SELECT fn_purgar_gps_history(30)$$);
+```
+
+**Por qué en la base y no en el servidor.** Los otros barridos (`presence.ts`, `bidSweep.ts`) viven
+en Node porque tienen que avisar por socket a quien apagan. Este no habla con nadie: es un `DELETE`
+y punto. En `pg_cron` corre aunque el backend esté caído, desplegándose o reiniciado, que es
+justamente cuando un `setInterval` se pierde una purga sin que nadie lo note.
+
+**03:30 UTC** son las 22:30 en Perú: ya no hay mandados en curso y el `DELETE` no compite con el
+uso real. `pg_cron` trabaja siempre en UTC.
+
+**30 días** deja margen de sobra para resolver un reclamo —los mandados se cierran el mismo día— sin
+acumular un historial de movimientos que nadie consulta.
+
+La función se puede ejecutar a mano para ver el resultado sin esperar al trabajo:
+
+```sql
+SELECT fn_purgar_gps_history(30);   -- devuelve cuántos puntos borró
+```
+
+Se añadió también un índice sobre `recorded_at`: sin él, la purga diaria haría un scan completo que
+crece con el uso.
+
+**`driver_gps_track` no se toca**: es la última posición conocida, estado actual y no historial. Sin
+ella no funcionan "repartidores cerca" ni la geocerca.
+
+### Verificado: no toca el modelo estrella
+
+Comprobado contra la base antes de programar nada:
+
+| Comprobación | Resultado |
+|---|---|
+| Vistas que leen `driver_gps_history` | Ninguna de las 9 |
+| Funciones que lo leen | Solo `fn_purgar_gps_history` |
+| Claves foráneas hacia él | Ninguna |
+
+El DW **nunca consumió el GPS crudo**: `fn_sincronizar_pedido()` copia de `orders`, `deliveries` y
+las dimensiones, y las métricas de ubicación salen de `dim_ubicaciones`, que se llena con las
+direcciones de texto del pedido. `v_analisis_ubicaciones` y `v_rendimiento_conductores`, que suenan
+a que lo usarían, trabajan sobre el hecho.
+
+Y la purga se probó con `BEGIN`/`ROLLBACK` sobre datos reales: con 6 puntos sembrados entre 90 días
+y ahora, borró los 3 de más de 30 días, dejó los 49 recientes y no tocó `driver_gps_track`.
 
 ## 5. Opciones para endurecer el seguimiento
 

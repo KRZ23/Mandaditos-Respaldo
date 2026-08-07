@@ -47,7 +47,7 @@
 | 31 | Recuperación de contraseña (email + token de un solo uso) | ✅ |
 | 32 | Notificaciones in-app: toasts de estados, ofertas y chat | ✅ |
 | 36 | Push reales con la pantalla apagada | ✅ verificado con la app cerrada |
-| 37 | Qué se sabe de dónde está el repartidor: difuminado, autorización y retención | 📋 Analizado; purga del historial pendiente |
+| 37 | Qué se sabe de dónde está el repartidor: difuminado, autorización y retención | ✅ Purga a 30 días con pg_cron; opciones de endurecimiento anotadas |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
