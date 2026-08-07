@@ -121,6 +121,12 @@ o tardan distinto.
   bueno para ese encargo (el del trabajo, el de casa, el de quien está esperando).
   La desincronización sigue siendo real, pero es lo correcto: el pedido guarda el teléfono que valía
   **en ese momento**, no el que la cuenta tenga meses después.
+  El campo sigue al tipo en los dos sentidos: al pasar a **"otra persona" se vacía**. Heredar ahí el
+  número propio es peor que no tener nada — se manda sin querer y el repartidor llama al remitente
+  creyendo que habla con quien recibe.
+  Quien escribe el campo es `ErrandExtrasSheet`, no el store: es quien conoce el número de la cuenta,
+  y hacerlo en los dos sitios provocaba un parpadeo (el store limpiaba, la hoja reponía un tick
+  después).
 - **D4 — `recipient_type` viaja en la lista de disponibles; `recipient_name` no.** Saber que es para
   un tercero ayuda a decidir si acepta; el nombre no, y es PII de alguien que no usa la app.
 

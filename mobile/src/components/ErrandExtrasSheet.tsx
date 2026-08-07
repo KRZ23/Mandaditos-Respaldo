@@ -46,34 +46,48 @@ export const ErrandExtrasSheet = ({
   const userPhone = useAuthStore((s) => s.user?.phone)
   const fee = useErrandDraftStore((s) => s.fee)
 
+  const [touched, setTouched] = React.useState({ sender: false, recipient: false })
+
   React.useEffect(() => {
     if (!senderPhone && userPhone) setSenderPhone(userPhone)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /**
-   * Con "Para mí", el teléfono de quien recibe se rellena con el registrado.
+   * El teléfono de quien recibe sigue a quién va dirigido el mandado.
    *
-   * Preguntarlo era redundante: el destinatario es quien está pidiendo, y su
-   * número ya está en la cuenta. Queda editable porque el número de la cuenta
-   * no siempre es el bueno para ese encargo — el del trabajo, el de casa, el
-   * de alguien que está esperando por ti.
+   * Con "Para mí" se rellena con el número registrado: preguntarlo era
+   * redundante, el destinatario es quien está pidiendo y su número ya está en
+   * la cuenta. Queda editable porque el de la cuenta no siempre es el bueno
+   * para ese encargo — el del trabajo, el de casa, el de alguien que espera.
    *
-   * Solo se rellena al CAMBIAR a "para mí", no en cada render: si no, borrar el
+   * Al pasar a "Para otra persona" se vacía. Dejar ahí el número propio es
+   * peor que no tener nada: se envía sin querer y el repartidor llama al
+   * remitente creyendo que habla con quien recibe.
+   *
+   * Ambas cosas solo al CAMBIAR de tipo, no en cada render: si no, borrar el
    * campo a propósito sería imposible, volvería a escribirse solo.
    */
   const tipoPrevio = React.useRef(recipientType)
   React.useEffect(() => {
-    const cambioASelf = tipoPrevio.current !== 'SELF' && recipientType === 'SELF'
-    const primeraVezVacio = tipoPrevio.current === recipientType && !recipientPhone
-    if (recipientType === 'SELF' && userPhone && (cambioASelf || primeraVezVacio)) {
-      setRecipientPhone(userPhone)
-    }
+    const cambioDeTipo = tipoPrevio.current !== recipientType
     tipoPrevio.current = recipientType
+
+    if (recipientType === 'SELF') {
+      // `!recipientPhone` cubre el primer montaje con el campo vacío, que no
+      // llega a ser un cambio de tipo pero necesita el mismo relleno.
+      if (userPhone && (cambioDeTipo || !recipientPhone)) setRecipientPhone(userPhone)
+      return
+    }
+    if (cambioDeTipo) {
+      setRecipientPhone('')
+      // Sin esto el campo recién vaciado se marcaría en rojo por un `onBlur`
+      // anterior, señalando un error que el usuario no cometió.
+      setTouched((t) => ({ ...t, recipient: false }))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipientType, userPhone])
 
-  const [touched, setTouched] = React.useState({ sender: false, recipient: false })
   const senderInvalid = touched.sender && !isValidPeruPhone(senderPhone)
   const recipientInvalid = touched.recipient && !isValidPeruPhone(recipientPhone)
 

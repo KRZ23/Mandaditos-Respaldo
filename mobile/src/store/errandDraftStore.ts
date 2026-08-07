@@ -61,7 +61,7 @@ interface ErrandDraftState {
   setSenderPhone: (phone: string) => void
   setRecipientPhone: (phone: string) => void
   setDriverNotes: (notes: string) => void
-  /** Cambiar a `SELF` limpia el nombre del tercero; el teléfono se conserva. */
+  /** Cambiar a `SELF` limpia el nombre del tercero. Del teléfono se ocupa la hoja. */
   setRecipientType: (type: RecipientType) => void
   setRecipientName: (name: string) => void
   setPaymentMethod: (method: PaymentMethod) => void
@@ -155,11 +155,14 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       setSenderPhone: (senderPhone) => set({ senderPhone }),
       setRecipientPhone: (recipientPhone) => set({ recipientPhone }),
       setDriverNotes: (driverNotes) => set({ driverNotes }),
-      // Al volver a "para mí" se borra el NOMBRE —el destinatario es quien
-      // pide, y su nombre ya está en la cuenta— pero NO el teléfono: la hoja lo
-      // rellena con el número registrado y queda editable. Limpiarlo acá para
-      // que el componente lo repusiera un instante después hacía parpadear el
-      // campo.
+      // Al volver a "para mí" se borra el NOMBRE: el destinatario es quien
+      // pide, y su nombre ya está en la cuenta.
+      //
+      // El TELÉFONO no se toca acá aunque también cambie con el tipo —vacío
+      // para un tercero, el número registrado para uno mismo—. Escribirlo en
+      // los dos sitios hacía parpadear el campo: el store lo limpiaba y la
+      // hoja lo reponía un instante después. Manda `ErrandExtrasSheet`, que es
+      // quien conoce el número de la cuenta.
       setRecipientType: (recipientType) =>
         set(recipientType === 'SELF'
           ? { recipientType, recipientName: '' }
