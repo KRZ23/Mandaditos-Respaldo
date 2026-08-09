@@ -6,6 +6,7 @@ import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
+import { mapOrder, type OrderRow } from '../services/orderMapper'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import {
@@ -39,7 +40,9 @@ import {
   hashDeliveryCode,
   isDeliveryCodeActive,
 } from '../config/deliveryCode'
-import { deliveryCodeLimiter } from '../middleware/rateLimit'
+import { deliveryCodeLimiter, orderCreateLimiter } from '../middleware/rateLimit'
+import { PUBLISH_DELAY_SECONDS } from '../config/orderLifetime'
+import { puedeCrearMandado, mensajeDeBloqueo } from '../services/clientLimits'
 import {
   UPLOADS_DIR,
   RECEIPT_MAX_BYTES,
@@ -82,17 +85,6 @@ const upload = multer({
   },
 })
 
-type OrderRow = DbOrder & {
-  delivery_status?: string
-  driver_id?: string
-  driver_first_name?: string
-  driver_last_name?: string
-  client_first_name?: string
-  client_last_name?: string
-  delivery_code_hash?: string | null
-  delivery_code_expires_at?: Date | string | null
-  delivery_code_verified_at?: Date | string | null
-}
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
@@ -127,12 +119,20 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
 // direcciones de recojo y entrega. Solo la pantalla del repartidor la consume.
 router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req: Request, res: Response) => {
   try {
+    // `published_at <= now()` es la ventana de gracia del ciclo 38: un mandado
+    // recién creado todavía no existe para la flota. Sin este filtro, un
+    // repartidor que abriera la lista dentro de esos segundos vería —y podría
+    // ofertar— algo que se supone que nadie ha visto.
+    //
+    // El orden por tarifa lo hace la app (ciclo 30), que además tiene la
+    // posición del repartidor para desempatar por distancia.
     const rows = await query<OrderRow>(
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
               NULL::varchar as client_first_name, NULL::varchar as client_last_name
        FROM orders o
        WHERE o.status = 'PENDING_ASSIGNMENT'
+         AND o.published_at <= now()
        ORDER BY o.created_at DESC`
     )
     res.json(rows.map((r) => mapOrder(r)))
@@ -253,10 +253,23 @@ const createSchema = z.object({
     }
   })
 
-router.post('/orders', requireAuth, async (req: Request, res: Response) => {
+router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res: Response) => {
   try {
     const data = createSchema.parse(req.body)
     const fee = roundFee(data.deliveryFee)
+
+    // Antes de escribir nada: cuántos mandados vivos tiene ya y si arrastra un
+    // castigo por cancelar demasiado (ciclo 38). El limiter de la ruta es el
+    // techo duro; esto es lo que mira el comportamiento.
+    const limite = await puedeCrearMandado(req.user!.userId)
+    if (!limite.ok) {
+      res.status(429).json({
+        error: mensajeDeBloqueo(limite),
+        reason: limite.motivo,
+        retryAfterMinutes: limite.esperaMinutos,
+      })
+      return
+    }
 
     // Un número que no se puede marcar no vale la pena guardarlo, y guardarlo
     // igual haría creer al repartidor que tiene con quién comunicarse.
@@ -279,11 +292,17 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
     // (se borra en `14_drop_columnas_compra.sql`) pero los pedidos nuevos la
     // dejan en NULL.
     const row = await queryOne<DbOrder>(
+      // `published_at` sale unos segundos al futuro: es la ventana de gracia
+      // del ciclo 38. Hasta que llegue esa hora el mandado no es visible para
+      // nadie —ni por socket, ni por push, ni en `GET /orders/available`—, así
+      // que cancelarlo dentro de ella no le cuesta nada a ningún repartidor.
+      // De publicarlo se encarga `orderSweep`, no esta ruta.
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
         delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
         delivery_mode, item_category, sender_phone, recipient_phone, driver_notes,
-        recipient_type, recipient_name)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        recipient_type, recipient_name, published_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+               now() + ($18 || ' seconds')::interval)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
@@ -293,7 +312,8 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
        // Con 'SELF' no se guarda nombre: el destinatario es el cliente y sus
        // datos ya viven en `users`. Copiarlos sería PII duplicada.
        data.recipientType,
-       data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null]
+       data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null,
+       String(PUBLISH_DELAY_SECONDS)]
     )
 
     if (!row) {
@@ -309,35 +329,16 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       [row.id, pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings]
     )
 
-    // En vivo a los repartidores conectados: sin esto el mandado no aparecía en
-    // su lista hasta que salieran de la pantalla y volvieran (la lista se
-    // refresca en `useFocusEffect`). La push de abajo tampoco lo cubría: no
-    // llega con la app en primer plano.
-    getIo().to(DRIVERS_ROOM).emit('order:new', mapOrder(row))
-
-    // Notify all online drivers of new order
+    // El `order:new` a los repartidores y su push salían de acá, en el mismo
+    // request. Ahora los emite `orderSweep` cuando `published_at` llega, que es
+    // lo que hace posible la ventana de gracia: un mandado creado y cancelado
+    // en veinte segundos no despierta a nadie.
     //
-    // El filtro por frescura va además de `is_online` aunque el barrido de
-    // presencia apague a los que dejaron de reportar: entre barrido y barrido
-    // hay hasta un minuto de ventana, y la push le llegaría a un teléfono
-    // apagado hace rato.
-    const drivers = await query<{ driver_id: string }>(
-      `SELECT driver_id FROM driver_gps_track
-        WHERE is_online = true
-          AND updated_at > now() - ($1 || ' minutes')::interval`,
-      [String(DRIVER_STALE_MINUTES)]
-    )
-    if (drivers.length > 0) {
-      notifyUsers(
-        drivers.map((d) => d.driver_id),
-        'Nueva orden disponible',
-        `${data.itemDescription.slice(0, 50)} — Tarifa S/ ${fee.toFixed(2)}`,
-        { type: 'new_order', orderId: row.id }
-      ).catch(() => {})
-    }
+    // Se pierde inmediatez —hasta un tick del barrido— y se gana que la lista
+    // del repartidor no sea un canal abierto a cualquiera con una cuenta.
 
     // Con `viewer`: le responde al cliente que acaba de crearlo, con los
-    // teléfonos que él mismo mandó. El `order:new` de arriba va sin viewer.
+    // teléfonos que él mismo mandó.
     res.status(201).json({ ...mapOrder(row, req.user), paymentId: payment?.id })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -988,69 +989,6 @@ router.get('/orders/:id/receipt', requireAuth, async (req: Request, res: Respons
   }
 })
 
-function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
-  const isAssignedDriver = viewer?.role === 'DRIVER' && viewer.userId === row.driver_id
-  // Los teléfonos los ve el repartidor asignado y el cliente que los escribió.
-  // Nadie más: sin `viewer` esto alimenta `GET /orders/available` y el
-  // `order:new` de la room `drivers`, o sea a repartidores que todavía no
-  // aceptaron nada.
-  const canSeeContacts = isAssignedDriver || viewer?.userId === row.client_id
-  return {
-    id: row.id,
-    clientId: row.client_id,
-    status: row.status,
-    itemDescription: row.item_description,
-    pickupAddress: row.pickup_address,
-    pickupLat: row.pickup_lat != null ? Number(row.pickup_lat) : null,
-    pickupLng: row.pickup_lng != null ? Number(row.pickup_lng) : null,
-    deliveryAddress: row.delivery_address,
-    deliveryLat: row.delivery_lat != null ? Number(row.delivery_lat) : null,
-    deliveryLng: row.delivery_lng != null ? Number(row.delivery_lng) : null,
-    // Ciclo 19: ambas quedan NULL en pedidos nuevos. `Number(null)` da 0, no
-    // `undefined` — sin el guard el cliente vería "Presupuesto S/ 0.00".
-    estimatedBudget: row.estimated_budget != null ? Number(row.estimated_budget) : null,
-    actualProductCost: row.actual_product_cost != null ? Number(row.actual_product_cost) : null,
-    deliveryFee: Number(row.delivery_fee),
-    paymentStatus: row.payment_status,
-    paymentMethod: row.payment_method,
-    // Ciclo 28: la ruta autenticada, no el nombre del archivo — y solo para
-    // quien puede verla. Antes salía el valor crudo de la columna para
-    // cualquiera que viera el pedido, incluido un repartidor que solo lo tenía
-    // en su lista de disponibles.
-    receiptImageUrl:
-      canSeeContacts && row.receipt_image_url ? `/orders/${row.id}/receipt` : null,
-    createdAt: row.created_at,
-    driverId: row.driver_id,
-    driverName: row.driver_first_name ? `${row.driver_first_name} ${row.driver_last_name}` : undefined,
-    // PII: solo el repartidor asignado ve el nombre del cliente.
-    clientName:
-      isAssignedDriver && row.client_first_name
-        ? `${row.client_first_name} ${row.client_last_name}`
-        : undefined,
-    // ── Detalles de la solicitud (ciclo 23) ──
-    // Modalidad, categoría y nota van también en la lista de disponibles: son
-    // justo lo que el repartidor necesita para decidir si acepta el mandado.
-    deliveryMode: row.delivery_mode,
-    itemCategory: row.item_category ?? null,
-    driverNotes: row.driver_notes ?? null,
-    // Saber que el encargo es para un tercero también ayuda a decidir: no es lo
-    // mismo entregárselo a quien lo pidió que a alguien que quizá no espera nada.
-    recipientType: row.recipient_type,
-    // El nombre y los teléfonos, en cambio, no ayudan a decidir nada, y son de
-    // alguien que ni siquiera usa la app.
-    recipientName: canSeeContacts ? row.recipient_name ?? null : undefined,
-    senderPhone: canSeeContacts ? row.sender_phone ?? null : undefined,
-    recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
-    // Ciclo 35: el repartidor tiene que pedir el código al cliente antes de
-    // entregar. Es un booleano, nunca el código — ese solo lo ve el cliente
-    // que lo generó, y solo en la respuesta de `delivery-code`.
-    deliveryCodeRequired:
-      row.delivery_code_hash != null &&
-      row.delivery_code_expires_at != null &&
-      row.delivery_code_verified_at == null &&
-      new Date(row.delivery_code_expires_at).getTime() > Date.now(),
-  }
-}
 
 // ── Contacto (Parte 1) ──
 // Un solo punto de control: la contraparte del pedido (nombre + teléfono), solo

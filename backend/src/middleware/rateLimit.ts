@@ -85,6 +85,30 @@ export const bidLimiter = rateLimit({
 })
 
 /**
+ * Crear mandados: 5 por hora y cliente.
+ *
+ * `POST /orders` no tenía ningún límite, y cada creación manda una push a
+ * TODOS los repartidores en línea: un bucle de crear y cancelar era un bucle
+ * de hacer sonar siete teléfonos.
+ *
+ * Cinco por hora es de sobra para el uso real —un cliente que pide dos
+ * mandados seguidos es raro— y convierte el spam en algo que hay que trabajarse
+ * cuenta por cuenta. El tope de mandados activos y la ventana de gracia
+ * (`config/orderLifetime.ts`) hacen el resto; esto es solo el techo duro.
+ *
+ * No se usa `writeLimiter` acá: 120 por minuto está pensado para que un bucle
+ * de la app no tumbe el servidor, no para frenar a una persona.
+ */
+export const orderCreateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIp,
+  message: { error: 'Estás creando mandados muy seguido. Espera un rato antes del siguiente.' },
+})
+
+/**
  * Escrituras en general: 120 por minuto.
  *
  * No busca frenar un ataque, sino que un bucle en la app —o una cola offline

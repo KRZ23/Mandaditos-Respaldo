@@ -15,6 +15,7 @@ import driverRoutes from './routes/drivers'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
+import { startOrderSweep } from './services/orderSweep'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
@@ -74,6 +75,8 @@ initTrackingWs(server)
 // Después de `initTrackingWs`: los barridos avisan por socket a quien apagan.
 startPresenceSweep()
 startBidSweep()
+// Publica los mandados cuya ventana de gracia venció, y con ellos su push.
+startOrderSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)
