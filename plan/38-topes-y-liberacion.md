@@ -67,7 +67,9 @@ mecanismo que resuelve esa disputa**.
 
 1. Un mandado que nadie toma **se cancela solo** al vencer su plazo, y queda registrado con el motivo.
 2. Un mandado asignado a alguien que no avanza **vuelve a la bolsa**, avisando al cliente.
-3. El repartidor puede **soltar un mandado por un percance**, escribiendo qué le pasó.
+3. El repartidor puede **soltar un mandado por un percance**, escribiendo qué le pasó — también
+   después de haber recogido el encargo, y entonces el mandado vuelve a la bolsa **como un relevo**:
+   otro repartidor va a buscar el paquete donde quedó el primero.
 4. Todo lo anterior alimenta el **DW**, para poder responder *cuánta demanda estamos perdiendo, dónde
    y a qué hora* — que es la pregunta que decide cuándo ampliar la flota.
 
@@ -94,7 +96,13 @@ liberado. Se sustituye por un único **parcial**:
 ALTER TABLE deliveries
   ADD COLUMN released_at    TIMESTAMP,
   ADD COLUMN release_reason VARCHAR(40),
-  ADD COLUMN release_notes  TEXT;
+  ADD COLUMN release_notes  TEXT,
+  -- NONE: entrega normal. PENDING_HANDOFF: la soltó con el encargo encima y
+  -- sigue teniéndolo. HANDED_OFF: ya se lo pasó a otro repartidor.
+  ADD COLUMN custody_state  VARCHAR(20) NOT NULL DEFAULT 'NONE',
+  ADD COLUMN handoff_code_hash       VARCHAR(255),
+  ADD COLUMN handoff_code_expires_at TIMESTAMPTZ,
+  ADD COLUMN handoff_confirmed_at    TIMESTAMPTZ;
 
 ALTER TABLE deliveries DROP CONSTRAINT deliveries_order_id_unico;
 
@@ -105,9 +113,27 @@ CREATE UNIQUE INDEX deliveries_una_activa_por_pedido
 Así se conserva **quién lo tuvo y por qué lo soltó** dentro de la propia tabla, y se sigue garantizando
 una sola entrega viva por pedido. Borrar la fila habría perdido justo el dato que queremos auditar.
 
+`released_at` se marca **también** en el relevo, aunque el repartidor siga con el paquete: es lo que
+libera el índice parcial para que otro pueda tomar el mandado. Quien recuerda que el encargo sigue en
+su poder es `custody_state`, no `released_at`. Son dos cosas distintas y por eso son dos columnas.
+
 > **Consecuencia obligatoria:** las dos guardas de `driver_busy` (`services/bids.ts:195` y `:286`)
-> deben añadir `AND d.released_at IS NULL`. Sin eso, el repartidor que soltó un mandado queda
-> bloqueado igual y no hemos arreglado nada.
+> pasan a ser **`AND (d.released_at IS NULL OR d.custody_state = 'PENDING_HANDOFF')`**. Sin la primera
+> mitad, el repartidor que soltó un mandado queda bloqueado igual y no hemos arreglado nada; sin la
+> segunda, el que tiene un paquete ajeno en la moto podría aceptar otro encargo (D11).
+
+**Traspaso en `orders`** — el punto donde ir a buscar el encargo:
+
+| columna | tipo | por qué |
+|---|---|---|
+| `handoff_lat` / `handoff_lng` | `NUMERIC` | Dónde está el paquete. **No se pisa `pickup_lat/lng`**: el origen real del mandado es un dato del negocio y el DW lo necesita intacto. |
+| `handoff_address` | `TEXT` | Resuelta por geocodificación inversa al congelarla, editable después. |
+| `handoff_from_driver_id` | `UUID` | Quién lo tiene. Alimenta la métrica de abandonos y el chat del relevo. |
+| `handoff_updated_at` | `TIMESTAMPTZ` | Cada corrección del punto avisa al repartidor asignado (D9). |
+
+El pedido **no estrena estado**: vuelve a `PENDING_ASSIGNMENT` como cualquier otro. Que sea un relevo
+lo dice `handoff_from_driver_id IS NOT NULL`. Así `GET /orders/available`, la lista, las ofertas y la
+máquina de estados siguen funcionando sin tocarlas.
 
 **`order_bids`** — el `CHECK` actual admite `PENDING | ACCEPTED | REJECTED | WITHDRAWN | EXPIRED`. Se
 añade `ABANDONED` para la oferta ganadora cuya entrega se liberó: distinguirla de `WITHDRAWN` es lo
@@ -148,11 +174,18 @@ Semilla:
 | 4 | `DRIVER_PERCANCE` | REPARTIDOR | PERCANCE | no |
 | 5 | `CLIENTE_DESISTIO` | CLIENTE | DECISION_CLIENTE | no |
 | 6 | `ADMIN` | SISTEMA | OPERATIVO | no |
+| 7 | `RELEVO_FALLIDO` | SISTEMA | ABANDONO_DRIVER | **sí** |
+| 8 | `CLIENTE_DESISTIO_CON_ENCARGO` | CLIENTE | DECISION_CLIENTE | no |
 
 `es_perdida_de_demanda` es la columna que hace útil la dimensión: separa **"había trabajo y no había
 quien lo hiciera"** (contratar) de **"el cliente cambió de idea"** (no contratar). `SIN_ELECCION` no
 cuenta como pérdida: hubo repartidores dispuestos, fue el cliente quien no eligió. `DRIVER_INACTIVO`
 sí, porque el mandado agotó sus reasignaciones sin que nadie lo llevara a cabo.
+
+`RELEVO_FALLIDO` y `CLIENTE_DESISTIO_CON_ENCARGO` son los dos cierres feos: el primero es un paquete
+que nadie fue a buscar, el segundo un cliente que se echó atrás con el encargo ya en la moto. Van
+separados de sus parientes (`DRIVER_INACTIVO`, `CLIENTE_DESISTIO`) justamente porque son los que
+generan una pérdida material para alguien, y hay que poder contarlos aparte desde el primer día.
 
 **`fact_pedidos`** gana tres columnas:
 
@@ -161,6 +194,7 @@ sí, porque el mandado agotó sus reasignaciones sin que nadie lo llevara a cabo
 | `motivo_cancelacion_key INTEGER` | FK a la dimensión. `NULL` si no se canceló. |
 | `veces_reasignado SMALLINT DEFAULT 0` | Copia de `released_count`. Un mandado que pasó por tres manos antes de completarse es una señal distinta a uno que salió a la primera. |
 | `minutos_hasta_cancelacion INTEGER` | `cancelado_at - published_at`. Con `SIN_OFERTAS`, mide **cuánto aguantó la demanda sin respuesta**. |
+| `traspasos_con_encargo SMALLINT DEFAULT 0` | Relevos con el paquete ya recogido. Es la cifra que hay que vigilar: cada uno es un encargo que cambió de manos en la calle, con todo lo que eso puede salir mal. |
 
 **Vista `v_demanda_perdida`** — la que responde la pregunta del negocio:
 
@@ -232,6 +266,70 @@ UI en `ActiveDeliveryScreen`: acción secundaria, nunca junto al botón de avanz
 motivos, campo de texto con contador, y confirmación en dos pasos con el estilo propio de la app —**sin
 `Alert.alert`**, como todo desde el ciclo 24.
 
+Si suelta **antes** de recoger, ahí acaba: vuelve a la bolsa limpio y él queda libre.
+
+### Fase 4b — El relevo: soltar con el encargo encima
+
+Cuando el percance ocurre en `PICKED_UP` o `IN_TRANSIT`, el paquete está físicamente en su moto. El
+mandado vuelve a la bolsa igual, pero **como relevo**: el siguiente no va al origen —ahí ya no hay
+nada— sino a donde quedó el primero.
+
+**Al soltarlo**, en la misma transacción: se congela su última posición conocida en
+`handoff_lat/lng`, se resuelve la dirección, se marca `custody_state = 'PENDING_HANDOFF'` y el pedido
+vuelve a `PENDING_ASSIGNMENT` conservando `delivery_fee` (D3).
+
+**Pantalla de custodia** para él. Su mandado no desaparece de la app: queda una pantalla que dice que
+el encargo sigue siendo su responsabilidad hasta el relevo, con:
+
+- El **chat del pedido vivo**, para coordinar con el cliente y con quien venga a buscarlo.
+- Un mapa para **corregir el punto** si se mueve —"lo dejé en el taller de la esquina"— (D9).
+- El botón para **generar el código de traspaso** cuando el relevo llegue.
+- No puede aceptar otros mandados hasta entregarlo (D11).
+
+**Lo que ve la flota en la lista de disponibles.** El mandado aparece con una leyenda que explica la
+situación —*"El encargo ya fue recogido. Tendrás que ir a buscarlo donde está el repartidor anterior,
+no a la dirección de origen"*— y el punto de traspaso **difuminado**, con `blurCoordinate` de
+`config/nearby.ts`, el mismo desplazamiento de ~275 m que protege a los repartidores durante la
+espera. Alcanza para decidir si vale la pena el viaje; no señala a una persona concreta en la calle.
+
+**La dirección exacta solo para quien lo acepta.** Va por `mapOrder(row, viewer?)`, con la misma regla
+de PII que ya rige los teléfonos: `canSeeContacts` manda. Antes de aceptar, punto difuminado; después,
+coordenada y dirección reales.
+
+**El traspaso se confirma con código** (D10), reusando `config/deliveryCode.ts` del ciclo 28: el que
+tiene el paquete genera un código de 15 minutos, se lo dicta al que llega, y este lo introduce para
+marcar el recojo. Recién ahí `custody_state` pasa a `HANDED_OFF`, el primero queda libre y el pedido
+sigue su curso normal hacia la entrega.
+
+**Si nadie va a buscarlo**, el paquete no puede quedarse con él para siempre: a los
+`HANDOFF_TTL_MINUTES` el mandado se cancela con `RELEVO_FALLIDO`, se le libera, y el chat queda vivo
+para que devuelva el encargo. Es el único caso en que el sistema admite que no supo resolverlo.
+
+### Fase 4c — El cliente se echa atrás con el encargo ya recogido
+
+> **Esto no existe hoy y hay que abrirlo a propósito.** `TRANSICIONES` no permite `PICKED_UP →
+> CANCELLED`, y `canCancel` en `TrackingScreen` solo cubre `PENDING_ASSIGNMENT` y `ASSIGNED`. El
+> cliente **no** puede cancelar en cualquier momento; que pueda es un cambio de esta fase, no algo que
+> ya esté funcionando.
+
+Se abre `PICKED_UP`/`IN_TRANSIT → CANCELLED` **solo para el cliente**, con motivo
+`CLIENTE_DESISTIO_CON_ENCARGO`, y con dos consecuencias que hay que dejar dichas antes de que pulse:
+
+**Aviso previo al cliente**, en la propia confirmación: si cancela ahora, **pierde el encargo** —el
+repartidor ya lo tiene y no está obligado a devolverlo— y **la tarifa se considera devengada**. No es
+letra pequeña: es la pantalla que decide la cancelación, y sin esa frase el cliente descubre lo que
+perdió después de perderlo.
+
+**Aviso al repartidor**, push y modal: el mandado se canceló con el encargo en su poder y **puede
+disponer de él**. Con el motivo, la hora y el pedido enmascarado.
+
+Excepción que hay que resolver antes de implementar: `item_category = 'DOCUMENTOS'`. Un DNI, un
+contrato o una historia clínica no son un premio de consolación —quedárselos es inútil para el
+repartidor y sensible para el cliente y para terceros—. Ver D12.
+
+Y va a los **T&C de las dos partes** (§8): sin la cláusula firmada, "puede quedárselo" es una promesa
+de la app, no un derecho.
+
 ### Fase 5 — El cliente se entera
 Evento nuevo en `ws/events.ts` **y** `mobile/src/ws/types.ts`, en el mismo commit (regla R4):
 
@@ -264,8 +362,15 @@ Contra la base real, con `BEGIN`/`ROLLBACK` y borrando los datos de prueba despu
 - Asignado cuyo repartidor se va offline → vuelve a la bolsa, `released_count = 1`, el repartidor deja
   de estar `driver_busy` y puede ofertar en otro, el pedido reaparece en la lista.
 - Tres liberaciones → a la cuarta se cancela con `DRIVER_INACTIVO`.
-- Repartidor suelta en `PICKED_UP` → el pedido se cancela, el texto queda en `order_audit`, el cliente
-  recibe el aviso.
+- Repartidor suelta en `PICKED_UP` → el pedido vuelve a la bolsa con `handoff_*` puestos, la leyenda
+  aparece en la lista, el punto llega difuminado antes de aceptar y exacto después, el primero queda
+  en custodia y **no puede** ofertar en otro mandado.
+- Traspaso con código → `custody_state = 'HANDED_OFF'`, el primero queda libre, el pedido sigue a
+  `IN_TRANSIT` con el repartidor nuevo.
+- Nadie toma el relevo en `HANDOFF_TTL_MINUTES` → cancelado con `RELEVO_FALLIDO`, repartidor liberado,
+  chat vivo.
+- Cliente cancela en `PICKED_UP` → aviso previo mostrado, repartidor notificado de que puede disponer
+  del encargo, motivo `CLIENTE_DESISTIO_CON_ENCARGO` en el DW.
 - Los dos pedidos de 18 días que ya existen quedan barridos en la primera pasada.
 
 ## 5. Valores
@@ -274,11 +379,13 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
 
 | constante | propuesto | razón |
 |---|---|---|
-| `ORDER_PENDING_TTL_MINUTES` | 15 | Con `BID_TTL_SECONDS = 120`, en 15 minutos caben siete rondas completas de oferta. Si en siete rondas nadie ofertó, no hay nadie. |
+| `ORDER_PENDING_TTL_MINUTES` | 10 | Con `BID_TTL_SECONDS = 120` caben cinco rondas completas de oferta. Si en cinco rondas nadie ofertó, no hay nadie, y quince minutos mirando una pantalla que gira son demasiados. |
 | `ASSIGNED_STALE_MINUTES` | 12 | Paita se cruza en menos de eso. Doce minutos sin llegar al recojo estando conectado es que no va. |
 | `ASSIGNED_OFFLINE_GRACE_MINUTES` | 5 | Igual que `DRIVER_STALE_MINUTES`: si el sistema ya lo da por desconectado, su mandado no puede seguir reservado. |
 | `MAX_ORDER_RELEASES` | 3 | A la cuarta, el problema es el mandado (dirección imposible, tarifa baja), no el repartidor. |
 | `DRIVER_CANCEL_NOTES_MIN` / `MAX` | 10 / 500 | Ver fase 4. |
+| `HANDOFF_TTL_MINUTES` | 60 | Tiempo máximo que un repartidor se queda con un paquete ajeno esperando relevo. Una hora es suficiente para que alguien de la flota lo tome y poco para que se convierta en su problema. |
+| `HANDOFF_CODE_TTL_MINUTES` | 15 | El mismo que el código de entrega del ciclo 28: se genera cuando el relevo ya está delante, no antes. |
 
 ## 6. Decisiones
 
@@ -291,13 +398,12 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
   y bajarlo o devolverlo a la tarifa publicada original sería cambiarle el trato sin preguntar. La
   oferta ganadora pasa a `ABANDONED` y las demás ya estaban `REJECTED`, así que la ronda arranca
   limpia sobre ese precio.
-- **D4 — Después de recoger, el repartidor cancela pero el mandado NO vuelve a la bolsa.** Es la
-  decisión menos evidente del ciclo. Un mandado en `PICKED_UP` tiene el paquete **físicamente en la
-  moto de esa persona**: otro repartidor que fuera al origen no encontraría nada. Republicarlo sería
-  mandar a alguien a un recado imposible. Así que en `ASSIGNED` vuelve a la bolsa, y en `PICKED_UP` o
-  `IN_TRANSIT` se cancela con el motivo, se avisa al cliente y la devolución del paquete se coordina
-  por fuera —el chat del pedido sigue vivo—. Es peor experiencia que una reasignación automática, pero
-  es honesto, y desatasca el agujero §1.3 que hoy no tiene ninguna salida.
+- **D4 — Después de recoger, el mandado vuelve a la bolsa como relevo, no se cancela.** Un mandado en
+  `PICKED_UP` tiene el paquete **físicamente en la moto de esa persona**, así que republicarlo tal cual
+  mandaría al siguiente a un origen donde ya no hay nada. La salida no es cancelar —eso deja al cliente
+  sin su encargo por un percance ajeno— sino **cambiar el punto de recojo al lugar donde quedó el
+  paquete** y decirlo con todas las letras en la lista. El mandado sobrevive al percance, que es lo que
+  el cliente quiere, y el encargo cambia de manos una sola vez y con prueba (D10).
 - **D5 — Tope de tres reasignaciones.** Sin tope, un mandado con una dirección que nadie encuentra
   rebota indefinidamente entre repartidores, gastando la paciencia de toda la flota.
 - **D6 — El barrido va en Node, no en `pg_cron`.** Mismo criterio del ciclo 30: si tiene que hablar por
@@ -309,6 +415,28 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
 - **D8 — El texto del percance no se le muestra al cliente.** Va a `order_audit` y al DW. Al cliente se
   le dice el motivo de la lista cerrada. Un repartidor no debería tener que elegir entre explicarse
   bien y quedar bien delante del cliente.
+- **D9 — El punto de traspaso se congela al soltar, pero el repartidor puede corregirlo.** Congelarlo
+  y ya sería mentira en cuanto se moviera —una avería termina en un taller, no en la esquina donde
+  ocurrió—. Seguirlo por GPS en vivo sería peor: alguien que ya canceló seguiría emitiendo su posición
+  exacta a un desconocido, justo lo que el ciclo 37 evita. Congelado y editable deja el control en
+  quien tiene el paquete, que es el único que sabe dónde va a estar. Cada corrección emite
+  `order:handoff-moved` al repartidor asignado, si ya lo hay.
+- **D10 — El traspaso se confirma con código, como la entrega.** Sin verificación, "se lo di a otro
+  repartidor" es la palabra de uno contra la de otro el día que un paquete desaparezca. Reusa
+  `config/deliveryCode.ts` entero: mismo hash, mismo TTL, misma pantalla de introducir dígitos. El
+  encargo pasa de mano en mano con la misma prueba con que llega al cliente.
+- **D11 — Quien tiene un paquete ajeno no puede aceptar otro mandado.** Por eso la guarda de
+  `driver_busy` mira `custody_state` además de `released_at`. Es una restricción real —lo deja sin
+  trabajar hasta que aparezca el relevo— y aun así es la correcta: dos encargos de dos clientes
+  distintos en la misma moto, uno de ellos ya sin dueño asignado, es exactamente el escenario donde se
+  pierden paquetes.
+- **D12 — Con el encargo ya recogido, cancelar cuesta el encargo.** Si el cliente se echa atrás cuando
+  el repartidor ya lo tiene, el repartidor puede quedárselo y la tarifa se da por devengada. Sin eso,
+  cancelar tarde sale gratis para quien cancela y le cuesta el viaje entero a quien ya lo hizo. Va
+  avisado **antes** de confirmar, no después. **Pendiente de decidir: `DOCUMENTOS`.** Un DNI o un
+  contrato no compensan a nadie y su pérdida sí perjudica a terceros que no son parte del trato; lo
+  razonable es que esa categoría se devuelva al origen y la tarifa igual se cobre, pero hay que
+  cerrarlo antes de escribir la cláusula.
 
 ## 7. Lo que NO entra
 
@@ -319,4 +447,34 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
 - **Reasignación dirigida** (ofrecérselo primero al que estaba más cerca). Vuelve a la bolsa como
   cualquier mandado nuevo.
 - **Compensación al repartidor** que hizo el viaje al origen y se encontró con una cancelación del
-  cliente. Depende del ciclo 21, que sigue en standby.
+  cliente. Depende del ciclo 21, que sigue en standby. Por eso D12 lo compensa con el encargo y no con
+  dinero: es lo único que la plataforma puede darle hoy.
+
+## 8. Lo que hay que escribir en los T&C
+
+Nada de la fase 4c funciona sin respaldo contractual: "el repartidor puede quedarse con el encargo" es
+una decisión de la app hasta que las dos partes lo hayan aceptado por escrito.
+
+**T&C del repartidor** (`legal/Terminos_y_Condiciones_Repartidor.docx`, ya firmado por el piloto —
+requiere addenda o nueva versión):
+
+- **Custodia.** Desde que recoge hasta que entrega o traspasa, el encargo es su responsabilidad. Un
+  percance no lo libera: lo obliga a reportarlo por la app y conservarlo hasta el relevo.
+- **Traspaso.** Solo se entiende hecho con el código confirmado en la app. Entregar un paquete sin
+  código no traslada la responsabilidad.
+- **Cancelación tardía del cliente.** Queda autorizado a disponer del contenido, con la excepción de
+  la categoría que se decida en D12.
+- **Abuso del botón de percance.** Las cancelaciones quedan registradas con su descripción y se
+  revisan; el piloto no aplica sanciones automáticas, pero el registro existe desde el primer día.
+
+**T&C del cliente** — **no existen todavía**. Hoy solo hay documento para el repartidor. Esto los hace
+necesarios, y como mínimo deben cubrir:
+
+- **Renuncia al encargo por cancelación tardía.** Redactada como una cesión voluntaria, aceptada en el
+  momento de cancelar y con registro de esa aceptación —no basta con que esté en un PDF que nadie abre.
+- **Tarifa devengada** desde el recojo.
+- **Qué no se puede mandar.** Lo prohibido, lo peligroso y lo ilícito. Una cláusula que permite al
+  repartidor quedarse con el contenido obliga a cerrar antes qué puede haber dentro.
+- **Aceptación registrada**, con fecha y versión del documento, en la cuenta del cliente.
+
+Ninguna de estas cláusulas es opcional para poder implementar la fase 4c.
