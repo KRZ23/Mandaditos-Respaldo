@@ -266,9 +266,12 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
     // techo duro; esto es lo que mira el comportamiento.
     const limite = await puedeCrearMandado(req.user!.userId)
     if (!limite.ok) {
+      // `code` y no `reason`: es la convención del resto de la API —el cliente
+      // ya lo propaga tal cual en `ApiError`— y sin eso la app no puede
+      // distinguir este 429 de cualquier otro fallo.
       res.status(429).json({
         error: mensajeDeBloqueo(limite),
-        reason: limite.motivo,
+        code: limite.motivo,
         retryAfterMinutes: limite.esperaMinutos,
       })
       return

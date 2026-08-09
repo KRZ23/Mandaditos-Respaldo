@@ -14,6 +14,8 @@ interface ApiError {
   /** Motivo en clave (`bid_gone`, `driver_busy`…), para decidir sin parsear texto. */
   code?: string
   queued?: boolean
+  /** Minutos de espera que impone el servidor (ciclo 38). */
+  retryAfterMinutes?: number
 }
 
 interface RequestOptions {
@@ -84,12 +86,15 @@ class ApiService {
         // oferta venció" y "ese repartidor ya tomó otro mandado" son dos cosas
         // distintas para quien está eligiendo— así que el motivo viaja entero.
         const payload = (await response.json().catch(() => null)) as
-          | { error?: string; code?: string }
+          | { error?: string; code?: string; retryAfterMinutes?: number }
           | null
         throw {
           status: response.status,
           message: payload?.error ?? `HTTP ${response.status}: ${response.statusText}`,
           code: payload?.code,
+          // Ciclo 38: cuánto falta para poder volver a pedir, cuando el
+          // servidor frena por haber cancelado demasiado.
+          retryAfterMinutes: payload?.retryAfterMinutes,
         } as ApiError
       }
 

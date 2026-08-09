@@ -1,7 +1,15 @@
 import { useEffect, useCallback, useState, useRef } from 'react'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import type { Socket } from 'socket.io-client'
-import type { ServerToClientEvents, ClientToServerEvents, DriverLocationEvent, OrderStatusEvent, OrderDeletedEvent } from '../ws/types'
+import type {
+  ServerToClientEvents,
+  ClientToServerEvents,
+  DriverLocationEvent,
+  OrderStatusEvent,
+  OrderDeletedEvent,
+  OrderReleasedEvent,
+  OrderCancelledEvent,
+} from '../ws/types'
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
@@ -11,6 +19,15 @@ interface UseTrackingSocketOptions {
   onOrderStatus?: (status: string) => void
   /** Orden cancelada y borrada en el servidor. */
   onOrderDeleted?: (orderId: string) => void
+  /**
+   * El mandado volvió a la bolsa (ciclo 38): el repartidor se cayó de él.
+   *
+   * Llega antes que cualquier `order:status`, y la pantalla de seguimiento se
+   * queda sin nada que seguir — hay que devolver al cliente a la espera.
+   */
+  onOrderReleased?: (data: OrderReleasedEvent) => void
+  /** Se acabó, y con el motivo. Llega justo antes de `order:deleted`. */
+  onOrderCancelled?: (data: OrderCancelledEvent) => void
   enabled?: boolean
 }
 
@@ -19,12 +36,26 @@ export function useTrackingSocket({
   onDriverLocation,
   onOrderStatus,
   onOrderDeleted,
+  onOrderReleased,
+  onOrderCancelled,
   enabled = true,
 }: UseTrackingSocketOptions = {}) {
   const [isConnected, setIsConnected] = useState(false)
   const socketRef = useRef<TypedSocket | null>(null)
-  const callbacksRef = useRef({ onDriverLocation, onOrderStatus, onOrderDeleted })
-  callbacksRef.current = { onDriverLocation, onOrderStatus, onOrderDeleted }
+  const callbacksRef = useRef({
+    onDriverLocation,
+    onOrderStatus,
+    onOrderDeleted,
+    onOrderReleased,
+    onOrderCancelled,
+  })
+  callbacksRef.current = {
+    onDriverLocation,
+    onOrderStatus,
+    onOrderDeleted,
+    onOrderReleased,
+    onOrderCancelled,
+  }
 
   useEffect(() => {
     if (!enabled) return
@@ -76,11 +107,22 @@ export function useTrackingSocket({
       callbacksRef.current.onOrderDeleted?.(data.orderId)
     }
 
+    const handleOrderReleased = (data: OrderReleasedEvent) => {
+      if (!isForThisOrder(data.orderId)) return
+      callbacksRef.current.onOrderReleased?.(data)
+    }
+    const handleOrderCancelled = (data: OrderCancelledEvent) => {
+      if (!isForThisOrder(data.orderId)) return
+      callbacksRef.current.onOrderCancelled?.(data)
+    }
+
     socket.on('connect', handleConnect)
     socket.on('disconnect', handleDisconnect)
     socket.on('driver:location', handleDriverLocation)
     socket.on('order:status', handleOrderStatus)
     socket.on('order:deleted', handleOrderDeleted)
+    socket.on('order:released', handleOrderReleased)
+    socket.on('order:cancelled', handleOrderCancelled)
 
     if (orderId && socket.connected) {
       socket.emit('client:subscribe', { orderId })
@@ -92,6 +134,8 @@ export function useTrackingSocket({
       socket.off('driver:location', handleDriverLocation)
       socket.off('order:status', handleOrderStatus)
       socket.off('order:deleted', handleOrderDeleted)
+      socket.off('order:released', handleOrderReleased)
+      socket.off('order:cancelled', handleOrderCancelled)
     }
   }, [orderId, enabled])
 
