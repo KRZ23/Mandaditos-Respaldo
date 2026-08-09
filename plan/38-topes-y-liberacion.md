@@ -84,7 +84,8 @@ Fuera de alcance: panel de administración, sanciones automáticas al repartidor
 
 | columna | tipo | por qué |
 |---|---|---|
-| `published_at` | `TIMESTAMP NOT NULL DEFAULT now()` | El plazo se mide desde acá, no desde `created_at`: al volver a la bolsa el reloj **se reinicia**, o el mandado reasignado nacería medio vencido. |
+| `published_at` | `TIMESTAMP NOT NULL DEFAULT now()` | Cuándo es (o fue) visible para la flota. El plazo se mide desde acá y no desde `created_at`, por dos razones: al volver a la bolsa el reloj **se reinicia** —o el mandado reasignado nacería medio vencido— y al crearse se pone unos segundos en el futuro, que es la ventana de gracia de §8.2. |
+| `announced_at` | `TIMESTAMP` | Cuándo se emitió el `order:new` y la push. Evita anunciar dos veces el mismo mandado desde el barrido. |
 | `released_count` | `SMALLINT NOT NULL DEFAULT 0` | Cuántas veces volvió a la bolsa. Corta el bucle (D5) y es una métrica por sí sola. |
 | `cancel_reason_code` | `VARCHAR(40)` | Lo escribe la app en el **mismo `UPDATE`** que pone `CANCELLED`, para que el trigger del DW lo vea. Ver D7. |
 | `cancel_notes` | `TEXT` | El texto libre del repartidor. `NULL` cuando cancela el sistema o el cliente. |
@@ -222,31 +223,43 @@ nadie oferta en menos de X* → ahí falta flota, ese día y a esa hora.
 `schema/31_liberacion_y_expiracion.sql`. Columnas, índice parcial, `CHECK` de `order_bids`. Verificar
 antes de aplicar que ningún pedido tiene dos entregas vivas.
 
+### Fase 1b — Frenos de abuso (§8)
+Va **antes** que la fase 4c, no después: abrir la cancelación tardía sin frenos deja el sistema peor de
+como está hoy. Tope de un mandado activo, ventana de gracia sobre `published_at`, cooldown escalonado
+y `orderCreateLimiter`. Todo en `POST /orders` salvo el cooldown, que lee de `order_audit`.
+
 ### Fase 2 — Máquina de estados y servicio de liberación
 - `config/orderStatus.ts`: nueva transición `ASSIGNED → PENDING_ASSIGNMENT`, y `PICKED_UP`/
-  `IN_TRANSIT → CANCELLED` **solo para el repartidor** (D4). `canTransition` deja de ser suficiente:
-  pasa a haber una tabla por actor, o una función `canDriverCancel(status)` aparte.
+  `IN_TRANSIT → CANCELLED` **por actor** — el repartidor con motivo (D4), el cliente con aviso previo
+  (D12) —. `canTransition` deja de ser suficiente: pasa a haber una tabla por actor, o funciones
+  `canDriverCancel(status)` / `canClientCancel(status)` aparte.
 - `services/orderRelease.ts` nuevo: `releaseDelivery(orderId, reason, notes)` y
   `expireOrder(orderId, reason)`, ambos dentro de `withTransaction`, con el mismo
   `pg_advisory_xact_lock` por repartidor que usa `acceptBid` —liberar y aceptar compiten por la misma
   fila—.
-- Las dos guardas `driver_busy` con `AND d.released_at IS NULL`.
+- Las dos guardas `driver_busy`, con `released_at` y `custody_state` (§3.1).
 
 ### Fase 3 — Barrido `services/orderSweep.ts`
 **En Node, no en `pg_cron`**, por el criterio del proyecto: esto tiene que hablar por socket (avisar al
 cliente, sacar el mandado de la lista de los repartidores, volver a publicarlo). `pg_cron` sigue siendo
-para lo que solo toca datos. Intervalo de 60 s, `.unref()`, junto a `presence` y `bidSweep`.
+para lo que solo toca datos. Intervalo de **15 s**, `.unref()`, junto a `presence` y `bidSweep`. Más
+corto que los otros dos porque de este cuelga la publicación diferida: con 60 s, la ventana de gracia
+de 30 s se convertiría en hasta 90.
 
-Cada pasada, tres consultas:
+Cada pasada, cuatro consultas:
 
-1. **Pendientes vencidos** — `published_at < now() - ORDER_PENDING_TTL_MINUTES`. Motivo `SIN_OFERTAS`
+1. **Recién publicados** — `published_at <= now()` y todavía sin anunciar. Emite `order:new` a
+   `DRIVERS_ROOM` y la push a los repartidores en línea, que hoy salen del propio `POST /orders`
+   (§8.2). Una columna `announced_at` evita anunciarlos dos veces.
+2. **Pendientes vencidos** — `published_at < now() - ORDER_PENDING_TTL_MINUTES`. Motivo `SIN_OFERTAS`
    si no recibió ninguna oferta, `SIN_ELECCION` si las recibió y el cliente no eligió.
-2. **Asignados muertos** — `ASSIGNED` sin `picked_up_at` y con `assigned_at` más viejo que
+3. **Asignados muertos** — `ASSIGNED` sin `picked_up_at` y con `assigned_at` más viejo que
    `ASSIGNED_STALE_MINUTES`, **o** cuyo repartidor lleva `ASSIGNED_OFFLINE_GRACE_MINUTES` sin reportar
    posición (`driver_gps_track.updated_at`). Dos umbrales porque son dos historias distintas: el que
    desapareció se detecta rápido; al que sigue conectado se le da margen porque puede estar yendo.
-3. **Agotados** — `released_count >= MAX_ORDER_RELEASES` al liberar: se cancela con
-   `DRIVER_INACTIVO` en vez de volver a la bolsa.
+4. **Agotados** — `released_count >= MAX_ORDER_RELEASES` al liberar, o custodia más vieja que
+   `HANDOFF_TTL_MINUTES`: se cancela con `DRIVER_INACTIVO` o `RELEVO_FALLIDO` en vez de volver a la
+   bolsa.
 
 ### Fase 4 — El repartidor suelta un mandado
 `POST /orders/:id/release`, `requireAuth` + `requireRole('DRIVER')`, y comprobando que la entrega viva
@@ -327,7 +340,7 @@ Excepción que hay que resolver antes de implementar: `item_category = 'DOCUMENT
 contrato o una historia clínica no son un premio de consolación —quedárselos es inútil para el
 repartidor y sensible para el cliente y para terceros—. Ver D12.
 
-Y va a los **T&C de las dos partes** (§8): sin la cláusula firmada, "puede quedárselo" es una promesa
+Y va a los **T&C de las dos partes** (§9): sin la cláusula firmada, "puede quedárselo" es una promesa
 de la app, no un derecho.
 
 ### Fase 5 — El cliente se entera
@@ -371,6 +384,9 @@ Contra la base real, con `BEGIN`/`ROLLBACK` y borrando los datos de prueba despu
   chat vivo.
 - Cliente cancela en `PICKED_UP` → aviso previo mostrado, repartidor notificado de que puede disponer
   del encargo, motivo `CLIENTE_DESISTIO_CON_ENCARGO` en el DW.
+- **Anti-abuso**: segundo mandado simultáneo rechazado con 409; crear y cancelar dentro de los 30 s no
+  emite ni un `order:new` ni una sola push —comprobado en los logs del socket, no solo en la base—; a
+  la tercera cancelación cara del día, `POST /orders` responde con el tiempo de espera restante.
 - Los dos pedidos de 18 días que ya existen quedan barridos en la primera pasada.
 
 ## 5. Valores
@@ -386,6 +402,9 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
 | `DRIVER_CANCEL_NOTES_MIN` / `MAX` | 10 / 500 | Ver fase 4. |
 | `HANDOFF_TTL_MINUTES` | 60 | Tiempo máximo que un repartidor se queda con un paquete ajeno esperando relevo. Una hora es suficiente para que alguien de la flota lo tome y poco para que se convierta en su problema. |
 | `HANDOFF_CODE_TTL_MINUTES` | 15 | El mismo que el código de entrega del ciclo 28: se genera cuando el relevo ya está delante, no antes. |
+| `MAX_ACTIVE_ORDERS_PER_CLIENT` | 1 | §8.1. |
+| `PUBLISH_DELAY_SECONDS` | 30 | §8.2. Con siete repartidores, el tiempo hasta la primera oferta se mide en minutos: media vuelta de reloj no cambia la experiencia y anula el spam rápido. |
+| `CANCEL_COOLDOWN_STEPS_MINUTES` | `[0, 10, 60, 1440]` | §8.3. |
 
 ## 6. Decisiones
 
@@ -437,6 +456,13 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
   contrato no compensan a nadie y su pérdida sí perjudica a terceros que no son parte del trato; lo
   razonable es que esa categoría se devuelva al origen y la tarifa igual se cobre, pero hay que
   cerrarlo antes de escribir la cláusula.
+- **D13 — El freno al abuso es de disponibilidad, no económico.** Lo natural sería cobrar por cancelar
+  tarde, pero sin el ledger del ciclo 21 no hay forma de cobrar nada, y con pago en efectivo tampoco
+  habría de dónde. Así que se paga con tiempo: quien cancela mucho espera para volver a pedir. Se puede
+  aplicar hoy y no depende de nada en standby.
+- **D14 — La primera cancelación cara del día es gratis.** Un sistema que castiga desde la primera
+  trata de igual manera al que se equivocó y al que ataca, y el honesto es infinitamente más común.
+  Escalar rápido a partir de la segunda hace lo mismo contra el atacante sin tocar a nadie más.
 
 ## 7. Lo que NO entra
 
@@ -450,7 +476,84 @@ Todos en `config/orderLifetime.ts`, con `process.env` como en `nearby.ts`.
   cliente. Depende del ciclo 21, que sigue en standby. Por eso D12 lo compensa con el encargo y no con
   dinero: es lo único que la plataforma puede darle hoy.
 
-## 8. Lo que hay que escribir en los T&C
+## 8. Que cancelar no se convierta en un arma
+
+Abrir la cancelación sin límites regala un vector: crear mandados y cancelarlos en cadena. Hoy **no hay
+absolutamente nada** que lo impida, verificado:
+
+- `POST /orders` **no tiene rate limit**. Ninguno.
+- **No hay tope de mandados activos** por cliente. Se pueden abrir veinte a la vez.
+- `writeLimiter` está escrito en `middleware/rateLimit.ts` y **no se aplica en ninguna ruta**: se
+  exporta y nadie lo importa.
+- **La cuenta no se verifica**. El registro es email + contraseña, y el email tampoco se comprueba, así
+  que cualquier límite por usuario se evade creando otra cuenta en veinte segundos.
+
+Y cada `POST /orders` dispara, **de inmediato**, un `order:new` a `DRIVERS_ROOM` y una push a todos los
+repartidores en línea. Un bucle de crear y cancelar es un bucle de hacer sonar siete teléfonos.
+
+El daño real, por orden: repartidores que ofertan y se desplazan para nada; un repartidor concreto
+bloqueado por `driver_busy` si el atacante deja que acepte antes de cancelar; y las métricas de §3.2
+envenenadas —justo las que deben decidir cuándo contratar—.
+
+### 8.1 Un mandado activo por cliente
+
+`MAX_ACTIVE_ORDERS_PER_CLIENT = 1`. Una consulta antes del `INSERT`; si ya tiene uno vivo, 409. Mata el
+spam en paralelo de raíz y no molesta a nadie: en un piloto de siete repartidores, nadie necesita dos
+mandados simultáneos. Es la medida más barata y la que más corta.
+
+### 8.2 Ventana de gracia antes de publicar
+
+El mandado se crea con `published_at = now() + PUBLISH_DELAY_SECONDS`, y **no se emite `order:new` ni
+push hasta que llega esa hora**. `GET /orders/available` filtra `published_at <= now()`; el barrido de
+la fase 3 se encarga de anunciarlos al cruzar el umbral.
+
+Si el cliente cancela dentro de la ventana, **nadie se enteró jamás**: cero pushes, cero ofertas, cero
+desplazamientos. El spam rápido —el barato de ejecutar— deja de tener efecto.
+
+Y de paso cubre al cliente honesto que se da cuenta de que puso mal la dirección: hoy eso ya despertó a
+toda la flota.
+
+El retardo va en `published_at` y no en un `setTimeout`, para que sobreviva a un reinicio del servidor.
+Sirve además para el TTL de §5: el plazo de 10 minutos cuenta desde que el mandado fue visible, no
+desde que se creó.
+
+### 8.3 Cooldown escalonado por cancelaciones caras
+
+No todas las cancelaciones son iguales. **Barata**: dentro de la ventana de gracia, o sin haber
+recibido ninguna oferta — nadie perdió nada, no cuenta. **Cara**: con ofertas recibidas o ya asignado —
+alguien invirtió tiempo o kilómetros.
+
+Caras en las últimas 24 h, contadas sobre `order_audit` (que ya guarda `ORDER_CANCELLED` con
+`cancelled_by` y `created_at`, sin tabla nueva):
+
+| nº | consecuencia |
+|---|---|
+| 1ª | ninguna |
+| 2ª | 10 minutos sin poder crear |
+| 3ª | 1 hora |
+| 4ª y siguientes | 24 horas |
+
+La primera es gratis a propósito: cancelar una vez al día es vida normal, no abuso.
+
+### 8.4 `orderCreateLimiter`
+
+Aplicar por fin un limiter a `POST /orders`: 5 por hora y usuario, con `keyGenerator: userOrIp` como
+los demás. `writeLimiter` (120/min) es demasiado holgado para esto — está pensado para que un bucle de
+la app no tumbe el servidor, no para frenar a una persona.
+
+### 8.5 La raíz, que no se cierra en este ciclo
+
+Todo lo anterior es por cuenta, y **las cuentas son gratis e infinitas**. Un atacante con un rato de
+sobra se registra otra vez. Cerrar eso de verdad es **verificar el teléfono con un código**, y es un
+ciclo aparte: cuesta dinero por mensaje y hay que elegir proveedor.
+
+Mitigación intermedia mientras tanto: **verificar el email**, que no cuesta nada porque Resend ya está
+configurado para la recuperación de contraseña del ciclo 31. No frena a nadie decidido, pero sube el
+precio de las cuentas desechables de veinte segundos a algo más.
+
+Queda anotado como dependencia, no como parte de este ciclo.
+
+## 9. Lo que hay que escribir en los T&C
 
 Nada de la fase 4c funciona sin respaldo contractual: "el repartidor puede quedarse con el encargo" es
 una decisión de la app hasta que las dos partes lo hayan aceptado por escrito.
