@@ -13,7 +13,7 @@ erDiagram
     }
 
     ORDER ||--o| PAYMENT : "tiene"
-    ORDER ||--o| DELIVERY : "requiere"
+    ORDER ||--o{ DELIVERY : "requiere (una VIVA; las liberadas quedan como histórico)"
     ORDER {
         uuid id PK
         uuid client_id FK
@@ -26,6 +26,11 @@ erDiagram
         decimal delivery_fee "Precio total del mandado (min. S/3, negociable)"
         string payment_method "YAPE / PLIN / TARJETA / EFECTIVO"
         string payment_status "pending / paid / failed"
+        timestamp published_at "Desde cuándo lo ve la flota. Nace en el futuro: ventana de gracia"
+        smallint released_count "Veces que volvió a la bolsa tras caérsele a un repartidor"
+        string cancel_reason_code "Por qué murió. Lo lee el trigger del DW"
+        uuid handoff_from_driver_id FK "Si no es NULL, es un RELEVO: el encargo ya está en la calle"
+        point handoff_coordinates "Dónde quedó el encargo. NO pisa el punto de recojo original"
         timestamp created_at
     }
 
@@ -49,6 +54,9 @@ erDiagram
         timestamp assigned_at
         timestamp picked_up_at
         timestamp delivered_at
+        timestamp released_at "NULL = es la entrega activa. Único parcial sobre order_id"
+        string custody_state "NONE / PENDING_HANDOFF / HANDED_OFF — si el encargo sigue en su moto"
+        string handoff_code_hash "SHA-256 del código de traspaso, nunca el código"
     }
 
     DRIVER_GPS_TRACK {

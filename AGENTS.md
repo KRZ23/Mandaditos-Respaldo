@@ -248,8 +248,24 @@ CREATE TABLE orders (
     recipient_type VARCHAR(10) NOT NULL DEFAULT 'SELF'
         CHECK (recipient_type IN ('SELF','OTHER')),
     recipient_name VARCHAR(100),         -- obligatorio con OTHER. PII de un TERCERO
+    -- Ciclo de vida del mandado (ciclo 38)
+    published_at TIMESTAMPTZ NOT NULL DEFAULT now(),  -- desde cuándo es visible para la flota
+    announced_at TIMESTAMPTZ,            -- cuándo se emitió el order:new y su push
+    released_count SMALLINT NOT NULL DEFAULT 0,       -- veces que volvió a la bolsa
+    cancel_reason_code VARCHAR(40),      -- POR QUÉ murió. Se escribe en el MISMO UPDATE que CANCELLED
+    cancel_notes TEXT,                   -- texto libre del repartidor; NULL si canceló el sistema
+    -- Relevo: dónde está el encargo cuando el repartidor lo soltó con él encima.
+    -- NO pisa pickup_lat/lng: el origen real es un dato del negocio y el DW lo necesita intacto.
+    handoff_from_driver_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    handoff_lat NUMERIC(10,8),
+    handoff_lng NUMERIC(11,8),
+    handoff_address TEXT,
+    handoff_updated_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT now()
 );
+-- El barrido busca pendientes vencidos y pendientes sin anunciar por esta vía.
+CREATE INDEX orders_pendientes_por_publicacion_idx
+    ON orders (status, published_at) WHERE status = 'PENDING_ASSIGNMENT';
 
 CREATE TABLE payments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -265,15 +281,34 @@ CREATE TABLE payments (
 
 CREATE TABLE deliveries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    -- UNIQUE `deliveries_order_id_unico` (ciclo 22): dos repartidores que
-    -- aceptaban a la vez dejaban el pedido con dos filas acá.
-    order_id UUID NOT NULL UNIQUE REFERENCES orders(id),
+    -- El UNIQUE del ciclo 22 se cambió en el 38 por un índice PARCIAL: la
+    -- garantía que hacía falta no era "una entrega por pedido" sino "una
+    -- entrega VIVA por pedido". El histórico de quién lo tuvo y por qué lo
+    -- soltó es justo lo que hay que auditar, así que las filas no se borran.
+    order_id UUID NOT NULL REFERENCES orders(id),
     driver_id UUID NOT NULL REFERENCES users(id),
     status VARCHAR(20) NOT NULL DEFAULT 'ASSIGNED',
     assigned_at TIMESTAMP DEFAULT now(),
     picked_up_at TIMESTAMP,
-    delivered_at TIMESTAMP
+    delivered_at TIMESTAMP,
+    arrived_at TIMESTAMP,
+    -- Ciclo 38
+    released_at TIMESTAMPTZ,             -- cuándo dejó de ser la entrega activa
+    release_reason VARCHAR(40),
+    release_notes TEXT,
+    -- OTRA cosa que released_at, y por eso otra columna: al soltar con el
+    -- paquete encima hay que liberar la entrega —para que otro pueda tomar el
+    -- mandado— sin olvidar que el paquete no se movió de esa moto.
+    custody_state VARCHAR(20) NOT NULL DEFAULT 'NONE'
+        CHECK (custody_state IN ('NONE','PENDING_HANDOFF','HANDED_OFF')),
+    handoff_code_hash VARCHAR(64),       -- SHA-256 de `order_id:código`, nunca el código
+    handoff_code_expires_at TIMESTAMPTZ,
+    handoff_confirmed_at TIMESTAMPTZ
 );
+CREATE UNIQUE INDEX deliveries_una_activa_por_pedido
+    ON deliveries (order_id) WHERE released_at IS NULL;
+CREATE INDEX deliveries_custodia_pendiente_idx
+    ON deliveries (driver_id, released_at) WHERE custody_state = 'PENDING_HANDOFF';
 
 -- Ciclo 27. CASCADE obligatorio: el ciclo 18 BORRA el pedido al cancelarlo, y
 -- sin él cancelar un mandado con ofertas falla por clave foránea.
@@ -286,7 +321,10 @@ CREATE TABLE order_bids (
     -- comparar después contra `orders.delivery_fee` diría que hubo contraoferta
     -- donde no la hubo.
     published_fee DECIMAL(10,2) NOT NULL,
-    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',  -- PENDING|ACCEPTED|REJECTED|WITHDRAWN|EXPIRED
+    -- ABANDONED (ciclo 38): la oferta ganadora cuya entrega se liberó. No es lo
+    -- mismo que WITHDRAWN, y distinguirlas permite contar abandonos sin
+    -- mezclarlos con las retiradas del barrido de presencia.
+    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',  -- PENDING|ACCEPTED|REJECTED|WITHDRAWN|EXPIRED|ABANDONED
     created_at TIMESTAMP NOT NULL DEFAULT now(),
     expires_at TIMESTAMP NOT NULL                   -- BID_TTL_SECONDS = 120
 );
@@ -366,6 +404,18 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /orders/:id/receipt | JWT (DRIVER asignado) | Subir foto del encargo (multipart, máx 5 MB, solo jpeg/png/webp) |
 | GET | /orders/:id/receipt | JWT (dueño o repartidor asignado) | **Sirve la foto.** Sustituye a `/uploads`, que era público |
 | POST | /orders/:id/review | JWT (CLIENT dueño) | Ciclo 34: calificar `{ rating 1..5, comment? ≤500 }`. 409 `review_exists` = doble voto |
+| POST | /orders/:id/release | JWT (DRIVER asignado) | **Ciclo 38:** soltar el mandado. `{ reason, notes 10-500, handoffAddress? }`. Con el encargo recogido abre el relevo |
+| GET | /orders/custody | JWT (DRIVER) | El encargo que sigue en su moto tras soltar un mandado. `{ custody: null }` si no tiene |
+| PUT | /orders/:id/handoff-point | JWT (DRIVER en custodia) | Corregir dónde está el encargo si se movió |
+| POST | /orders/:id/handoff-code | JWT (DRIVER en custodia) | Genera el código de traspaso. Se devuelve **una vez** |
+| POST | /orders/:id/handoff-verify | JWT (DRIVER asignado) | El relevo ingresa el código y se queda con el encargo |
+
+> **`POST /orders` puede responder 429 con `code`** (ciclo 38): `too_many_active` —ya tiene un
+> mandado vivo— o `cooldown` —canceló demasiado, con `retryAfterMinutes`—. No son errores: son
+> reglas, y la app los muestra en ámbar, no en rojo.
+>
+> Además, el mandado creado **no es visible de inmediato**: nace con `published_at` unos segundos en
+> el futuro y lo publica el barrido. `GET /orders/available` filtra por eso.
 
 > `POST /orders/:id/accept` **ya no existe** (ciclo 27): aceptar es ofertar, y quien asigna es el
 > cliente eligiendo una oferta.
@@ -454,6 +504,9 @@ solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `
 | `bid:accepted` | `{ orderId, bidId, amount, deliveryId }` | `user:{driverId}` (ganó) |
 | `bid:rejected` | `{ orderId, bidId, reason }` | `user:{driverId}` (perdió, venció o quedó ocupado) |
 | `driver:offline` | `{ reason: 'stale', timestamp }` | `user:{driverId}` (el barrido lo sacó de línea) |
+| `order:released` | `{ orderId, reason, isHandoff, releasedCount }` | Room `order:{id}` — **ciclo 38:** volvió a la bolsa; `isHandoff` cambia el mensaje por completo |
+| `order:cancelled` | `{ orderId, reason }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted` |
+| `order:handoff-moved` | `{ orderId, latitude, longitude, address }` | `user:{driverId}` que aceptó el relevo (el punto se corrigió) |
 | `error` | `{ message }` | Emisor |
 
 **Rooms:** `user:{userId}` (todos), `order:{orderId}` (previa autorización), `drivers` (todo
@@ -517,8 +570,23 @@ Mobile App
 
 ```
 PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVERED → COMPLETED_CONFIRMED
-                                                                       ↘ CANCELLED
+        ↑                ↓            ↓                 ↓
+        └────────────────┴────────────┴─────────────────┘   vuelta a la bolsa (ciclo 38)
+                                 ↘ CANCELLED
 ```
+
+**Quién puede qué (ciclo 38).** `canTransition` responde "¿es alcanzable?" y ya no alcanza: los
+mismos dos destinos se abren desde estados distintos según quién empuje.
+
+| Desde | El cliente puede | El repartidor puede |
+|---|---|---|
+| `PENDING_ASSIGNMENT` | cancelar | — |
+| `ASSIGNED` | cancelar | **soltar** → vuelve a la bolsa |
+| `PICKED_UP` / `IN_TRANSIT` | cancelar **perdiendo el encargo** (D12) | **soltar** → vuelve a la bolsa como RELEVO |
+| `DELIVERED` | confirmar | — |
+
+Un repartidor **no** puede cancelar: lo suyo es soltar, que devuelve el mandado a la bolsa con el
+paquete todavía en su moto. Por eso son `canClientCancel` y `canDriverRelease`, dos funciones.
 
 - **PENDING_ASSIGNMENT:** Cliente creó, recibiendo ofertas de los repartidores (ciclo 27)
 - **ASSIGNED:** El cliente eligió una oferta. `delivery_fee` pasa a ser el monto ofertado, y
@@ -528,7 +596,41 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 - **IN_TRANSIT:** Driver va hacia el cliente
 - **DELIVERED:** Driver entregó (marca delivered_at)
 - **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA; se archiva snapshot en `order_audit`
-- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments, deliveries y order_bids caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
+- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by` y, desde el ciclo 38, `reason_code`), se emite `order:cancelled` y luego `order:deleted`, y la orden **se borra** de la BD (payments, deliveries y order_bids caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
+
+### Ciclo de vida: nada se queda en el aire (ciclo 38)
+
+Antes de este ciclo, un `PENDING_ASSIGNMENT` vivía **para siempre** —había pedidos de 18 días
+circulando en la lista de repartidores— y quien aceptaba sin moverse bloqueaba el mandado y su propia
+cuenta sin ninguna forma de soltarlo.
+
+**`services/orderSweep.ts`** corre cada 15 s (en Node y no en `pg_cron`, porque tiene que hablar por
+socket) y hace cuatro cosas:
+
+1. **Publica** los mandados cuya ventana de gracia venció (`published_at <= now()`), emitiendo el
+   `order:new` y su push. Eso ya no sale de `POST /orders`.
+2. **Expira** los pendientes vencidos: `SIN_OFERTAS` si no recibió ninguna, `SIN_ELECCION` si las
+   recibió y el cliente no eligió. La diferencia importa: la primera es demanda perdida.
+3. **Libera** los asignados muertos, con dos umbrales — al desconectado se le detecta rápido, al que
+   sigue en línea se le da margen porque puede estar yendo.
+4. **Cierra** las custodias que llevan demasiado esperando relevo (`RELEVO_FALLIDO`).
+
+**El relevo.** Si el repartidor suelta el mandado con el encargo ya recogido, el mandado vuelve a la
+bolsa pero **el paquete no**: se congela su última posición en `handoff_lat/lng`, la entrega queda en
+`custody_state = 'PENDING_HANDOFF'` y él no puede aceptar otros mandados hasta entregarlo. El
+siguiente repartidor ve el punto **difuminado** (`blurCoordinate`, ~275 m) hasta que acepta, y el
+encargo cambia de manos con un código de 6 dígitos, igual que la entrega al cliente.
+
+**Frenos de abuso.** `POST /orders` no comprobaba nada: ni cuántos mandados vivos tenía el cliente,
+ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un mandado activo por cliente, una
+ventana de gracia de 30 s antes de publicar —cancelar dentro no le cuesta nada a nadie—, un cooldown
+escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`, y
+`orderCreateLimiter` a 5/hora.
+
+> **Cuidado con `deliveries`:** desde este ciclo un pedido puede tener VARIAS filas. Toda consulta que
+> busque la entrega actual necesita `AND d.released_at IS NULL`. Sin eso devuelve la del repartidor
+> que abandonó — o las dos. Se revisaron las 24 que había; las dos excepciones deliberadas son el chat
+> (quien tiene el encargo debe poder hablar con el cliente para devolverlo) y el barrido de custodias.
 
 ---
 
@@ -559,6 +661,7 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 | `dim_estados_pedido` | Estados de órdenes |
 | `dim_estados_pago` | Estados de pagos |
 | `dim_categorias_encargo` | Qué lleva el mandado (ciclo 23). Nullable en el hecho: los pedidos anteriores no tienen categoría y no se les inventa una |
+| `dim_motivos_cancelacion` | **Ciclo 38:** por qué murió el mandado. Su columna clave es `es_perdida_de_demanda`, que separa "había trabajo y no había quien lo hiciera" (contratar) de "el cliente cambió de idea" (no contratar). Ocho motivos; `SIN_OFERTAS`, `DRIVER_INACTIVO` y `RELEVO_FALLIDO` son los que cuentan como pérdida |
 
 ### Tabla de Hechos
 | Tabla | Métricas |
@@ -577,10 +680,25 @@ La foto se toma en el siguiente UPDATE de `orders` —aceptar pone `ASSIGNED`,
 cancelar pone `CANCELLED` antes de borrar—, así que un mandado que nunca se
 acepta ni se cancela queda con el contador en 0 aunque haya recibido ofertas.
 
-⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `25_dw_ofertas.sql`.
-Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio;
-partiendo de `13_dw_modelo_recojo.sql` o `21_dw_categorias.sql`, los ciclos 23 y 26;
-y partiendo de `23_dw_destinatario.sql`, el 27.
+**Ciclo 38** añade `motivo_cancelacion_key` (FK a `dim_motivos_cancelacion`),
+`veces_reasignado`, `minutos_hasta_cancelacion` y `traspasos_con_encargo`. El
+motivo llega por `orders.cancel_reason_code`, que la aplicación escribe en el
+**mismo UPDATE** que pone `CANCELLED`: el trigger solo ve `NEW`, y abrir una
+segunda vía de escritura al hecho rompería la regla que sostiene el modelo. Se
+escribe una sola vez, al morir — un UPDATE posterior no lo pisa.
+
+`v_demanda_perdida` cruza todo eso por día, hora y zona: si un tramo concentra
+pérdidas **y** el tiempo hasta la primera oferta es alto, ahí falta flota. Hoy
+`distrito` sale vacío porque `dim_ubicaciones` nunca lo pobló.
+
+⚠ La versión vigente de `fn_sincronizar_pedido()` es la de
+`32_dw_motivos_cancelacion.sql`. Reemplazarla partiendo de `03_triggers.sql`
+revierte el ciclo 19 en silencio; partiendo de `13_dw_modelo_recojo.sql` o
+`21_dw_categorias.sql`, los ciclos 23 y 26; partiendo de `23_dw_destinatario.sql`,
+el 27; y partiendo de `25_dw_ofertas.sql`, el 38.
+
+**Antes de tocarlo, léelo de la base**, no de un archivo:
+`SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname = 'fn_sincronizar_pedido'`.
 
 Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
 los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
@@ -857,6 +975,11 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); falta refresco de tokens (hoy 7 días) |
+| **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
+| **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
+| **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
+| **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |
+| **Poblar `dim_ubicaciones.distrito`**: está vacío, así que `v_demanda_perdida` agrupa todo bajo "(sin zona)" y la parte de *dónde* falta flota no se puede responder | Media |
 | **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
@@ -873,4 +996,6 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | `casos_de_uso.mmd` | Diagrama de casos de uso |
 | `modelo_er.mmd` | Diagrama entidad-relación |
 | `diagrama_despliegue.mmd` | Diagrama de despliegue |
-| `flujo_financiamiento.mmd` | Diagrama de secuencia de pagos |
+| ~~`flujo_financiamiento.mmd`~~ | Diagrama de secuencia de pagos — **el archivo no existe**; el contenido está dentro de `flujo_mandado.mmd` |
+| `flujo_mandado.mmd` | Secuencia del camino feliz: crear, ofertar, recoger, entregar, confirmar |
+| `flujo_relevo.mmd` | **Ciclo 38:** los cuatro desvíos — nadie lo toma, lo toman y no avanza, percance con el encargo encima (relevo con código), y cancelación tardía del cliente |

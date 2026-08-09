@@ -69,6 +69,28 @@ Dentro de la app, aceptables antes de registrarse. Sin esto, el consentimiento p
 no existe formalmente. Deben decir, como mínimo: qué datos se recogen, para qué, con quién se
 comparten, cuánto se conservan, y cómo ejercer los derechos ARCO.
 
+> **El ciclo 38 subió esto de "conviene" a "bloquea".** Se implementó que, si el cliente cancela con
+> el encargo ya recogido, el repartidor **puede quedarse con él** y la tarifa se da por devengada.
+> Eso funciona en el código, pero **sin cláusula firmada es una decisión de la app, no un derecho**:
+> el cliente puede reclamar que nunca cedió nada. Lo que falta, en concreto:
+>
+> **T&C del repartidor — addenda.** El documento que firmó el piloto
+> (`legal/Terminos_y_Condiciones_Repartidor.docx`) es anterior al ciclo y no cubre tres obligaciones
+> nuevas: la **custodia** —desde que recoge hasta que entrega o traspasa, el encargo es su
+> responsabilidad, y un percance no lo libera sino que lo obliga a reportarlo y conservarlo—, el
+> **traspaso**, que solo se entiende hecho con el código confirmado en la app, y la autorización a
+> **disponer del contenido** tras una cancelación tardía.
+>
+> **T&C del cliente — no existen todavía.** Solo hay documento para el repartidor. Como mínimo:
+> renuncia al encargo por cancelación tardía redactada como cesión voluntaria y **aceptada en el
+> momento de cancelar, con registro** —no basta con que esté en un PDF que nadie abre—; tarifa
+> devengada desde el recojo; y **qué no se puede mandar**, porque una cláusula que permite quedarse
+> con el contenido obliga a cerrar antes qué puede haber dentro.
+>
+> **Pendiente de decidir: `DOCUMENTOS`.** Un DNI, un contrato o una historia clínica no compensan a
+> nadie y su pérdida perjudica a terceros que no firmaron nada. La propuesta es que esa categoría se
+> devuelva al origen y la tarifa se cobre igual, pero hay que cerrarlo **antes** de redactar.
+
 ### 4. Libro de reclamaciones virtual
 
 **Obligatorio y con multa alta.** Es el que más rápido se sanciona porque se verifica desde afuera.

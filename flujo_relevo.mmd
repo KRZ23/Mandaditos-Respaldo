@@ -1,0 +1,61 @@
+%% Ciclo 38 — Qué pasa cuando el mandado NO sale bien
+%%
+%% El camino feliz está en `flujo_mandado.mmd`. Este cubre los tres desvíos que
+%% antes no tenían salida: nadie lo toma, quien lo tomó no avanza, y quien ya
+%% recogió el encargo no puede seguir.
+sequenceDiagram
+    autonumber
+    actor Cliente
+    actor D1 as Repartidor 1
+    actor D2 as Repartidor 2
+    participant Backend as Backend Express
+    participant Sweep as orderSweep (cada 15 s)
+    participant DW as fact_pedidos
+
+    Note over Cliente, DW: Desvío A — nadie lo toma
+
+    Cliente->>Backend: Crear mandado
+    Note right of Backend: published_at = now() + 30 s.<br/>Dentro de esa ventana nadie<br/>se entera: cancelar sale gratis
+    Sweep->>D1: order:new + push (al vencer la ventana)
+    Note over Sweep: Pasan 10 minutos sin ofertas
+    Sweep->>Backend: expireOrder(SIN_OFERTAS)
+    Backend->>DW: fue_cancelado + motivo SIN_OFERTAS
+    Note right of DW: es_perdida_de_demanda = true<br/>→ cuenta para decidir contratar
+    Backend->>Cliente: "Ningún repartidor lo tomó"
+
+    Note over Cliente, DW: Desvío B — lo toman y no avanza
+
+    D1->>Backend: Oferta aceptada por el cliente (ASSIGNED)
+    Note over D1: Deja de reportar posición
+    Sweep->>Backend: releaseDelivery(DRIVER_INACTIVO)
+    Backend->>Cliente: order:released (isHandoff = false)
+    Backend->>D2: order:new — vuelve a la bolsa
+    Note right of Backend: released_count += 1.<br/>A la cuarta se cancela:<br/>el problema ya no es el repartidor
+
+    Note over Cliente, DW: Desvío C — el relevo: percance con el encargo encima
+
+    D1->>Backend: ARRIVED_TO_PICKUP (PICKED_UP)
+    Note right of D1: El encargo ya está en su moto
+    D1->>Backend: POST /release {reason, notes ≥10}
+    Backend->>Backend: Congela handoff_lat/lng<br/>custody_state = PENDING_HANDOFF
+    Backend->>Cliente: order:released (isHandoff = true)
+    Backend->>D2: order:new con la leyenda de relevo
+    Note right of D2: Ve el punto DIFUMINADO (~275 m).<br/>La dirección exacta, solo al aceptar
+
+    D2->>Backend: Oferta aceptada (ASSIGNED)
+    Note over D1: No puede tomar otros mandados<br/>mientras cuide el encargo
+    D2->>D1: Llega al punto de traspaso
+    D1->>Backend: POST /handoff-code
+    Backend-->>D1: Código de 6 dígitos (una sola vez)
+    D1->>D2: Le dicta el código en persona
+    D2->>Backend: POST /handoff-verify {code}
+    Backend->>Backend: custody_state = HANDED_OFF<br/>D1 queda libre, el mandado sigue
+    Backend->>Cliente: "Tu encargo ya va en camino"
+    D2->>Backend: DELIVERED → el flujo normal continúa
+
+    Note over Cliente, DW: Desvío D — el cliente se echa atrás con el encargo recogido
+
+    Cliente->>Backend: CANCELLED desde PICKED_UP
+    Note right of Cliente: La app se lo advierte ANTES:<br/>pierde el encargo y paga la tarifa
+    Backend->>D2: "El cliente canceló — el encargo es tuyo"
+    Backend->>DW: motivo CLIENTE_DESISTIO_CON_ENCARGO

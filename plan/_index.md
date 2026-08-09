@@ -98,6 +98,7 @@
 | Push que suenan con la app cerrada: projectId de EAS, credenciales FCM, prioridad alta | [`36-push-real.md`](36-push-real.md) |
 | Privacidad de la ubicación: dónde se difumina, dónde protege la autorización, y el historial sin purgar | [`37-privacidad-ubicacion.md`](37-privacidad-ubicacion.md) |
 | Calificaciones, comentarios, perfil público del repartidor y stats reales en su perfil | [`34-clasificaciones.md`](34-clasificaciones.md) |
+| Expiración de mandados, vuelta a la bolsa, relevo con el encargo en la calle, frenos de abuso y motivos de cancelación en el DW | [`38-topes-y-liberacion.md`](38-topes-y-liberacion.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
