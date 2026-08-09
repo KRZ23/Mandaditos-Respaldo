@@ -153,6 +153,22 @@ ALTER TABLE order_audit
     ADD COLUMN IF NOT EXISTS reason_code VARCHAR(40),
     ADD COLUMN IF NOT EXISTS reason_notes TEXT;
 
+-- `action` tenía un CHECK con solo dos valores (ORDER_CANCELLED,
+-- ORDER_COMPLETED). Se descubrió al levantar el barrido: la transacción de
+-- `expireOrder` hacía rollback entera al llegar al INSERT de auditoría, así que
+-- el mandado ni se expiraba ni dejaba rastro del intento.
+ALTER TABLE order_audit
+    DROP CONSTRAINT IF EXISTS order_audit_action_check;
+ALTER TABLE order_audit
+    ADD CONSTRAINT order_audit_action_check
+    CHECK (action IN (
+        'ORDER_CANCELLED',
+        'ORDER_COMPLETED',
+        'ORDER_EXPIRED',
+        'DELIVERY_RELEASED',
+        'HANDOFF_CONFIRMED'
+    ));
+
 -- El cooldown por cancelaciones cuenta las del cliente en las últimas 24 h.
 CREATE INDEX IF NOT EXISTS order_audit_cancelaciones_por_usuario_idx
     ON order_audit (cancelled_by, created_at)

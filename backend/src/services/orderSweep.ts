@@ -1,7 +1,16 @@
 import { query } from '../db'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
-import { notifyUsers } from '../services/notifications'
+import { notifyUser, notifyUsers } from '../services/notifications'
 import { DRIVER_STALE_MINUTES } from '../config/nearby'
+import {
+  ORDER_PENDING_TTL_MINUTES,
+  ASSIGNED_STALE_MINUTES,
+  ASSIGNED_OFFLINE_GRACE_MINUTES,
+  MAX_ORDER_RELEASES,
+  HANDOFF_TTL_MINUTES,
+  type CancelReason,
+} from '../config/orderLifetime'
+import { releaseDelivery, expireOrder } from './orderRelease'
 import { mapOrder } from './orderMapper'
 import type { DbOrder } from '../types/db'
 
@@ -74,8 +83,212 @@ export async function publicarPendientes(): Promise<number> {
   return listos.length
 }
 
+/**
+ * Cancela los mandados que se quedaron sin quien los tomara.
+ *
+ * Dos motivos distintos y la diferencia importa para el DW: si no recibió NI
+ * UNA oferta, no había flota —eso es demanda perdida y cuenta para decidir
+ * contratar—. Si recibió ofertas y el cliente no eligió ninguna, había gente
+ * dispuesta y el mandado murió por otra razón.
+ */
+async function expirarPendientes(): Promise<number> {
+  const vencidos = await query<{ id: string; client_id: string; ofertas: string }>(
+    `SELECT o.id, o.client_id,
+            (SELECT count(*) FROM order_bids b WHERE b.order_id = o.id)::text AS ofertas
+       FROM orders o
+      WHERE o.status = 'PENDING_ASSIGNMENT'
+        AND o.published_at < now() - ($1 || ' minutes')::interval`,
+    [String(ORDER_PENDING_TTL_MINUTES)],
+  )
+
+  let cancelados = 0
+  for (const fila of vencidos) {
+    const reason: CancelReason = Number(fila.ofertas) === 0 ? 'SIN_OFERTAS' : 'SIN_ELECCION'
+    const orden = await expireOrder(fila.id, reason)
+    if (!orden) continue
+
+    notifyUser(
+      fila.client_id,
+      'Tu mandado expiró',
+      Number(fila.ofertas) === 0
+        ? 'Ningún repartidor lo tomó. Puedes volver a pedirlo cuando quieras.'
+        : 'Se acabó el tiempo para elegir repartidor. Puedes volver a pedirlo cuando quieras.',
+      { type: 'order_expired', orderId: fila.id },
+    ).catch(() => {})
+
+    await anunciarQueMurio(fila.id, reason)
+    cancelados++
+  }
+
+  if (cancelados > 0) console.log(`[Orders] ${cancelados} mandado(s) expirado(s)`)
+  return cancelados
+}
+
+/**
+ * Quita el mandado a quien lo aceptó y no llegó nunca al recojo.
+ *
+ * Dos umbrales, porque son dos historias distintas. Al que dejó de reportar
+ * posición se le detecta rápido: si el sistema ya lo da por desconectado, su
+ * mandado no puede seguir reservado a su nombre. Al que sigue conectado se le
+ * da más margen, porque puede estar yendo y el tráfico existe.
+ */
+async function liberarAsignadosMuertos(): Promise<number> {
+  const muertos = await query<{ id: string; motivo: string }>(
+    `SELECT o.id,
+            CASE WHEN g.updated_at IS NULL
+                   OR g.updated_at < now() - ($2 || ' minutes')::interval
+                 THEN 'offline' ELSE 'sin_avanzar' END AS motivo
+       FROM orders o
+       JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+       LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
+      WHERE o.status = 'ASSIGNED'
+        AND d.picked_up_at IS NULL
+        AND (
+          d.assigned_at < now() - ($1 || ' minutes')::interval
+          OR (
+            (g.updated_at IS NULL OR g.updated_at < now() - ($2 || ' minutes')::interval)
+            AND d.assigned_at < now() - ($2 || ' minutes')::interval
+          )
+        )`,
+    [String(ASSIGNED_STALE_MINUTES), String(ASSIGNED_OFFLINE_GRACE_MINUTES)],
+  )
+
+  let liberados = 0
+  for (const fila of muertos) {
+    const resultado = await releaseDelivery({
+      orderId: fila.id,
+      reason: 'DRIVER_INACTIVO',
+      notes:
+        fila.motivo === 'offline'
+          ? 'El repartidor dejó de reportar posición.'
+          : 'El repartidor no llegó al punto de recojo.',
+      trigger: 'sweep',
+      maxReleases: MAX_ORDER_RELEASES,
+      reasonAlAgotar: 'DRIVER_INACTIVO',
+    })
+    if (!resultado.ok || !resultado.order) continue
+
+    await avisarAlClienteDeLaLiberacion(resultado, 'DRIVER_INACTIVO')
+    liberados++
+  }
+
+  if (liberados > 0) console.log(`[Orders] ${liberados} mandado(s) liberado(s) por inactividad`)
+  return liberados
+}
+
+/**
+ * Corta las custodias que llevan demasiado esperando relevo.
+ *
+ * Es el único caso en que el sistema admite que no supo resolverlo: nadie fue
+ * a buscar el paquete, así que el mandado se cancela y el repartidor queda
+ * libre. El chat sigue vivo para que devuelva el encargo.
+ */
+async function cerrarCustodiasVencidas(): Promise<number> {
+  const vencidas = await query<{ id: string; client_id: string; driver_id: string }>(
+    `SELECT o.id, o.client_id, d.driver_id
+       FROM orders o
+       JOIN deliveries d ON d.order_id = o.id
+      WHERE d.custody_state = 'PENDING_HANDOFF'
+        AND o.status = 'PENDING_ASSIGNMENT'
+        AND d.released_at < now() - ($1 || ' minutes')::interval`,
+    [String(HANDOFF_TTL_MINUTES)],
+  )
+
+  let cerradas = 0
+  for (const fila of vencidas) {
+    const orden = await expireOrder(fila.id, 'RELEVO_FALLIDO')
+    if (!orden) continue
+
+    await query(
+      `UPDATE deliveries SET custody_state = 'NONE' WHERE order_id = $1 AND custody_state = 'PENDING_HANDOFF'`,
+      [fila.id],
+    )
+
+    notifyUser(
+      fila.driver_id,
+      'Nadie recogió el encargo',
+      'El mandado se cerró. Coordina la devolución del encargo con el cliente por el chat.',
+      { type: 'handoff_failed', orderId: fila.id },
+    ).catch(() => {})
+    notifyUser(
+      fila.client_id,
+      'Tu mandado se canceló',
+      'Ningún repartidor pudo recoger tu encargo del anterior. Escríbele por el chat para recuperarlo.',
+      { type: 'order_cancelled', orderId: fila.id },
+    ).catch(() => {})
+
+    await anunciarQueMurio(fila.id, 'RELEVO_FALLIDO')
+    cerradas++
+  }
+
+  if (cerradas > 0) console.log(`[Orders] ${cerradas} custodia(s) vencida(s)`)
+  return cerradas
+}
+
+/**
+ * Saca el mandado de todas las pantallas y lo borra.
+ *
+ * El borrado va acá y no en `expireOrder` a propósito: el `UPDATE` a
+ * `CANCELLED` con su motivo tiene que haberse ejecutado antes para que el
+ * trigger del DW lo vea, y el `DELETE` solo puede venir después de eso y de
+ * haber avisado a quien estuviera mirando.
+ */
+async function anunciarQueMurio(orderId: string, reason: CancelReason): Promise<void> {
+  getIo().to(`order:${orderId}`).emit('order:cancelled', { orderId, reason })
+  getIo().to(`order:${orderId}`).emit('order:deleted', { orderId })
+  getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId })
+  await query('DELETE FROM orders WHERE id = $1', [orderId])
+}
+
+/** El mandado volvió a la bolsa: hay que decírselo a los dos lados. */
+async function avisarAlClienteDeLaLiberacion(
+  resultado: Awaited<ReturnType<typeof releaseDelivery>>,
+  reason: CancelReason,
+): Promise<void> {
+  const orden = resultado.order
+  if (!orden) return
+
+  if (resultado.agotado) {
+    if (resultado.clientId) {
+      notifyUser(
+        resultado.clientId,
+        'Tu mandado se canceló',
+        'Probamos con varios repartidores y ninguno pudo completarlo. Puedes volver a pedirlo.',
+        { type: 'order_cancelled', orderId: orden.id },
+      ).catch(() => {})
+    }
+    await anunciarQueMurio(orden.id, reason)
+    return
+  }
+
+  // Vuelve a la bolsa: el cliente tiene que ver su pantalla de espera otra vez,
+  // y el repartidor que lo perdió, que ya no es suyo.
+  getIo().to(`order:${orden.id}`).emit('order:released', {
+    orderId: orden.id,
+    reason,
+    isHandoff: Boolean(resultado.esRelevo),
+    releasedCount: orden.released_count ?? 0,
+  })
+  if (resultado.clientId) {
+    notifyUser(
+      resultado.clientId,
+      'Buscando otro repartidor',
+      resultado.esRelevo
+        ? 'Tu repartidor tuvo un percance. Estamos buscando a otro para que recoja tu encargo.'
+        : 'Tu repartidor no pudo hacer el mandado. Ya lo estamos ofreciendo a los demás.',
+      { type: 'order_released', orderId: orden.id },
+    ).catch(() => {})
+  }
+  if (resultado.driverId) {
+    getIo().to(`user:${resultado.driverId}`).emit('order:taken', { orderId: orden.id })
+  }
+}
+
 export async function sweepOrders(): Promise<void> {
   await publicarPendientes()
+  await expirarPendientes()
+  await liberarAsignadosMuertos()
+  await cerrarCustodiasVencidas()
 }
 
 export function startOrderSweep(): NodeJS.Timeout {

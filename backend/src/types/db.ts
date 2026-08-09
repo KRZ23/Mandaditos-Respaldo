@@ -52,6 +52,23 @@ export interface DbOrder {
   recipient_name?: string;
   driver_notes?: string;
   created_at: Date;
+  // ── Ciclo de vida del mandado (ciclo 38) ──
+  /** Desde cuándo es visible para la flota. Nace en el futuro: ventana de gracia. */
+  published_at?: Date;
+  /** Cuándo se emitió el `order:new` y su push. NULL = todavía sin anunciar. */
+  announced_at?: Date | null;
+  /** Veces que volvió a la bolsa tras caérsele a un repartidor. */
+  released_count?: number;
+  /** Por qué murió. Se escribe en el mismo UPDATE que pone CANCELLED (lo lee el DW). */
+  cancel_reason_code?: string | null;
+  cancel_notes?: string | null;
+  // ── Relevo: dónde quedó el encargo cuando el repartidor lo soltó con él ──
+  /** Si no es NULL, el mandado es un relevo y el encargo ya no está en el origen. */
+  handoff_from_driver_id?: string | null;
+  handoff_lat?: string | null;
+  handoff_lng?: string | null;
+  handoff_address?: string | null;
+  handoff_updated_at?: Date | null;
 }
 
 export interface DbPayment {
