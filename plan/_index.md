@@ -50,6 +50,7 @@
 | 37 | Qué se sabe de dónde está el repartidor: difuminado, autorización y retención | ✅ Purga a 30 días con pg_cron; opciones de endurecimiento anotadas |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
 | 38 | Ningún mandado se queda en el aire: expiración, vuelta a la bolsa, percance del repartidor y motivos en el DW | ✅ (7 de 7) — falta la addenda legal de §9 |
+| 39 | Panel de administración: métricas, acciones sobre pedidos y personas, y moderación de documentos | 📋 Planificado |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
@@ -99,6 +100,7 @@
 | Privacidad de la ubicación: dónde se difumina, dónde protege la autorización, y el historial sin purgar | [`37-privacidad-ubicacion.md`](37-privacidad-ubicacion.md) |
 | Calificaciones, comentarios, perfil público del repartidor y stats reales en su perfil | [`34-clasificaciones.md`](34-clasificaciones.md) |
 | Expiración de mandados, vuelta a la bolsa, relevo con el encargo en la calle, frenos de abuso y motivos de cancelación en el DW | [`38-topes-y-liberacion.md`](38-topes-y-liberacion.md) |
+| Panel de administración: estado de cuenta, documentos del repartidor, acciones auditadas y las vistas del DW que nadie miraba | [`39-panel-admin.md`](39-panel-admin.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
