@@ -49,6 +49,7 @@
 | 36 | Push reales con la pantalla apagada | ✅ verificado con la app cerrada |
 | 37 | Qué se sabe de dónde está el repartidor: difuminado, autorización y retención | ✅ Purga a 30 días con pg_cron; opciones de endurecimiento anotadas |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
+| 38 | Ningún mandado se queda en el aire: expiración, vuelta a la bolsa, percance del repartidor y motivos en el DW | 📋 Planificado |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
