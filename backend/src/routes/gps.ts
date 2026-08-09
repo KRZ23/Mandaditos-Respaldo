@@ -108,6 +108,7 @@ router.get('/gps/track/:driverId', requireAuth, async (req: Request, res: Respon
            FROM deliveries d
            JOIN orders o ON o.id = d.order_id
           WHERE d.driver_id = $1
+            AND d.released_at IS NULL
             AND o.client_id = $2
             AND o.status NOT IN ('COMPLETED_CONFIRMED', 'CANCELLED')
           LIMIT 1`,

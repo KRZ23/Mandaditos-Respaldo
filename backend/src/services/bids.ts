@@ -120,7 +120,8 @@ const BID_SELECT = `
          (SELECT count(*) FROM deliveries d
             JOIN orders o2 ON o2.id = d.order_id
            WHERE d.driver_id = b.driver_id
-             AND o2.status = 'COMPLETED_CONFIRMED') AS completed_errands,
+             AND o2.status = 'COMPLETED_CONFIRMED'
+             AND d.released_at IS NULL) AS completed_errands,
          CASE WHEN g.last_lat IS NULL OR o.pickup_lat IS NULL THEN NULL
               ELSE 6371 * acos(LEAST(1, GREATEST(-1,
                      cos(radians(o.pickup_lat)) * cos(radians(g.last_lat))

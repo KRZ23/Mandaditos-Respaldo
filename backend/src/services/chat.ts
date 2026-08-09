@@ -33,9 +33,24 @@ export interface ChatParticipants {
 
 export async function getParticipants(orderId: string): Promise<ChatParticipants | null> {
   return queryOne<ChatParticipants>(
+    // El chat es el único sitio donde una entrega ya liberada sigue contando
+    // (ciclo 38): quien soltó el mandado con el encargo encima necesita hablar
+    // con el cliente para devolverlo o coordinar el relevo. Cerrarle la
+    // conversación al soltarlo sería dejar un paquete ajeno en la calle sin
+    // forma de resolverlo.
+    //
+    // El orden importa: si ya hay repartidor nuevo, manda el nuevo. Por eso la
+    // entrega viva va primero y solo se cae a la custodia cuando no hay otra.
     `SELECT o.client_id AS "clientId", d.driver_id AS "driverId", o.status
      FROM orders o
-     LEFT JOIN deliveries d ON d.order_id = o.id
+     LEFT JOIN LATERAL (
+       SELECT dd.driver_id
+         FROM deliveries dd
+        WHERE dd.order_id = o.id
+          AND (dd.released_at IS NULL OR dd.custody_state = 'PENDING_HANDOFF')
+        ORDER BY dd.released_at NULLS FIRST
+        LIMIT 1
+     ) d ON true
      WHERE o.id = $1`,
     [orderId]
   )

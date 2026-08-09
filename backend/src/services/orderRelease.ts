@@ -61,7 +61,7 @@ async function leerParaLiberar(
   const { rows } = await client.query<FilaLiberable>(
     `SELECT o.id AS order_id, o.client_id, o.status, o.released_count,
             d.driver_id, d.id AS delivery_id,
-            g.latitude AS gps_lat, g.longitude AS gps_lng
+            g.last_lat AS gps_lat, g.last_lng AS gps_lng
        FROM orders o
        JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id

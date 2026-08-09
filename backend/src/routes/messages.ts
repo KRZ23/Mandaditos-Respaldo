@@ -168,6 +168,7 @@ router.get('/users/:id/public-key', requireAuth, async (req: Request, res: Respo
          AND EXISTS (
            SELECT 1 FROM orders o
            LEFT JOIN deliveries d ON d.order_id = o.id
+             AND (d.released_at IS NULL OR d.custody_state = 'PENDING_HANDOFF')
            WHERE o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
              AND (o.client_id = $2 OR d.driver_id = $2)
              AND (o.client_id = u.id OR d.driver_id = u.id)

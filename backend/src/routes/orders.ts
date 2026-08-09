@@ -96,7 +96,7 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
     const rows = await query<OrderRow>(
       `SELECT ${ORDER_COLUMNS}
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE o.client_id = $1
@@ -150,6 +150,7 @@ router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async 
        JOIN orders o ON o.id = d.order_id
        LEFT JOIN payments p ON p.order_id = o.id
        WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED'
+         AND d.released_at IS NULL
        ORDER BY d.delivered_at DESC NULLS LAST`,
       [req.user!.userId]
     )
@@ -170,7 +171,7 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
     const row = await queryOne<OrderRow>(
       `SELECT ${ORDER_COLUMNS}
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE o.id = $1`,
@@ -388,7 +389,7 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       `SELECT o.status
          FROM deliveries d
          JOIN orders o ON o.id = d.order_id
-        WHERE d.order_id = $1 AND d.driver_id = $2`,
+        WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
       [req.params.id, req.user!.userId]
     )
     if (!assigned) {
@@ -542,7 +543,7 @@ router.post('/orders/:id/delivery-code', requireAuth, requireRole('CLIENT'), asy
     const order = await queryOne<{ client_id: string; status: string; driver_id: string | null }>(
       `SELECT o.client_id, o.status, d.driver_id
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -607,7 +608,7 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
     }>(
       `SELECT d.driver_id, o.delivery_code_hash, o.delivery_code_expires_at, o.delivery_code_verified_at
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -657,7 +658,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // siempre al texto genérico.
       `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -834,7 +835,7 @@ router.post('/orders/:id/driver-location', requireAuth, requireRole('DRIVER'), a
     // sin esta comprobación cualquiera podría mandarle al cliente la posición
     // que se le antoje sobre un mandado ajeno.
     const delivery = await queryOne<{ driver_id: string }>(
-      'SELECT driver_id FROM deliveries WHERE order_id = $1',
+      'SELECT driver_id FROM deliveries WHERE order_id = $1 AND released_at IS NULL',
       [req.params.id]
     )
     if (!delivery || delivery.driver_id !== req.user!.userId) {
@@ -885,7 +886,7 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
       `SELECT o.*, d.driver_id FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -943,7 +944,7 @@ router.get('/orders/:id/receipt', requireAuth, async (req: Request, res: Respons
     }>(
       `SELECT o.client_id, d.driver_id, o.receipt_image_url
          FROM orders o
-         LEFT JOIN deliveries d ON d.order_id = o.id
+         LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
         WHERE o.id = $1`,
       [req.params.id],
     )
@@ -1090,7 +1091,7 @@ router.get('/orders/:id/fee-suggestion', requireAuth, async (req: Request, res: 
     const stats = await queryOne<{ avg_fee: string | null; sample: string }>(
       `SELECT avg(o.delivery_fee) AS avg_fee, count(*) AS sample
          FROM orders o
-         JOIN deliveries d ON d.order_id = o.id
+         JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
         WHERE o.id <> $3
           AND o.created_at > now() - interval '14 days'
           AND o.pickup_lat IS NOT NULL
@@ -1157,7 +1158,7 @@ router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Respons
               du.first_name AS driver_first_name, du.last_name AS driver_last_name, du.phone AS driver_phone
        FROM orders o
        JOIN users cu ON cu.id = o.client_id
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users du ON du.id = d.driver_id
        WHERE o.id = $1`,
       [req.params.id]
@@ -1214,7 +1215,7 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
     const row = await queryOne<OrderRow>(
       `SELECT ${ORDER_COLUMNS}
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE d.driver_id = $1
@@ -1251,7 +1252,7 @@ router.post('/orders/:id/review', requireAuth, requireRole('CLIENT'), async (req
       // siempre al texto genérico.
       `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )

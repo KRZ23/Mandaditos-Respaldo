@@ -1,4 +1,5 @@
 import type { DbOrder } from '../types/db'
+import { blurCoordinate } from '../config/nearby'
 
 // ============================================================
 // MANDADITOS SAC - Cómo se ve un mandado desde afuera
@@ -31,6 +32,27 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
   // `order:new` de la room `drivers`, o sea a repartidores que todavía no
   // aceptaron nada.
   const canSeeContacts = isAssignedDriver || viewer?.userId === row.client_id
+
+  // ── Relevo (ciclo 38) ──
+  //
+  // Cuando el repartidor soltó el mandado con el encargo ya recogido, el punto
+  // de recojo real deja de ser el origen: el paquete está donde él se quedó.
+  //
+  // La coordenada exacta es la posición de una persona parada en la calle, así
+  // que antes de aceptar se manda DIFUMINADA con el mismo desplazamiento de
+  // ~275 m que protege a los repartidores durante la espera (ciclo 20). Alcanza
+  // para decidir si compensa el viaje; no señala a nadie. Al aceptar, la real.
+  const esRelevo = row.handoff_from_driver_id != null
+  const handoffLat = row.handoff_lat != null ? Number(row.handoff_lat) : null
+  const handoffLng = row.handoff_lng != null ? Number(row.handoff_lng) : null
+  const puedeVerElPunto = canSeeContacts
+  const handoffPoint: { lat: number; lng: number } | null =
+    esRelevo && handoffLat != null && handoffLng != null
+      ? puedeVerElPunto
+        ? { lat: handoffLat, lng: handoffLng }
+        : blurCoordinate(handoffLat, handoffLng, row.handoff_from_driver_id!, row.id)
+      : null
+
   return {
     id: row.id,
     clientId: row.client_id,
@@ -85,5 +107,18 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
       row.delivery_code_expires_at != null &&
       row.delivery_code_verified_at == null &&
       new Date(row.delivery_code_expires_at).getTime() > Date.now(),
+    // ── Relevo (ciclo 38) ──
+    // `isHandoff` es lo que dispara la leyenda en la lista: este mandado no
+    // empieza en la dirección de recojo, el encargo ya está en la calle.
+    isHandoff: esRelevo,
+    handoffLat: handoffPoint?.lat ?? null,
+    handoffLng: handoffPoint?.lng ?? null,
+    /** Difuminado o exacto, para poder decirlo en la interfaz sin adivinar. */
+    handoffIsApproximate: esRelevo ? !puedeVerElPunto : false,
+    // La dirección escrita solo para quien lo aceptó: es la puerta concreta
+    // donde está una persona, y eso no va en una lista pública.
+    handoffAddress: esRelevo && puedeVerElPunto ? row.handoff_address ?? null : undefined,
+    /** Veces que este mandado cambió de manos. La app avisa si son varias. */
+    releasedCount: row.released_count ?? 0,
   }
 }

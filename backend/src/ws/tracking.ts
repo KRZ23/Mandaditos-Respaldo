@@ -54,7 +54,7 @@ async function authorizeOrder(socket: ServerSocket, orderId: string): Promise<bo
   const row = await query<{ client_id: string; driver_id: string | null }>(
     `SELECT o.client_id, d.driver_id
      FROM orders o
-     LEFT JOIN deliveries d ON d.order_id = o.id
+     LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
      WHERE o.id = $1`,
     [orderId]
   ).catch(() => [])

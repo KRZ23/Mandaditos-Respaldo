@@ -12,6 +12,7 @@ import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
+import handoffRoutes from './routes/handoff'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
@@ -65,6 +66,7 @@ app.use(pushRoutes)
 app.use(adminRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)
+app.use(handoffRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })
