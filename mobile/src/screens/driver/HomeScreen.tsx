@@ -14,7 +14,8 @@ import { OrderCard } from '../../components/OrderCard'
 import { BidSheet } from '../../components/BidSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { OfflineBanner } from '../../components/OfflineBanner'
-import { gpsService } from '../../services'
+import { CustodyCard } from '../../components/CustodyCard'
+import { gpsService, orderService } from '../../services'
 import { haversineMeters } from '../../services/maps'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { useNetworkStatus } from '../../hooks/useNetworkStatus'
@@ -24,7 +25,7 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
-import type { Order, Coordinates } from '../../types'
+import type { Order, Coordinates, Custody } from '../../types'
 import type {
   AvailableOrderEvent,
   BidRejectedEvent,
@@ -134,13 +135,25 @@ export const HomeScreen = () => {
   const [liveCoords, setLiveCoords] = React.useState<Coordinates | null>(null)
   const myCoords = liveCoords ?? (locationIsReal ? deviceLocation : null)
 
+  // Ciclo 38: un encargo que soltó pero que sigue en su moto. No es un mandado
+  // suyo —ya lo tomó o lo tomará otro— así que no aparece en ninguna lista, y
+  // sin esto la app no le recordaría en ningún sitio que tiene algo ajeno.
+  const [custody, setCustody] = React.useState<Custody | null>(null)
+  const refreshCustody = React.useCallback(() => {
+    orderService
+      .getCustody()
+      .then((r) => setCustody(r.custody))
+      .catch(() => {})
+  }, [])
+
   useFocusEffect(
     React.useCallback(() => {
       fetchAvailableOrders()
       // Mis ofertas vivas no se guardan en disco —viven dos minutos—, así que la
       // única forma de saber qué tengo puesto es preguntárselo al servidor.
       refreshBids()
-    }, [])
+      refreshCustody()
+    }, [refreshCustody])
   )
 
   // La disponibilidad vive en el servidor, no acá: al abrir la app el
@@ -365,6 +378,20 @@ export const HomeScreen = () => {
         keyExtractor={(item) => item.order.id}
         renderItem={renderOrder}
         contentContainerStyle={styles.list}
+        // Va arriba de la lista y no como banner flotante: es lo primero que
+        // tiene que ver al abrir la app, por encima de cualquier mandado nuevo
+        // que le tiente mientras carga con algo que no es suyo.
+        ListHeaderComponent={
+          custody ? (
+            <View style={styles.custodyWrapper}>
+              <CustodyCard
+                custody={custody}
+                currentLocation={myCoords}
+                onRefresh={refreshCustody}
+              />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           <EmptyState
             icon="bicycle-outline"
@@ -426,6 +453,9 @@ const styles = StyleSheet.create({
   },
   profileButton: {
     padding: 4,
+  },
+  custodyWrapper: {
+    marginBottom: 16,
   },
   list: {
     padding: 16,

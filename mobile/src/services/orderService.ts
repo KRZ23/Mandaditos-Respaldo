@@ -1,5 +1,13 @@
 import { ApiService } from './api'
-import type { Order, OrderStatus, DeliveryStatus, Coordinates, OrderContact, PaymentMethod } from '../types'
+import type {
+  Order,
+  OrderStatus,
+  DeliveryStatus,
+  Coordinates,
+  OrderContact,
+  PaymentMethod,
+  Custody,
+} from '../types'
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
 
@@ -177,6 +185,45 @@ class OrderService {
   /** Ciclo 35: el repartidor presenta el código para poder marcar DELIVERED. */
   async verifyDeliveryCode(orderId: string, code: string): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/delivery-code/verify`, { code })
+  }
+
+  // ── Percance y relevo (ciclo 38) ──
+
+  /**
+   * El repartidor suelta un mandado que no puede terminar.
+   *
+   * Antes de recoger, el mandado vuelve a la bolsa y ahí acaba. Después de
+   * recoger devuelve `isHandoff: true`: el encargo sigue en su moto y queda en
+   * custodia hasta que otro repartidor vaya a buscarlo.
+   */
+  async releaseOrder(
+    orderId: string,
+    data: { reason: string; notes: string; handoffAddress?: string },
+  ): Promise<{ success: boolean; isHandoff?: boolean; cancelled?: boolean }> {
+    return this.api.post(`/orders/${orderId}/release`, data)
+  }
+
+  /** El encargo que este repartidor sigue teniendo, si soltó un mandado con él. */
+  async getCustody(): Promise<{ custody: Custody | null }> {
+    return this.api.get('/orders/custody')
+  }
+
+  /** Corrige dónde está el encargo, si quien lo tiene se movió. */
+  async updateHandoffPoint(
+    orderId: string,
+    data: { latitude: number; longitude: number; address?: string },
+  ): Promise<void> {
+    return this.api.put<void>(`/orders/${orderId}/handoff-point`, data)
+  }
+
+  /** Genera el código que hay que dictarle al repartidor que viene a relevar. */
+  async generateHandoffCode(orderId: string): Promise<{ code: string; expiresInMinutes: number }> {
+    return this.api.post(`/orders/${orderId}/handoff-code`, {})
+  }
+
+  /** El repartidor nuevo ingresa el código y se queda con el encargo. */
+  async verifyHandoffCode(orderId: string, code: string): Promise<void> {
+    return this.api.post<void>(`/orders/${orderId}/handoff-verify`, { code })
   }
 
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {

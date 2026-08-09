@@ -176,6 +176,70 @@ router.post(
   },
 )
 
+/**
+ * El encargo que este repartidor tiene en custodia, si tiene alguno.
+ *
+ * Sin esto, quien suelta un mandado y cierra la app no tendría cómo volver a la
+ * pantalla que le recuerda que sigue con un paquete ajeno: su `activeOrder`
+ * está vacío —el mandado ya no es suyo— pero el encargo no se movió de su moto.
+ */
+router.get(
+  '/orders/custody',
+  requireAuth,
+  requireRole('DRIVER'),
+  async (req: Request, res: Response) => {
+    try {
+      const fila = await queryOne<{
+        order_id: string
+        item_description: string | null
+        handoff_lat: string | null
+        handoff_lng: string | null
+        handoff_address: string | null
+        released_at: string
+        tiene_relevo: boolean
+        relevo_nombre: string | null
+      }>(
+        `SELECT o.id AS order_id, o.item_description,
+                o.handoff_lat, o.handoff_lng, o.handoff_address,
+                d.released_at,
+                nueva.driver_id IS NOT NULL AS tiene_relevo,
+                u.first_name AS relevo_nombre
+           FROM deliveries d
+           JOIN orders o ON o.id = d.order_id
+           LEFT JOIN deliveries nueva
+                  ON nueva.order_id = o.id AND nueva.released_at IS NULL
+           LEFT JOIN users u ON u.id = nueva.driver_id
+          WHERE d.driver_id = $1 AND d.custody_state = 'PENDING_HANDOFF'
+          LIMIT 1`,
+        [req.user!.userId],
+      )
+
+      if (!fila) {
+        res.json({ custody: null })
+        return
+      }
+
+      res.json({
+        custody: {
+          orderId: fila.order_id,
+          itemDescription: fila.item_description,
+          // Acá el punto va exacto: es donde él mismo dijo estar.
+          handoffLat: fila.handoff_lat != null ? Number(fila.handoff_lat) : null,
+          handoffLng: fila.handoff_lng != null ? Number(fila.handoff_lng) : null,
+          handoffAddress: fila.handoff_address,
+          releasedAt: fila.released_at,
+          /** Ya hay alguien en camino a recogerlo: toca generar el código. */
+          hasRelief: fila.tiene_relevo,
+          reliefName: fila.relevo_nombre,
+        },
+      })
+    } catch (err) {
+      console.error('[Handoff] custody error:', err)
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  },
+)
+
 // ── Corregir dónde está el encargo (D9) ──
 //
 // El punto se congela al soltar, con la última posición reportada. Pero una
