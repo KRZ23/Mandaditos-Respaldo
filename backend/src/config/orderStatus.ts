@@ -30,15 +30,20 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number]
  * pedido cancelado además se borra (ciclo 18), así que en la práctica solo se
  * llega a esa fila desde datos anteriores a ese cambio.
  *
- * Cancelar solo se permite mientras nadie salió a hacer el mandado: en
- * `PICKED_UP` o más adelante el repartidor ya invirtió el viaje, y anularlo
- * ahí es una disputa, no un cambio de estado.
+ * `ASSIGNED → PENDING_ASSIGNMENT` es la vuelta a la bolsa del ciclo 38: el
+ * repartidor se cayó del mandado —por percance propio o porque el barrido lo
+ * dio por muerto— y el mandado sigue vivo buscando a otro. El cliente lo pidió
+ * igual; lo que falló fue quien iba a hacerlo.
+ *
+ * Cancelar después de `PICKED_UP` sigue sin ser un movimiento cualquiera, pero
+ * ahora existe: quién puede hacerlo lo decide `TRANSICIONES_POR_ACTOR`, no esta
+ * tabla. Acá solo se dice qué es alcanzable desde dónde.
  */
 const TRANSICIONES: Record<OrderStatus, readonly OrderStatus[]> = {
   PENDING_ASSIGNMENT: ['ASSIGNED', 'CANCELLED'],
-  ASSIGNED: ['PICKED_UP', 'CANCELLED'],
-  PICKED_UP: ['IN_TRANSIT'],
-  IN_TRANSIT: ['DELIVERED'],
+  ASSIGNED: ['PICKED_UP', 'CANCELLED', 'PENDING_ASSIGNMENT'],
+  PICKED_UP: ['IN_TRANSIT', 'CANCELLED', 'PENDING_ASSIGNMENT'],
+  IN_TRANSIT: ['DELIVERED', 'CANCELLED', 'PENDING_ASSIGNMENT'],
   DELIVERED: ['COMPLETED_CONFIRMED'],
   COMPLETED_CONFIRMED: [],
   CANCELLED: [],
@@ -70,3 +75,54 @@ export const CLIENT_SETTABLE_STATUSES: readonly OrderStatus[] = [
   'COMPLETED_CONFIRMED',
   'CANCELLED',
 ]
+
+// ============================================================
+// Quién puede hacer qué (ciclo 38)
+// ============================================================
+// `canTransition` responde "¿es alcanzable?". Ya no alcanza, porque los mismos
+// dos destinos —`CANCELLED` y la vuelta a la bolsa— se abren desde estados
+// distintos según quién empuje.
+//
+// El caso que lo obliga: un cliente puede cancelar en `PICKED_UP` asumiendo
+// que pierde el encargo (D12), pero un repartidor NO puede cancelar ahí: lo
+// suyo es soltarlo, que devuelve el mandado a la bolsa con el paquete en su
+// poder. Mismo estado de partida, permisos distintos.
+
+/** Desde qué estados puede CANCELAR el cliente dueño del mandado. */
+const CLIENTE_PUEDE_CANCELAR: readonly OrderStatus[] = [
+  'PENDING_ASSIGNMENT',
+  'ASSIGNED',
+  // Ciclo 38: acá el encargo ya está en la moto. Se permite, pero le cuesta el
+  // encargo y la tarifa — y hay que decírselo ANTES de que confirme.
+  'PICKED_UP',
+  'IN_TRANSIT',
+]
+
+/** Desde qué estados puede SOLTAR el repartidor el mandado que tiene asignado. */
+const DRIVER_PUEDE_SOLTAR: readonly OrderStatus[] = [
+  'ASSIGNED',
+  'PICKED_UP',
+  'IN_TRANSIT',
+]
+
+/**
+ * Estados en los que el encargo ya está físicamente en la moto.
+ *
+ * Marca la diferencia entre soltar un mandado y soltar un mandado *con algo de
+ * alguien dentro*: lo primero devuelve el mandado a la bolsa y ahí acaba; lo
+ * segundo abre el relevo, con custodia y traspaso verificado.
+ */
+export const ESTADOS_CON_ENCARGO_EN_MANO: readonly OrderStatus[] = ['PICKED_UP', 'IN_TRANSIT']
+
+export function canClientCancel(status: string): boolean {
+  return isOrderStatus(status) && CLIENTE_PUEDE_CANCELAR.includes(status)
+}
+
+export function canDriverRelease(status: string): boolean {
+  return isOrderStatus(status) && DRIVER_PUEDE_SOLTAR.includes(status)
+}
+
+/** ¿Soltar desde acá arrastra el encargo del cliente? */
+export function tieneEncargoEnMano(status: string): boolean {
+  return isOrderStatus(status) && ESTADOS_CON_ENCARGO_EN_MANO.includes(status)
+}

@@ -23,6 +23,31 @@ import { DRIVER_STALE_MINUTES } from '../config/nearby'
 const ACTIVE_ORDER_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
 /**
+ * ¿Este repartidor tiene las manos ocupadas? (ciclo 38)
+ *
+ * Dos formas de estarlo, y hay que preguntar por las dos:
+ *
+ *   · Una entrega VIVA (`released_at IS NULL`) sobre un pedido en curso. Es la
+ *     de siempre, pero ahora hay que excluir las liberadas: sin eso, quien
+ *     suelta un mandado se queda bloqueado igual y el ciclo entero no habría
+ *     servido de nada.
+ *   · Una entrega ya liberada pero con el encargo todavía en su moto
+ *     (`PENDING_HANDOFF`). Ahí el mandado ya no es suyo —otro puede tomarlo—
+ *     pero el paquete sí. Dos encargos de dos clientes distintos en la misma
+ *     moto, uno de ellos ya sin dueño asignado, es exactamente el escenario
+ *     donde se pierden paquetes.
+ */
+const DRIVER_OCUPADO_SQL = `
+  SELECT 1 AS ok
+    FROM deliveries d
+    JOIN orders o ON o.id = d.order_id
+   WHERE d.driver_id = $1
+     AND (
+       (d.released_at IS NULL AND o.status = ANY($2))
+       OR d.custody_state = 'PENDING_HANDOFF'
+     )`
+
+/**
  * La oferta tal como la ve el cliente en su lista.
  *
  * Sin teléfono ni apellido completo: quien ofertó todavía no tiene nada que ver
@@ -188,12 +213,7 @@ export async function placeBid(
   )
   if (!online) return { ok: false, error: 'driver_offline' }
 
-  const busy = await queryOne<{ ok: boolean }>(
-    `SELECT true AS ok
-       FROM deliveries d JOIN orders o ON o.id = d.order_id
-      WHERE d.driver_id = $1 AND o.status = ANY($2)`,
-    [driverId, ACTIVE_ORDER_STATUSES],
-  )
+  const busy = await queryOne<{ ok: number }>(DRIVER_OCUPADO_SQL, [driverId, ACTIVE_ORDER_STATUSES])
   if (busy) return { ok: false, error: 'driver_busy' }
 
   await query(
@@ -280,11 +300,7 @@ export async function acceptBid(orderId: string, bidId: string): Promise<AcceptB
     if (bid.rowCount === 0) return { ok: false, error: 'bid_gone' } as const
     const amount = Number(bid.rows[0].amount)
 
-    const busy = await client.query(
-      `SELECT 1 FROM deliveries d JOIN orders o ON o.id = d.order_id
-        WHERE d.driver_id = $1 AND o.status = ANY($2)`,
-      [driverId, ACTIVE_ORDER_STATUSES],
-    )
+    const busy = await client.query(DRIVER_OCUPADO_SQL, [driverId, ACTIVE_ORDER_STATUSES])
     if ((busy.rowCount ?? 0) > 0) return { ok: false, error: 'driver_busy' } as const
 
     // El estado se comprueba dentro del UPDATE, como en el `accept` que este
