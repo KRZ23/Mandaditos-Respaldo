@@ -11,6 +11,8 @@ import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import {
   canTransition,
+  canClientCancel,
+  tieneEncargoEnMano,
   CLIENT_SETTABLE_STATUSES,
   type OrderStatus,
 } from '../config/orderStatus'
@@ -671,10 +673,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
 
-    // Confirmar solo tiene sentido sobre algo ya entregado, y cancelar solo
-    // mientras nadie salió a hacerlo. Sin esto se podía saltar de `ASSIGNED` a
-    // `COMPLETED_CONFIRMED` —capturando el pago— sin que el encargo se hubiera
-    // recogido ni entregado.
+    // Confirmar solo tiene sentido sobre algo ya entregado. Sin esto se podía
+    // saltar de `ASSIGNED` a `COMPLETED_CONFIRMED` —capturando el pago— sin que
+    // el encargo se hubiera recogido ni entregado.
     if (!canTransition(order.status, status)) {
       res.status(409).json({
         error: `No se puede pasar de ${order.status} a ${status}`,
@@ -682,7 +683,34 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
 
-    await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
+    // Cancelar tiene su propia tabla de permisos (ciclo 38): el cliente puede
+    // hacerlo también después del recojo, cosa que un repartidor no puede —lo
+    // suyo es soltarlo—. Mismo estado de partida, permisos distintos.
+    if (status === 'CANCELLED' && !canClientCancel(order.status)) {
+      res.status(409).json({ error: `No se puede cancelar un mandado en ${order.status}` })
+      return
+    }
+
+    // Con el encargo ya recogido, cancelar le cuesta el encargo al cliente y la
+    // tarifa se da por devengada (D12). La app se lo advierte ANTES de que
+    // confirme; acá solo se registra con qué motivo se fue, que es lo que
+    // distingue en el DW un arrepentimiento barato de uno que le costó a
+    // alguien el viaje entero.
+    const conEncargoEnMano = status === 'CANCELLED' && tieneEncargoEnMano(order.status)
+    const cancelReason = conEncargoEnMano ? 'CLIENTE_DESISTIO_CON_ENCARGO' : 'CLIENTE_DESISTIO'
+
+    // El motivo viaja en el MISMO UPDATE que el estado: el trigger del DW solo
+    // ve `NEW`, y esta es la única forma de que el hecho sepa por qué murió sin
+    // abrir una segunda vía de escritura al fact.
+    if (status === 'CANCELLED') {
+      await query('UPDATE orders SET status = $1, cancel_reason_code = $3 WHERE id = $2', [
+        status,
+        req.params.id,
+        cancelReason,
+      ])
+    } else {
+      await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
+    }
 
     if (status === 'COMPLETED_CONFIRMED') {
       // `PAID`, no `CAPTURED`: acá no se captura nada en Stripe —el checkout
@@ -718,9 +746,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
         'SELECT * FROM orders WHERE id = $1', [req.params.id]
       )
       await query(
-        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by)
-         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5)`,
-        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId]
+        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by, reason_code)
+         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5, $6)`,
+        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId, cancelReason]
       )
       // Notificar la cancelación. Quien cancela no necesita que le avisen de
       // su propia acción — el cliente que ve cómo su mandado desaparece sin
@@ -728,12 +756,18 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       const cancelledByDriver = order.driver_id != null && req.user!.userId === order.driver_id
       const cancelledByClient = req.user!.userId === order.client_id
       if (order.driver_id && !cancelledByDriver) {
+        // Con el encargo ya en su moto, el aviso no es "se canceló" a secas: es
+        // que puede disponer de lo que lleva (D12). Se le dice explícitamente,
+        // porque si no lo natural es suponer que hay que devolverlo y el viaje
+        // se le queda sin compensación de ninguna clase.
         notifyUser(
           order.driver_id,
-          'Mandado cancelado',
-          order.item_description
-            ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
-            : 'El mandado que tenías asignado fue cancelado.',
+          conEncargoEnMano ? 'El cliente canceló — el encargo es tuyo' : 'Mandado cancelado',
+          conEncargoEnMano
+            ? 'Canceló con el encargo ya recogido, así que puedes disponer de él. No tienes que devolverlo.'
+            : order.item_description
+              ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
+              : 'El mandado que tenías asignado fue cancelado.',
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }

@@ -145,11 +145,13 @@ export type DriverReleaseReason = (typeof DRIVER_RELEASE_REASONS)[number]
 /**
  * Cuántos minutos hay que esperar para crear otro mandado.
  *
- * `previas` son las cancelaciones caras de las últimas 24 h. Devuelve 0 si no
- * hay castigo.
+ * `previas` son las cancelaciones caras que YA lleva en las últimas 24 h, así
+ * que la primera cae en el índice 0 —el escalón de cero minutos— y la segunda
+ * en el 1. Sin ese `- 1`, cancelar una sola vez al día ya castigaba diez
+ * minutos, que es justo lo que la tabla dice no hacer.
  */
 export function cooldownMinutos(previas: number): number {
   if (previas <= 0) return 0
-  const idx = Math.min(previas, CANCEL_COOLDOWN_STEPS_MINUTES.length - 1)
+  const idx = Math.min(previas - 1, CANCEL_COOLDOWN_STEPS_MINUTES.length - 1)
   return CANCEL_COOLDOWN_STEPS_MINUTES[idx]
 }
