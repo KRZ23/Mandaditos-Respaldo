@@ -3,7 +3,15 @@
 **Depende de:** Ciclo 18 (cancelar audita y borra), Ciclo 22 (máquina de estados), Ciclo 27 (ofertas),
 Ciclo 29 (avisos visibles), Ciclo 30 (purga con `pg_cron`)
 
-> **ESTADO: planificado.** Nada implementado todavía.
+> **ESTADO: IMPLEMENTADO Y VERIFICADO** (fases 1 a 7).
+>
+> 22 comprobaciones en verde contra la base real —`backend/scripts/verificar-ciclo-38.sh`—,
+> con los datos de prueba borrados después. Los dos pendientes de 18,5 días que motivaron el
+> ciclo quedaron barridos en la primera pasada del barrido, con su motivo cada uno.
+>
+> **Queda pendiente lo legal (§9)**: sin las cláusulas firmadas, la fase 4c —el repartidor
+> puede quedarse con el encargo si el cliente cancela tarde— es una decisión de la app, no un
+> derecho. Y **D12 sigue sin cerrar** para la categoría `DOCUMENTOS`.
 
 ## 1. Qué está roto
 
