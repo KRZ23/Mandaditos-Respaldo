@@ -198,7 +198,22 @@ Mandaditos-SAC/
 - **Pool config:** `DATABASE_URL` en `backend/.env` (`postgresql://…@aws-0-sa-east-1.pooler.supabase.com:5432/postgres`, `ssl: { rejectUnauthorized: false }`)
 - **Proyecto Supabase:** `wdxfknrrsguhlbavdjai` (`SUPABASE_URL` en `.env`)
 - **Fallback local** (solo si `DATABASE_URL` no está seteado): `{ host: 'localhost', port: 5432, database: 'mandaditos', user: 'postgres' }`
-- **Nota:** las herramientas MCP de Supabase apuntan a otro proyecto (`ccclgqscmytwujknlxvo`, pausado) — los schemas se aplican vía pooler/psql contra `wdxfknrrsguhlbavdjai`.
+
+> **No hay ninguna base de datos local en uso.** La hubo, y puede quedar una `mandaditos` en el
+> `localhost:5432` de alguna máquina —comprobado: existe, con residuos viejos y **sin los schemas
+> del 20 en adelante**—. El backend no la toca mientras `DATABASE_URL` esté puesta, y lo está.
+>
+> **`psql` va a Supabase.** Correr `psql "$DATABASE_URL"` usa el cliente psql local contra
+> `aws-0-sa-east-1.pooler.supabase.com`, que es el proyecto `wdxfknrrsguhlbavdjai`. "Lo hice con
+> psql" y "lo hice en Supabase" son la misma frase; lo local es el binario, no los datos.
+>
+> **Las herramientas MCP de Supabase también apuntan a `wdxfknrrsguhlbavdjai`** — lo que decía antes
+> esta nota (que iban a `ccclgqscmytwujknlxvo`, pausado) dejó de ser cierto y confundió a quien la
+> leyó. Las dos vías llegan a la misma base; se puede aplicar por cualquiera y comprobar por la otra,
+> que es lo más fiable cuando algo no cuadra.
+>
+> **Aun así, los schemas se aplican por `psql -f`**, no por MCP: los archivos de `src/schema/` son la
+> fuente de verdad y así queda registro de qué se corrió. El MCP es para consultar y verificar.
 
 ### Tablas OLTP (6)
 
@@ -405,13 +420,16 @@ CREATE TABLE driver_gps_history (
 
 ### Seed Data (3 usuarios demo)
 
-| Email | Rol | Password |
-|---|---|---|
-| cliente@mandaditos.pe | CLIENT | password123 |
-| driver@mandaditos.pe | DRIVER | password123 |
-| admin@mandaditos.pe | PLATFORM_ADMIN | password123 |
+Los tres comparten la misma contraseña (`password123`) y quedan sembrados por
+`00_oltp_base.sql`. No hay que preguntar por ellas nunca más:
 
-La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 123", delivery="Calle Los Olivos 456, Piura", delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
+| Email | Rol | Password | Nombre | Teléfono |
+|---|---|---|---|---|
+| cliente@mandaditos.pe | CLIENT | password123 | Ana García | 999111222 |
+| driver@mandaditos.pe | DRIVER | password123 | Carlos López | 999333444 |
+| admin@mandaditos.pe | PLATFORM_ADMIN | password123 | María Torres | 999555666 |
+
+La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, Piura", delivery="Calle Los Olivos 456, Piura", delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
 
 ---
 
@@ -842,6 +860,19 @@ y lo saca de línea en el momento, y avisa siete días antes de cada vencimiento
 | `dim_estados_pago` | Estados de pagos |
 | `dim_categorias_encargo` | Qué lleva el mandado (ciclo 23). Nullable en el hecho: los pedidos anteriores no tienen categoría y no se les inventa una |
 | `dim_motivos_cancelacion` | **Ciclo 38:** por qué murió el mandado. Su columna clave es `es_perdida_de_demanda`, que separa "había trabajo y no había quien lo hiciera" (contratar) de "el cliente cambió de idea" (no contratar). Ocho motivos; `SIN_OFERTAS`, `DRIVER_INACTIVO` y `RELEVO_FALLIDO` son los que cuentan como pérdida |
+
+> ⚠ **Los agregados llegan como cadena, no como número.** `count(*)` y `sum()` son `bigint` en
+> Postgres, y node-postgres serializa `bigint` como `string` para no perder precisión: la API devuelve
+> `"perdidos": "0"`. La app los tipa como `number`, así que `0 + "0"` **concatena** — un panel con
+> nueve filas mostraba `"000000000"` donde debía poner `0`.
+>
+> Se arregla en la vista con `::int` (o `::float8` en los `round()`), que es donde el dato nace, y no
+> con `Number(...)` en cada consumidor. **`CREATE OR REPLACE VIEW` no cambia tipos de columna**: hay
+> que `DROP VIEW` y recrearla.
+>
+> `v_demanda_perdida` ya está casteada. Las demás vistas siguen devolviendo cadenas, y hoy no se nota
+> porque solo se muestran (`String(...)`) o se comparan. **El día que alguien les sume, hay que
+> castearlas igual.**
 
 ### Tabla de Hechos
 | Tabla | Métricas |

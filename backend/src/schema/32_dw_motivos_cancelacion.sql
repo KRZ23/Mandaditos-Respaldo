@@ -386,21 +386,31 @@ $function$;
 -- ciclo 27 ya guardaba: si un día y una zona concentran pérdidas Y el tiempo
 -- hasta la primera oferta es alto, ahí falta flota — y a esa hora, no en
 -- general.
-CREATE OR REPLACE VIEW v_demanda_perdida AS
+-- DROP y no `CREATE OR REPLACE`: reemplazar una vista **no cambia el tipo de
+-- sus columnas**, así que sobre una base que ya tenga la versión sin castear
+-- los `count(*)` seguirían siendo bigint —y llegando a la app como cadena— por
+-- mucho que este archivo diga `::int`. Sin el DROP, reaplicar esto no arregla
+-- nada y encima lo aparenta.
+DROP VIEW IF EXISTS v_demanda_perdida;
+
+CREATE VIEW v_demanda_perdida AS
 SELECT
     t.fecha_completa,
     t.nombre_dia,
     t.hora,
     u.distrito,
-    count(*)                                                        AS publicados,
-    count(*) FILTER (WHERE m.es_perdida_de_demanda)                 AS perdidos,
+    -- `::int` y `::float8`: `count()`/`sum()` devuelven bigint y `round(numeric)`
+    -- numeric, y node-postgres serializa ambos como string — la app los suma y
+    -- concatena en vez de sumar. El cast deja el contrato del tipo en su sitio.
+    count(*)::int                                                   AS publicados,
+    count(*) FILTER (WHERE m.es_perdida_de_demanda)::int            AS perdidos,
     round(100.0 * count(*) FILTER (WHERE m.es_perdida_de_demanda)
-          / NULLIF(count(*), 0), 1)                                 AS pct_perdido,
-    round(avg(f.segundos_primera_oferta))                           AS seg_hasta_primera_oferta,
-    round(avg(f.ofertas_recibidas), 1)                              AS ofertas_promedio,
-    round(avg(f.minutos_hasta_cancelacion) FILTER (WHERE m.es_perdida_de_demanda), 1)
+          / NULLIF(count(*), 0), 1)::float8                         AS pct_perdido,
+    round(avg(f.segundos_primera_oferta))::float8                   AS seg_hasta_primera_oferta,
+    round(avg(f.ofertas_recibidas), 1)::float8                      AS ofertas_promedio,
+    round(avg(f.minutos_hasta_cancelacion) FILTER (WHERE m.es_perdida_de_demanda), 1)::float8
                                                                     AS min_aguantando,
-    sum(f.traspasos_con_encargo)                                    AS traspasos
+    sum(f.traspasos_con_encargo)::int                               AS traspasos
 FROM fact_pedidos f
 JOIN dim_tiempo t ON t.tiempo_key = f.tiempo_creacion_key
 LEFT JOIN dim_ubicaciones u ON u.ubicacion_key = f.ubicacion_origen_key
