@@ -60,32 +60,34 @@ ALTER TABLE order_attachments ENABLE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION fn_purgar_chat(dias INTEGER DEFAULT 7)
 RETURNS TABLE (archivo VARCHAR) AS $$
+DECLARE
+    -- El conjunto de pedidos cerrados se calcula UNA vez y se reutiliza.
+    -- Estaba escrito dos veces —una por cada DELETE— y bastaba con que alguien
+    -- ajustara una de las dos ventanas para que un lado purgara y el otro no,
+    -- dejando mensajes que hablan de fotos que ya no existen (o al revés).
+    ids UUID[];
 BEGIN
-    -- Los adjuntos primero, para poder devolver sus nombres antes de que el
-    -- CASCADE de los mensajes se los lleve por delante.
+    SELECT array_agg(o.id) INTO ids
+    FROM orders o
+    LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+    WHERE o.status IN ('COMPLETED_CONFIRMED', 'CANCELLED')
+      AND COALESCE(d.delivered_at, o.created_at) < now() - (dias || ' days')::interval;
+
+    IF ids IS NULL THEN
+        RETURN;
+    END IF;
+
+    -- Los adjuntos primero, para devolver sus nombres antes de que los borre
+    -- nadie más. El disco lo limpia `attachmentSweep` con esta lista.
     RETURN QUERY
-    WITH cerrados AS (
-        SELECT o.id
-        FROM orders o
-        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
-        WHERE o.status IN ('COMPLETED_CONFIRMED', 'CANCELLED')
-          AND COALESCE(d.delivered_at, o.created_at) < now() - (dias || ' days')::interval
-    ),
-    borrados AS (
+    WITH borrados AS (
         DELETE FROM order_attachments a
-         WHERE a.order_id IN (SELECT id FROM cerrados)
+         WHERE a.order_id = ANY(ids)
         RETURNING a.file_name
     )
     SELECT b.file_name FROM borrados b;
 
-    DELETE FROM order_messages m
-     WHERE m.order_id IN (
-        SELECT o.id
-        FROM orders o
-        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
-        WHERE o.status IN ('COMPLETED_CONFIRMED', 'CANCELLED')
-          AND COALESCE(d.delivered_at, o.created_at) < now() - (dias || ' days')::interval
-     );
+    DELETE FROM order_messages m WHERE m.order_id = ANY(ids);
 END;
 $$ LANGUAGE plpgsql;
 

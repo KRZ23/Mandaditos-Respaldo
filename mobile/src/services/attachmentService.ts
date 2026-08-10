@@ -1,4 +1,4 @@
-import { File, Paths } from 'expo-file-system'
+import { File, Directory, Paths } from 'expo-file-system'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { encryptBytes, decryptBytes, generateFileKey, type AttachmentRef } from '../lib/e2ee'
 
@@ -45,23 +45,44 @@ export function detectarImagen(bytes: Uint8Array): string | null {
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
+/**
+ * base64 → bytes.
+ *
+ * El tamaño se calcula ANTES de decodificar y a partir de los caracteres reales,
+ * no con `(largo * 3) / 4`. Esa fórmula solo da un entero cuando el largo es
+ * múltiplo de 4; con padding —que es el caso de dos de cada tres archivos— daba
+ * un decimal, `new Uint8Array` lo truncaba, y el último grupo se decodificaba
+ * con `indexOf(undefined) === -1` envenenando los bytes finales a 0xFF.
+ *
+ * El daño pasaba callado: `detectarImagen` solo mira la cabecera, así que una
+ * foto con la cola corrupta seguía pareciendo un JPEG válido.
+ *
+ * Los caracteres que faltan en el último grupo se leen como 'A' (valor 0), que
+ * es lo que el padding representa; los bytes sobrantes no se escriben porque el
+ * array ya tiene el tamaño exacto.
+ */
 export function base64ToBytes(base64: string): Uint8Array {
   const limpio = base64.replace(/[^A-Za-z0-9+/]/g, '')
-  const bytes = new Uint8Array((limpio.length * 3) / 4)
+  const grupos = Math.floor(limpio.length / 4)
+  // Un grupo final de 2 caracteres son 1 byte; de 3, son 2. De 1 es inválido y
+  // no aporta ninguno.
+  const resto = limpio.length % 4
+  const total = grupos * 3 + (resto > 1 ? resto - 1 : 0)
+
+  const bytes = new Uint8Array(total)
   let p = 0
   for (let i = 0; i < limpio.length; i += 4) {
     const n =
-      (B64.indexOf(limpio[i]) << 18) |
-      (B64.indexOf(limpio[i + 1]) << 12) |
-      (B64.indexOf(limpio[i + 2]) << 6) |
-      B64.indexOf(limpio[i + 3])
-    bytes[p++] = (n >> 16) & 0xff
-    bytes[p++] = (n >> 8) & 0xff
-    bytes[p++] = n & 0xff
+      (B64.indexOf(limpio[i] ?? 'A') << 18) |
+      (B64.indexOf(limpio[i + 1] ?? 'A') << 12) |
+      (B64.indexOf(limpio[i + 2] ?? 'A') << 6) |
+      B64.indexOf(limpio[i + 3] ?? 'A')
+
+    if (p < total) bytes[p++] = (n >> 16) & 0xff
+    if (p < total) bytes[p++] = (n >> 8) & 0xff
+    if (p < total) bytes[p++] = n & 0xff
   }
-  // El relleno `=` produjo bytes de más al final.
-  const sobra = (base64.match(/=+$/) ?? [''])[0].length
-  return sobra ? bytes.slice(0, p - sobra) : bytes.slice(0, p)
+  return bytes
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -73,6 +94,20 @@ export function bytesToBase64(bytes: Uint8Array): string {
     out += i + 2 < bytes.length ? B64[n & 63] : '='
   }
   return out
+}
+
+/**
+ * La cabecera de ngrok solo tiene sentido en desarrollo.
+ *
+ * Se manda para saltarse su pantalla intermedia cuando el backend está detrás
+ * de un túnel. En producción es una cabecera inventada que viaja en cada
+ * petición sin que nadie la lea.
+ */
+function cabeceras(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
+  }
 }
 
 /**
@@ -136,10 +171,7 @@ export async function subirFotoCifrada(input: {
 
     const res = await fetch(`${API_BASE_URL}/orders/${input.orderId}/attachments`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${input.token}`,
-        'ngrok-skip-browser-warning': 'true',
-      },
+      headers: cabeceras(input.token),
       body: form,
     })
     if (!res.ok) {
@@ -182,10 +214,7 @@ export async function bajarFotoDescifrada(input: {
   if (cacheado.exists) return cacheado.uri
 
   const res = await fetch(`${API_BASE_URL}/attachments/${input.ref.id}`, {
-    headers: {
-      Authorization: `Bearer ${input.token}`,
-      'ngrok-skip-browser-warning': 'true',
-    },
+    headers: cabeceras(input.token),
   })
   if (!res.ok) throw new Error('No se pudo descargar la foto')
 
@@ -204,5 +233,43 @@ export async function bajarFotoDescifrada(input: {
   if (!detectarImagen(claro)) throw new Error('El archivo recibido no es una imagen')
 
   cacheado.write(bytesToBase64(claro), { encoding: 'base64' })
+  // Sin esperar: que la foto se muestre no depende de haber hecho sitio.
+  limpiarCacheDeFotos().catch(() => {})
   return cacheado.uri
+}
+
+/**
+ * Tope de la caché de fotos descifradas.
+ *
+ * `Paths.cache` lo puede vaciar el sistema cuando le falte espacio, pero no
+ * antes: sin un tope propio, la carpeta crece con cada foto que se mira y no la
+ * limpia nadie. Al pasarse, se borran las más viejas primero — las de las
+ * conversaciones que ya no se abren.
+ *
+ * Son fotos ya descifradas, así que además del disco esto limita cuánto tiempo
+ * queda material legible fuera del sobre.
+ */
+const CACHE_MAX_ARCHIVOS = 60
+
+export async function limpiarCacheDeFotos(): Promise<number> {
+  const cache = new Directory(Paths.cache)
+  const fotos = cache
+    .list()
+    .filter((e): e is File => e instanceof File && e.name.startsWith('adj_'))
+  if (fotos.length <= CACHE_MAX_ARCHIVOS) return 0
+
+  // Más viejas primero. `modificationTime` puede no estar en algún sistema; sin
+  // él el orden es arbitrario, y borrar algo de más solo cuesta una descarga.
+  const porEdad = [...fotos].sort(
+    (a, b) => (a.modificationTime ?? 0) - (b.modificationTime ?? 0),
+  )
+  const sobran = porEdad.slice(0, porEdad.length - CACHE_MAX_ARCHIVOS)
+  for (const f of sobran) {
+    try {
+      f.delete()
+    } catch {
+      // Si otro proceso ya lo borró, mejor.
+    }
+  }
+  return sobran.length
 }

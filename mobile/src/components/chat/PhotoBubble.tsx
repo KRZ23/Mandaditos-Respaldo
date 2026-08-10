@@ -21,14 +21,16 @@ interface PhotoBubbleProps {
   refAdjunto: AttachmentRef
   orderId: string
   isMine: boolean
-  /** La foto que uno acaba de mandar: ya está en el teléfono, no hay que bajarla. */
-  localUri?: string
 }
 
-export const PhotoBubble = ({ refAdjunto, orderId, isMine, localUri }: PhotoBubbleProps) => {
+export const PhotoBubble = ({ refAdjunto, orderId, isMine }: PhotoBubbleProps) => {
   const insets = useSafeAreaInsets()
   const token = useAuthStore((s) => s.token)
-  const [uri, setUri] = React.useState<string | null>(localUri ?? null)
+  // Sin atajo para el emisor: la foto que acaba de mandar también se baja y se
+  // descifra. Es una descarga de más, y a cambio se comprueba de verdad que lo
+  // que subió se puede recuperar — si el cifrado o la subida fallaran, quien lo
+  // envió lo vería en el acto en lugar de enterarse por el otro.
+  const [uri, setUri] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [ampliada, setAmpliada] = React.useState(false)
 

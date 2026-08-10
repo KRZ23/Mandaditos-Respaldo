@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express'
 import multer from 'multer'
-import { query, queryOne } from '../db'
+import { queryOne, withTransaction } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { assertCanChat, getParticipants, ChatError } from '../services/chat'
 import {
@@ -53,19 +53,6 @@ router.post(
         return
       }
 
-      // Sin tope, el chat de un pedido es almacenamiento gratis e ilimitado.
-      const cuantos = await queryOne<{ n: string }>(
-        'SELECT count(*)::text AS n FROM order_attachments WHERE order_id = $1',
-        [orderId],
-      )
-      if (Number(cuantos?.n ?? 0) >= MAX_ATTACHMENTS_PER_ORDER) {
-        res.status(409).json({
-          error: `Ya se enviaron ${MAX_ATTACHMENTS_PER_ORDER} fotos en este mandado`,
-          code: 'too_many_attachments',
-        })
-        return
-      }
-
       const fileName = generateAttachmentFilename()
       const ruta = resolveAttachmentPath(fileName)
       if (!ruta) {
@@ -73,17 +60,54 @@ router.post(
         return
       }
 
-      const fs = await import('fs/promises')
-      await fs.writeFile(ruta, req.file.buffer)
+      // Contar y luego insertar en dos consultas sueltas es una carrera: dos
+      // subidas a la vez leen 19 y las dos pasan. El lock por pedido las
+      // serializa, y como es de transacción se suelta solo al terminar.
+      //
+      // El id del lock es el del PEDIDO, no el del usuario: lo que se protege
+      // es el tope de ese chat, y los dos participantes compiten por él.
+      const resultado = await withTransaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [orderId])
 
-      const fila = await queryOne<{ id: string }>(
-        `INSERT INTO order_attachments (order_id, sender_id, file_name, byte_size)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id`,
-        [orderId, req.user!.userId, fileName, req.file.buffer.length],
-      )
+        const { rows: conteo } = await client.query<{ n: string }>(
+          'SELECT count(*)::text AS n FROM order_attachments WHERE order_id = $1',
+          [orderId],
+        )
+        if (Number(conteo[0]?.n ?? 0) >= MAX_ATTACHMENTS_PER_ORDER) {
+          return { lleno: true as const }
+        }
 
-      res.status(201).json({ id: fila?.id, byteSize: req.file.buffer.length })
+        // El archivo se escribe DENTRO de la transacción y antes del INSERT: si
+        // la fila falla, el `catch` de abajo se lleva el archivo. Al revés
+        // —insertar y luego escribir— dejaría una fila apuntando a un archivo
+        // que no existe, que es peor: el receptor vería un error en vez de nada.
+        const fs = await import('fs/promises')
+        await fs.writeFile(ruta, req.file!.buffer)
+
+        const { rows } = await client.query<{ id: string }>(
+          `INSERT INTO order_attachments (order_id, sender_id, file_name, byte_size)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id`,
+          [orderId, req.user!.userId, fileName, req.file!.buffer.length],
+        )
+        return { lleno: false as const, id: rows[0]?.id }
+      }).catch(async (err) => {
+        // La transacción ya hizo ROLLBACK; el archivo no, porque el disco no
+        // participa de ella.
+        const fs = await import('fs/promises')
+        await fs.unlink(ruta).catch(() => {})
+        throw err
+      })
+
+      if (resultado.lleno) {
+        res.status(409).json({
+          error: `Ya se enviaron ${MAX_ATTACHMENTS_PER_ORDER} fotos en este mandado`,
+          code: 'too_many_attachments',
+        })
+        return
+      }
+
+      res.status(201).json({ id: resultado.id, byteSize: req.file.buffer.length })
     } catch (err) {
       if (err instanceof ChatError) {
         const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'NOT_PARTICIPANT' ? 403 : 409

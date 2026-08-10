@@ -141,10 +141,10 @@ export const ChatScreen = () => {
     }
     const elegida = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      // Sin `expo-image-manipulator` no se puede redimensionar a un ancho
-      // concreto, y añadirlo obligaría a un rebuild del dev-client. La calidad
-      // baja el peso lo suficiente para el tope de 5 MB del servidor.
-      quality: 0.6,
+      // Calidad alta acá a propósito: `subirFotoCifrada` redimensiona a 1600 px
+      // y recomprime justo antes de cifrar, así que comprimir dos veces solo
+      // degradaría la imagen sin ahorrar nada.
+      quality: 1,
     })
     if (elegida.canceled || !elegida.assets[0]) return
 
