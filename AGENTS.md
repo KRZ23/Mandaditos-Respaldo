@@ -711,6 +711,29 @@ escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`
 > que abandonó — o las dos. Se revisaron las 24 que había; las dos excepciones deliberadas son el chat
 > (quien tiene el encargo debe poder hablar con el cliente para devolverlo) y el barrido de custodias.
 
+### Navegación externa: Google Maps y Waze (ciclo 40)
+
+`utils/externalNavigation.ts` abre la navegación paso a paso en la app que el repartidor prefiera. Se
+pregunta **una vez** y se recuerda en AsyncStorage; se cambia desde su perfil.
+
+| App | Enlace |
+|---|---|
+| Waze | `https://waze.com/ul?ll=LAT,LNG&navigate=yes` |
+| Google Maps | `https://www.google.com/maps/dir/?api=1&destination=LAT,LNG&travelmode=driving` |
+| Google Maps (Android, directo) | `google.navigation:q=LAT,LNG&mode=d` — salta la previsualización |
+
+**Por qué enlaces universales y no `waze://`.** Un `https` lo resuelve el sistema: abre la app si está
+instalada y la web si no. Un esquema propio obliga a saber de antemano si la app existe, y en
+**Android 11+ `canOpenURL` devuelve `false` para apps no declaradas** en `<queries>` del manifest —
+que en Expo exige un config plugin con `withAndroidManifest` y **un rebuild del dev-client**.
+
+Por eso el selector muestra las dos opciones sin comprobar nada: si Waze no está, el enlace abre su
+web, que es un rodeo y no un callejón. Si algún día se quiere ocultar la que no esté instalada, hace
+falta el config plugin (Android) más `ios.infoPlist.LSApplicationQueriesSchemes` (iOS).
+
+`google.navigation:` se intenta con `try/catch` y no con `canOpenURL`, por lo mismo: en Android 11+
+la comprobación fallaría aunque Maps esté instalado, y se perdería el modo directo.
+
 ### El panel de administración (ciclo 39)
 
 Un `PLATFORM_ADMIN` entra a **`AdminTabs`**, su propio navegador. Antes caía en el `else` de

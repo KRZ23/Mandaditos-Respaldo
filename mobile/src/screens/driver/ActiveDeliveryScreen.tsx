@@ -16,11 +16,17 @@ import { ContactCard } from '../../components/ContactCard'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
 import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
+import { NavAppSheet } from '../../components/NavAppSheet'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
 import { errorMessage } from '../../utils/errorMessage'
-import { openExternalNavigation } from '../../utils/externalNavigation'
+import {
+  openExternalNavigation,
+  getPreferredNavApp,
+  setPreferredNavApp,
+  type NavApp,
+} from '../../utils/externalNavigation'
 import {
   categoryLabel,
   deliveryModeLabel,
@@ -133,6 +139,9 @@ export const ActiveDeliveryScreen = () => {
   const [handoffCodeInput, setHandoffCodeInput] = useState('')
   const [handoffCodeError, setHandoffCodeError] = useState<string | null>(null)
   const [verifyingHandoff, setVerifyingHandoff] = useState(false)
+
+  // Ciclo 40: qué app de navegación usar. Se pregunta una vez y se recuerda.
+  const [eligiendoNavApp, setEligiendoNavApp] = useState(false)
 
   const [codeModalVisible, setCodeModalVisible] = useState(false)
   const [codeInput, setCodeInput] = useState('')
@@ -260,11 +269,30 @@ export const ActiveDeliveryScreen = () => {
     }
   }
 
+  /**
+   * Navegar hacia donde toque, con la app que el repartidor prefiera.
+   *
+   * La primera vez pregunta; después va directo. Preguntar en cada entrega
+   * sería un toque de más justo cuando menos ganas hay de tocar la pantalla.
+   */
   const handleOpenMaps = async () => {
     if (!navTarget) return
-    const opened = await openExternalNavigation(navTarget)
+    const preferida = await getPreferredNavApp()
+    if (!preferida) {
+      setEligiendoNavApp(true)
+      return
+    }
+    await navegarCon(preferida)
+  }
+
+  const navegarCon = async (app: NavApp) => {
+    if (!navTarget) return
+    const opened = await openExternalNavigation(navTarget, app)
     if (!opened) {
-      notify.error('No se pudo abrir el navegador', 'Instala Google Maps o abre la dirección a mano')
+      notify.error(
+        'No se pudo abrir el navegador',
+        'Instala Google Maps o Waze, o abre la dirección a mano',
+      )
     }
   }
 
@@ -708,6 +736,16 @@ export const ActiveDeliveryScreen = () => {
           <Text style={styles.completedText}>Entrega completada</Text>
         </View>
       )}
+
+      <NavAppSheet
+        visible={eligiendoNavApp}
+        onClose={() => setEligiendoNavApp(false)}
+        onSelect={async (app, recordar) => {
+          setEligiendoNavApp(false)
+          if (recordar) await setPreferredNavApp(app)
+          await navegarCon(app)
+        }}
+      />
 
       <ReleaseOrderSheet
         visible={releaseVisible}
