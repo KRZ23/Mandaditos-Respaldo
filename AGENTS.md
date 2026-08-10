@@ -738,6 +738,18 @@ elegido sea una imagen) y **después de descifrar** (porque el emisor podría ha
 cosa dentro del sobre, y el servidor no pudo mirar). Es la consecuencia lógica del E2EE: si no puede
 leer el contenido, tampoco puede protegerte de él.
 
+**Se redimensiona antes de cifrar**, a 1600 px y calidad 0.7 con
+`expo-image-manipulator` (nativo: **exige rebuild del dev-client**). Una foto de móvil son 4 MB y
+4000 px de ancho, y nada de eso hace falta para leer una dirección escrita a mano. Tiene que ocurrir
+antes del cifrado: después son bytes opacos y ya no hay imagen que tocar.
+
+**La foto del encargo** (`usePickupProof`) cierra la fase 7 del ciclo 19, que esperaba desde entonces
+a que el chat supiera mandar imágenes. Es **opcional** —la versión vieja bloqueaba el flujo con
+`needsPhoto`—, se toma con la **cámara y no la galería** (es prueba de que el encargo está delante
+ahora, no de que existe una foto suya en alguna parte) y solo aparece con el encargo ya recogido.
+Llega al chat etiquetada, y esa marca viaja dentro del sobre: el servidor no distingue una prueba de
+recojo de una foto cualquiera.
+
 **Purga a los 7 días del cierre** del mandado, con `purge-chat` en pg_cron — que de paso cierra la
 purga de `order_messages` que el ciclo 15 dejó sin programar. El SQL borra filas y devuelve los
 nombres; los archivos los quita `attachmentSweep` en Node, que compara disco contra tabla en vez de
@@ -1155,6 +1167,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
 | **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |
 | **Encender `DRIVER_REQUIRES_REVIEW`** al desplegar: con ella apagada cualquiera que se registre puede repartir sin presentar un papel | **Alta** — al pasar a producción |
+| **Rebuild del dev-client** pendiente: `expo-image-manipulator` (ciclo 41) es nativo y sin reconstruir la app las fotos del chat no se pueden enviar | **Alta** — antes de probar las fotos |
 | **Poblar `dim_ubicaciones.distrito`**: está vacío, así que `v_demanda_perdida` agrupa todo bajo "(sin zona)" y la parte de *dónde* falta flota no se puede responder | Media |
 | **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
