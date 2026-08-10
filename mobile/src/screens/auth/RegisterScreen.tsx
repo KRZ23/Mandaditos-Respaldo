@@ -87,7 +87,7 @@ export const RegisterScreen = () => {
       })
       setSuccess(true)
       setTimeout(() => {
-        completeRegistration(res.user, res.token)
+        completeRegistration(res.user, res.token, res.refreshToken)
       }, 1500)
     } catch (err: any) {
       setError(mapRegisterError(err))

@@ -5,6 +5,7 @@ const REQUEST_TIMEOUT = 15000
 interface ApiConfig {
   baseURL: string
   token?: string
+  refreshToken?: string
 }
 
 interface ApiError {
@@ -36,10 +37,17 @@ interface RequestOptions {
 class ApiService {
   private baseURL: string
   private token: string | null
+  private refreshToken: string | null
+  /** Quién persiste los tokens nuevos tras un refresh silencioso (authStore). */
+  private onTokenRefresh?: (token: string, refreshToken: string) => void | Promise<void>
+  /** Un solo refresh en vuelo: la rotación revoca el anterior, y dos a la vez
+   *  harían perder el que llegara segundo. */
+  private refreshEnVuelo: Promise<boolean> | null = null
 
   constructor(config: ApiConfig) {
     this.baseURL = config.baseURL.replace(/\/+$/, '')
     this.token = config.token ?? null
+    this.refreshToken = config.refreshToken ?? null
   }
 
   setToken(token: string | null) {
@@ -50,11 +58,62 @@ class ApiService {
     return this.token
   }
 
+  setRefreshToken(token: string | null) {
+    this.refreshToken = token
+  }
+
+  setTokens(token: string | null, refreshToken: string | null) {
+    this.token = token
+    this.refreshToken = refreshToken
+  }
+
+  setTokenRefreshHandler(handler: (token: string, refreshToken: string) => void | Promise<void>) {
+    this.onTokenRefresh = handler
+  }
+
+  /**
+   * Cambia el refresh (rotativo, 30 días) por un acceso nuevo + otro refresh.
+   *
+   * Devuelve false si el refresh murió (venció, ya se usó o la sesión se
+   * invalidó): en ese caso la app vuelve al login, no hay nada que renovar.
+   */
+  private async intentarRefresh(): Promise<boolean> {
+    if (!this.refreshToken) return false
+    if (!this.refreshEnVuelo) {
+      this.refreshEnVuelo = this.hacerRefresh().finally(() => {
+        this.refreshEnVuelo = null
+      })
+    }
+    return this.refreshEnVuelo
+  }
+
+  private async hacerRefresh(): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.baseURL}/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+        },
+        body: JSON.stringify({ refreshToken: this.refreshToken }),
+      })
+      if (!res.ok) return false
+      const data = (await res.json()) as { token: string; refreshToken: string }
+      this.token = data.token
+      this.refreshToken = data.refreshToken
+      await this.onTokenRefresh?.(data.token, data.refreshToken)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private async request<T>(
     method: string,
     path: string,
     body?: unknown,
     options?: RequestOptions,
+    intento = 0,
   ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -88,6 +147,17 @@ class ApiService {
         const payload = (await response.json().catch(() => null)) as
           | { error?: string; code?: string; retryAfterMinutes?: number }
           | null
+
+        // Sesión vencida (ciclo 42): renovar con el refresh y repetir una vez.
+        // Solo en la primera pasada; un segundo 401 se devuelve tal cual. Se
+        // excluye el resto de `/auth/*`: login/register/reset tienen códigos
+        // propios que no son "sesión vencida", y reintentarlos no tiene sentido.
+        if (response.status === 401 && intento === 0 && (path === '/auth/me' || !path.startsWith('/auth/'))) {
+          if (await this.intentarRefresh()) {
+            return this.request<T>(method, path, body, options, intento + 1)
+          }
+        }
+
         throw {
           status: response.status,
           message: payload?.error ?? `HTTP ${response.status}: ${response.statusText}`,
