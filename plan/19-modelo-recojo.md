@@ -6,7 +6,9 @@
 >
 > Queda fuera, deliberadamente:
 >
-> - **Fase 7** — foto del encargo dentro del chat (D3). Ciclo aparte: hay que resolver cómo viaja
+> - **Fase 7 — HECHA** (ver abajo). Lo que faltaba —cómo viaja una imagen cifrada— lo resolvió el
+>   ciclo 41, y con él la foto volvió: opcional, por el chat, y marcada como prueba del encargo.
+>   Texto original: foto del encargo dentro del chat (D3). Ciclo aparte: hay que resolver cómo viaja
 >   una imagen cifrada por `order_messages`, y va junto con el fix de `/uploads` (hoy sin auth).
 > - **`14_drop_columnas_compra.sql`** — diferido a propósito. Sus requisitos están en la cabecera
 >   del propio script.
@@ -451,6 +453,13 @@ Consecuencia para la migración: el `CHECK` de `12_modelo_recojo.sql` pierde el 
 queda `CHECK (delivery_fee >= 3.00)`.
 
 ### D3 — la foto va por el chat
+
+> **CERRADA en el ciclo 41.** El "trabajo que el plan original no tenía" —decidir cómo viaja una
+> imagen cifrada— se resolvió con el patrón de Signal: clave de un solo uso por archivo, blob cifrado
+> en `order_attachments`, y la clave dentro del mensaje cifrado. La foto vuelve como
+> `usePickupProof`: **opcional**, se toma con la cámara (no de la galería — es prueba de que el
+> encargo está delante ahora), y llega al chat con la etiqueta "Foto del encargo". El servidor no
+> sabe cuál de las fotos es la prueba: esa marca viaja dentro del sobre.
 
 Cambia el diseño de §4: en vez de reactivar `POST /orders/:id/receipt`, la foto se envía como
 mensaje. Ventajas: queda en la conversación, con autor y hora, y **hereda el cifrado de punta a

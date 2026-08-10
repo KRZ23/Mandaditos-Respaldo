@@ -82,6 +82,15 @@ export const PhotoBubble = ({ refAdjunto, orderId, isMine, localUri }: PhotoBubb
         activeOpacity={0.85}
       >
         <Image source={{ uri }} style={styles.foto} resizeMode="cover" />
+        {/* Ciclo 19 fase 7: distinguir la prueba de recojo de una foto
+            cualquiera es todo el valor que tiene marcarla. El servidor no sabe
+            cuál es cuál — la marca viaja dentro del sobre cifrado. */}
+        {refAdjunto.proof && (
+          <View style={styles.etiquetaPrueba}>
+            <Ionicons name="cube" size={12} color="#FFFFFF" />
+            <Text style={styles.etiquetaTexto}>Foto del encargo</Text>
+          </View>
+        )}
       </TouchableOpacity>
 
       <Modal visible={ampliada} animationType="fade" onRequestClose={() => setAmpliada(false)}>
@@ -106,6 +115,19 @@ const styles = StyleSheet.create({
   mia: { alignSelf: 'flex-end' },
   suya: { alignSelf: 'flex-start' },
   foto: { width: 220, height: 220, backgroundColor: Colors.surface },
+  etiquetaPrueba: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  etiquetaTexto: { ...typography.small, color: '#FFFFFF', fontWeight: '700' },
   marcoCargando: {
     width: 220,
     height: 220,

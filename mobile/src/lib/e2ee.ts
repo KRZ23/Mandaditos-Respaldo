@@ -174,6 +174,13 @@ export interface AttachmentRef {
   /** Para reservar el hueco en la burbuja antes de descargar. */
   w?: number
   h?: number
+  /**
+   * Ciclo 19 fase 7: esta foto es la prueba de que el encargo se recogió.
+   *
+   * Va dentro del sobre como todo lo demás — el servidor no distingue una
+   * prueba de recojo de una foto cualquiera, y no debe.
+   */
+  proof?: true
 }
 
 /** ¿Este texto descifrado es en realidad la referencia a una foto? */

@@ -17,6 +17,7 @@ import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
 import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
 import { NavAppSheet } from '../../components/NavAppSheet'
+import { usePickupProof } from '../../hooks/usePickupProof'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
@@ -142,6 +143,9 @@ export const ActiveDeliveryScreen = () => {
 
   // Ciclo 40: qué app de navegación usar. Se pregunta una vez y se recuerda.
   const [eligiendoNavApp, setEligiendoNavApp] = useState(false)
+
+  // Ciclo 19 fase 7: la foto del encargo, que el ciclo 41 hizo posible.
+  const { enviarPrueba, enviandoPrueba } = usePickupProof(order?.id)
 
   const [codeModalVisible, setCodeModalVisible] = useState(false)
   const [codeInput, setCodeInput] = useState('')
@@ -712,6 +716,25 @@ export const ActiveDeliveryScreen = () => {
       )}
 
       {/*
+        Ciclo 19 fase 7: la foto del encargo, opcional y solo con el encargo ya
+        recogido — antes de eso no hay nada que fotografiar. La versión vieja
+        bloqueaba el flujo con `needsPhoto`; esta no frena nada.
+      */}
+      {(order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT') && (
+        <TouchableOpacity
+          style={styles.pruebaButton}
+          onPress={enviarPrueba}
+          disabled={enviandoPrueba}
+        >
+          <Ionicons name="camera-outline" size={20} color={Colors.textPrimary} />
+          <Text style={styles.pruebaText}>
+            {enviandoPrueba ? 'Enviando foto...' : 'Enviar foto del encargo'}
+          </Text>
+          <Text style={styles.pruebaOpcional}>opcional</Text>
+        </TouchableOpacity>
+      )}
+
+      {/*
         Soltar va acá abajo y en texto plano, nunca al lado del botón de
         avanzar: son la acción esperada y la excepcional, y confundirlas con un
         toque en falso le cuesta el mandado a alguien que iba bien.
@@ -1137,6 +1160,18 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: '#FFFFFF',
   },
+  pruebaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 12,
+  },
+  pruebaText: { ...typography.body, color: Colors.textPrimary, flex: 1 },
+  pruebaOpcional: { ...typography.small, color: Colors.textDisabled },
   releaseLink: {
     flexDirection: 'row',
     alignItems: 'center',

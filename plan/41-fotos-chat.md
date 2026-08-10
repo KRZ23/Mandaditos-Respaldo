@@ -130,10 +130,11 @@ purgado se lleve fila y archivo, y que un pedido vivo no pierda nada.
   ciclo 15 intacta. Guardarla en la tabla sería tener la caja fuerte y la llave en el mismo cajón.
 - **D2 — El servidor no sabe qué contiene el archivo.** Ni el tipo, ni las dimensiones. Todo eso va
   en el sobre cifrado. Es incómodo —no se puede generar miniatura en el servidor— y es el precio.
-- **D3 — Se baja la calidad al elegir, no se redimensiona.** Redimensionar a un ancho concreto exige
-  `expo-image-manipulator`, que es nativo y obligaría a un rebuild del dev-client. `quality: 0.6` en
-  el propio selector deja la foto muy por debajo del tope de 5 MB sin añadir nada. Si algún día hace
-  falta control fino del tamaño, esa dependencia y su rebuild es lo que cuesta.
+- **D3 — Se redimensiona en el teléfono antes de cifrar, a 1600 px y calidad 0.7.** Con
+  `expo-image-manipulator`, que es nativo y **exige rebuild del dev-client**. Una foto de móvil son
+  4 MB y 4000 px de ancho; nada de eso hace falta para leer una dirección escrita a mano o comprobar
+  que un paquete llegó entero, y sí hace falta que suba por el 3G de una moto. Tiene que ocurrir
+  ANTES de cifrar: después son bytes opacos y ya no hay imagen que tocar.
 - **D4 — Purga a los 7 días del cierre, no de la creación.** Un mandado que duró tres días conserva
   su chat una semana **después** de terminar, no cuatro días.
 - **D5 — Los mensajes se purgan con sus adjuntos.** Se cierra de paso el pendiente del ciclo 15.

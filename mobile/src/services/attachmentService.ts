@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { encryptBytes, decryptBytes, generateFileKey, type AttachmentRef } from '../lib/e2ee'
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
@@ -75,6 +76,20 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /**
+ * Ancho máximo de una foto del chat.
+ *
+ * Una foto de móvil ronda los 4 MB y 4000 px de ancho. Nada de eso hace falta
+ * para leer una dirección escrita a mano o comprobar que un paquete llegó
+ * entero, y sí hace falta que suba por el 3G de una moto en movimiento. A 1600
+ * px con calidad 0.7 baja a unos 300 KB.
+ *
+ * Se redimensiona ANTES de cifrar, que es la única forma: después son bytes
+ * opacos y no hay imagen que tocar.
+ */
+const ANCHO_MAXIMO = 1600
+const CALIDAD = 0.7
+
+/**
  * Cifra una foto y la sube.
  *
  * Devuelve lo que hay que meter dentro del mensaje cifrado para que el otro
@@ -85,8 +100,17 @@ export async function subirFotoCifrada(input: {
   orderId: string
   fileUri: string
   token: string
+  /** Ciclo 19 fase 7: marca la foto como prueba del recojo. */
+  proof?: boolean
 }): Promise<AttachmentRef> {
-  const origen = new File(input.fileUri)
+  // `height: null` mantiene la proporción. Si la foto ya es más estrecha, el
+  // resize la deja igual — no la estira.
+  const contexto = ImageManipulator.manipulate(input.fileUri)
+  contexto.resize({ width: ANCHO_MAXIMO, height: null })
+  const renderizada = await contexto.renderAsync()
+  const reducida = await renderizada.saveAsync({ format: SaveFormat.JPEG, compress: CALIDAD })
+
+  const origen = new File(reducida.uri)
   const bytes = base64ToBytes(await origen.base64())
 
   // Antes de cifrar: que lo elegido sea de verdad una imagen. Después será
@@ -124,10 +148,20 @@ export async function subirFotoCifrada(input: {
     }
     const { id } = (await res.json()) as { id: string }
 
-    return { t: 'img', id, k: fileKeyHex, n: nonce, mime }
+    return {
+      t: 'img',
+      id,
+      k: fileKeyHex,
+      n: nonce,
+      mime,
+      w: reducida.width,
+      h: reducida.height,
+      ...(input.proof ? { proof: true as const } : {}),
+    }
   } finally {
-    // El temporal cifrado no hace falta para nada más.
+    // Ni el temporal cifrado ni la copia reducida hacen falta para nada más.
     temporal.delete()
+    new File(reducida.uri).delete()
   }
 }
 

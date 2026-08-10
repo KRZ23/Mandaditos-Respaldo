@@ -46,6 +46,8 @@ interface ChatState {
     recipientId: string
     peerPublicKey: string
     fileUri: string
+    /** Ciclo 19 fase 7: la marca como prueba del recojo. */
+    proof?: boolean
   }) => Promise<void>
   sendMessage: (input: {
     orderId: string
@@ -167,13 +169,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  sendPhoto: async ({ orderId, recipientId, peerPublicKey, fileUri }) => {
+  sendPhoto: async ({ orderId, recipientId, peerPublicKey, fileUri, proof }) => {
     const token = useAuthStore.getState().token
     if (!token) return
 
     // Subir primero y mandar después: si la subida falla, no queda un mensaje
     // apuntando a una foto que no existe.
-    const ref = await subirFotoCifrada({ orderId, fileUri, token })
+    const ref = await subirFotoCifrada({ orderId, fileUri, token, proof })
 
     // El JSON de la referencia se cifra como cualquier texto. El servidor ve un
     // mensaje más; solo el receptor sabe que describe una imagen.
