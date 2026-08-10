@@ -1,8 +1,7 @@
 import { File, Directory, Paths } from 'expo-file-system'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
+import { API_BASE_URL } from '../config/api'
 import { encryptBytes, decryptBytes, generateFileKey, type AttachmentRef } from '../lib/e2ee'
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
 
 // ============================================================
 // MANDADITOS SAC - Fotos del chat, cifradas (ciclo 41)

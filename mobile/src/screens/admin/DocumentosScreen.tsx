@@ -3,6 +3,7 @@ import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Ima
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
+import { API_BASE_URL } from '../../config/api'
 import { adminService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
@@ -12,8 +13,6 @@ import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { DOCUMENT_LABELS, type PendingDocument } from '../../types/admin'
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
 
 /**
  * La bandeja de revisión (ciclo 39).

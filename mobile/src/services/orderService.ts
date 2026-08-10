@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '../config/api'
 import { ApiService } from './api'
 import type {
   Order,
@@ -8,8 +9,6 @@ import type {
   PaymentMethod,
   Custody,
 } from '../types'
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
 
 export interface CreateOrderInput {
   itemDescription: string
