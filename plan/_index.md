@@ -50,7 +50,7 @@
 | 37 | Qué se sabe de dónde está el repartidor: difuminado, autorización y retención | ✅ Purga a 30 días con pg_cron; opciones de endurecimiento anotadas |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
 | 38 | Ningún mandado se queda en el aire: expiración, vuelta a la bolsa, percance del repartidor y motivos en el DW | ✅ (7 de 7) — falta la addenda legal de §9 |
-| 39 | Panel de administración: métricas, acciones sobre pedidos y personas, y moderación de documentos | 📋 Planificado |
+| 39 | Panel de administración: métricas, acciones sobre pedidos y personas, y moderación de documentos | ✅ (7 de 7) — falta decidir si los repartidores nuevos nacen en revisión |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---

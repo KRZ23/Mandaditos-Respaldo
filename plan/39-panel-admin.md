@@ -3,7 +3,15 @@
 **Depende de:** Ciclo 28 (roles y `requireRole`), Ciclo 34 (reseñas), Ciclo 38 (motivos de
 cancelación y abandonos), `plan/33` (requisitos del DS 006-2025-MTC)
 
-> **ESTADO: planificado.** Nada implementado todavía.
+> **ESTADO: IMPLEMENTADO Y VERIFICADO** (fases 1 a 7).
+>
+> 18 comprobaciones en verde con `backend/scripts/verificar-ciclo-39.sh`, más el
+> vencimiento de documentos comprobado aparte —necesita reiniciar el backend para que el barrido
+> corra—. Datos y archivos de prueba borrados.
+>
+> **Pendiente de decidir:** si los repartidores NUEVOS deben nacer en `PENDING_REVIEW` (D2). Hoy
+> nacen `ACTIVE`, que es lo correcto en desarrollo pero no en producción: significa que cualquiera
+> que se registre puede repartir sin haber presentado un solo papel.
 
 ## 1. De qué se parte
 

@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express'
 import multer from 'multer'
+import fs from 'fs/promises'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
@@ -102,10 +103,12 @@ router.post(
         return
       }
       if ((kind === 'LICENCIA' || kind === 'SOAT') && !expiresAt) {
+        await descartarArchivo(req.file.filename)
         res.status(400).json({ error: 'La licencia y el SOAT necesitan fecha de vencimiento' })
         return
       }
       if (expiresAt && expiresAt <= new Date().toISOString().slice(0, 10)) {
+        await descartarArchivo(req.file.filename)
         res.status(400).json({ error: 'Ese documento ya está vencido' })
         return
       }
@@ -128,6 +131,9 @@ router.post(
 
       res.status(201).json({ id: fila?.id, kind, status: 'PENDING' })
     } catch (err) {
+      // El archivo ya está en disco cuando llega acá, así que cualquier salida
+      // que no cree la fila tiene que llevárselo.
+      if (req.file) await descartarArchivo(req.file.filename)
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: err.errors[0].message })
         return
@@ -137,6 +143,23 @@ router.post(
     }
   },
 )
+
+/**
+ * Borra un archivo que multer ya escribió pero que no llegó a tener fila.
+ *
+ * Multer guarda ANTES de que el handler valide: para cuando se comprueba que
+ * falta la fecha de vencimiento, el archivo ya está en disco. Sin esto, cada
+ * intento rechazado deja un documento de identidad huérfano en `uploads/`, sin
+ * nada en la base que diga de quién es ni que permita borrarlo después.
+ *
+ * Se descubrió al limpiar los datos de la verificación del ciclo 39: quedaban
+ * dos archivos que ninguna fila mencionaba.
+ */
+async function descartarArchivo(filename: string): Promise<void> {
+  const ruta = resolveDocumentPath(filename)
+  if (!ruta) return
+  await fs.unlink(ruta).catch(() => {})
+}
 
 /**
  * Sirve el archivo. Solo su dueño o un admin.
