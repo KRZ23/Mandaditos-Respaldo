@@ -1191,9 +1191,15 @@ mandara el repartidor, y validar la forma del nombre no alcanza —uno bien form
 igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
 que recibe el archivo.
 
-**Sigue abierto**: refresco de tokens (hoy duran 7 días y solo se revocan al resetear contraseña). El
-registro ya no delata correos existentes —el UNIQUE se resuelve con un 400 genérico y el hasheo iguala
-el tiempo— y las contraseñas nuevas exigen 8 caracteres y no estar en una lista corta de fáciles.
+**Sigue abierto**: refresco de tokens — hoy duran 7 días y solo se revocan al resetear contraseña.
+
+**Cerrado (auditoría de seguridad, 2026-08)**: el registro ya no delata correos existentes —el UNIQUE
+se resuelve con un 400 genérico y el hasheo iguala el tiempo de los dos caminos— y las contraseñas
+nuevas exigen 8 caracteres y no estar en una lista corta de fáciles. También, en el mismo barrido: el
+socket solo acepta el token por `handshake.auth` (la vía por query string, que dejaba el token en los
+logs de cualquier proxy, se retiró), `/push/register` solo admite `ExponentPushToken` reales, y la URL
+del backend vive en un solo `mobile/src/config/api.ts` que exige `EXPO_PUBLIC_API_URL` en builds de
+producción (el fallback LAN queda solo para desarrollo).
 
 ---
 
