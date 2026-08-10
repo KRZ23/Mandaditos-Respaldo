@@ -870,9 +870,20 @@ y lo saca de línea en el momento, y avisa siete días antes de cada vencimiento
 > con `Number(...)` en cada consumidor. **`CREATE OR REPLACE VIEW` no cambia tipos de columna**: hay
 > que `DROP VIEW` y recrearla.
 >
-> `v_demanda_perdida` ya está casteada. Las demás vistas siguen devolviendo cadenas, y hoy no se nota
-> porque solo se muestran (`String(...)`) o se comparan. **El día que alguien les sume, hay que
-> castearlas igual.**
+> **Las diez vistas están casteadas** (`35_cast_vistas_reportes.sql`): comprobado que ninguna columna
+> de ningún `v_*` sigue siendo `bigint` ni `numeric`, y que la API devuelve números —sumar las 12
+> filas de `v_resumen_diario` da 47, no una cadena de dígitos pegados—.
+>
+> Las nueve que faltaban se arreglaron **envolviendo la definición original** en una subconsulta y
+> casteando solo en la capa de salida: cada una tiene sus `FILTER` y sus `JOIN`, y meter un `::int` a
+> mano en cada agregado era mucho riesgo por ninguna ganancia. Postgres aplana esa subconsulta al
+> planificar.
+>
+> Los importes pasan de `numeric` a `float8`. Con dos decimales no hay pérdida —float8 es exacto
+> hasta 2^53— pero la regla se mantiene: **las cuentas de dinero se hacen en la base**, no en la app.
+> Estas vistas son para mostrar.
+>
+> **Una vista nueva vuelve a nacer con el problema.** `count(*)` sin castear es `bigint` otra vez.
 
 ### Tabla de Hechos
 | Tabla | Métricas |
@@ -953,6 +964,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `32_dw_motivos_cancelacion.sql` | Ciclo 38 en el DW: `dim_motivos_cancelacion` + `v_demanda_perdida`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `33_cuentas_y_documentos.sql` | Ciclo 39: `users.account_status`, `driver_documents` y `admin_audit` |
 | `34_adjuntos_chat.sql` | Ciclo 41: `order_attachments` (sin nada que describa el contenido) + `fn_purgar_chat` y el cron que faltaba desde el ciclo 15 |
+| `35_cast_vistas_reportes.sql` | Ciclo 41: las nueve vistas restantes devuelven `int`/`float8` en vez de cadenas. **Reaplicarlo es seguro**: hace DROP + CREATE |
 
 ---
 
