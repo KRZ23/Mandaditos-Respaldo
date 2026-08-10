@@ -444,6 +444,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
+| POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
 
 ### Orders
 | Método | Ruta | Auth | Descripción |
@@ -980,6 +981,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `33_cuentas_y_documentos.sql` | Ciclo 39: `users.account_status`, `driver_documents` y `admin_audit` |
 | `34_adjuntos_chat.sql` | Ciclo 41: `order_attachments` (sin nada que describa el contenido) + `fn_purgar_chat` y el cron que faltaba desde el ciclo 15 |
 | `35_cast_vistas_reportes.sql` | Ciclo 41: las nueve vistas restantes devuelven `int`/`float8` en vez de cadenas. **Reaplicarlo es seguro**: hace DROP + CREATE |
+| `36_refresh_tokens.sql` | Ciclo 42: `refresh_tokens` (solo-hash, rotación en consumo, TTL 30 días, copia de `token_version`). El acceso de 7 días ya no obliga a re-loguear |
 
 ---
 
@@ -1191,7 +1193,9 @@ mandara el repartidor, y validar la forma del nombre no alcanza —uno bien form
 igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
 que recibe el archivo.
 
-**Sigue abierto**: refresco de tokens — hoy duran 7 días y solo se revocan al resetear contraseña.
+**Sigue abierto**: nada en autenticación. El refresco de tokens se cerró (ciclo 42): los JWT duran
+7 días y un refresh token rotativo de 30 días los renueva sin volver a loguear; un reset de contraseña
+o una suspensión los siguen matando a todos de golpe (`token_version`).
 
 **Cerrado (auditoría de seguridad, 2026-08)**: el registro ya no delata correos existentes —el UNIQUE
 se resuelve con un 400 genérico y el hasheo iguala el tiempo de los dos caminos— y las contraseñas
@@ -1249,7 +1253,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | Tarea | Prioridad |
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
-| Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); falta refresco de tokens (hoy 7 días) |
+| Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
 | **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |

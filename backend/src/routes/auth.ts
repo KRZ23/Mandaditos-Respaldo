@@ -4,10 +4,11 @@ import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { queryOne } from '../db'
 import { generateToken, requireAuth } from '../middleware/auth'
-import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter } from '../middleware/rateLimit'
+import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter, refreshLimiter } from '../middleware/rateLimit'
 import { estadoInicial } from '../config/accounts'
 import { sendPasswordResetEmail } from '../services/mailer'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
+import { createRefreshToken, consumeRefreshToken } from '../services/refreshTokens'
 import type { DbUser } from '../types/db'
 
 const router = Router()
@@ -172,6 +173,11 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       tokenVersion: user.token_version,
     })
 
+    // Ciclo 42: el acceso dura 7 días; el refresh lo renueva sin volver a
+    // pedir la contraseña. Se emite en cada login y en cada uso del refresh
+    // (rotación).
+    const refreshToken = await createRefreshToken(user.id)
+
     res.json({
       user: {
         id: user.id,
@@ -186,6 +192,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
         accountStatus: user.account_status,
       },
       token,
+      refreshToken,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -204,6 +211,10 @@ const forgotPasswordSchema = z.object({
 const resetPasswordSchema = z.object({
   token: z.string().min(1),
   newPassword: z.string().min(8),
+})
+
+const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
 })
 
 router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request, res: Response) => {
@@ -307,6 +318,8 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
       tokenVersion: user.token_version,
     })
 
+    const refreshToken = await createRefreshToken(user.id)
+
     res.status(201).json({
       user: {
         id: user.id,
@@ -320,6 +333,7 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
         accountStatus: user.account_status,
       },
       token,
+      refreshToken,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -335,6 +349,46 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
       return
     }
     console.error('[Auth] register error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response) => {
+  try {
+    const { refreshToken } = refreshSchema.parse(req.body)
+
+    // Rotación: el token se revoca en el mismo UPDATE que lo lee, así que un
+    // refresh reutilizado ya no existe. Vencido, usado o con la sesión
+    // invalidada (reset de contraseña), el mismo 401: las pistas se las queda
+    // quien tiene el token, que es quien no debe saberlas.
+    const sesion = await consumeRefreshToken(refreshToken)
+    if (!sesion) {
+      res.status(401).json({ error: 'Tu sesión venció. Vuelve a iniciar sesión.' })
+      return
+    }
+    if (sesion.account_status === 'SUSPENDED') {
+      res.status(403).json({
+        error: 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
+        code: 'account_suspended',
+      })
+      return
+    }
+
+    const token = generateToken({
+      userId: sesion.id,
+      email: sesion.email,
+      role: sesion.role as 'CLIENT' | 'DRIVER',
+      tokenVersion: sesion.token_version,
+    })
+    const nuevoRefresh = await createRefreshToken(sesion.id)
+
+    res.json({ token, refreshToken: nuevoRefresh })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] refresh error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

@@ -49,7 +49,11 @@ const JWT_ALGORITHM = 'HS256' as const
 const JWT_ISSUER = 'mandaditos'
 const JWT_AUDIENCE = 'mandaditos-app'
 
-/** Sigue siendo largo. Acortarlo pide tokens de refresco, que no existen todavía. */
+/**
+ * 7 días para el acceso; el refresh token (ciclo 42) lo renueva antes de que
+ * venza y sin volver a pedir la contraseña. Con eso en pie se podría acortar
+ * este plazo —un token de acceso robado vale menos rato— sin molestar a nadie.
+ */
 const JWT_EXPIRES_IN = '7d'
 
 export interface AuthPayload {

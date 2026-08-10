@@ -132,6 +132,22 @@ export const writeLimiter = rateLimit({
 })
 
 /**
+ * Renovar la sesión: 10 cada 15 minutos por IP.
+ *
+ * Sin límite, este endpoint es una compuerta para probar refresh tokens robados
+ * en ráfaga. Los tokens son 256 bits — no se adivinan —, pero un 401 barato
+ * también se puede usar para enumerar cuáles siguen vivos; el límite lo hace
+ * caro.
+ */
+export const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
  * Verificación del código de entrega: 5 intentos por minuto y repartidor.
  *
  * El código son 6 dígitos — 10^6 combinaciones — y sin límite un repartidor
