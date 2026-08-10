@@ -56,6 +56,66 @@ router.get('/admin/reports/hora-pico', async (_req: Request, res: Response) => {
   }
 })
 
+// ── Vistas que existían sin ruta (ciclo 39) ──
+//
+// El DW tiene diez vistas y solo seis se exponían. Estas cuatro llevaban
+// tiempo calculándose para nadie — `v_demanda_perdida` incluso es del ciclo 38,
+// construida justo para responder cuándo ampliar la flota.
+
+/**
+ * Cuánta demanda se pierde, dónde y a qué hora.
+ *
+ * Es la consulta que decide contratar: si un día y una zona concentran pérdidas
+ * Y el tiempo hasta la primera oferta es alto, ahí falta flota — y a esa hora,
+ * no en general. Ver `plan/38` §3.2.
+ */
+router.get('/admin/reports/demanda-perdida', async (_req: Request, res: Response) => {
+  try {
+    const rows = await query(
+      `SELECT * FROM v_demanda_perdida
+        WHERE fecha_completa > current_date - interval '90 days'
+        ORDER BY fecha_completa DESC, hora DESC`,
+    )
+    res.json(rows)
+  } catch (err) {
+    console.error('[Admin] demanda-perdida error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Cómo se está negociando el precio: cuántos ofertan, cuánto suben, qué tarda. */
+router.get('/admin/reports/ofertas', async (_req: Request, res: Response) => {
+  try {
+    const rows = await query('SELECT * FROM v_ofertas_resumen')
+    res.json(rows)
+  } catch (err) {
+    console.error('[Admin] ofertas error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Qué se manda. Sirve para saber si hace falta capacitación o equipo especial. */
+router.get('/admin/reports/categorias', async (_req: Request, res: Response) => {
+  try {
+    const rows = await query('SELECT * FROM v_categorias_populares')
+    res.json(rows)
+  } catch (err) {
+    console.error('[Admin] categorias error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Cuánto se pide para terceros, que es lo que más se complica al entregar. */
+router.get('/admin/reports/destinatarios', async (_req: Request, res: Response) => {
+  try {
+    const rows = await query('SELECT * FROM v_destinatario_resumen')
+    res.json(rows)
+  } catch (err) {
+    console.error('[Admin] destinatarios error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.get('/admin/reports/auditoria/:orderId', async (req: Request, res: Response) => {
   try {
     const row = await queryOne(
