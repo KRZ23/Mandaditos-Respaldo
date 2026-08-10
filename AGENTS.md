@@ -768,6 +768,21 @@ ahora, no de que existe una foto suya en alguna parte) y solo aparece con el enc
 Llega al chat etiquetada, y esa marca viaja dentro del sobre: el servidor no distingue una prueba de
 recojo de una foto cualquiera.
 
+> ⚠ **base64 se convierte a mano, y ahí vivió un fallo silencioso.** `expo-file-system` lee y escribe
+> en base64; el cifrado trabaja con bytes. `base64ToBytes` calculaba el tamaño con `(largo * 3) / 4`,
+> que solo da un entero cuando el largo es múltiplo de 4 — con padding truncaba el array y envenenaba
+> los últimos bytes a `0xFF`. Como `detectarImagen` solo mira la cabecera, la foto seguía validando
+> como JPEG y se mostraba rota sin que nada avisara.
+>
+> Lo cubre `mobile/scripts/probar-base64.mjs`, que **lee del fuente real**: romper esas dos funciones
+> otra vez hace fallar la prueba. El otro script (`ciclo-completo-adjunto.mjs`) usa `@noble` directo y
+> nunca las toca — probaba el viaje por el servidor, no el pipeline del teléfono.
+
+**El tope de 20 adjuntos por pedido se cuenta bajo `pg_advisory_xact_lock`** sobre el id del PEDIDO.
+Contar y luego insertar en dos consultas sueltas es una carrera: dos subidas a la vez leen 19 y pasan
+las dos. El lock es del pedido y no del usuario porque lo que se protege es el tope de ese chat, y
+los dos participantes compiten por él.
+
 **Purga a los 7 días del cierre** del mandado, con `purge-chat` en pg_cron — que de paso cierra la
 purga de `order_messages` que el ciclo 15 dejó sin programar. El SQL borra filas y devuelve los
 nombres; los archivos los quita `attachmentSweep` en Node, que compara disco contra tabla en vez de
@@ -1004,6 +1019,29 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 - **Tab Bar:** Shadow-based, no border
 
 ---
+
+## Frontend — Servicios
+
+**Todos los servicios comparten una sola `ApiService`, creada en `services/index.ts`.** Se instancian
+ahí y se importan desde el índice, nunca desde su módulo suelto.
+
+```ts
+export const apiService = new ApiService({ baseURL: API_BASE_URL })  // objeto, no cadena
+export const orderService = new OrderService(apiService)
+```
+
+> ⚠ **Un servicio que se construye su propia instancia tumba la app entera.** Pasó con
+> `adminService`: `new ApiService(API_BASE_URL)` con la cadena suelta, cuando el constructor hace
+> `config.baseURL.replace(...)`. Con `baseURL` a `undefined` reventaba **al cargar el módulo**, así
+> que se llevó por delante toda la cadena de imports y salió como `[runtime not ready]: TypeError` en
+> lugar de como el fallo de una pantalla.
+>
+> **TypeScript no lo detecta** —`ApiService` no valida la forma del argumento— y el typecheck en 0 da
+> falsa confianza. Solo se ve arrancando la app.
+
+Las dos excepciones son `orderService.uploadDocument` y todo `attachmentService`, que usan `fetch` a
+pelo: `FormData` necesita que el motor ponga el `Content-Type` con su boundary, y `ApiService` fija
+`application/json`.
 
 ## Frontend — Stores
 
