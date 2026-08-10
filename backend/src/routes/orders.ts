@@ -51,6 +51,7 @@ import {
   RECEIPT_MIME_TO_EXT,
   generateReceiptFilename,
   resolveReceiptPath,
+  verificarArchivoSubido,
 } from '../config/uploads'
 
 const router = Router()
@@ -916,6 +917,15 @@ router.post('/orders/:id/driver-location', requireAuth, requireRole('DRIVER'), a
 
 router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.single('receipt'), async (req: Request, res: Response) => {
   try {
+    // Ciclo 41: el `Content-Type` lo declara quien sube. Los primeros bytes no.
+    if (req.file) {
+      const ruta = resolveReceiptPath(req.file.filename)
+      if (!ruta || !(await verificarArchivoSubido(ruta, req.file.mimetype))) {
+        res.status(400).json({ error: 'Ese archivo no es una imagen válida' })
+        return
+      }
+    }
+
     if (!req.file) {
       res.status(400).json({ error: 'No image provided' })
       return

@@ -51,6 +51,8 @@
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
 | 38 | Ningún mandado se queda en el aire: expiración, vuelta a la bolsa, percance del repartidor y motivos en el DW | ✅ (7 de 7) — falta la addenda legal de §9 |
 | 39 | Panel de administración: métricas, acciones sobre pedidos y personas, y moderación de documentos | ✅ (7 de 7) — falta decidir si los repartidores nuevos nacen en revisión |
+| 40 | Navegar con Waze además de Google Maps, recordando la preferida | ✅ |
+| 41 | Fotos por el chat sin romper el cifrado de punta a punta | 📋 Planificado (validación por magic numbers ya hecha) |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
@@ -101,6 +103,7 @@
 | Calificaciones, comentarios, perfil público del repartidor y stats reales en su perfil | [`34-clasificaciones.md`](34-clasificaciones.md) |
 | Expiración de mandados, vuelta a la bolsa, relevo con el encargo en la calle, frenos de abuso y motivos de cancelación en el DW | [`38-topes-y-liberacion.md`](38-topes-y-liberacion.md) |
 | Panel de administración: estado de cuenta, documentos del repartidor, acciones auditadas y las vistas del DW que nadie miraba | [`39-panel-admin.md`](39-panel-admin.md) |
+| Fotos por el chat E2EE: clave por archivo dentro del sobre cifrado, y por qué el servidor no puede validar el contenido | [`41-fotos-chat.md`](41-fotos-chat.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |

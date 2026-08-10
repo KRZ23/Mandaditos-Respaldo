@@ -105,3 +105,72 @@ export function resolveDocumentPath(filename: string): string | null {
   if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
   return resolved
 }
+
+// ── Qué es de verdad el archivo (ciclo 41) ──
+//
+// `file.mimetype` de multer es el `Content-Type` que **declara quien sube**, no
+// lo que el archivo contiene. El filtro que había —`file.mimetype in
+// RECEIPT_MIME_TO_EXT`— aceptaba cualquier cosa con la etiqueta correcta: un
+// ejecutable, un HTML o un SVG con scripts anunciados como `image/jpeg` pasaban
+// y quedaban guardados con extensión `.jpg`.
+//
+// Los primeros bytes de un archivo sí dicen la verdad, y no los controla la
+// cabecera HTTP. Se comprueban DESPUÉS de que multer escriba —con
+// `diskStorage` no hay forma de verlos antes— y el archivo se borra si mintió.
+
+/** Firmas de los tipos que aceptamos. `offset` porque WebP no empieza por la suya. */
+const FIRMAS: { mime: string; offset: number; bytes: number[] }[] = [
+  { mime: 'image/jpeg', offset: 0, bytes: [0xff, 0xd8, 0xff] },
+  { mime: 'image/png', offset: 0, bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  // WebP es un contenedor RIFF: "RIFF" en 0, el tamaño en 4-7, y "WEBP" en 8.
+  { mime: 'image/webp', offset: 0, bytes: [0x52, 0x49, 0x46, 0x46] },
+  { mime: 'image/webp', offset: 8, bytes: [0x57, 0x45, 0x42, 0x50] },
+  { mime: 'application/pdf', offset: 0, bytes: [0x25, 0x50, 0x44, 0x46, 0x2d] }, // %PDF-
+]
+
+/** Cuántos bytes hay que leer para decidir. */
+export const MAGIC_BYTES_LENGTH = 12
+
+/**
+ * ¿El contenido corresponde al tipo declarado?
+ *
+ * WebP necesita las dos firmas —el contenedor RIFF y la marca WEBP— porque
+ * `RIFF` solo también lo cumplen los `.wav` y los `.avi`.
+ */
+export function contenidoCoincideConTipo(cabecera: Buffer, mimeDeclarado: string): boolean {
+  const esperadas = FIRMAS.filter((f) => f.mime === mimeDeclarado)
+  if (esperadas.length === 0) return false
+
+  return esperadas.every((firma) =>
+    firma.bytes.every((b, i) => cabecera[firma.offset + i] === b),
+  )
+}
+
+/**
+ * Lee la cabecera de un archivo ya escrito y comprueba que no mintió.
+ *
+ * Devuelve `true` si el contenido corresponde. Si no, **borra el archivo** y
+ * devuelve `false`: dejarlo en disco sería guardar exactamente lo que se acaba
+ * de rechazar.
+ */
+export async function verificarArchivoSubido(
+  rutaAbsoluta: string,
+  mimeDeclarado: string,
+): Promise<boolean> {
+  const fs = await import('fs/promises')
+  let handle
+  try {
+    handle = await fs.open(rutaAbsoluta, 'r')
+    const buffer = Buffer.alloc(MAGIC_BYTES_LENGTH)
+    await handle.read(buffer, 0, MAGIC_BYTES_LENGTH, 0)
+    await handle.close()
+    handle = undefined
+
+    if (contenidoCoincideConTipo(buffer, mimeDeclarado)) return true
+    await fs.unlink(rutaAbsoluta).catch(() => {})
+    return false
+  } catch {
+    await handle?.close().catch(() => {})
+    return false
+  }
+}

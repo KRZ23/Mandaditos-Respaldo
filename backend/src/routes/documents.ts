@@ -12,6 +12,7 @@ import {
   DOCUMENT_MIME_TO_EXT,
   generateDocumentFilename,
   resolveDocumentPath,
+  verificarArchivoSubido,
 } from '../config/uploads'
 
 // ============================================================
@@ -100,6 +101,16 @@ router.post(
 
       if (!req.file) {
         res.status(400).json({ error: 'Falta el archivo' })
+        return
+      }
+
+      // El `Content-Type` lo pone quien sube, así que no prueba nada: se
+      // comprueban los primeros bytes, que sí. Si mintió, el archivo ya está
+      // borrado cuando esto devuelve false.
+      const ruta = resolveDocumentPath(req.file.filename)
+      if (!ruta || !(await verificarArchivoSubido(ruta, req.file.mimetype))) {
+        if (ruta) await descartarArchivo(req.file.filename)
+        res.status(400).json({ error: 'Ese archivo no es una imagen ni un PDF válido' })
         return
       }
       if ((kind === 'LICENCIA' || kind === 'SOAT') && !expiresAt) {
