@@ -174,3 +174,30 @@ export async function verificarArchivoSubido(
     return false
   }
 }
+
+// ── Adjuntos del chat (ciclo 41) ──
+//
+// Estos son BYTES CIFRADOS: el servidor no sabe qué contienen y no puede
+// validarlos. Por eso no hay lista de tipos ni firmas que comprobar — la
+// extensión es `.bin` para todos, porque decir `.jpg` sería afirmar algo que
+// nadie ha verificado de este lado.
+
+/** 5 MB del blob YA cifrado. La app redimensiona antes, así que sobra. */
+export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
+
+/** Sin tope, el chat de un pedido es almacenamiento gratis e ilimitado. */
+export const MAX_ATTACHMENTS_PER_ORDER = 20
+
+const ATTACHMENT_NAME_RE = /^att_[0-9a-f]{32}\.bin$/
+
+export function generateAttachmentFilename(): string {
+  return `att_${randomBytes(16).toString('hex')}.bin`
+}
+
+export function resolveAttachmentPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !ATTACHMENT_NAME_RE.test(filename)) return null
+
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+  return resolved
+}

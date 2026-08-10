@@ -12,6 +12,7 @@ import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import adminActionRoutes from './routes/adminActions'
 import documentRoutes from './routes/documents'
+import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
@@ -20,6 +21,7 @@ import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
 import { startOrderSweep } from './services/orderSweep'
 import { startDocumentSweep } from './services/documentSweep'
+import { startAttachmentSweep } from './services/attachmentSweep'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
@@ -69,6 +71,7 @@ app.use(pushRoutes)
 app.use(adminRoutes)
 app.use(adminActionRoutes)
 app.use(documentRoutes)
+app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)
 app.use(handoffRoutes)
@@ -86,6 +89,8 @@ startBidSweep()
 startOrderSweep()
 // Manda a revisión a quien se le venció la licencia o el SOAT (ciclo 39).
 startDocumentSweep()
+// Borra del disco los adjuntos que `purge-chat` dejó sin fila (ciclo 41).
+startAttachmentSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)
