@@ -216,7 +216,47 @@ CREATE TABLE users (
     role VARCHAR(20) NOT NULL CHECK (role IN ('CLIENT','DRIVER','PLATFORM_ADMIN')),
     vehicle_plate VARCHAR(20),              -- Ciclo 34: matrícula del repartidor, editable por él
     token_version INTEGER NOT NULL DEFAULT 0,  -- Ciclo 31: cada reset de contraseña la sube y mata los JWT viejos
+    -- Ciclo 39. ACTIVE opera normal; PENDING_REVIEW entra pero no puede ponerse
+    -- en línea (le falta un papel o se le venció); SUSPENDED no entra siquiera.
+    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (account_status IN ('ACTIVE','PENDING_REVIEW','SUSPENDED')),
+    suspended_reason TEXT,
+    suspended_at TIMESTAMPTZ,
+    suspended_by UUID REFERENCES users(id),
     created_at TIMESTAMP DEFAULT now()
+);
+
+-- Ciclo 39: los papeles que el DS 006-2025-MTC exige para repartir.
+-- El archivo se sirve con autenticación, nunca por URL pública: son documentos
+-- de identidad. Mismo mecanismo que los recibos del ciclo 28.
+CREATE TABLE driver_documents (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('DNI','LICENCIA','SOAT','TARJETA_PROPIEDAD')),
+    file_name VARCHAR(255) NOT NULL,
+    expires_at DATE,                     -- licencia y SOAT vencen; el DNI no, para esto
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+    reviewed_by UUID REFERENCES users(id),
+    reviewed_at TIMESTAMPTZ,
+    reject_reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Uno vigente por tipo; los rechazados quedan fuera para poder volver a subir.
+CREATE UNIQUE INDEX driver_documents_uno_vigente
+    ON driver_documents (driver_id, kind) WHERE status <> 'REJECTED';
+
+-- Ciclo 39: todo lo que el admin escribe, con motivo obligatorio.
+-- RLS enabled sin políticas (patrón order_audit): solo el backend.
+CREATE TABLE admin_audit (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    admin_id UUID NOT NULL REFERENCES users(id),
+    action VARCHAR(40) NOT NULL,
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('ORDER','USER','DOCUMENT')),
+    target_id UUID NOT NULL,
+    reason TEXT,
+    snapshot JSONB,                      -- lo único que queda si el objetivo se borra
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE orders (
@@ -481,6 +521,45 @@ solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `
 |---|---|---|---|
 | POST | /offline/sync | JWT | Sincronizar eventos offline |
 
+### Admin (ciclo 39) — todas exigen `PLATFORM_ADMIN`
+
+La protección va en un solo `router.use('/admin', requireAuth, requireRole('PLATFORM_ADMIN'))` por
+archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | /admin/reports/resumen-diario | `v_resumen_diario`, 90 días |
+| GET | /admin/reports/conductores | `v_rendimiento_conductores` |
+| GET | /admin/reports/ubicaciones | `v_analisis_ubicaciones` |
+| GET | /admin/reports/financiero | `v_flujo_financiero`, 90 días |
+| GET | /admin/reports/hora-pico | `v_hora_pico` |
+| GET | /admin/reports/demanda-perdida | **`v_demanda_perdida`** — cuándo ampliar la flota (ciclo 38) |
+| GET | /admin/reports/ofertas | `v_ofertas_resumen` |
+| GET | /admin/reports/categorias | `v_categorias_populares` |
+| GET | /admin/reports/destinatarios | `v_destinatario_resumen` |
+| GET | /admin/reports/auditoria/:orderId | `v_auditoria_pedidos` de un pedido |
+| GET | /admin/orders | Mandados vivos, con `minutos_de_vida` y estado de custodia |
+| POST | /admin/orders/:id/cancel | Cancelar uno atascado. Motivo `ADMIN` en el DW |
+| POST | /admin/orders/:id/release | Quitárselo al repartidor sin cancelarlo (reusa `releaseDelivery`) |
+| GET | /admin/users | Personas, con entregas, abandonos y calificación |
+| POST | /admin/users/:id/suspend | Suspender. Sube `token_version` y suelta su mandado en curso |
+| POST | /admin/users/:id/restore | Devolver a `ACTIVE`. NO baja `token_version` |
+| GET | /admin/drivers/:id/incidents | Sus abandonos, con el texto que escribió (ciclo 38) |
+| GET | /admin/documents/pending | Bandeja de revisión |
+| POST | /admin/documents/:id/approve | Aprobar. El último **activa la cuenta sola** |
+| POST | /admin/documents/:id/reject | Rechazar con motivo → el repartidor pasa a `PENDING_REVIEW` |
+
+> **Toda ruta que escribe exige `reason` de 10-500 caracteres** y deja fila en `admin_audit`. Sin
+> excepción: un panel que suspende cuentas y cancela pedidos sin dejar rastro concentra poder sin
+> contrapeso.
+
+### Documentos del repartidor (ciclo 39)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /documents/mine | JWT (DRIVER) | Lo suyo, su estado y **qué le falta** |
+| POST | /documents | JWT (DRIVER) | Subir (multipart). Licencia y SOAT exigen `expiresAt` |
+| GET | /documents/:id/file | JWT (dueño o admin) | Sirve el archivo. Nunca URL pública |
+
 ---
 
 ## Socket.IO — Tracking en Tiempo Real
@@ -632,6 +711,40 @@ escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`
 > que abandonó — o las dos. Se revisaron las 24 que había; las dos excepciones deliberadas son el chat
 > (quien tiene el encargo debe poder hablar con el cliente para devolverlo) y el barrido de custodias.
 
+### El panel de administración (ciclo 39)
+
+Un `PLATFORM_ADMIN` entra a **`AdminTabs`**, su propio navegador. Antes caía en el `else` de
+`RootNavigator` y veía la app de CLIENTE: un mapa vacío pidiéndole crear un mandado, porque
+`/orders` filtra por `client_id` y un admin no tiene ninguno.
+
+**Cuatro pestañas:** Resumen (KPIs del día y demanda perdida por hora), Mandados (los vivos, con los
+de más de 45 min marcados), Personas (entregas contra abandonos, y el texto de cada percance) y
+Documentos (bandeja de revisión).
+
+**Los tres estados de cuenta** y qué significan de verdad:
+
+| Estado | Entra a la app | Se pone en línea | Cómo se sale |
+|---|---|---|---|
+| `ACTIVE` | sí | sí | — |
+| `PENDING_REVIEW` | **sí** | no | Aprobando sus cuatro documentos (se activa sola) |
+| `SUSPENDED` | **no** | no | Solo un admin, con motivo |
+
+`PENDING_REVIEW` entra a propósito: le falta un papel, no está castigado, y necesita poder subirlo.
+Lo corta `POST /gps/online`, y solo al ENTRAR en línea — dejar a alguien atrapado en línea porque se
+le venció el SOAT sería absurdo.
+
+**Suspender corta de verdad**, en tres capas: `requireAuth` responde 403 (no 401 — la sesión vale, lo
+que no vale es la cuenta, y con 401 la app entraría en bucle renovando), el socket rechaza la
+conexión, y el login ni siquiera emite token. Además sube `token_version`, el mecanismo del ciclo 31.
+Restaurar **no** lo baja: eso reviviría sesiones viejas, incluida la que motivó la suspensión.
+
+**`DRIVER_REQUIRES_REVIEW`** decide si un repartidor nuevo nace en revisión. Apagada en desarrollo,
+**en producción va encendida**: con ella apagada, cualquiera que se registre puede repartir sin haber
+presentado un solo papel. Los clientes nacen `ACTIVE` siempre.
+
+**`documentSweep`** corre cada hora y al arrancar: manda a `PENDING_REVIEW` a quien se le venció algo
+y lo saca de línea en el momento, y avisa siete días antes de cada vencimiento.
+
 ---
 
 ## Base de Datos — Modelo Estrella (Data Warehouse)
@@ -735,6 +848,12 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 | `27_reviews.sql` | Ciclo 34: `users.vehicle_plate` + `driver_reviews` (UNIQUE por pedido, CASCADE, RLS) |
+| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso) |
+| `29_push_token_por_dispositivo.sql` | Ciclo 36: `UNIQUE (token)` — un token es un DISPOSITIVO, y su dueño es quien tiene la sesión ahí |
+| `30_purga_gps_history.sql` | Ciclo 37: `fn_purgar_gps_history(30)` + `cron.schedule` diario. Corre con el backend caído |
+| `31_liberacion_y_expiracion.sql` | Ciclo 38: `published_at`, `released_count`, motivo de cancelación, punto de traspaso, `custody_state` y el único parcial de `deliveries` |
+| `32_dw_motivos_cancelacion.sql` | Ciclo 38 en el DW: `dim_motivos_cancelacion` + `v_demanda_perdida`. **Versión vigente de `fn_sincronizar_pedido()`** |
+| `33_cuentas_y_documentos.sql` | Ciclo 39: `users.account_status`, `driver_documents` y `admin_audit` |
 
 ---
 
@@ -979,12 +1098,13 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
 | **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |
+| **Encender `DRIVER_REQUIRES_REVIEW`** al desplegar: con ella apagada cualquiera que se registre puede repartir sin presentar un papel | **Alta** — al pasar a producción |
 | **Poblar `dim_ubicaciones.distrito`**: está vacío, así que `v_demanda_perdida` agrupa todo bajo "(sin zona)" y la parte de *dónde* falta flota no se puede responder | Media |
 | **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |
-| Panel admin web | Baja |
+| Panel admin **web** (el de la app ya existe — ciclo 39) | Baja — cuando las tablas no quepan en un teléfono |
 
 ---
 

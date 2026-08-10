@@ -1,5 +1,6 @@
 erDiagram
     USER ||--o{ ORDER : "realiza"
+    USER ||--o{ DRIVER_DOCUMENT : "presenta"
     USER ||--o{ DELIVERY : "conduce"
     USER {
         uuid id PK
@@ -9,6 +10,7 @@ erDiagram
         string last_name
         string phone
         string role "CLIENT / DRIVER / PLATFORM_ADMIN"
+        string account_status "ACTIVE / PENDING_REVIEW / SUSPENDED (ciclo 39)"
         timestamp created_at
     }
 
@@ -64,4 +66,23 @@ erDiagram
         point last_coordinates
         boolean is_online
         timestamp updated_at
+    }
+
+    DRIVER_DOCUMENT {
+        uuid id PK
+        uuid driver_id FK
+        string kind "DNI / LICENCIA / SOAT / TARJETA_PROPIEDAD"
+        string file_name "Se sirve con auth, nunca por URL publica"
+        date expires_at "Licencia y SOAT vencen; un barrido los vigila"
+        string status "PENDING / APPROVED / REJECTED"
+    }
+
+    ADMIN_AUDIT {
+        uuid id PK
+        uuid admin_id FK "Relacionado con USER"
+        string action "Que hizo"
+        string target_type "ORDER / USER / DOCUMENT"
+        uuid target_id
+        text reason "Obligatorio: sin motivo no hay accion"
+        jsonb snapshot "Lo unico que queda si el objetivo se borra"
     }
