@@ -7,6 +7,7 @@ import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
 import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
+import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
 import { AdminTabs } from './AdminTabs'
 import { PaymentScreen } from '../screens/PaymentScreen'
 import { ChatScreen } from '../screens/chat/ChatScreen'
@@ -71,6 +72,7 @@ export const RootNavigator = () => {
         ) : user.role === 'DRIVER' ? (
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
+            <Stack.Screen name="MisDocumentos" component={DriverDocumentosScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"

@@ -152,6 +152,19 @@ export const ProfileScreen = () => {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>
+        {/* Ciclo 39: sin este acceso, un repartidor al que le falta un papel no
+            tendría dónde subirlo — solo un interruptor que le devuelve un 403
+            sin más explicación. */}
+        <TouchableOpacity
+          style={styles.documentosButton}
+          onPress={() => navigation.navigate('MisDocumentos')}
+        >
+          <Ionicons name="document-text-outline" size={20} color={Colors.textPrimary} />
+          <Text style={styles.documentosText}>Mis documentos</Text>
+          {user?.accountStatus === 'PENDING_REVIEW' && <View style={styles.punto} />}
+          <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.logoutButton} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
@@ -247,6 +260,20 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border,
     marginLeft: 48,
   },
+  documentosButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.surface,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: radius.md,
+  },
+  documentosText: { ...typography.body, color: Colors.textPrimary, flex: 1 },
+  // Un punto ámbar cuando le falta algo: es lo que hace que entre a mirar.
+  punto: { width: 9, height: 9, borderRadius: 5, backgroundColor: Colors.warning },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',

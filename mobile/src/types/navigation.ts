@@ -11,6 +11,8 @@ export type RootStackParamList = {
   Chat: { orderId: string; counterpartName?: string }
   /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
   DriverProfile: { driverId: string }
+  /** Ciclo 39: mis papeles. Solo repartidores. */
+  MisDocumentos: undefined
 }
 
 export type AuthStackParamList = {

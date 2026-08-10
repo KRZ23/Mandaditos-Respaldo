@@ -9,6 +9,12 @@ export interface User {
   role: UserRole
   /** Ciclo 34: matrícula del vehículo. Solo repartidores; la edita el repartidor. */
   vehiclePlate?: string | null
+  /**
+   * Ciclo 39. `PENDING_REVIEW` entra a la app pero no puede ponerse en línea:
+   * le falta un documento o se le venció alguno. `SUSPENDED` no llega hasta
+   * acá — el login lo rechaza antes.
+   */
+  accountStatus?: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
 }
 
 export type OrderStatus =

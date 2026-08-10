@@ -9,9 +9,10 @@ cancelación y abandonos), `plan/33` (requisitos del DS 006-2025-MTC)
 > vencimiento de documentos comprobado aparte —necesita reiniciar el backend para que el barrido
 > corra—. Datos y archivos de prueba borrados.
 >
-> **Pendiente de decidir:** si los repartidores NUEVOS deben nacer en `PENDING_REVIEW` (D2). Hoy
-> nacen `ACTIVE`, que es lo correcto en desarrollo pero no en producción: significa que cualquiera
-> que se registre puede repartir sin haber presentado un solo papel.
+> **Resuelto con `DRIVER_REQUIRES_REVIEW`** (D2): apagada en desarrollo —los repartidores de prueba
+> nacen `ACTIVE`— y **en producción va encendida**. Con ella, un repartidor nuevo nace en
+> `PENDING_REVIEW`, entra a la app y puede subir sus papeles, pero no se pone en línea hasta que los
+> cuatro estén aprobados y vigentes. Los clientes nacen `ACTIVE` siempre.
 
 ## 1. De qué se parte
 
@@ -86,7 +87,8 @@ ALTER TABLE users
 ```
 
 `ACTIVE` por defecto para que **nadie de los que ya existen quede fuera** al aplicar la migración.
-Los repartidores nuevos nacerán en `PENDING_REVIEW` (D2).
+Los repartidores nuevos nacen en `PENDING_REVIEW` **si `DRIVER_REQUIRES_REVIEW=true`** (D2), que es
+como va en producción.
 
 **Dónde se comprueba.** Suspender no puede ser cosmético: si el suspendido conserva su JWT, sigue
 operando hasta que caduque, siete días después. Dos capas:

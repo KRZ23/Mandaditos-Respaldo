@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { queryOne } from '../db'
 import { generateToken, requireAuth } from '../middleware/auth'
 import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter } from '../middleware/rateLimit'
+import { estadoInicial } from '../config/accounts'
 import { sendPasswordResetEmail } from '../services/mailer'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
 import type { DbUser } from '../types/db'
@@ -151,6 +152,10 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
         lastName: user.last_name,
         phone: user.phone,
         role: user.role,
+        // Ciclo 39: un repartidor en revisión entra igual, pero la app tiene
+        // que llevarlo a subir documentos y no a la lista de mandados, donde
+        // solo encontraría un botón que le devuelve un 403.
+        accountStatus: user.account_status,
       },
       token,
     })
@@ -246,11 +251,17 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
 
     const password_hash = await bcrypt.hash(data.password, SALT_ROUNDS)
 
+    // Ciclo 39: en producción un repartidor nace en revisión y no puede
+    // ponerse en línea hasta que sus papeles estén aprobados. Los clientes
+    // nacen activos siempre — quien pide un mandado no conduce por la vía
+    // pública. Ver `config/accounts.ts`.
+    const accountStatus = estadoInicial(data.role)
+
     const user = await queryOne<DbUser>(
-      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, email, first_name, last_name, phone, role, token_version`,
-      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role]
+      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, account_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, email, first_name, last_name, phone, role, token_version, account_status`,
+      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role, accountStatus]
     )
 
     if (!user) {
@@ -273,6 +284,9 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
         lastName: user.last_name,
         phone: user.phone,
         role: user.role,
+        // La app lo necesita para llevarlo a subir documentos en vez de a la
+        // pantalla de mandados, donde no podría hacer nada.
+        accountStatus: user.account_status,
       },
       token,
     })
@@ -289,7 +303,7 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = await queryOne<DbUser>(
-      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status FROM users WHERE id = $1',
       [req.user!.userId]
     )
 
@@ -309,6 +323,9 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       publicKey: user.public_key,
       // Ciclo 34: matrícula del repartidor, para el perfil propio.
       vehiclePlate: user.vehicle_plate ?? null,
+      // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
+      // un documento pudo vencérsele mientras la app estaba cerrada.
+      accountStatus: user.account_status,
     })
   } catch (err) {
     console.error('[Auth] me error:', err)

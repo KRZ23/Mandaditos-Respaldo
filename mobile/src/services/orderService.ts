@@ -203,6 +203,69 @@ class OrderService {
     return this.api.post(`/orders/${orderId}/release`, data)
   }
 
+  // ── Documentos del repartidor (ciclo 39) ──
+
+  /** Qué tengo subido, en qué estado, y qué me falta. */
+  async myDocuments(): Promise<{
+    accountStatus: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
+    documents: {
+      id: string
+      kind: string
+      status: 'PENDING' | 'APPROVED' | 'REJECTED'
+      expires_at: string | null
+      reject_reason: string | null
+      vencido: boolean
+    }[]
+    missing: string[]
+  }> {
+    return this.api.get('/documents/mine')
+  }
+
+  /**
+   * Sube un documento.
+   *
+   * Va por `fetch` a pelo y no por `ApiService` porque `FormData` necesita que
+   * el navegador ponga el `Content-Type` con su boundary — el mismo motivo por
+   * el que `uploadReceipt` lo hace así desde el ciclo 19.
+   */
+  async uploadDocument(
+    kind: string,
+    fileUri: string,
+    token: string,
+    expiresAt?: string,
+  ): Promise<{ id: string }> {
+    const formData = new FormData()
+    const filename = fileUri.split('/').pop() || 'documento.jpg'
+    const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
+    const mimeType =
+      ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'png'
+          ? 'image/png'
+          : ext === 'webp'
+            ? 'image/webp'
+            : 'image/jpeg'
+
+    formData.append('file', { uri: fileUri, name: filename, type: mimeType } as unknown as Blob)
+    formData.append('kind', kind)
+    if (expiresAt) formData.append('expiresAt', expiresAt)
+
+    const response = await fetch(`${API_BASE_URL}/documents`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'ngrok-skip-browser-warning': 'true',
+      },
+      body: formData,
+    })
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ error: 'No se pudo subir' }))
+      throw new Error(err.error || 'No se pudo subir')
+    }
+    return response.json()
+  }
+
   /** El encargo que este repartidor sigue teniendo, si soltó un mandado con él. */
   async getCustody(): Promise<{ custody: Custody | null }> {
     return this.api.get('/orders/custody')

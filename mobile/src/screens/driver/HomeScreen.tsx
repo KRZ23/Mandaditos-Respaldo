@@ -9,6 +9,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
 import { useBidStore } from '../../store/bidStore'
 import { notify } from '../../store/feedbackStore'
+import { notifyError } from '../../utils/errorMessage'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
 import { BidSheet } from '../../components/BidSheet'
@@ -258,7 +259,11 @@ export const HomeScreen = () => {
       const coords = await getCurrentCoords()
       await gpsService.setOnlineStatus(online, coords)
     } catch (err) {
-      console.error('[GPS] online toggle error:', err)
+      // Ciclo 39: el 403 de `pending_review` llegaba acá y se tragaba con un
+      // `console.error`, así que el interruptor volvía solo a apagado y el
+      // repartidor no tenía forma de saber por qué. El servidor manda el motivo
+      // escrito; lo único que hacía falta era enseñarlo.
+      notifyError(err, 'No se pudo cambiar tu disponibilidad')
       setIsOnline(!online) // revert on failure
     } finally {
       setIsTogglingOnline(false)
