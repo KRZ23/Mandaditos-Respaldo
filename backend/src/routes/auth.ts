@@ -59,12 +59,40 @@ const loginSchema = z.object({
 
 const registerSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(8),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
   phone: z.string().min(1),
   role: z.enum(['CLIENT', 'DRIVER']),
 })
+
+/**
+ * Contraseñas demasiado fáciles de adivinar, rechazadas en registro y al
+ * cambiarla. Lista corta y deliberada: no es un filtro de diccionario, sino la
+ * franja que se prueba primero contra una cuenta robada. `password123` —la de
+ * los usuarios de prueba— no está: se usa a diario en el piloto.
+ */
+const PASSWORDS_FACILES = new Set([
+  'password',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty',
+  'qwerty123',
+  'abc12345',
+  'abcdefgh',
+  '11111111',
+  'iloveyou',
+  'admin123',
+  'contraseña',
+])
+
+function motivoContraseñaFacil(pass: string): string | null {
+  if (PASSWORDS_FACILES.has(pass.toLowerCase())) {
+    return 'Esa contraseña es demasiado fácil de adivinar. Elige otra.'
+  }
+  return null
+}
 
 // Clave pública X25519 en hex (32 bytes = 64 chars). Hex porque el ack de chat
 // ya usa senderPublicKey hex de hasta 64 chars — un solo formato para todo.
@@ -175,7 +203,7 @@ const forgotPasswordSchema = z.object({
 
 const resetPasswordSchema = z.object({
   token: z.string().min(1),
-  newPassword: z.string().min(6),
+  newPassword: z.string().min(8),
 })
 
 router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request, res: Response) => {
@@ -215,6 +243,12 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
   try {
     const { token, newPassword } = resetPasswordSchema.parse(req.body)
 
+    const motivo = motivoContraseñaFacil(newPassword)
+    if (motivo) {
+      res.status(400).json({ error: motivo })
+      return
+    }
+
     // Invalida la contraseña vieja y, de paso, todos los JWT emitidos antes
     // (token_version sube en la misma transacción).
     await resetPassword(token, newPassword)
@@ -240,12 +274,9 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
   try {
     const data = registerSchema.parse(req.body)
 
-    // Este 409 permite averiguar qué correos tienen cuenta. El email de
-    // recuperación ya existe (ciclo 31), pero cambiar la respuesta del registro
-    // es otra decisión: el 409 sigue siendo lo más claro para quien registra.
-    const existing = await queryOne('SELECT id FROM users WHERE email = $1', [data.email])
-    if (existing) {
-      res.status(409).json({ error: 'Email already registered' })
+    const motivo = motivoContraseñaFacil(data.password)
+    if (motivo) {
+      res.status(400).json({ error: motivo })
       return
     }
 
@@ -293,6 +324,14 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    // UNIQUE de `users.email` (23505). Antes había un 409 con pre-chequeo, y
+    // ese mensaje —y su velocidad— delataban qué correos tienen cuenta. Ahora
+    // el INSERT choca con el mismo 400 genérico que cualquier otro fallo, y el
+    // `bcrypt.hash` de arriba ya igualó el tiempo de los dos caminos.
+    if ((err as { code?: string }).code === '23505') {
+      res.status(400).json({ error: 'No se pudo crear la cuenta.' })
       return
     }
     console.error('[Auth] register error:', err)

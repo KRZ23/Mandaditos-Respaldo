@@ -1191,8 +1191,9 @@ mandara el repartidor, y validar la forma del nombre no alcanza —uno bien form
 igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
 que recibe el archivo.
 
-**Sigue abierto**: refresco de tokens (hoy duran 7 días y solo se revocan al resetear contraseña); el registro revela si un correo ya existe;
-contraseña mínima de 6 sin comprobar contra listas filtradas.
+**Sigue abierto**: refresco de tokens (hoy duran 7 días y solo se revocan al resetear contraseña). El
+registro ya no delata correos existentes —el UNIQUE se resuelve con un 400 genérico y el hasheo iguala
+el tiempo— y las contraseñas nuevas exigen 8 caracteres y no estar en una lista corta de fáciles.
 
 ---
 
