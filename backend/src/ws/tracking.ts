@@ -79,11 +79,12 @@ export function initTrackingWs(server: HttpServer) {
 
   // ── Auth Middleware ──
   io.use(async (socket, next) => {
-    // `handshake.query` sigue aceptándose por compatibilidad, pero el token en
-    // la query string queda escrito en los logs de cualquier proxy que haya en
-    // medio. El cliente lo manda por `auth`, que viaja en el cuerpo del
-    // handshake; esta rama es el respaldo.
-    const token = socket.handshake.auth?.token || socket.handshake.query?.token
+    // El token viaja SOLO por `socket.handshake.auth` (cuerpo del handshake).
+    // Antes también se aceptaba por `handshake.query`: el token quedaba escrito
+    // en los logs de cualquier proxy en medio. Era un respaldo de compatibilidad
+    // que nunca llegó a hacer falta —el cliente lo manda por `auth` desde el
+    // ciclo 8— y se retiró.
+    const token = socket.handshake.auth?.token
     if (!token || typeof token !== 'string') {
       return next(new Error('Authentication required'))
     }
