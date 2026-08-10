@@ -6,7 +6,13 @@ import { requireAuth } from '../middleware/auth'
 const router = Router()
 
 const registerSchema = z.object({
-  token: z.string().min(10),
+  // Un token de Expo Push Service tiene SIEMPRE esa forma: lo genera el SDK con
+  // `getExpoPushTokenAsync`, y no hay ningún motivo legítimo para otra cosa.
+  // Sin esta validación, cualquiera podía reclamar un token ajeno o sembrar
+  // basura — la fila se reasigna a quien la envíe (`ON CONFLICT (token)`).
+  token: z
+    .string()
+    .regex(/^ExponentPushToken\[[a-zA-Z0-9\-_~]+\]$/, 'token no es un ExpoPushToken válido'),
   platform: z.enum(['ios', 'android']),
 })
 
