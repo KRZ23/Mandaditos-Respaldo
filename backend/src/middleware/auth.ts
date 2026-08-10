@@ -95,22 +95,42 @@ export function verifyToken(token: string): AuthPayload {
 }
 
 /**
- * Comprueba que la versión de sesión del token siga siendo la vigente.
+ * Comprueba que la sesión siga valiendo: versión del token y estado de cuenta.
  *
  * Un reset de contraseña sube `users.token_version`, y cualquier JWT firmado
  * antes queda sin efecto —incluso uno robado que aún no expirara. Es la
  * revocación que no existe en otro lado: los tokens duran 7 días y no hay
  * lista negra.
  *
- * Devuelve `false` si el usuario ya no existe (la cuenta se borró) o si el
- * token trae una versión vieja. Quien llama decide cómo responder.
+ * Desde el ciclo 39 la misma consulta trae `account_status`. Sin esto,
+ * suspender una cuenta sería cosmético: el suspendido seguiría operando con su
+ * token hasta que caducara, una semana después. Y no cuesta una consulta más —
+ * es la que ya se hacía, con una columna extra.
+ *
+ * Devuelve el motivo del rechazo en vez de un booleano, porque a quien está
+ * suspendido hay que decírselo: si recibe el mismo "sesión inválida" que quien
+ * tiene un token viejo, va a reinstalar la app pensando que está rota.
  */
-export async function isTokenVersionValid(userId: string, tokenVersion?: number): Promise<boolean> {
-  const row = await queryOne<{ token_version: number }>(
-    'SELECT token_version FROM users WHERE id = $1',
+export type SessionCheck = 'ok' | 'invalid_token' | 'suspended'
+
+export async function checkSession(
+  userId: string,
+  tokenVersion?: number,
+): Promise<SessionCheck> {
+  const row = await queryOne<{ token_version: number; account_status: string }>(
+    'SELECT token_version, account_status FROM users WHERE id = $1',
     [userId],
   )
-  return !!row && row.token_version === (tokenVersion ?? 0)
+  if (!row || row.token_version !== (tokenVersion ?? 0)) return 'invalid_token'
+  // `PENDING_REVIEW` sí puede entrar: le faltan papeles, no está castigado. Lo
+  // que no puede es ponerse en línea, y eso lo corta `POST /gps/online`.
+  if (row.account_status === 'SUSPENDED') return 'suspended'
+  return 'ok'
+}
+
+/** @deprecated Usar `checkSession`, que además mira el estado de la cuenta. */
+export async function isTokenVersionValid(userId: string, tokenVersion?: number): Promise<boolean> {
+  return (await checkSession(userId, tokenVersion)) === 'ok'
 }
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -122,7 +142,17 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   try {
     const payload = verifyToken(header.slice(7))
-    if (!(await isTokenVersionValid(payload.userId, payload.tokenVersion))) {
+    const estado = await checkSession(payload.userId, payload.tokenVersion)
+    if (estado === 'suspended') {
+      // 403 y no 401: la sesión es válida, lo que no vale es la cuenta. Con 401
+      // la app intentaría renovar el token y entraría en bucle.
+      res.status(403).json({
+        error: 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
+        code: 'account_suspended',
+      })
+      return
+    }
+    if (estado !== 'ok') {
       res.status(401).json({ error: 'Invalid token' })
       return
     }

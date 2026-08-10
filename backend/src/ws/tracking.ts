@@ -2,7 +2,7 @@ import { Server as HttpServer } from 'http'
 import { Server, Socket } from 'socket.io'
 import { z } from 'zod'
 import { query } from '../db'
-import { verifyToken, isTokenVersionValid } from '../middleware/auth'
+import { verifyToken, checkSession } from '../middleware/auth'
 import type { ServerToClientEvents, ClientToServerEvents } from './events'
 import { setIo, setActiveChat, clearActiveChat, DRIVERS_ROOM } from './io'
 import {
@@ -90,9 +90,13 @@ export function initTrackingWs(server: HttpServer) {
     try {
       const payload = verifyToken(token)
       // Misma regla que HTTP: un token emitido antes de un reset de contraseña
-      // (ciclo 31) no abre el socket.
-      if (!(await isTokenVersionValid(payload.userId, payload.tokenVersion))) {
-        return next(new Error('Invalid token'))
+      // (ciclo 31) no abre el socket, y una cuenta suspendida (ciclo 39)
+      // tampoco. Sin esta segunda mitad, el suspendido perdería el acceso a la
+      // API pero seguiría recibiendo mandados nuevos por el socket, que es
+      // justo lo que se le quiere quitar.
+      const estado = await checkSession(payload.userId, payload.tokenVersion)
+      if (estado !== 'ok') {
+        return next(new Error(estado === 'suspended' ? 'Account suspended' : 'Invalid token'))
       }
       socket.data.userId = payload.userId
       socket.data.role = payload.role

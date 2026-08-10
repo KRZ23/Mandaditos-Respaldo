@@ -15,6 +15,32 @@ router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Reque
       longitude: z.number(),
     }).parse(req.body)
 
+    // Ciclo 39: ponerse en línea exige tener los papeles en regla. Un
+    // repartidor en `PENDING_REVIEW` puede entrar a la app, ver su perfil y
+    // subir lo que falta —no está castigado— pero no puede aceptar mandados.
+    //
+    // `requireAuth` no lo cubre: ahí solo se corta a los SUSPENDED. La
+    // diferencia es deliberada; ver D3 del plan 39.
+    //
+    // Solo se comprueba al ENTRAR en línea. Salir se permite siempre: dejar a
+    // alguien atrapado en línea porque se le venció el SOAT sería absurdo.
+    if (isOnline) {
+      const cuenta = await queryOne<{ account_status: string }>(
+        'SELECT account_status FROM users WHERE id = $1',
+        [req.user!.userId],
+      )
+      if (cuenta && cuenta.account_status !== 'ACTIVE') {
+        res.status(403).json({
+          error:
+            cuenta.account_status === 'PENDING_REVIEW'
+              ? 'Tus documentos están en revisión o alguno venció. Revísalos en tu perfil.'
+              : 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
+          code: cuenta.account_status === 'PENDING_REVIEW' ? 'pending_review' : 'account_suspended',
+        })
+        return
+      }
+    }
+
     await query(
       `INSERT INTO driver_gps_track (driver_id, last_lat, last_lng, is_online, updated_at)
        VALUES ($1, $2, $3, $4, now())
