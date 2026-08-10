@@ -7,6 +7,7 @@ import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
 import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
+import { AdminTabs } from './AdminTabs'
 import { PaymentScreen } from '../screens/PaymentScreen'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
@@ -55,6 +56,18 @@ export const RootNavigator = () => {
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !user ? (
           <Stack.Screen name="AuthStack" component={AuthStack} />
+        ) : user.role === 'PLATFORM_ADMIN' ? (
+          // Ciclo 39. Antes caía en el `else` y veía la app de CLIENTE: un mapa
+          // vacío pidiéndole crear un mandado, porque `/orders` filtra por
+          // `client_id` y un admin no tiene ninguno.
+          <>
+            <Stack.Screen name="AdminTabs" component={AdminTabs} />
+            <Stack.Screen
+              name="DriverProfile"
+              component={DriverProfileScreen}
+              options={{ headerShown: false }}
+            />
+          </>
         ) : user.role === 'DRIVER' ? (
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
