@@ -198,6 +198,9 @@ export async function markRead(orderId: string, readerId: string): Promise<{ rea
 }
 
 // ── Rate limit (anti-abuso, ventana deslizante 20 msgs / 10 s) ──
+// En memoria del proceso, como los de `middleware/rateLimit.ts`: vale para una
+// sola instancia. Si se escala a varias, este Map tiene que pasar a un store
+// compartido o cada nodo contaría 20 mensajes por su lado.
 const sendTimestamps = new Map<string, number[]>()
 
 export function checkRateLimit(userId: string): boolean {

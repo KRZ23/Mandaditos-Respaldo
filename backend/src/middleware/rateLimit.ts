@@ -6,6 +6,14 @@ import type { Request } from 'express'
 // ============================================================
 // Nada de esto existía: `/auth/login` aceptaba intentos sin cuenta, así que
 // probar contraseñas contra una cuenta conocida solo costaba tiempo de red.
+//
+// Todos los límites viven en la memoria del proceso: `express-rate-limit` usa
+// su `MemoryStore` por defecto. Es correcto para una sola instancia —la de
+// hoy—, pero si algún día se despliega en varias, cada una contaría por su
+// lado y el tope real se multiplicaría por el número de nodos. Antes de
+// escalar hay que migrar a un store compartido (p. ej.
+// `@express-rate-limit/redis`). El límite del chat tiene la misma restricción
+// (`services/chat.ts`).
 
 /**
  * Quién es el que pide, para contar.
