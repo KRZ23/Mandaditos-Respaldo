@@ -3,7 +3,7 @@ import { View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
-import { adminService } from '../../services/adminService'
+import { adminService } from '../../services'
 import { notifyError } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
 import { Colors } from '../../theme/colors'

@@ -8,8 +8,6 @@ import type {
   DemandaPerdida,
 } from '../types/admin'
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
-
 /**
  * El panel de administración (ciclo 39).
  *
@@ -18,7 +16,7 @@ const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000
  * `requireRole`, y esta clase solo evita que la app pida cosas que sabe que le
  * van a rechazar.
  */
-class AdminService {
+export class AdminService {
   private api: ApiService
 
   constructor(api: ApiService) {
@@ -85,5 +83,3 @@ class AdminService {
     return this.api.post(`/admin/documents/${id}/reject`, { reason })
   }
 }
-
-export const adminService = new AdminService(new ApiService(API_BASE_URL))
