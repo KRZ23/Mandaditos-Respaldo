@@ -553,6 +553,12 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 > excepción: un panel que suspende cuentas y cancela pedidos sin dejar rastro concentra poder sin
 > contrapeso.
 
+### Adjuntos del chat (ciclo 41)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /orders/:id/attachments | JWT (participante) | Sube el blob **ya cifrado**. Mismas reglas que escribir un mensaje |
+| GET | /attachments/:id | JWT (participante) | Lo sirve como `octet-stream`. A diferencia de subir, funciona con el pedido ya cerrado |
+
 ### Documentos del repartidor (ciclo 39)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
@@ -710,6 +716,32 @@ escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`
 > busque la entrega actual necesita `AND d.released_at IS NULL`. Sin eso devuelve la del repartidor
 > que abandonó — o las dos. Se revisaron las 24 que había; las dos excepciones deliberadas son el chat
 > (quien tiene el encargo debe poder hablar con el cliente para devolverlo) y el barrido de custodias.
+
+### Fotos por el chat, cifradas (ciclo 41)
+
+El chat es E2EE, así que una foto no puede subirse tal cual sin romper la promesa. Sigue el patrón de
+Signal:
+
+1. El teléfono genera una **clave de un solo uso** para ese archivo y lo cifra con ella.
+2. Sube el resultado a `POST /orders/:id/attachments`. El servidor guarda **bytes que no puede
+   distinguir de ruido** y los sirve como `application/octet-stream`.
+3. Manda por el chat un mensaje **normal, cifrado**, cuyo texto es un JSON con `{id, clave, nonce,
+   mime}`. Para el servidor es un mensaje más.
+4. El receptor descifra el mensaje, baja el blob y lo descifra con esa clave.
+
+**`order_attachments` no tiene `mime_type`, ni dimensiones, ni miniatura**, y es deliberado: todo eso
+describe el contenido. Si la tabla lo supiera, el servidor sabría qué hay dentro de algo que se supone
+que no puede leer.
+
+**La validación por firmas se hace en los extremos**, nunca en el servidor: antes de cifrar (que lo
+elegido sea una imagen) y **después de descifrar** (porque el emisor podría haber metido cualquier
+cosa dentro del sobre, y el servidor no pudo mirar). Es la consecuencia lógica del E2EE: si no puede
+leer el contenido, tampoco puede protegerte de él.
+
+**Purga a los 7 días del cierre** del mandado, con `purge-chat` en pg_cron — que de paso cierra la
+purga de `order_messages` que el ciclo 15 dejó sin programar. El SQL borra filas y devuelve los
+nombres; los archivos los quita `attachmentSweep` en Node, que compara disco contra tabla en vez de
+fiarse de esa lista: así recoge también los huérfanos de una subida que falló a medias.
 
 ### Navegación externa: Google Maps y Waze (ciclo 40)
 
@@ -877,6 +909,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `31_liberacion_y_expiracion.sql` | Ciclo 38: `published_at`, `released_count`, motivo de cancelación, punto de traspaso, `custody_state` y el único parcial de `deliveries` |
 | `32_dw_motivos_cancelacion.sql` | Ciclo 38 en el DW: `dim_motivos_cancelacion` + `v_demanda_perdida`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `33_cuentas_y_documentos.sql` | Ciclo 39: `users.account_status`, `driver_documents` y `admin_audit` |
+| `34_adjuntos_chat.sql` | Ciclo 41: `order_attachments` (sin nada que describa el contenido) + `fn_purgar_chat` y el cron que faltaba desde el ciclo 15 |
 
 ---
 

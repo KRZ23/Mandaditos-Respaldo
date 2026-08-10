@@ -9,11 +9,13 @@ import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 
 interface ChatInputProps {
+  /** Ciclo 41: mandar una foto. Sin él, el botón no aparece. */
+  onSendPhoto?: () => void
   disabled?: boolean
   onSend: (text: string) => void | Promise<boolean | void>
 }
 
-export const ChatInput = ({ disabled, onSend }: ChatInputProps) => {
+export const ChatInput = ({ disabled, onSend, onSendPhoto }: ChatInputProps) => {
   const [text, setText] = useState('')
   const insets = useSafeAreaInsets()
   const canSend = !disabled && text.trim().length > 0
@@ -37,6 +39,14 @@ export const ChatInput = ({ disabled, onSend }: ChatInputProps) => {
         disabled && styles.containerDisabled,
       ]}
     >
+      {/* A la izquierda del campo, no al lado de Enviar: adjuntar es una
+          acción previa a escribir, no una alternativa a mandar. */}
+      {onSendPhoto && (
+        <TouchableOpacity style={styles.adjuntar} onPress={onSendPhoto} disabled={disabled}>
+          <Ionicons name="camera-outline" size={22} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      )}
+
       <TextInput
         style={styles.input}
         value={text}
@@ -61,6 +71,12 @@ export const ChatInput = ({ disabled, onSend }: ChatInputProps) => {
 }
 
 const styles = StyleSheet.create({
+  adjuntar: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   container: {
     flexDirection: 'row',
     alignItems: 'flex-end',

@@ -3,7 +3,11 @@
 **Depende de:** Ciclo 15 (chat E2EE), Ciclo 28 (subida endurecida de archivos), Ciclo 19 fase 7
 (prueba de entrega por foto — este ciclo la desbloquea)
 
-> **ESTADO: planificado.** Nada implementado todavía.
+> **ESTADO: IMPLEMENTADO Y VERIFICADO** (fases 1 a 6).
+>
+> 11 comprobaciones de las rutas (`backend/scripts/verificar-ciclo-41.sh`), 6 del cifrado, y el ciclo
+> completo cifrar→subir→bajar→descifrar (`mobile/scripts/ciclo-completo-adjunto.mjs`). Datos y
+> archivos de prueba borrados.
 
 ## 1. El problema
 
@@ -126,8 +130,10 @@ purgado se lleve fila y archivo, y que un pedido vivo no pierda nada.
   ciclo 15 intacta. Guardarla en la tabla sería tener la caja fuerte y la llave en el mismo cajón.
 - **D2 — El servidor no sabe qué contiene el archivo.** Ni el tipo, ni las dimensiones. Todo eso va
   en el sobre cifrado. Es incómodo —no se puede generar miniatura en el servidor— y es el precio.
-- **D3 — Se redimensiona en el teléfono antes de cifrar.** Una foto de 4 MB por el chat de una moto
-  con 3G no llega. A 1600 px se ve igual de bien para leer una dirección o comprobar un paquete.
+- **D3 — Se baja la calidad al elegir, no se redimensiona.** Redimensionar a un ancho concreto exige
+  `expo-image-manipulator`, que es nativo y obligaría a un rebuild del dev-client. `quality: 0.6` en
+  el propio selector deja la foto muy por debajo del tope de 5 MB sin añadir nada. Si algún día hace
+  falta control fino del tamaño, esa dependencia y su rebuild es lo que cuesta.
 - **D4 — Purga a los 7 días del cierre, no de la creación.** Un mandado que duró tres días conserva
   su chat una semana **después** de terminar, no cuatro días.
 - **D5 — Los mensajes se purgan con sus adjuntos.** Se cierra de paso el pendiente del ciclo 15.

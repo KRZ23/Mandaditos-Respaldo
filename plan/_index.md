@@ -52,7 +52,7 @@
 | 38 | Ningún mandado se queda en el aire: expiración, vuelta a la bolsa, percance del repartidor y motivos en el DW | ✅ (7 de 7) — falta la addenda legal de §9 |
 | 39 | Panel de administración: métricas, acciones sobre pedidos y personas, y moderación de documentos | ✅ (7 de 7) — falta decidir si los repartidores nuevos nacen en revisión |
 | 40 | Navegar con Waze además de Google Maps, recordando la preferida | ✅ |
-| 41 | Fotos por el chat sin romper el cifrado de punta a punta | 📋 Planificado (validación por magic numbers ya hecha) |
+| 41 | Fotos por el chat sin romper el cifrado de punta a punta | ✅ (6 de 6) |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---

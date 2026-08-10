@@ -12,6 +12,7 @@ import { chatService } from '../services'
 import { getPrivateKeyHex } from '../services/keyService'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import { useAuthStore } from './authStore'
+import { subirFotoCifrada } from '../services/attachmentService'
 import { addEvent } from '../lib/offlineStorage'
 
 export type MessageStatus = 'sending' | 'sent' | 'failed' | 'queued'
@@ -33,6 +34,19 @@ interface ChatState {
 
   loadHistory: (orderId: string, opts?: { reset?: boolean }) => Promise<void>
   loadOlder: (orderId: string) => Promise<void>
+  /**
+   * Manda una foto (ciclo 41).
+   *
+   * La foto se cifra y se sube aparte; por el chat viaja solo la referencia
+   * —con su clave— dentro de un mensaje normal, o sea cifrado. Para el store y
+   * para el servidor es un mensaje más.
+   */
+  sendPhoto: (input: {
+    orderId: string
+    recipientId: string
+    peerPublicKey: string
+    fileUri: string
+  }) => Promise<void>
   sendMessage: (input: {
     orderId: string
     recipientId: string
@@ -151,6 +165,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch {
       // Silencioso: el botón "cargar más" sigue disponible.
     }
+  },
+
+  sendPhoto: async ({ orderId, recipientId, peerPublicKey, fileUri }) => {
+    const token = useAuthStore.getState().token
+    if (!token) return
+
+    // Subir primero y mandar después: si la subida falla, no queda un mensaje
+    // apuntando a una foto que no existe.
+    const ref = await subirFotoCifrada({ orderId, fileUri, token })
+
+    // El JSON de la referencia se cifra como cualquier texto. El servidor ve un
+    // mensaje más; solo el receptor sabe que describe una imagen.
+    await get().sendMessage({
+      orderId,
+      recipientId,
+      peerPublicKey,
+      text: JSON.stringify(ref),
+    })
   },
 
   sendMessage: async ({ orderId, recipientId, peerPublicKey, text }) => {

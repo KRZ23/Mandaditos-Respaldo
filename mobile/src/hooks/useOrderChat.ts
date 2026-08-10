@@ -75,6 +75,20 @@ export function useOrderChat({ orderId, counterpartId }: UseOrderChatOptions) {
     [orderId, counterpartId, peerPublicKey],
   )
 
+  /** Ciclo 41: mandar una foto. Cifra, sube y manda la referencia. */
+  const sendPhoto = useCallback(
+    async ({ fileUri }: { fileUri: string }): Promise<void> => {
+      if (!counterpartId || !peerPublicKey) return
+      await useChatStore.getState().sendPhoto({
+        orderId,
+        recipientId: counterpartId,
+        peerPublicKey,
+        fileUri,
+      })
+    },
+    [orderId, counterpartId, peerPublicKey],
+  )
+
   const loadOlder = useCallback(() => {
     useChatStore.getState().loadOlder(orderId)
   }, [orderId])
@@ -87,6 +101,7 @@ export function useOrderChat({ orderId, counterpartId }: UseOrderChatOptions) {
     hasMore,
     loadOlder,
     sendMessage,
+    sendPhoto,
     peerPublicKey,
   }
 }

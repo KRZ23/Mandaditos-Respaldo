@@ -1,0 +1,130 @@
+import React from 'react'
+import { View, Text, Image, TouchableOpacity, ActivityIndicator, StyleSheet, Modal } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Ionicons } from '@expo/vector-icons'
+import { bajarFotoDescifrada } from '../../services/attachmentService'
+import { useAuthStore } from '../../store/authStore'
+import type { AttachmentRef } from '../../lib/e2ee'
+import { Colors } from '../../theme/colors'
+import { typography, radius } from '../../theme/claymorphism'
+
+/**
+ * Una foto dentro del chat (ciclo 41).
+ *
+ * Llega como una referencia cifrada, no como una imagen: hay que bajar el blob
+ * y descifrarlo antes de poder pintar nada. Por eso tiene estado de carga —en
+ * una moto con mala señal, una imagen que tarda sin decir nada parece un fallo
+ * de la app— y por eso puede fallar de formas que un `<Image>` normal no.
+ */
+
+interface PhotoBubbleProps {
+  refAdjunto: AttachmentRef
+  orderId: string
+  isMine: boolean
+  /** La foto que uno acaba de mandar: ya está en el teléfono, no hay que bajarla. */
+  localUri?: string
+}
+
+export const PhotoBubble = ({ refAdjunto, orderId, isMine, localUri }: PhotoBubbleProps) => {
+  const insets = useSafeAreaInsets()
+  const token = useAuthStore((s) => s.token)
+  const [uri, setUri] = React.useState<string | null>(localUri ?? null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [ampliada, setAmpliada] = React.useState(false)
+
+  React.useEffect(() => {
+    if (uri || !token) return
+    let cancelado = false
+
+    bajarFotoDescifrada({ ref: refAdjunto, orderId, token })
+      .then((local) => {
+        if (!cancelado) setUri(local)
+      })
+      .catch((err) => {
+        if (cancelado) return
+        // Distinguir el fallo de red del de cifrado importa: uno se reintenta y
+        // el otro no tiene arreglo desde este teléfono.
+        setError(
+          err instanceof Error && err.message.includes('no es una imagen')
+            ? 'El archivo recibido no es una imagen'
+            : 'No se pudo abrir la foto',
+        )
+      })
+
+    return () => {
+      cancelado = true
+    }
+  }, [refAdjunto.id, orderId, token, uri])
+
+  if (error) {
+    return (
+      <View style={[styles.marco, styles.marcoError, isMine ? styles.mia : styles.suya]}>
+        <Ionicons name="alert-circle-outline" size={20} color={Colors.error} />
+        <Text style={styles.errorTexto}>{error}</Text>
+      </View>
+    )
+  }
+
+  if (!uri) {
+    return (
+      <View style={[styles.marco, styles.marcoCargando, isMine ? styles.mia : styles.suya]}>
+        <ActivityIndicator size="small" color={Colors.textSecondary} />
+        <Text style={styles.cargandoTexto}>Descifrando foto…</Text>
+      </View>
+    )
+  }
+
+  return (
+    <>
+      <TouchableOpacity
+        style={[styles.marco, isMine ? styles.mia : styles.suya]}
+        onPress={() => setAmpliada(true)}
+        activeOpacity={0.85}
+      >
+        <Image source={{ uri }} style={styles.foto} resizeMode="cover" />
+      </TouchableOpacity>
+
+      <Modal visible={ampliada} animationType="fade" onRequestClose={() => setAmpliada(false)}>
+        <View style={[styles.visor, { paddingTop: insets.top + 12 }]}>
+          <TouchableOpacity style={styles.cerrar} onPress={() => setAmpliada(false)}>
+            <Ionicons name="close" size={26} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Image source={{ uri }} style={styles.fotoGrande} resizeMode="contain" />
+        </View>
+      </Modal>
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  marco: {
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    marginVertical: 2,
+    maxWidth: '78%',
+  },
+  mia: { alignSelf: 'flex-end' },
+  suya: { alignSelf: 'flex-start' },
+  foto: { width: 220, height: 220, backgroundColor: Colors.surface },
+  marcoCargando: {
+    width: 220,
+    height: 220,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+  },
+  cargandoTexto: { ...typography.small, color: Colors.textSecondary },
+  marcoError: {
+    width: 220,
+    paddingVertical: 24,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.surface,
+  },
+  errorTexto: { ...typography.small, color: Colors.error, textAlign: 'center' },
+  visor: { flex: 1, backgroundColor: '#000000' },
+  cerrar: { alignSelf: 'flex-end', padding: 12, marginRight: 8 },
+  fotoGrande: { flex: 1, width: '100%' },
+})
