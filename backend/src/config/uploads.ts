@@ -70,3 +70,38 @@ export function resolveReceiptPath(filename: string): string | null {
 // convierte en un puntero libre a cualquier archivo del directorio. Ese evento
 // dejó de escribir. El único que registra una foto es el que la recibe, con un
 // nombre que genera este archivo.
+
+// ── Documentos del repartidor (ciclo 39) ──
+//
+// Mismo mecanismo que los recibos y por la misma razón, pero el material es más
+// delicado: acá hay DNI, licencias y SOAT. Un nombre adivinable en una carpeta
+// pública sería una filtración de documentos de identidad, no de una foto de un
+// paquete.
+//
+// El PDF se admite además de las imágenes porque el SOAT digital llega así.
+
+export const DOCUMENT_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+}
+
+export const DOCUMENT_MAX_BYTES = 8 * 1024 * 1024
+
+const DOCUMENT_NAME_RE = /^doc_[0-9a-f]{32}\.(jpg|png|webp|pdf)$/
+
+export function generateDocumentFilename(mimetype: string): string | null {
+  const ext = DOCUMENT_MIME_TO_EXT[mimetype]
+  if (!ext) return null
+  return `doc_${randomBytes(16).toString('hex')}${ext}`
+}
+
+/** Ruta absoluta del documento, o `null` si el nombre no es de fiar. */
+export function resolveDocumentPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !DOCUMENT_NAME_RE.test(filename)) return null
+
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+  return resolved
+}

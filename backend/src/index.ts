@@ -11,6 +11,7 @@ import offlineRoutes from './routes/offline'
 import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import adminActionRoutes from './routes/adminActions'
+import documentRoutes from './routes/documents'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
@@ -18,6 +19,7 @@ import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
 import { startOrderSweep } from './services/orderSweep'
+import { startDocumentSweep } from './services/documentSweep'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
@@ -66,6 +68,7 @@ app.use(offlineRoutes)
 app.use(pushRoutes)
 app.use(adminRoutes)
 app.use(adminActionRoutes)
+app.use(documentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)
 app.use(handoffRoutes)
@@ -81,6 +84,8 @@ startPresenceSweep()
 startBidSweep()
 // Publica los mandados cuya ventana de gracia venció, y con ellos su push.
 startOrderSweep()
+// Manda a revisión a quien se le venció la licencia o el SOAT (ciclo 39).
+startDocumentSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)
