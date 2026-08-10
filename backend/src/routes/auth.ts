@@ -80,7 +80,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 
     // Sin `SELECT *`: traía el hash y todo lo demás para usar cinco columnas.
     const user = await queryOne<DbUser>(
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version FROM users WHERE email = $1',
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status FROM users WHERE email = $1',
       [email],
     )
 
@@ -99,6 +99,25 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       console.warn(`[Auth] login fallido desde ${req.ip ?? 'ip desconocida'}`)
       await padResponseTime(startedAt)
       res.status(401).json({ error: 'Invalid credentials' })
+      return
+    }
+
+    // Ciclo 39: una cuenta suspendida no recibe token.
+    //
+    // Sin esto entraba igual —el token se emitía y cada petición devolvía 403—,
+    // así que veía la app cargar y fallar entera sin entender por qué. Cortarlo
+    // acá permite decirle en la pantalla de login qué pasó, que es donde puede
+    // leerlo.
+    //
+    // Va DESPUÉS de comprobar la contraseña a propósito: responder antes
+    // convertiría el login en una forma de averiguar qué cuentas están
+    // suspendidas sin conocer su clave.
+    if (user.account_status === 'SUSPENDED') {
+      await padResponseTime(startedAt)
+      res.status(403).json({
+        error: 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
+        code: 'account_suspended',
+      })
       return
     }
 

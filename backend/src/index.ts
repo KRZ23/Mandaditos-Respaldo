@@ -10,6 +10,7 @@ import gpsRoutes from './routes/gps'
 import offlineRoutes from './routes/offline'
 import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
+import adminActionRoutes from './routes/adminActions'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
@@ -64,6 +65,7 @@ app.use(gpsRoutes)
 app.use(offlineRoutes)
 app.use(pushRoutes)
 app.use(adminRoutes)
+app.use(adminActionRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)
 app.use(handoffRoutes)

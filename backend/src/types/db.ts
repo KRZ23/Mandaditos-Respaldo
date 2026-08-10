@@ -13,6 +13,14 @@ export interface DbUser {
   token_version?: number;
   /** Ciclo 34: matrícula del vehículo. Solo repartidores; la edita el propio repartidor. */
   vehicle_plate?: string;
+  /**
+   * Ciclo 39. ACTIVE opera normal; PENDING_REVIEW puede entrar pero no ponerse
+   * en línea (le falta un documento o se le venció); SUSPENDED no entra.
+   */
+  account_status?: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED';
+  suspended_reason?: string | null;
+  suspended_at?: Date | null;
+  suspended_by?: string | null;
   created_at: Date;
 }
 

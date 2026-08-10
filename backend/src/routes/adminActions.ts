@@ -1,0 +1,424 @@
+import { Router, Request, Response } from 'express'
+import { z } from 'zod'
+import { query, queryOne } from '../db'
+import { requireAuth, requireRole } from '../middleware/auth'
+import { notifyUser } from '../services/notifications'
+import { getIo, DRIVERS_ROOM } from '../ws/io'
+import { releaseDelivery } from '../services/orderRelease'
+import { auditarAdmin } from '../services/adminAudit'
+import { MAX_ORDER_RELEASES } from '../config/orderLifetime'
+
+// ============================================================
+// MANDADITOS SAC - Lo que el admin puede HACER (ciclo 39)
+// ============================================================
+// Hasta este ciclo, `/admin` eran seis GET: un tablero de instrumentos sin
+// volante. Todo lo que hacía falta arreglar —un pedido atascado, un repartidor
+// bloqueado, una cuenta que hay que parar— se hacía con UPDATE a mano en
+// Supabase, sin registro de quién ni por qué.
+//
+// Cada ruta de acá exige `reason` y deja fila en `admin_audit`. Sin excepción:
+// ver D5 del plan 39.
+
+const router = Router()
+
+router.use('/admin', requireAuth, requireRole('PLATFORM_ADMIN'))
+
+/** Motivo obligatorio en todas las acciones. Diez caracteres descartan el "x". */
+const motivo = z.string().trim().min(10).max(500)
+
+// ── Mandados ──
+
+/**
+ * Los mandados vivos, para poder mirarlos sin entrar a la base.
+ *
+ * Con los datos que hacen falta para decidir si hay que intervenir: cuánto
+ * llevan parados, en qué estado, quién los tiene y si alguien está en custodia
+ * de un encargo.
+ */
+router.get('/admin/orders', async (req: Request, res: Response) => {
+  try {
+    const { status } = z
+      .object({ status: z.string().optional() })
+      .parse(req.query)
+
+    const rows = await query(
+      `SELECT o.id, o.status, o.item_description, o.delivery_fee, o.created_at,
+              o.released_count,
+              o.handoff_from_driver_id IS NOT NULL AS es_relevo,
+              round(extract(epoch FROM (now() - o.created_at)) / 60) AS minutos_de_vida,
+              cu.first_name || ' ' || cu.last_name AS cliente,
+              du.first_name || ' ' || du.last_name AS repartidor,
+              d.custody_state,
+              (SELECT count(*) FROM order_bids b WHERE b.order_id = o.id) AS ofertas
+         FROM orders o
+         JOIN users cu ON cu.id = o.client_id
+         LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+         LEFT JOIN users du ON du.id = d.driver_id
+        WHERE ($1::text IS NULL OR o.status = $1)
+        ORDER BY o.created_at DESC
+        LIMIT 200`,
+      [status ?? null],
+    )
+    res.json(rows)
+  } catch (err) {
+    console.error('[Admin] orders error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Cancelar un mandado desde el panel.
+ *
+ * Motivo `ADMIN`, que ya existe en `dim_motivos_cancelacion` desde el ciclo 38.
+ * Se salta la máquina de estados a propósito: esto es justamente la salida de
+ * emergencia para lo que la máquina no contempla.
+ */
+router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
+  try {
+    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const orderId = String(req.params.id)
+
+    const orden = await queryOne<{ client_id: string; driver_id: string | null }>(
+      `SELECT o.client_id, d.driver_id
+         FROM orders o
+         LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+        WHERE o.id = $1`,
+      [orderId],
+    )
+    if (!orden) {
+      res.status(404).json({ error: 'Ese mandado ya no existe' })
+      return
+    }
+
+    // El UPDATE con motivo va primero para que el trigger del DW lo vea; el
+    // borrado, después. Mismo orden que en el ciclo 38.
+    await query(
+      `UPDATE orders SET status = 'CANCELLED', cancel_reason_code = 'ADMIN', cancel_notes = $2
+        WHERE id = $1`,
+      [orderId, reason],
+    )
+
+    const snapshot = await queryOne('SELECT * FROM orders WHERE id = $1', [orderId])
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'ORDER_CANCELLED',
+      targetType: 'ORDER',
+      targetId: orderId,
+      reason,
+      snapshot,
+    })
+
+    notifyUser(
+      orden.client_id,
+      'Tu mandado fue cancelado',
+      'Lo canceló el equipo de la plataforma. Escríbenos si necesitas saber más.',
+      { type: 'order_cancelled', orderId },
+    ).catch(() => {})
+    if (orden.driver_id) {
+      notifyUser(
+        orden.driver_id,
+        'Mandado cancelado',
+        'El equipo canceló un mandado que tenías asignado.',
+        { type: 'order_cancelled', orderId },
+      ).catch(() => {})
+    }
+
+    getIo().to(`order:${orderId}`).emit('order:cancelled', { orderId, reason: 'ADMIN' })
+    getIo().to(`order:${orderId}`).emit('order:deleted', { orderId })
+    getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId })
+    await query('DELETE FROM orders WHERE id = $1', [orderId])
+
+    res.json({ success: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] cancel error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Quitarle el mandado a un repartidor sin cancelarlo.
+ *
+ * Reusa `releaseDelivery` entera —con su advisory lock y su auditoría— porque
+ * es exactamente lo mismo que hace el barrido cuando alguien deja de reportar.
+ * La diferencia es quién lo decide.
+ */
+router.post('/admin/orders/:id/release', async (req: Request, res: Response) => {
+  try {
+    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const orderId = String(req.params.id)
+
+    const resultado = await releaseDelivery({
+      orderId,
+      reason: 'ADMIN',
+      notes: reason,
+      trigger: 'sweep',
+      maxReleases: MAX_ORDER_RELEASES,
+      reasonAlAgotar: 'ADMIN',
+    })
+    if (!resultado.ok) {
+      res.status(409).json({ error: 'Ese mandado no tiene repartidor asignado' })
+      return
+    }
+
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'ORDER_RELEASED',
+      targetType: 'ORDER',
+      targetId: orderId,
+      reason,
+      snapshot: resultado.order,
+    })
+
+    if (resultado.clientId) {
+      notifyUser(
+        resultado.clientId,
+        'Buscando otro repartidor',
+        'Reasignamos tu mandado. Sigue en pie.',
+        { type: 'order_released', orderId },
+      ).catch(() => {})
+    }
+    if (resultado.driverId) {
+      notifyUser(
+        resultado.driverId,
+        'Se te retiró un mandado',
+        'El equipo lo reasignó. Ya puedes tomar otros.',
+        { type: 'order_released', orderId },
+      ).catch(() => {})
+    }
+    getIo().to(`order:${orderId}`).emit('order:released', {
+      orderId,
+      reason: 'ADMIN',
+      isHandoff: Boolean(resultado.esRelevo),
+      releasedCount: resultado.order?.released_count ?? 0,
+    })
+
+    res.json({ success: true, agotado: resultado.agotado ?? false })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] release error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Personas ──
+
+router.get('/admin/users', async (req: Request, res: Response) => {
+  try {
+    const { role, status } = z
+      .object({ role: z.string().optional(), status: z.string().optional() })
+      .parse(req.query)
+
+    const rows = await query(
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
+              u.account_status, u.suspended_reason, u.suspended_at, u.created_at,
+              u.vehicle_plate,
+              (SELECT count(*) FROM deliveries d
+                 JOIN orders o ON o.id = d.order_id
+                WHERE d.driver_id = u.id AND o.status = 'COMPLETED_CONFIRMED'
+                  AND d.released_at IS NULL) AS entregas,
+              (SELECT count(*) FROM deliveries d
+                WHERE d.driver_id = u.id AND d.release_reason IS NOT NULL) AS abandonos,
+              (SELECT round(avg(r.rating), 1) FROM driver_reviews r WHERE r.driver_id = u.id) AS calificacion
+         FROM users u
+        WHERE ($1::text IS NULL OR u.role = $1)
+          AND ($2::text IS NULL OR u.account_status = $2)
+        ORDER BY u.created_at DESC
+        LIMIT 200`,
+      [role ?? null, status ?? null],
+    )
+    res.json(rows)
+  } catch (err) {
+    console.error('[Admin] users error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Suspender una cuenta.
+ *
+ * `token_version + 1` es lo que la corta de verdad: es el mecanismo que el
+ * ciclo 31 construyó para el reseteo de contraseña, y sin él el suspendido
+ * seguiría operando los siete días que dura su JWT.
+ */
+router.post('/admin/users/:id/suspend', async (req: Request, res: Response) => {
+  try {
+    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const userId = String(req.params.id)
+
+    if (userId === req.user!.userId) {
+      res.status(409).json({ error: 'No puedes suspenderte a ti mismo' })
+      return
+    }
+
+    const usuario = await queryOne<{ role: string; account_status: string }>(
+      'SELECT role, account_status FROM users WHERE id = $1',
+      [userId],
+    )
+    if (!usuario) {
+      res.status(404).json({ error: 'Ese usuario no existe' })
+      return
+    }
+    // Dejar sin admins a la plataforma es un error del que no se sale desde la
+    // propia plataforma: habría que entrar a la base a mano.
+    if (usuario.role === 'PLATFORM_ADMIN') {
+      res.status(409).json({ error: 'No se puede suspender a otro administrador' })
+      return
+    }
+
+    await query(
+      `UPDATE users
+          SET account_status = 'SUSPENDED',
+              suspended_reason = $2,
+              suspended_at = now(),
+              suspended_by = $3,
+              token_version = token_version + 1
+        WHERE id = $1`,
+      [userId, reason, req.user!.userId],
+    )
+
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'USER_SUSPENDED',
+      targetType: 'USER',
+      targetId: userId,
+      reason,
+      snapshot: usuario,
+    })
+
+    // Si tenía un mandado en curso, hay que soltarlo: si no, queda asignado a
+    // alguien que ya no puede ni abrir la app.
+    const activo = await queryOne<{ order_id: string }>(
+      `SELECT d.order_id FROM deliveries d
+         JOIN orders o ON o.id = d.order_id
+        WHERE d.driver_id = $1 AND d.released_at IS NULL
+          AND o.status IN ('ASSIGNED','PICKED_UP','IN_TRANSIT')`,
+      [userId],
+    )
+    if (activo) {
+      await releaseDelivery({
+        orderId: activo.order_id,
+        reason: 'ADMIN',
+        notes: `Cuenta suspendida: ${reason}`,
+        trigger: 'sweep',
+        maxReleases: MAX_ORDER_RELEASES,
+        reasonAlAgotar: 'ADMIN',
+      }).catch((err) => console.error('[Admin] no se pudo soltar su mandado:', err))
+    }
+
+    res.json({ success: true, mandadoLiberado: Boolean(activo) })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] suspend error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/admin/users/:id/restore', async (req: Request, res: Response) => {
+  try {
+    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const userId = String(req.params.id)
+
+    const filas = await query<{ id: string }>(
+      `UPDATE users
+          SET account_status = 'ACTIVE', suspended_reason = NULL,
+              suspended_at = NULL, suspended_by = NULL
+        WHERE id = $1
+        RETURNING id`,
+      [userId],
+    )
+    if (filas.length === 0) {
+      res.status(404).json({ error: 'Ese usuario no existe' })
+      return
+    }
+
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'USER_RESTORED',
+      targetType: 'USER',
+      targetId: userId,
+      reason,
+    })
+
+    // No se baja `token_version`: eso reviviría sesiones viejas, incluida la que
+    // motivó la suspensión. Tiene que volver a iniciar sesión.
+    notifyUser(
+      userId,
+      'Tu cuenta está activa otra vez',
+      'Vuelve a iniciar sesión para seguir trabajando.',
+      { type: 'account_restored' },
+    ).catch(() => {})
+
+    res.json({ success: true })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] restore error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * El historial de incidentes de un repartidor.
+ *
+ * Es lo que da sentido al ciclo 38: desde entonces se guarda cada abandono con
+ * el texto que escribió, y no había forma de mirarlo. Sin esta vista, decidir
+ * si alguien abandona sistemáticamente o tuvo un mal día era imposible.
+ */
+router.get('/admin/drivers/:id/incidents', async (req: Request, res: Response) => {
+  try {
+    const driverId = String(req.params.id)
+
+    const incidentes = await query(
+      `SELECT d.release_reason, d.release_notes, d.released_at, d.custody_state,
+              o.item_description
+         FROM deliveries d
+         LEFT JOIN orders o ON o.id = d.order_id
+        WHERE d.driver_id = $1 AND d.released_at IS NOT NULL
+        ORDER BY d.released_at DESC
+        LIMIT 100`,
+      [driverId],
+    )
+
+    // Los mandados cancelados se borran (ciclo 18), así que lo único que queda
+    // de ellos es la auditoría.
+    const auditoria = await query(
+      `SELECT action, reason_code, reason_notes, created_at
+         FROM order_audit
+        WHERE driver_id = $1
+        ORDER BY created_at DESC
+        LIMIT 100`,
+      [driverId],
+    )
+
+    const resumen = await queryOne(
+      `SELECT
+         (SELECT count(*) FROM deliveries d JOIN orders o ON o.id = d.order_id
+           WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED'
+             AND d.released_at IS NULL) AS completados,
+         (SELECT count(*) FROM deliveries d
+           WHERE d.driver_id = $1 AND d.release_reason IS NOT NULL) AS abandonos,
+         (SELECT count(*) FROM deliveries d
+           WHERE d.driver_id = $1 AND d.custody_state = 'PENDING_HANDOFF') AS custodias_abiertas`,
+      [driverId],
+    )
+
+    res.json({ resumen, incidentes, auditoria })
+  } catch (err) {
+    console.error('[Admin] incidents error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+export default router
