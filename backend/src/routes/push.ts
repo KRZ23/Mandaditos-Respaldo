@@ -10,9 +10,17 @@ const registerSchema = z.object({
   // `getExpoPushTokenAsync`, y no hay ningún motivo legítimo para otra cosa.
   // Sin esta validación, cualquiera podía reclamar un token ajeno o sembrar
   // basura — la fila se reasigna a quien la envíe (`ON CONFLICT (token)`).
+  //
+  // Acepta los DOS prefijos: `ExponentPushToken[...]` (SDK ≤47, legacy) y
+  // `ExpoPushToken[...]` (SDK 48+, que acortó el nombre). Rechazar el nuevo
+  // tumbaba el register en dev-client actual — el token que manda el SDK 56
+  // nunca llegaba a la tabla.
   token: z
     .string()
-    .regex(/^ExponentPushToken\[[a-zA-Z0-9\-_~]+\]$/, 'token no es un ExpoPushToken válido'),
+    .regex(
+      /^Expo(nent)?PushToken\[[a-zA-Z0-9\-_~]+\]$/,
+      'token no es un ExpoPushToken válido'
+    ),
   platform: z.enum(['ios', 'android']),
 })
 
@@ -53,6 +61,15 @@ router.post('/push/register', requireAuth, async (req: Request, res: Response) =
     res.json({ success: true })
   } catch (err) {
     if (err instanceof z.ZodError) {
+      // Se registra el PREFIJO, no el token. Cuando un dispositivo deja de
+      // recibir push, lo que hace falta saber es qué formato está mandando
+      // —`ExponentPushToken[`, `ExpoPushToken[` o un token FCM crudo—, y eso
+      // se ve en los primeros caracteres. El token entero en los logs deja a
+      // quien los lea con capacidad de mandarle notificaciones a ese aparato.
+      const recibido = String((req.body as { token?: unknown })?.token ?? '')
+      console.warn(
+        `[Push] register rechazado — formato "${recibido.slice(0, 18)}…" (${recibido.length} chars)`,
+      )
       res.status(400).json({ error: err.errors[0].message })
       return
     }
