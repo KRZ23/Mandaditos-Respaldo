@@ -127,6 +127,40 @@ export async function notifyUser(
 }
 
 /**
+ * Avisa a todos los administradores (ciclo 43).
+ *
+ * Hasta acá las push iban siempre a alguien concreto: al cliente de este
+ * mandado, al repartidor de aquella entrega. El panel de administración no
+ * recibía nada, así que enterarse de que había papeles esperando revisión —o de
+ * que alguien está abandonando mandados en cadena— dependía de que a un humano
+ * se le ocurriera abrir la app y mirar. Un panel al que hay que acordarse de
+ * entrar no vigila nada.
+ *
+ * La consulta busca el rol en vez de recibir ids porque quién es admin cambia
+ * sin que este código se entere, y una lista de ids en el código sería una lista
+ * desactualizada.
+ *
+ * Los suspendidos quedan fuera: un admin suspendido no debería seguir
+ * recibiendo el trabajo del panel al que ya no puede entrar.
+ */
+export async function notifyAdmins(
+  title: string,
+  body: string,
+  data?: Record<string, unknown>,
+): Promise<void> {
+  const admins = await query<{ id: string }>(
+    `SELECT id FROM users WHERE role = 'PLATFORM_ADMIN' AND account_status = 'ACTIVE'`,
+  )
+  if (admins.length === 0) return
+  await notifyUsers(
+    admins.map((a) => a.id),
+    title,
+    body,
+    { ...(data ?? {}), audience: 'admin' },
+  )
+}
+
+/**
  * Send push to multiple users at once.
  */
 export async function notifyUsers(

@@ -4,7 +4,7 @@ import fs from 'fs/promises'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
-import { notifyUser } from '../services/notifications'
+import { notifyUser, notifyAdmins } from '../services/notifications'
 import { auditarAdmin } from '../services/adminAudit'
 import {
   UPLOADS_DIR,
@@ -139,6 +139,16 @@ router.post(
          RETURNING id`,
         [req.user!.userId, kind, req.file.filename, expiresAt ?? null],
       )
+
+      // Ciclo 43: el equipo se entera en el momento. Sin esto, un documento
+      // recién subido solo se descubre si a alguien se le ocurre abrir el panel,
+      // y mientras tanto el repartidor está bloqueado esperando a que pase algo
+      // que nadie sabe que tiene que pasar.
+      notifyAdmins(
+        'Documento por revisar',
+        `${req.user!.email} subió su ${kind.toLowerCase()}.`,
+        { type: 'admin_document_uploaded', documentId: fila?.id },
+      ).catch(() => {})
 
       res.status(201).json({ id: fila?.id, kind, status: 'PENDING' })
     } catch (err) {

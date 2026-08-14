@@ -7,6 +7,12 @@ import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { releaseDelivery } from '../services/orderRelease'
 import { auditarAdmin } from '../services/adminAudit'
 import { MAX_ORDER_RELEASES } from '../config/orderLifetime'
+import {
+  SUSPENSION_PRESETS,
+  SUSPENSION_LABELS,
+  vencimientoSuspension,
+  type SuspensionPreset,
+} from '../config/sanctions'
 
 // ============================================================
 // MANDADITOS SAC - Lo que el admin puede HACER (ciclo 39)
@@ -217,8 +223,13 @@ router.get('/admin/users', async (req: Request, res: Response) => {
 
     const rows = await query(
       `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
-              u.account_status, u.suspended_reason, u.suspended_at, u.created_at,
-              u.vehicle_plate,
+              u.account_status, u.suspended_reason, u.suspended_at, u.suspended_until,
+              u.created_at, u.vehicle_plate,
+              -- El peso de abandonos de las últimas 24 h, que es lo que decide
+              -- si puede ofertar. Sin esto, el panel muestra el total histórico
+              -- —que solo crece— y no dice nada sobre cómo va hoy.
+              COALESCE((SELECT ab.peso FROM v_abandonos_por_repartidor ab
+                         WHERE ab.driver_id = u.id), 0) AS peso_abandonos,
               (SELECT count(*) FROM deliveries d
                  JOIN orders o ON o.id = d.order_id
                 WHERE d.driver_id = u.id AND o.status = 'COMPLETED_CONFIRMED'
@@ -246,11 +257,25 @@ router.get('/admin/users', async (req: Request, res: Response) => {
  * `token_version + 1` es lo que la corta de verdad: es el mecanismo que el
  * ciclo 31 construyó para el reseteo de contraseña, y sin él el suspendido
  * seguiría operando los siete días que dura su JWT.
+ *
+ * Desde el ciclo 43 hay que decir POR CUÁNTO. Antes solo existía la indefinida,
+ * y siendo la única pena disponible resultaba desproporcionada para casi todo:
+ * lo que pasaba en la práctica es que las faltas leves no se sancionaban.
  */
 router.post('/admin/users/:id/suspend', async (req: Request, res: Response) => {
   try {
-    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const { reason, duration } = z
+      .object({
+        reason: motivo,
+        // Sin valor por defecto a propósito: la pena más dura no puede ser lo
+        // que sale por omitir un campo. El admin elige siempre.
+        duration: z.enum(
+          Object.keys(SUSPENSION_PRESETS) as [SuspensionPreset, ...SuspensionPreset[]],
+        ),
+      })
+      .parse(req.body)
     const userId = String(req.params.id)
+    const hasta = vencimientoSuspension(duration)
 
     if (userId === req.user!.userId) {
       res.status(409).json({ error: 'No puedes suspenderte a ti mismo' })
@@ -278,9 +303,10 @@ router.post('/admin/users/:id/suspend', async (req: Request, res: Response) => {
               suspended_reason = $2,
               suspended_at = now(),
               suspended_by = $3,
+              suspended_until = $4,
               token_version = token_version + 1
         WHERE id = $1`,
-      [userId, reason, req.user!.userId],
+      [userId, reason, req.user!.userId, hasta],
     )
 
     await auditarAdmin({
@@ -288,9 +314,28 @@ router.post('/admin/users/:id/suspend', async (req: Request, res: Response) => {
       action: 'USER_SUSPENDED',
       targetType: 'USER',
       targetId: userId,
-      reason,
+      // La duración va dentro del motivo auditado y no en una columna nueva: es
+      // parte de la decisión, y `admin_audit.reason` es lo que se lee cuando hay
+      // que reconstruir qué se decidió.
+      reason: `[${SUSPENSION_LABELS[duration]}] ${reason}`,
       snapshot: usuario,
     })
+
+    // Al sancionado se le dice cuánto dura, nunca el motivo que escribió el
+    // admin: ese texto es una nota interna y no está redactado para él.
+    notifyUser(
+      userId,
+      'Tu cuenta quedó suspendida',
+      hasta
+        ? `No podrás usar la app hasta el ${hasta.toLocaleDateString('es-PE', {
+            day: 'numeric',
+            month: 'long',
+            hour: '2-digit',
+            minute: '2-digit',
+          })}.`
+        : 'Escríbenos si crees que fue un error.',
+      { type: 'account_suspended', suspendedUntil: hasta?.toISOString() ?? null },
+    ).catch(() => {})
 
     // Si tenía un mandado en curso, hay que soltarlo: si no, queda asignado a
     // alguien que ya no puede ni abrir la app.
@@ -312,7 +357,11 @@ router.post('/admin/users/:id/suspend', async (req: Request, res: Response) => {
       }).catch((err) => console.error('[Admin] no se pudo soltar su mandado:', err))
     }
 
-    res.json({ success: true, mandadoLiberado: Boolean(activo) })
+    res.json({
+      success: true,
+      mandadoLiberado: Boolean(activo),
+      suspendedUntil: hasta?.toISOString() ?? null,
+    })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -328,10 +377,14 @@ router.post('/admin/users/:id/restore', async (req: Request, res: Response) => {
     const { reason } = z.object({ reason: motivo }).parse(req.body)
     const userId = String(req.params.id)
 
+    // `suspended_until` también se limpia. No es cosmético: el CHECK
+    // `users_suspension_coherente` del ciclo 43 impide que una cuenta activa
+    // conserve fecha de fin, así que olvidarlo acá haría fallar la restauración
+    // entera de quien tuviera una suspensión temporal.
     const filas = await query<{ id: string }>(
       `UPDATE users
           SET account_status = 'ACTIVE', suspended_reason = NULL,
-              suspended_at = NULL, suspended_by = NULL
+              suspended_at = NULL, suspended_by = NULL, suspended_until = NULL
         WHERE id = $1
         RETURNING id`,
       [userId],

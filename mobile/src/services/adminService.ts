@@ -6,6 +6,7 @@ import type {
   PendingDocument,
   ResumenDiario,
   DemandaPerdida,
+  SuspensionDuration,
 } from '../types/admin'
 
 /**
@@ -57,8 +58,17 @@ export class AdminService {
     return this.api.get(`/admin/users${qs ? `?${qs}` : ''}`)
   }
 
-  async suspend(userId: string, reason: string): Promise<{ mandadoLiberado: boolean }> {
-    return this.api.post(`/admin/users/${userId}/suspend`, { reason })
+  /**
+   * `duration` es obligatoria desde el ciclo 43: el servidor la exige sin valor
+   * por defecto, porque la pena más dura no puede ser lo que sale de omitir un
+   * campo.
+   */
+  async suspend(
+    userId: string,
+    reason: string,
+    duration: SuspensionDuration,
+  ): Promise<{ mandadoLiberado: boolean; suspendedUntil: string | null }> {
+    return this.api.post(`/admin/users/${userId}/suspend`, { reason, duration })
   }
 
   async restore(userId: string, reason: string): Promise<void> {

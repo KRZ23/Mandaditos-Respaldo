@@ -70,11 +70,46 @@ export interface AdminUser {
   account_status: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
   suspended_reason: string | null
   suspended_at: string | null
+  /** Ciclo 43: cuándo se levanta sola. `null` estando suspendido = indefinida. */
+  suspended_until: string | null
   created_at: string
   vehicle_plate: string | null
   entregas: number
   abandonos: number
+  /**
+   * Peso de abandonos de las últimas 24 h — lo que decide si puede ofertar.
+   *
+   * No es lo mismo que `abandonos`, que es el total histórico y solo crece.
+   * `DRIVER_INACTIVO` (desapareció) pesa 2; `DRIVER_PERCANCE` (avisó) pesa 1.
+   */
+  peso_abandonos: number
   calificacion: number | null
+}
+
+/**
+ * Cuánto dura una suspensión (ciclo 43).
+ *
+ * Duplicado a propósito de `backend/src/config/sanctions.ts`, igual que los
+ * eventos del socket: son dos paquetes sin código compartido. Si allá se agrega
+ * un tramo, acá también, y en el mismo commit.
+ *
+ * El servidor calcula la fecha; acá solo se manda cuál de los tres es. Una
+ * fecha que manda el cliente es una fecha que el cliente elige.
+ */
+export const SUSPENSION_DURATIONS = ['LEVE', 'GRAVE', 'INDEFINIDA'] as const
+export type SuspensionDuration = (typeof SUSPENSION_DURATIONS)[number]
+
+export const SUSPENSION_LABELS: Record<SuspensionDuration, string> = {
+  LEVE: '24 horas',
+  GRAVE: '7 días',
+  INDEFINIDA: 'Indefinida',
+}
+
+/** Para qué es cada tramo. El admin decide mejor si sabe la escala entera. */
+export const SUSPENSION_HINTS: Record<SuspensionDuration, string> = {
+  LEVE: 'Falta leve: mal trato, una foto fuera de lugar',
+  GRAVE: 'Reincidencia o incidente con el encargo',
+  INDEFINIDA: 'Robo, agresión o documentos falsos',
 }
 
 /** El historial que da sentido a lo que el ciclo 38 empezó a guardar. */

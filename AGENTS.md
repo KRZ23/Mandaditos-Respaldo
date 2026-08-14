@@ -729,7 +729,8 @@ encargo cambia de manos con un código de 6 dígitos, igual que la entrega al cl
 ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un mandado activo por cliente, una
 ventana de gracia de 30 s antes de publicar —cancelar dentro no le cuesta nada a nadie—, un cooldown
 escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`, y
-`orderCreateLimiter` a 5/hora.
+`orderCreateLimiter` a 5/hora. El freno equivalente para el repartidor que abandona llegó dos ciclos
+después (ciclo 43).
 
 > **Cuidado con `deliveries`:** desde este ciclo un pedido puede tener VARIAS filas. Toda consulta que
 > busque la entrega actual necesita `AND d.released_at IS NULL`. Sin eso devuelve la del repartidor
@@ -845,6 +846,58 @@ presentado un solo papel. Los clientes nacen `ACTIVE` siempre.
 
 **`documentSweep`** corre cada hora y al arrancar: manda a `PENDING_REVIEW` a quien se le venció algo
 y lo saca de línea en el momento, y avisa siete días antes de cada vencimiento.
+
+### Sanciones con plazo (ciclo 43)
+
+Tres frenos que eran **esperas sin final**, y ahora tienen fecha de fin. Ver `plan/43`.
+
+**El repartidor que abandona paga cooldown.** El ciclo 38 frenó al cliente que crea y cancela en
+cadena y se olvidó del otro lado: `abandonos` se contaba, se guardaba, se pintaba en el panel y **no
+disparaba nada**. Ahora `puedeOfertar()` lo frena antes de `placeBid`, con escalones de
+`[0, 15, 60, 240]` minutos y ventana de 24 h, de la misma forma que el del cliente. Más altos que los
+suyos porque el daño es mayor: cancelar antes de publicar no le cuesta nada a nadie; abandonar a
+medias deja a un cliente esperando con su encargo en la moto de otro.
+
+**Desaparecer pesa el doble que avisar.** `DRIVER_PERCANCE` (lo soltó él, con motivo y texto) pesa 1;
+`DRIVER_INACTIVO` (se lo quitó el barrido tras hasta 12 min de mandado muerto) pesa 2. Si pesaran
+igual, **avisar sería la opción tonta** — saldría más barato desaparecer. `ADMIN` no cuenta: esa
+decisión fue de una persona y su sanción va aparte.
+
+**La suspensión ya no es solo perpetua.** `users.suspended_until` y tres tramos: 24 h (falta leve),
+7 días (reincidencia o incidente con el encargo) e indefinida (robo, agresión, documentos falsos). El
+campo **no tiene valor por defecto** en ninguno de los dos lados: la pena más dura no puede ser lo que
+sale de omitir un campo. Antes, siendo la perpetua la única disponible, lo que pasaba es que las
+faltas leves no se sancionaban.
+
+> El vencimiento se comprueba en `checkSession` **además** del barrido de cada minuto. Si el proceso
+> estuvo caído, seguir bloqueado tras cumplir el plazo convertiría un fallo nuestro en una sanción
+> suya. El login además limpia la fila en el momento; el refresh no escribe.
+
+> ⚠ Restaurar tiene que limpiar `suspended_until`. El CHECK `users_suspension_coherente` impide que
+> una cuenta activa conserve fecha de fin, así que olvidarlo hace fallar la restauración entera.
+
+**El admin recibe push.** `notifyAdmins()` busca por rol —quién es admin cambia sin que el código se
+entere— y excluye a los suspendidos. Cuatro avisos: documento nuevo en la bandeja, bandeja atrasada
+(>24 h, máximo uno cada 6 h), abandonos en cadena, y suspensión cumplida. El de abandonos no sirve
+para actuar rápido —el cooldown ya frena solo—: sirve para que **alguien mire**, que es una
+conversación que tiene que tener una persona.
+
+**`sanction_log`** guarda cada rechazo de un freno automático; las que decide una persona siguen en
+`admin_audit`. Se escribe cuando el freno **rebota**, no cuando se calcula: lo reconstruible tiene que
+ser el efecto, y recalcularlo después daría otro número porque la ventana de 24 h se mueve sola.
+
+> ⚠ `order_audit.created_at` es `timestamp` **sin zona**: toda comparación lleva `AT TIME ZONE 'UTC'`.
+> Sin eso, en Perú (UTC-5) la ventana se corre cinco horas. Mismo fallo que costó arreglar en el
+> ciclo 38.
+
+**Dos arreglos de rate limit que salieron de la misma revisión:**
+
+- **`writeLimiter` nunca estuvo montado.** Exportado desde que se creó y usado por ningún router: los
+  120/min de su documentación no existían. Ahora va en `index.ts` sobre los métodos que escriben.
+  Cuenta **por IP** —corre antes de `requireAuth`, así que `req.user` no existe todavía—, y por eso
+  subió a 240: en Paita se comparte salida móvil y un tope para una persona se agota entre siete.
+- **El registro compartía contador con el login.** Ahora `registerLimiter` va a 5/hora (crear cuentas
+  es raro y caro de deshacer) y el login se queda con 10/15 min (equivocarse es común y no deja nada).
 
 ---
 
@@ -1258,7 +1311,8 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
 | **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |
-| **Encender `DRIVER_REQUIRES_REVIEW`** al desplegar: con ella apagada cualquiera que se registre puede repartir sin presentar un papel | **Alta** — al pasar a producción |
+| **Encender `DRIVER_REQUIRES_REVIEW`** al desplegar: con ella apagada cualquiera que se registre puede repartir sin presentar un papel. El aviso de bandeja atrasada (ciclo 43) no sirve de nada hasta entonces | **Alta** — al pasar a producción |
+| **Rate limits en memoria del proceso**: con varias instancias cada una cuenta por su lado y el tope real se multiplica. Incluye el `ultimoAvisoDocumentos` del ciclo 43, que haría avisar a cada nodo | Media — antes de escalar a más de una instancia |
 | **Rebuild del dev-client** pendiente: `expo-image-manipulator` (ciclo 41) es nativo y sin reconstruir la app las fotos del chat no se pueden enviar | **Alta** — antes de probar las fotos |
 | **Poblar `dim_ubicaciones.distrito`**: está vacío, así que `v_demanda_perdida` agrupa todo bajo "(sin zona)" y la parte de *dónde* falta flota no se puede responder | Media |
 | **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |

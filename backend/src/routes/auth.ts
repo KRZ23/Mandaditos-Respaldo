@@ -3,8 +3,19 @@ import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { queryOne } from '../db'
-import { generateToken, requireAuth } from '../middleware/auth'
-import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter, refreshLimiter } from '../middleware/rateLimit'
+import {
+  generateToken,
+  requireAuth,
+  getSuspensionInfo,
+  mensajeDeSuspension,
+} from '../middleware/auth'
+import {
+  authLimiter,
+  registerLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter,
+  refreshLimiter,
+} from '../middleware/rateLimit'
 import { estadoInicial } from '../config/accounts'
 import { sendPasswordResetEmail } from '../services/mailer'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
@@ -142,13 +153,34 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     // Va DESPUÉS de comprobar la contraseña a propósito: responder antes
     // convertiría el login en una forma de averiguar qué cuentas están
     // suspendidas sin conocer su clave.
+    //
+    // Ciclo 43: la suspensión puede tener fecha de fin, y una vencida ya no
+    // bloquea. `getSuspensionInfo` se consulta solo en esta rama —la de las
+    // cuentas suspendidas— y no en cada login de todo el mundo.
     if (user.account_status === 'SUSPENDED') {
-      await padResponseTime(startedAt)
-      res.status(403).json({
-        error: 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
-        code: 'account_suspended',
-      })
-      return
+      const { hasta } = await getSuspensionInfo(user.id)
+      if (!hasta || hasta.getTime() > Date.now()) {
+        await padResponseTime(startedAt)
+        res.status(403).json({
+          error: mensajeDeSuspension(hasta),
+          code: 'account_suspended',
+          suspendedUntil: hasta?.toISOString() ?? null,
+        })
+        return
+      }
+      // Cumplió su plazo y el barrido todavía no pasó. Se levanta acá mismo: es
+      // el mismo UPDATE que haría él, y hacerle esperar hasta un minuto por un
+      // temporizador nuestro no tiene sentido cuando está delante de la
+      // pantalla intentando entrar.
+      await queryOne(
+        `UPDATE users
+            SET account_status = 'ACTIVE', suspended_until = NULL,
+                suspended_reason = NULL, suspended_at = NULL, suspended_by = NULL
+          WHERE id = $1 AND account_status = 'SUSPENDED'
+          RETURNING id`,
+        [user.id],
+      )
+      user.account_status = 'ACTIVE'
     }
 
     // Hash antiguo: se rehace con el coste actual, ahora que la contraseña está
@@ -281,7 +313,7 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
   }
 })
 
-router.post('/auth/register', authLimiter, async (req: Request, res: Response) => {
+router.post('/auth/register', registerLimiter, async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body)
 
@@ -367,11 +399,18 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
       return
     }
     if (sesion.account_status === 'SUSPENDED') {
-      res.status(403).json({
-        error: 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
-        code: 'account_suspended',
-      })
-      return
+      // Una suspensión ya cumplida no corta la sesión. Acá no se limpia la fila
+      // —de eso se encargan el barrido y el login—: este endpoint corre en cada
+      // renovación y no es sitio para escribir.
+      const { hasta } = await getSuspensionInfo(sesion.id)
+      if (!hasta || hasta.getTime() > Date.now()) {
+        res.status(403).json({
+          error: mensajeDeSuspension(hasta),
+          code: 'account_suspended',
+          suspendedUntil: hasta?.toISOString() ?? null,
+        })
+        return
+      }
     }
 
     const token = generateToken({

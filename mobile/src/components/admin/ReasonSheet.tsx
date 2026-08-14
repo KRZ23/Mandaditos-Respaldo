@@ -29,6 +29,16 @@ import { typography, radius, clayShadow } from '../../theme/claymorphism'
 const MIN = 10
 const MAX = 500
 
+/**
+ * Una opción de duración. Genérico a propósito: la hoja no sabe qué son los
+ * tramos, solo los pinta y devuelve el que se eligió.
+ */
+export interface SheetChoice {
+  value: string
+  label: string
+  hint?: string
+}
+
 interface ReasonSheetProps {
   visible: boolean
   title: string
@@ -39,8 +49,19 @@ interface ReasonSheetProps {
   destructive?: boolean
   busy?: boolean
   error?: string | null
+  /**
+   * Tramos a elegir antes de confirmar (ciclo 43: la duración de la
+   * suspensión). Sin esto la hoja se comporta como siempre.
+   *
+   * **Ninguno viene marcado de entrada.** El botón no se habilita hasta que se
+   * elige uno, porque el tramo más duro no puede ser lo que sale por no tocar
+   * nada — que es exactamente lo que pasaba antes, cuando la única suspensión
+   * posible era la indefinida.
+   */
+  choices?: SheetChoice[]
+  choiceLabel?: string
   onClose: () => void
-  onConfirm: (reason: string) => void
+  onConfirm: (reason: string, choice?: string) => void
 }
 
 export const ReasonSheet = ({
@@ -51,18 +72,25 @@ export const ReasonSheet = ({
   destructive = false,
   busy = false,
   error,
+  choices,
+  choiceLabel,
   onClose,
   onConfirm,
 }: ReasonSheetProps) => {
   const insets = useSafeAreaInsets()
   const [reason, setReason] = React.useState('')
+  const [choice, setChoice] = React.useState<string | null>(null)
 
   React.useEffect(() => {
-    if (!visible) setReason('')
+    if (!visible) {
+      setReason('')
+      setChoice(null)
+    }
   }, [visible])
 
   const faltan = MIN - reason.trim().length
-  const puede = faltan <= 0 && !busy
+  const faltaElegir = Boolean(choices?.length) && choice === null
+  const puede = faltan <= 0 && !faltaElegir && !busy
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -71,6 +99,33 @@ export const ReasonSheet = ({
           <View style={styles.handle} />
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.description}>{description}</Text>
+
+          {choices?.length ? (
+            <View style={styles.tramos}>
+              {choiceLabel ? <Text style={styles.tramosTitulo}>{choiceLabel}</Text> : null}
+              {choices.map((opcion) => {
+                const elegida = choice === opcion.value
+                return (
+                  <TouchableOpacity
+                    key={opcion.value}
+                    style={[styles.tramo, elegida && styles.tramoElegido]}
+                    onPress={() => setChoice(opcion.value)}
+                    disabled={busy}
+                  >
+                    <View style={[styles.radio, elegida && styles.radioElegido]}>
+                      {elegida ? <View style={styles.radioPunto} /> : null}
+                    </View>
+                    <View style={styles.tramoTexto}>
+                      <Text style={[styles.tramoLabel, elegida && styles.tramoLabelElegido]}>
+                        {opcion.label}
+                      </Text>
+                      {opcion.hint ? <Text style={styles.tramoHint}>{opcion.hint}</Text> : null}
+                    </View>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          ) : null}
 
           <View style={styles.box}>
             <TextInput
@@ -101,7 +156,7 @@ export const ReasonSheet = ({
                 destructive && styles.confirmarDestructivo,
                 !puede && styles.inactivo,
               ]}
-              onPress={() => onConfirm(reason.trim())}
+              onPress={() => onConfirm(reason.trim(), choice ?? undefined)}
               disabled={!puede}
             >
               {busy ? (
@@ -137,6 +192,35 @@ const styles = StyleSheet.create({
   },
   title: { ...typography.title, color: Colors.textPrimary },
   description: { ...typography.body, color: Colors.textSecondary },
+  tramos: { gap: 8 },
+  tramosTitulo: { ...typography.bodyBold, color: Colors.textPrimary, marginBottom: 2 },
+  tramo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  tramoElegido: { borderColor: Colors.primary },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioElegido: { borderColor: Colors.primary },
+  radioPunto: { width: 10, height: 10, borderRadius: 5, backgroundColor: Colors.primary },
+  tramoTexto: { flex: 1 },
+  tramoLabel: { ...typography.body, color: Colors.textPrimary },
+  tramoLabelElegido: { ...typography.bodyBold, color: Colors.textPrimary },
+  tramoHint: { ...typography.small, color: Colors.textSecondary, marginTop: 2 },
   box: { backgroundColor: Colors.surface, borderRadius: radius.md, padding: 16 },
   input: {
     ...typography.body,

@@ -31,7 +31,7 @@ function userOrIp(req: Request): string {
 }
 
 /**
- * Login y registro: 10 intentos cada 15 minutos por IP.
+ * Login: 10 intentos cada 15 minutos por IP.
  *
  * Holgado para quien escribe mal su contraseña un par de veces, y suficiente
  * para que probar un diccionario deje de ser viable.
@@ -42,6 +42,35 @@ export const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
+ * Registro: 5 cuentas cada hora por IP (ciclo 43).
+ *
+ * Hasta acá el registro compartía contador con el login, y eso rompía las dos
+ * mitades a la vez. Por un lado, alguien que se equivoca de contraseña seis
+ * veces se quedaba sin poder crearse la cuenta que venía a crear. Por otro, en
+ * Paita varios usuarios comparten la salida móvil del operador: diez intentos
+ * cada cuarto de hora los gastan entre todos, y el primero que llega deja
+ * fuera al resto.
+ *
+ * Separarlos permite además que cada uno tenga la forma que le toca. Crear
+ * cuentas es raro y caro de deshacer —cada una es un correo, un teléfono y una
+ * fila que hay que moderar—, así que la ventana es larga y el tope bajo.
+ * Equivocarse al entrar es común y no deja nada detrás, así que ahí la ventana
+ * es corta.
+ *
+ * Cinco por hora no molesta a nadie real: una familia registrándose a la vez
+ * cabe, y una granja de cuentas no.
+ */
+export const registerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Se crearon varias cuentas desde esta conexión. Espera un rato antes de crear otra.',
+  },
 })
 
 /**
@@ -113,18 +142,43 @@ export const orderCreateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: userOrIp,
-  message: { error: 'Estás creando mandados muy seguido. Espera un rato antes del siguiente.' },
+  // El mensaje genérico no decía CUÁNTO esperar — "Espera un rato" es inútil
+  // cuando el usuario quiere reintentar. El 429 sale con los minutos reales
+  // hasta que la ventana se reinicie, y con `retryAfterMinutes` también, igual
+  // que el cooldown de cancelaciones.
+  handler: (req, res) => {
+    const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime
+    const minutes = resetTime
+      ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 60_000))
+      : 60
+    res.status(429).json({
+      error: `Estás creando mandados muy seguido. Espera ${minutes} minuto${minutes === 1 ? '' : 's'} antes del siguiente.`,
+      code: 'rate_limited',
+      retryAfterMinutes: minutes,
+    })
+  },
 })
 
 /**
- * Escrituras en general: 120 por minuto.
+ * Escrituras en general: 240 por minuto.
  *
  * No busca frenar un ataque, sino que un bucle en la app —o una cola offline
  * que reintenta mal— no tumbe el servidor para todos los demás.
+ *
+ * ⚠ **Cuenta por IP, no por usuario.** Se monta en `index.ts` antes de las
+ * rutas, y por tanto antes de cualquier `requireAuth`: cuando este middleware
+ * corre, `req.user` todavía no existe y `userOrIp` cae siempre al lado de la IP.
+ * No es un descuido —tiene que proteger también lo que no lleva sesión—, pero
+ * significa que varios usuarios detrás del mismo NAT comparten el contador. Por
+ * eso el tope es 240 y no 120: en Paita compartir salida móvil es lo normal, y
+ * un límite pensado para una persona se agotaría entre siete.
+ *
+ * Hasta el ciclo 43 esto estuvo exportado y **nunca montado**: los 120 por
+ * minuto que decía su documentación no se aplicaban en ningún sitio.
  */
 export const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  max: 240,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: userOrIp,

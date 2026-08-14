@@ -10,7 +10,22 @@ import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
-import { ACCOUNT_STATUS_LABELS, type AdminUser, type DriverIncidents } from '../../types/admin'
+import {
+  ACCOUNT_STATUS_LABELS,
+  SUSPENSION_DURATIONS,
+  SUSPENSION_LABELS,
+  SUSPENSION_HINTS,
+  type AdminUser,
+  type DriverIncidents,
+  type SuspensionDuration,
+} from '../../types/admin'
+
+/** Los tramos, en el orden en que se leen: del más suave al más duro. */
+const OPCIONES_SUSPENSION = SUSPENSION_DURATIONS.map((valor) => ({
+  value: valor,
+  label: SUSPENSION_LABELS[valor],
+  hint: SUSPENSION_HINTS[valor],
+}))
 
 /**
  * Las personas de la plataforma (ciclo 39).
@@ -68,18 +83,37 @@ export const PersonasScreen = () => {
     }
   }
 
-  const confirmar = async (reason: string) => {
+  const confirmar = async (reason: string, duracion?: string) => {
     if (!accion) return
     setEnviando(true)
     setError(null)
     try {
       if (accion.tipo === 'suspend') {
-        const r = await adminService.suspend(accion.user.id, reason)
+        // La hoja no deja confirmar sin elegir tramo, así que esto no debería
+        // pasar nunca. Si pasara, mejor un error visible que suspender de por
+        // vida por un valor que nadie eligió.
+        if (!duracion) {
+          setError('Elige cuánto dura la suspensión')
+          return
+        }
+        const r = await adminService.suspend(
+          accion.user.id,
+          reason,
+          duracion as SuspensionDuration,
+        )
         notify.success(
           'Cuenta suspendida',
-          r.mandadoLiberado
-            ? 'Su mandado en curso volvió a la bolsa.'
-            : 'Su sesión se cerró de inmediato.',
+          [
+            r.suspendedUntil
+              ? `Vuelve el ${new Date(r.suspendedUntil).toLocaleDateString('es-PE', {
+                  day: 'numeric',
+                  month: 'long',
+                })}.`
+              : 'Es indefinida: solo un admin puede levantarla.',
+            r.mandadoLiberado ? 'Su mandado en curso volvió a la bolsa.' : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
         )
       } else {
         await adminService.restore(accion.user.id, reason)
@@ -124,6 +158,13 @@ export const PersonasScreen = () => {
             {item.abandonos > 0 && (
               <Text style={[styles.chip, styles.chipAviso]}>{item.abandonos} abandonos</Text>
             )}
+            {/* El peso de HOY, que es lo que decide si puede ofertar. El total
+                histórico de al lado solo crece y no dice cómo va ahora. */}
+            {item.peso_abandonos > 0 && (
+              <Text style={[styles.chip, styles.chipGrave]}>
+                peso {item.peso_abandonos} en 24 h
+              </Text>
+            )}
             {item.calificacion != null && <Text style={styles.chip}>★ {item.calificacion}</Text>}
             {item.vehicle_plate && <Text style={styles.chip}>{item.vehicle_plate}</Text>}
           </View>
@@ -132,6 +173,22 @@ export const PersonasScreen = () => {
         {item.suspended_reason && (
           <Text style={styles.motivo} numberOfLines={2}>
             Suspendido: {item.suspended_reason}
+          </Text>
+        )}
+
+        {/* Cuánto le queda. Sin esto, una suspensión de 24 h y una de por vida
+            se ven exactamente igual en la lista, que es el problema que el
+            ciclo 43 vino a arreglar. */}
+        {item.account_status === 'SUSPENDED' && (
+          <Text style={styles.motivo}>
+            {item.suspended_until
+              ? `Hasta el ${new Date(item.suspended_until).toLocaleDateString('es-PE', {
+                  day: 'numeric',
+                  month: 'long',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`
+              : 'Indefinida'}
           </Text>
         )}
 
@@ -213,6 +270,8 @@ export const PersonasScreen = () => {
         }
         confirmLabel={accion?.tipo === 'suspend' ? 'Suspender' : 'Restaurar'}
         destructive={accion?.tipo === 'suspend'}
+        choices={accion?.tipo === 'suspend' ? OPCIONES_SUSPENSION : undefined}
+        choiceLabel="¿Cuánto dura?"
         busy={enviando}
         error={error}
         onClose={() => setAccion(null)}
@@ -306,6 +365,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   chipAviso: { color: Colors.warning },
+  chipGrave: { color: Colors.error, backgroundColor: 'rgba(255, 59, 48, 0.08)' },
   motivo: { ...typography.small, color: Colors.error },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
