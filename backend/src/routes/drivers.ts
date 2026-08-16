@@ -29,7 +29,7 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
       `SELECT u.id, u.first_name, u.last_name, u.vehicle_plate,
               (SELECT count(*) FROM deliveries d
                 JOIN orders o ON o.id = d.order_id
-                WHERE d.driver_id = u.id AND o.status = 'COMPLETED_CONFIRMED') AS deliveries,
+                WHERE d.driver_id = u.id AND o.status = 'COMPLETED_CONFIRMED' AND d.released_at IS NULL) AS deliveries,
               (SELECT round(avg(r.rating), 1) FROM driver_reviews r
                 WHERE r.driver_id = u.id) AS rating_avg,
               (SELECT count(*) FROM driver_reviews r
@@ -106,7 +106,7 @@ router.get('/drivers/me/stats', requireAuth, async (req: Request, res: Response)
       `SELECT
          (SELECT count(*) FROM deliveries d
            JOIN orders o ON o.id = d.order_id
-           WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED') AS deliveries,
+           WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED' AND d.released_at IS NULL) AS deliveries,
          (SELECT round(avg(r.rating), 1) FROM driver_reviews r
            WHERE r.driver_id = $1) AS rating_avg,
          (SELECT count(*) FROM driver_reviews r

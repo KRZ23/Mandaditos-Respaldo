@@ -2,6 +2,12 @@ import React, { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
+import { NavAppSheet } from '../../components/NavAppSheet'
+import {
+  getPreferredNavApp,
+  setPreferredNavApp,
+  type NavApp,
+} from '../../utils/externalNavigation'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
@@ -18,6 +24,13 @@ export const ProfileScreen = () => {
   const insets = useSafeAreaInsets()
   const { user, updateUser, logout } = useAuthStore()
   const navigation = useNavigation<ProfileNavProp>()
+
+  // Ciclo 40: la app con la que navega. `null` = todavía no eligió.
+  const [navApp, setNavApp] = React.useState<NavApp | null>(null)
+  const [eligiendoNav, setEligiendoNav] = React.useState(false)
+  React.useEffect(() => {
+    getPreferredNavApp().then(setNavApp)
+  }, [])
 
   // Ciclo 34: las tarjetas mostraban "--" fijo — no había fetch ni endpoint.
   const [stats, setStats] = useState<{ deliveriesCount: number; ratingAvg: number | null; activeDays: number } | null>(null)
@@ -152,12 +165,46 @@ export const ProfileScreen = () => {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>
+        {/* Ciclo 40: cambiar la app de navegación. Se elige la primera vez al
+            tocar "Navegar"; acá se puede corregir sin tener que reinstalar. */}
+        <TouchableOpacity style={styles.documentosButton} onPress={() => setEligiendoNav(true)}>
+          <Ionicons name="navigate-outline" size={20} color={Colors.textPrimary} />
+          <Text style={styles.documentosText}>App de navegación</Text>
+          <Text style={styles.navActual}>
+            {navApp === 'waze' ? 'Waze' : navApp === 'google' ? 'Google Maps' : 'Preguntar'}
+          </Text>
+          <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
+
+        {/* Ciclo 39: sin este acceso, un repartidor al que le falta un papel no
+            tendría dónde subirlo — solo un interruptor que le devuelve un 403
+            sin más explicación. */}
+        <TouchableOpacity
+          style={styles.documentosButton}
+          onPress={() => navigation.navigate('MisDocumentos')}
+        >
+          <Ionicons name="document-text-outline" size={20} color={Colors.textPrimary} />
+          <Text style={styles.documentosText}>Mis documentos</Text>
+          {user?.accountStatus === 'PENDING_REVIEW' && <View style={styles.punto} />}
+          <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.logoutButton} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
         </TouchableOpacity>
       </View>
+
+      <NavAppSheet
+        visible={eligiendoNav}
+        onClose={() => setEligiendoNav(false)}
+        onSelect={async (app) => {
+          setEligiendoNav(false)
+          await setPreferredNavApp(app)
+          setNavApp(app)
+        }}
+      />
     </ScrollView>
   )
 }
@@ -247,6 +294,21 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border,
     marginLeft: 48,
   },
+  documentosButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.surface,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: radius.md,
+  },
+  documentosText: { ...typography.body, color: Colors.textPrimary, flex: 1 },
+  navActual: { ...typography.small, color: Colors.textSecondary },
+  // Un punto ámbar cuando le falta algo: es lo que hace que entre a mirar.
+  punto: { width: 9, height: 9, borderRadius: 5, backgroundColor: Colors.warning },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',

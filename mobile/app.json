@@ -61,8 +61,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Mandaditos usa tus fotos para adjuntar el ticket de compra.",
-          "cameraPermission": "Mandaditos usa la cámara para fotografiar el ticket de compra."
+          "photosPermission": "Tu Encargo Ya usa tus fotos para enviarlas por el chat del mandado.",
+          "cameraPermission": "Tu Encargo Ya usa la cámara para fotografiar el encargo y tus documentos."
         }
       ],
       [

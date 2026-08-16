@@ -2,7 +2,7 @@ import { Server as HttpServer } from 'http'
 import { Server, Socket } from 'socket.io'
 import { z } from 'zod'
 import { query } from '../db'
-import { verifyToken, isTokenVersionValid } from '../middleware/auth'
+import { verifyToken, checkSession } from '../middleware/auth'
 import type { ServerToClientEvents, ClientToServerEvents } from './events'
 import { setIo, setActiveChat, clearActiveChat, DRIVERS_ROOM } from './io'
 import {
@@ -54,7 +54,7 @@ async function authorizeOrder(socket: ServerSocket, orderId: string): Promise<bo
   const row = await query<{ client_id: string; driver_id: string | null }>(
     `SELECT o.client_id, d.driver_id
      FROM orders o
-     LEFT JOIN deliveries d ON d.order_id = o.id
+     LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
      WHERE o.id = $1`,
     [orderId]
   ).catch(() => [])
@@ -79,20 +79,25 @@ export function initTrackingWs(server: HttpServer) {
 
   // ── Auth Middleware ──
   io.use(async (socket, next) => {
-    // `handshake.query` sigue aceptándose por compatibilidad, pero el token en
-    // la query string queda escrito en los logs de cualquier proxy que haya en
-    // medio. El cliente lo manda por `auth`, que viaja en el cuerpo del
-    // handshake; esta rama es el respaldo.
-    const token = socket.handshake.auth?.token || socket.handshake.query?.token
+    // El token viaja SOLO por `socket.handshake.auth` (cuerpo del handshake).
+    // Antes también se aceptaba por `handshake.query`: el token quedaba escrito
+    // en los logs de cualquier proxy en medio. Era un respaldo de compatibilidad
+    // que nunca llegó a hacer falta —el cliente lo manda por `auth` desde el
+    // ciclo 8— y se retiró.
+    const token = socket.handshake.auth?.token
     if (!token || typeof token !== 'string') {
       return next(new Error('Authentication required'))
     }
     try {
       const payload = verifyToken(token)
       // Misma regla que HTTP: un token emitido antes de un reset de contraseña
-      // (ciclo 31) no abre el socket.
-      if (!(await isTokenVersionValid(payload.userId, payload.tokenVersion))) {
-        return next(new Error('Invalid token'))
+      // (ciclo 31) no abre el socket, y una cuenta suspendida (ciclo 39)
+      // tampoco. Sin esta segunda mitad, el suspendido perdería el acceso a la
+      // API pero seguiría recibiendo mandados nuevos por el socket, que es
+      // justo lo que se le quiere quitar.
+      const estado = await checkSession(payload.userId, payload.tokenVersion)
+      if (estado !== 'ok') {
+        return next(new Error(estado === 'suspended' ? 'Account suspended' : 'Invalid token'))
       }
       socket.data.userId = payload.userId
       socket.data.role = payload.role

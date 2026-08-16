@@ -71,8 +71,8 @@ export const RegisterScreen = () => {
       setError('Ingresa un teléfono peruano válido (9XXXXXXXX)')
       return
     }
-    if (password.length < 6) {
-      setError('La contraseña debe tener al menos 6 caracteres')
+    if (password.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres')
       return
     }
     setIsSubmitting(true)
@@ -87,7 +87,7 @@ export const RegisterScreen = () => {
       })
       setSuccess(true)
       setTimeout(() => {
-        completeRegistration(res.user, res.token)
+        completeRegistration(res.user, res.token, res.refreshToken)
       }, 1500)
     } catch (err: any) {
       setError(mapRegisterError(err))

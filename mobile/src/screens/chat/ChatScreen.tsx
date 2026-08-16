@@ -22,6 +22,11 @@ import { useHeaderHeight } from '@react-navigation/elements'
 import { Ionicons } from '@expo/vector-icons'
 import { MessageBubble } from '../../components/chat/MessageBubble'
 import { ChatInput } from '../../components/chat/ChatInput'
+import { PhotoBubble } from '../../components/chat/PhotoBubble'
+import * as ImagePicker from 'expo-image-picker'
+import { parseAttachmentRef } from '../../lib/e2ee'
+import { notify } from '../../store/feedbackStore'
+import { notifyError } from '../../utils/errorMessage'
 import { ChatDateSeparator } from '../../components/chat/ChatDateSeparator'
 import { UnreadBadge } from '../../components/chat/UnreadBadge'
 import { useOrderChat } from '../../hooks/useOrderChat'
@@ -79,8 +84,17 @@ export const ChatScreen = () => {
     navigation.setOptions({ title: counterpartName })
   }, [counterpartName, navigation])
 
-  const { messages, statusByMsg, plaintextByMsg, unread, hasMore, loadOlder, sendMessage, peerPublicKey } =
-    useOrderChat({ orderId, counterpartId })
+  const {
+    messages,
+    statusByMsg,
+    plaintextByMsg,
+    unread,
+    hasMore,
+    loadOlder,
+    sendMessage,
+    sendPhoto,
+    peerPublicKey,
+  } = useOrderChat({ orderId, counterpartId })
 
   const me = useAuthStore((s) => s.user?.id)
   const headerHeight = useHeaderHeight()
@@ -110,17 +124,62 @@ export const ChatScreen = () => {
     return out
   }, [messages])
 
+  /**
+   * Mandar una foto (ciclo 41).
+   *
+   * Se avisa mientras sube porque cifrar y subir tarda lo suyo, y sin señal de
+   * que está pasando algo el repartidor vuelve a tocar el botón.
+   */
+  const [enviandoFoto, setEnviandoFoto] = React.useState(false)
+  const handleSendPhoto = async () => {
+    if (!peerPublicKey || !counterpartId || enviandoFoto) return
+
+    const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!permiso.granted) {
+      notify.warning('Sin permiso', 'Necesitamos acceso a tus fotos para poder enviarlas.')
+      return
+    }
+    const elegida = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      // Calidad alta acá a propósito: `subirFotoCifrada` redimensiona a 1600 px
+      // y recomprime justo antes de cifrar, así que comprimir dos veces solo
+      // degradaría la imagen sin ahorrar nada.
+      quality: 1,
+    })
+    if (elegida.canceled || !elegida.assets[0]) return
+
+    setEnviandoFoto(true)
+    try {
+      await sendPhoto({ fileUri: elegida.assets[0].uri })
+      notify.success('Foto enviada')
+    } catch (err) {
+      notifyError(err, 'No se pudo enviar la foto')
+    } finally {
+      setEnviandoFoto(false)
+    }
+  }
+
   const renderItem: ListRenderItem<ChatItem> = ({ item }) => {
     if (item.kind === 'separator') {
       return <ChatDateSeparator date={item.date} />
     }
     const message = item.message
     const isMine = message.senderId === me
+    const plaintext = plaintextByMsg[message.id]
+
+    // Ciclo 41: una foto llega como un mensaje normal cuyo texto descifrado es
+    // la referencia al adjunto. Solo quien puede leer el mensaje sabe que lo
+    // es — para el servidor era un mensaje más.
+    const foto = plaintext ? parseAttachmentRef(plaintext) : null
+    if (foto) {
+      return <PhotoBubble refAdjunto={foto} orderId={orderId} isMine={isMine} />
+    }
+
     return (
       <MessageBubble
         message={message}
         isMine={isMine}
-        plaintext={plaintextByMsg[message.id]}
+        plaintext={plaintext}
         status={statusByMsg[message.id]}
       />
     )
@@ -173,7 +232,7 @@ export const ChatScreen = () => {
           keyboardShouldPersistTaps="handled"
         />
       )}
-      <ChatInput disabled={inputDisabled} onSend={sendMessage} />
+      <ChatInput disabled={inputDisabled} onSend={sendMessage} onSendPhoto={handleSendPhoto} />
     </KeyboardAvoidingView>
   )
 }

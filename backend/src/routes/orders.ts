@@ -6,10 +6,13 @@ import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
+import { mapOrder, type OrderRow } from '../services/orderMapper'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import {
   canTransition,
+  canClientCancel,
+  tieneEncargoEnMano,
   CLIENT_SETTABLE_STATUSES,
   type OrderStatus,
 } from '../config/orderStatus'
@@ -39,13 +42,16 @@ import {
   hashDeliveryCode,
   isDeliveryCodeActive,
 } from '../config/deliveryCode'
-import { deliveryCodeLimiter } from '../middleware/rateLimit'
+import { deliveryCodeLimiter, orderCreateLimiter } from '../middleware/rateLimit'
+import { PUBLISH_DELAY_SECONDS } from '../config/orderLifetime'
+import { puedeCrearMandado, mensajeDeBloqueo } from '../services/clientLimits'
 import {
   UPLOADS_DIR,
   RECEIPT_MAX_BYTES,
   RECEIPT_MIME_TO_EXT,
   generateReceiptFilename,
   resolveReceiptPath,
+  verificarArchivoSubido,
 } from '../config/uploads'
 
 const router = Router()
@@ -82,17 +88,6 @@ const upload = multer({
   },
 })
 
-type OrderRow = DbOrder & {
-  delivery_status?: string
-  driver_id?: string
-  driver_first_name?: string
-  driver_last_name?: string
-  client_first_name?: string
-  client_last_name?: string
-  delivery_code_hash?: string | null
-  delivery_code_expires_at?: Date | string | null
-  delivery_code_verified_at?: Date | string | null
-}
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
@@ -104,7 +99,7 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
     const rows = await query<OrderRow>(
       `SELECT ${ORDER_COLUMNS}
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE o.client_id = $1
@@ -127,12 +122,20 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
 // direcciones de recojo y entrega. Solo la pantalla del repartidor la consume.
 router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req: Request, res: Response) => {
   try {
+    // `published_at <= now()` es la ventana de gracia del ciclo 38: un mandado
+    // recién creado todavía no existe para la flota. Sin este filtro, un
+    // repartidor que abriera la lista dentro de esos segundos vería —y podría
+    // ofertar— algo que se supone que nadie ha visto.
+    //
+    // El orden por tarifa lo hace la app (ciclo 30), que además tiene la
+    // posición del repartidor para desempatar por distancia.
     const rows = await query<OrderRow>(
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
               NULL::varchar as client_first_name, NULL::varchar as client_last_name
        FROM orders o
        WHERE o.status = 'PENDING_ASSIGNMENT'
+         AND o.published_at <= now()
        ORDER BY o.created_at DESC`
     )
     res.json(rows.map((r) => mapOrder(r)))
@@ -150,6 +153,7 @@ router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async 
        JOIN orders o ON o.id = d.order_id
        LEFT JOIN payments p ON p.order_id = o.id
        WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED'
+         AND d.released_at IS NULL
        ORDER BY d.delivered_at DESC NULLS LAST`,
       [req.user!.userId]
     )
@@ -170,7 +174,7 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
     const row = await queryOne<OrderRow>(
       `SELECT ${ORDER_COLUMNS}
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE o.id = $1`,
@@ -253,10 +257,26 @@ const createSchema = z.object({
     }
   })
 
-router.post('/orders', requireAuth, async (req: Request, res: Response) => {
+router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res: Response) => {
   try {
     const data = createSchema.parse(req.body)
     const fee = roundFee(data.deliveryFee)
+
+    // Antes de escribir nada: cuántos mandados vivos tiene ya y si arrastra un
+    // castigo por cancelar demasiado (ciclo 38). El limiter de la ruta es el
+    // techo duro; esto es lo que mira el comportamiento.
+    const limite = await puedeCrearMandado(req.user!.userId)
+    if (!limite.ok) {
+      // `code` y no `reason`: es la convención del resto de la API —el cliente
+      // ya lo propaga tal cual en `ApiError`— y sin eso la app no puede
+      // distinguir este 429 de cualquier otro fallo.
+      res.status(429).json({
+        error: mensajeDeBloqueo(limite),
+        code: limite.motivo,
+        retryAfterMinutes: limite.esperaMinutos,
+      })
+      return
+    }
 
     // Un número que no se puede marcar no vale la pena guardarlo, y guardarlo
     // igual haría creer al repartidor que tiene con quién comunicarse.
@@ -279,11 +299,17 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
     // (se borra en `14_drop_columnas_compra.sql`) pero los pedidos nuevos la
     // dejan en NULL.
     const row = await queryOne<DbOrder>(
+      // `published_at` sale unos segundos al futuro: es la ventana de gracia
+      // del ciclo 38. Hasta que llegue esa hora el mandado no es visible para
+      // nadie —ni por socket, ni por push, ni en `GET /orders/available`—, así
+      // que cancelarlo dentro de ella no le cuesta nada a ningún repartidor.
+      // De publicarlo se encarga `orderSweep`, no esta ruta.
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
         delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
         delivery_mode, item_category, sender_phone, recipient_phone, driver_notes,
-        recipient_type, recipient_name)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        recipient_type, recipient_name, published_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+               now() + ($18 || ' seconds')::interval)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
@@ -293,7 +319,8 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
        // Con 'SELF' no se guarda nombre: el destinatario es el cliente y sus
        // datos ya viven en `users`. Copiarlos sería PII duplicada.
        data.recipientType,
-       data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null]
+       data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null,
+       String(PUBLISH_DELAY_SECONDS)]
     )
 
     if (!row) {
@@ -309,35 +336,16 @@ router.post('/orders', requireAuth, async (req: Request, res: Response) => {
       [row.id, pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings]
     )
 
-    // En vivo a los repartidores conectados: sin esto el mandado no aparecía en
-    // su lista hasta que salieran de la pantalla y volvieran (la lista se
-    // refresca en `useFocusEffect`). La push de abajo tampoco lo cubría: no
-    // llega con la app en primer plano.
-    getIo().to(DRIVERS_ROOM).emit('order:new', mapOrder(row))
-
-    // Notify all online drivers of new order
+    // El `order:new` a los repartidores y su push salían de acá, en el mismo
+    // request. Ahora los emite `orderSweep` cuando `published_at` llega, que es
+    // lo que hace posible la ventana de gracia: un mandado creado y cancelado
+    // en veinte segundos no despierta a nadie.
     //
-    // El filtro por frescura va además de `is_online` aunque el barrido de
-    // presencia apague a los que dejaron de reportar: entre barrido y barrido
-    // hay hasta un minuto de ventana, y la push le llegaría a un teléfono
-    // apagado hace rato.
-    const drivers = await query<{ driver_id: string }>(
-      `SELECT driver_id FROM driver_gps_track
-        WHERE is_online = true
-          AND updated_at > now() - ($1 || ' minutes')::interval`,
-      [String(DRIVER_STALE_MINUTES)]
-    )
-    if (drivers.length > 0) {
-      notifyUsers(
-        drivers.map((d) => d.driver_id),
-        'Nueva orden disponible',
-        `${data.itemDescription.slice(0, 50)} — Tarifa S/ ${fee.toFixed(2)}`,
-        { type: 'new_order', orderId: row.id }
-      ).catch(() => {})
-    }
+    // Se pierde inmediatez —hasta un tick del barrido— y se gana que la lista
+    // del repartidor no sea un canal abierto a cualquiera con una cuenta.
 
     // Con `viewer`: le responde al cliente que acaba de crearlo, con los
-    // teléfonos que él mismo mandó. El `order:new` de arriba va sin viewer.
+    // teléfonos que él mismo mandó.
     res.status(201).json({ ...mapOrder(row, req.user), paymentId: payment?.id })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -387,7 +395,7 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       `SELECT o.status
          FROM deliveries d
          JOIN orders o ON o.id = d.order_id
-        WHERE d.order_id = $1 AND d.driver_id = $2`,
+        WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
       [req.params.id, req.user!.userId]
     )
     if (!assigned) {
@@ -541,7 +549,7 @@ router.post('/orders/:id/delivery-code', requireAuth, requireRole('CLIENT'), asy
     const order = await queryOne<{ client_id: string; status: string; driver_id: string | null }>(
       `SELECT o.client_id, o.status, d.driver_id
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -606,7 +614,7 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
     }>(
       `SELECT d.driver_id, o.delivery_code_hash, o.delivery_code_expires_at, o.delivery_code_verified_at
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -656,7 +664,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // siempre al texto genérico.
       `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -669,10 +677,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
 
-    // Confirmar solo tiene sentido sobre algo ya entregado, y cancelar solo
-    // mientras nadie salió a hacerlo. Sin esto se podía saltar de `ASSIGNED` a
-    // `COMPLETED_CONFIRMED` —capturando el pago— sin que el encargo se hubiera
-    // recogido ni entregado.
+    // Confirmar solo tiene sentido sobre algo ya entregado. Sin esto se podía
+    // saltar de `ASSIGNED` a `COMPLETED_CONFIRMED` —capturando el pago— sin que
+    // el encargo se hubiera recogido ni entregado.
     if (!canTransition(order.status, status)) {
       res.status(409).json({
         error: `No se puede pasar de ${order.status} a ${status}`,
@@ -680,7 +687,34 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
 
-    await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
+    // Cancelar tiene su propia tabla de permisos (ciclo 38): el cliente puede
+    // hacerlo también después del recojo, cosa que un repartidor no puede —lo
+    // suyo es soltarlo—. Mismo estado de partida, permisos distintos.
+    if (status === 'CANCELLED' && !canClientCancel(order.status)) {
+      res.status(409).json({ error: `No se puede cancelar un mandado en ${order.status}` })
+      return
+    }
+
+    // Con el encargo ya recogido, cancelar le cuesta el encargo al cliente y la
+    // tarifa se da por devengada (D12). La app se lo advierte ANTES de que
+    // confirme; acá solo se registra con qué motivo se fue, que es lo que
+    // distingue en el DW un arrepentimiento barato de uno que le costó a
+    // alguien el viaje entero.
+    const conEncargoEnMano = status === 'CANCELLED' && tieneEncargoEnMano(order.status)
+    const cancelReason = conEncargoEnMano ? 'CLIENTE_DESISTIO_CON_ENCARGO' : 'CLIENTE_DESISTIO'
+
+    // El motivo viaja en el MISMO UPDATE que el estado: el trigger del DW solo
+    // ve `NEW`, y esta es la única forma de que el hecho sepa por qué murió sin
+    // abrir una segunda vía de escritura al fact.
+    if (status === 'CANCELLED') {
+      await query('UPDATE orders SET status = $1, cancel_reason_code = $3 WHERE id = $2', [
+        status,
+        req.params.id,
+        cancelReason,
+      ])
+    } else {
+      await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
+    }
 
     if (status === 'COMPLETED_CONFIRMED') {
       // `PAID`, no `CAPTURED`: acá no se captura nada en Stripe —el checkout
@@ -716,9 +750,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
         'SELECT * FROM orders WHERE id = $1', [req.params.id]
       )
       await query(
-        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by)
-         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5)`,
-        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId]
+        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by, reason_code)
+         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5, $6)`,
+        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId, cancelReason]
       )
       // Notificar la cancelación. Quien cancela no necesita que le avisen de
       // su propia acción — el cliente que ve cómo su mandado desaparece sin
@@ -726,12 +760,18 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       const cancelledByDriver = order.driver_id != null && req.user!.userId === order.driver_id
       const cancelledByClient = req.user!.userId === order.client_id
       if (order.driver_id && !cancelledByDriver) {
+        // Con el encargo ya en su moto, el aviso no es "se canceló" a secas: es
+        // que puede disponer de lo que lleva (D12). Se le dice explícitamente,
+        // porque si no lo natural es suponer que hay que devolverlo y el viaje
+        // se le queda sin compensación de ninguna clase.
         notifyUser(
           order.driver_id,
-          'Mandado cancelado',
-          order.item_description
-            ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
-            : 'El mandado que tenías asignado fue cancelado.',
+          conEncargoEnMano ? 'El cliente canceló — el encargo es tuyo' : 'Mandado cancelado',
+          conEncargoEnMano
+            ? 'Canceló con el encargo ya recogido, así que puedes disponer de él. No tienes que devolverlo.'
+            : order.item_description
+              ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
+              : 'El mandado que tenías asignado fue cancelado.',
           { type: 'order_cancelled', orderId: req.params.id }
         ).catch(() => {})
       }
@@ -833,7 +873,7 @@ router.post('/orders/:id/driver-location', requireAuth, requireRole('DRIVER'), a
     // sin esta comprobación cualquiera podría mandarle al cliente la posición
     // que se le antoje sobre un mandado ajeno.
     const delivery = await queryOne<{ driver_id: string }>(
-      'SELECT driver_id FROM deliveries WHERE order_id = $1',
+      'SELECT driver_id FROM deliveries WHERE order_id = $1 AND released_at IS NULL',
       [req.params.id]
     )
     if (!delivery || delivery.driver_id !== req.user!.userId) {
@@ -877,6 +917,15 @@ router.post('/orders/:id/driver-location', requireAuth, requireRole('DRIVER'), a
 
 router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.single('receipt'), async (req: Request, res: Response) => {
   try {
+    // Ciclo 41: el `Content-Type` lo declara quien sube. Los primeros bytes no.
+    if (req.file) {
+      const ruta = resolveReceiptPath(req.file.filename)
+      if (!ruta || !(await verificarArchivoSubido(ruta, req.file.mimetype))) {
+        res.status(400).json({ error: 'Ese archivo no es una imagen válida' })
+        return
+      }
+    }
+
     if (!req.file) {
       res.status(400).json({ error: 'No image provided' })
       return
@@ -884,7 +933,7 @@ router.post('/orders/:id/receipt', requireAuth, requireRole('DRIVER'), upload.si
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
       `SELECT o.*, d.driver_id FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -942,7 +991,7 @@ router.get('/orders/:id/receipt', requireAuth, async (req: Request, res: Respons
     }>(
       `SELECT o.client_id, d.driver_id, o.receipt_image_url
          FROM orders o
-         LEFT JOIN deliveries d ON d.order_id = o.id
+         LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
         WHERE o.id = $1`,
       [req.params.id],
     )
@@ -988,69 +1037,6 @@ router.get('/orders/:id/receipt', requireAuth, async (req: Request, res: Respons
   }
 })
 
-function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
-  const isAssignedDriver = viewer?.role === 'DRIVER' && viewer.userId === row.driver_id
-  // Los teléfonos los ve el repartidor asignado y el cliente que los escribió.
-  // Nadie más: sin `viewer` esto alimenta `GET /orders/available` y el
-  // `order:new` de la room `drivers`, o sea a repartidores que todavía no
-  // aceptaron nada.
-  const canSeeContacts = isAssignedDriver || viewer?.userId === row.client_id
-  return {
-    id: row.id,
-    clientId: row.client_id,
-    status: row.status,
-    itemDescription: row.item_description,
-    pickupAddress: row.pickup_address,
-    pickupLat: row.pickup_lat != null ? Number(row.pickup_lat) : null,
-    pickupLng: row.pickup_lng != null ? Number(row.pickup_lng) : null,
-    deliveryAddress: row.delivery_address,
-    deliveryLat: row.delivery_lat != null ? Number(row.delivery_lat) : null,
-    deliveryLng: row.delivery_lng != null ? Number(row.delivery_lng) : null,
-    // Ciclo 19: ambas quedan NULL en pedidos nuevos. `Number(null)` da 0, no
-    // `undefined` — sin el guard el cliente vería "Presupuesto S/ 0.00".
-    estimatedBudget: row.estimated_budget != null ? Number(row.estimated_budget) : null,
-    actualProductCost: row.actual_product_cost != null ? Number(row.actual_product_cost) : null,
-    deliveryFee: Number(row.delivery_fee),
-    paymentStatus: row.payment_status,
-    paymentMethod: row.payment_method,
-    // Ciclo 28: la ruta autenticada, no el nombre del archivo — y solo para
-    // quien puede verla. Antes salía el valor crudo de la columna para
-    // cualquiera que viera el pedido, incluido un repartidor que solo lo tenía
-    // en su lista de disponibles.
-    receiptImageUrl:
-      canSeeContacts && row.receipt_image_url ? `/orders/${row.id}/receipt` : null,
-    createdAt: row.created_at,
-    driverId: row.driver_id,
-    driverName: row.driver_first_name ? `${row.driver_first_name} ${row.driver_last_name}` : undefined,
-    // PII: solo el repartidor asignado ve el nombre del cliente.
-    clientName:
-      isAssignedDriver && row.client_first_name
-        ? `${row.client_first_name} ${row.client_last_name}`
-        : undefined,
-    // ── Detalles de la solicitud (ciclo 23) ──
-    // Modalidad, categoría y nota van también en la lista de disponibles: son
-    // justo lo que el repartidor necesita para decidir si acepta el mandado.
-    deliveryMode: row.delivery_mode,
-    itemCategory: row.item_category ?? null,
-    driverNotes: row.driver_notes ?? null,
-    // Saber que el encargo es para un tercero también ayuda a decidir: no es lo
-    // mismo entregárselo a quien lo pidió que a alguien que quizá no espera nada.
-    recipientType: row.recipient_type,
-    // El nombre y los teléfonos, en cambio, no ayudan a decidir nada, y son de
-    // alguien que ni siquiera usa la app.
-    recipientName: canSeeContacts ? row.recipient_name ?? null : undefined,
-    senderPhone: canSeeContacts ? row.sender_phone ?? null : undefined,
-    recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
-    // Ciclo 35: el repartidor tiene que pedir el código al cliente antes de
-    // entregar. Es un booleano, nunca el código — ese solo lo ve el cliente
-    // que lo generó, y solo en la respuesta de `delivery-code`.
-    deliveryCodeRequired:
-      row.delivery_code_hash != null &&
-      row.delivery_code_expires_at != null &&
-      row.delivery_code_verified_at == null &&
-      new Date(row.delivery_code_expires_at).getTime() > Date.now(),
-  }
-}
 
 // ── Contacto (Parte 1) ──
 // Un solo punto de control: la contraparte del pedido (nombre + teléfono), solo
@@ -1152,7 +1138,7 @@ router.get('/orders/:id/fee-suggestion', requireAuth, async (req: Request, res: 
     const stats = await queryOne<{ avg_fee: string | null; sample: string }>(
       `SELECT avg(o.delivery_fee) AS avg_fee, count(*) AS sample
          FROM orders o
-         JOIN deliveries d ON d.order_id = o.id
+         JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
         WHERE o.id <> $3
           AND o.created_at > now() - interval '14 days'
           AND o.pickup_lat IS NOT NULL
@@ -1219,7 +1205,7 @@ router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Respons
               du.first_name AS driver_first_name, du.last_name AS driver_last_name, du.phone AS driver_phone
        FROM orders o
        JOIN users cu ON cu.id = o.client_id
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users du ON du.id = d.driver_id
        WHERE o.id = $1`,
       [req.params.id]
@@ -1276,7 +1262,7 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
     const row = await queryOne<OrderRow>(
       `SELECT ${ORDER_COLUMNS}
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        WHERE d.driver_id = $1
@@ -1313,7 +1299,7 @@ router.post('/orders/:id/review', requireAuth, requireRole('CLIENT'), async (req
       // siempre al texto genérico.
       `SELECT o.client_id, o.status, o.item_description, d.driver_id
        FROM orders o
-       LEFT JOIN deliveries d ON d.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
       [req.params.id]
     )

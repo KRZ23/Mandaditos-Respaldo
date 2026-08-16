@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
 import { notify } from '../../store/feedbackStore'
-import { orderService } from '../../services'
+import { orderService, mapsService } from '../../services'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
@@ -15,10 +15,19 @@ import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { ContactCard } from '../../components/ContactCard'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { EmptyState } from '../../components/EmptyState'
+import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
+import { NavAppSheet } from '../../components/NavAppSheet'
+import { usePickupProof } from '../../hooks/usePickupProof'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
-import { openExternalNavigation } from '../../utils/externalNavigation'
+import { errorMessage } from '../../utils/errorMessage'
+import {
+  openExternalNavigation,
+  getPreferredNavApp,
+  setPreferredNavApp,
+  type NavApp,
+} from '../../utils/externalNavigation'
 import {
   categoryLabel,
   deliveryModeLabel,
@@ -119,6 +128,25 @@ export const ActiveDeliveryScreen = () => {
   // Ciclo 35: el cliente genera un código de confirmación y lo dicta EN
   // PERSONA. El repartidor lo ingresa acá antes de marcar la entrega como
   // hecha; sin verificación el servidor rechaza el DELIVERED con 409.
+  // Ciclo 38: soltar el mandado por un percance.
+  const [releaseVisible, setReleaseVisible] = useState(false)
+  const [releasing, setReleasing] = useState(false)
+  const [releaseError, setReleaseError] = useState<string | null>(null)
+
+  // Ciclo 38: el código que el repartidor ANTERIOR dicta al entregar el
+  // encargo. Es el mismo mecanismo que el de entrega, pero entre dos
+  // repartidores en la calle en vez de repartidor y cliente.
+  const [handoffCodeVisible, setHandoffCodeVisible] = useState(false)
+  const [handoffCodeInput, setHandoffCodeInput] = useState('')
+  const [handoffCodeError, setHandoffCodeError] = useState<string | null>(null)
+  const [verifyingHandoff, setVerifyingHandoff] = useState(false)
+
+  // Ciclo 40: qué app de navegación usar. Se pregunta una vez y se recuerda.
+  const [eligiendoNavApp, setEligiendoNavApp] = useState(false)
+
+  // Ciclo 19 fase 7: la foto del encargo, que el ciclo 41 hizo posible.
+  const { enviarPrueba, enviandoPrueba } = usePickupProof(order?.id)
+
   const [codeModalVisible, setCodeModalVisible] = useState(false)
   const [codeInput, setCodeInput] = useState('')
   const [codeError, setCodeError] = useState<string | null>(null)
@@ -186,6 +214,11 @@ export const ActiveDeliveryScreen = () => {
   })()
 
   const currentAction = NEXT_ACTIONS[currentStepIndex]
+
+  // Un relevo cuyo encargo todavía no ha cambiado de manos: el mandado es suyo
+  // pero el paquete no. `isHandoff` deja de venir en cuanto el traspaso se
+  // confirma, porque el servidor limpia la custodia.
+  const esRelevoPendiente = Boolean(order.isHandoff) && order.status === 'ASSIGNED'
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
 
   // Solo `paid` cuenta como prepagado, y lo escribe el webhook de la pasarela.
@@ -202,11 +235,68 @@ export const ActiveDeliveryScreen = () => {
   // destino una vez que salió con él.
   const navTarget = headingToPickup ? storeCoords : deliveryCoords
 
+  /**
+   * Suelta el mandado.
+   *
+   * La dirección del punto de traspaso se resuelve acá y no en el servidor: el
+   * backend no habla con Nominatim, y quien tiene el mapa delante es el
+   * repartidor. Si la geocodificación falla, se manda sin ella — el punto en el
+   * mapa es lo que de verdad hace falta para ir a buscarlo.
+   */
+  const handleRelease = async (reason: string, notes: string) => {
+    setReleasing(true)
+    setReleaseError(null)
+    try {
+      let handoffAddress: string | undefined
+      if (currentLocation) {
+        handoffAddress =
+          (await mapsService.reverseGeocode(currentLocation).catch(() => null)) ?? undefined
+      }
+      const res = await orderService.releaseOrder(order.id, { reason, notes, handoffAddress })
+      setReleaseVisible(false)
+      useOrderStore.getState().fetchOrders()
+      if (res.cancelled) {
+        notify.warning('El mandado se canceló', 'Ya había pasado por demasiados repartidores.')
+      } else if (res.isHandoff) {
+        notify.info(
+          'Sigues con el encargo',
+          'Cuídalo hasta que llegue el relevo. Te avisaremos cuando alguien lo tome.',
+        )
+      } else {
+        notify.success('Mandado liberado', 'Ya está disponible para otro repartidor.')
+      }
+      navigation.navigate('DriverHome' as never)
+    } catch (err) {
+      setReleaseError(errorMessage(err, 'No se pudo soltar el mandado'))
+    } finally {
+      setReleasing(false)
+    }
+  }
+
+  /**
+   * Navegar hacia donde toque, con la app que el repartidor prefiera.
+   *
+   * La primera vez pregunta; después va directo. Preguntar en cada entrega
+   * sería un toque de más justo cuando menos ganas hay de tocar la pantalla.
+   */
   const handleOpenMaps = async () => {
     if (!navTarget) return
-    const opened = await openExternalNavigation(navTarget)
+    const preferida = await getPreferredNavApp()
+    if (!preferida) {
+      setEligiendoNavApp(true)
+      return
+    }
+    await navegarCon(preferida)
+  }
+
+  const navegarCon = async (app: NavApp) => {
+    if (!navTarget) return
+    const opened = await openExternalNavigation(navTarget, app)
     if (!opened) {
-      notify.error('No se pudo abrir el navegador', 'Instala Google Maps o abre la dirección a mano')
+      notify.error(
+        'No se pudo abrir el navegador',
+        'Instala Google Maps o Waze, o abre la dirección a mano',
+      )
     }
   }
 
@@ -247,6 +337,28 @@ export const ActiveDeliveryScreen = () => {
       )
     }
   }, [order?.id, currentLocation, reportStatus])
+
+  const handleConfirmHandoff = async () => {
+    const clean = handoffCodeInput.trim()
+    if (!/^\d{6}$/.test(clean)) {
+      setHandoffCodeError('El código tiene 6 dígitos')
+      return
+    }
+    setVerifyingHandoff(true)
+    setHandoffCodeError(null)
+    try {
+      await orderService.verifyHandoffCode(order.id, clean)
+      setHandoffCodeVisible(false)
+      setHandoffCodeInput('')
+      const fresh = await orderService.getById(order.id)
+      useOrderStore.getState().setActiveOrder(fresh)
+      notify.success('Encargo recibido', 'Ya puedes llevarlo al destino.')
+    } catch (err) {
+      setHandoffCodeError(errorMessage(err, 'No se pudo confirmar el traspaso'))
+    } finally {
+      setVerifyingHandoff(false)
+    }
+  }
 
   const handleConfirmCode = async () => {
     const orderId = order?.id
@@ -553,7 +665,40 @@ export const ActiveDeliveryScreen = () => {
         </View>
       )}
 
-      {currentAction && !isComplete && (
+      {/*
+        Relevo pendiente (ciclo 38): este mandado trae el encargo en la moto de
+        otro. Hasta que se lo entregue con código, avanzar de estado no tiene
+        sentido —no tiene nada que llevar—, así que el botón de recoger se
+        sustituye por el del traspaso.
+      */}
+      {esRelevoPendiente && (
+        <View style={styles.relevoAviso}>
+          <Ionicons name="swap-horizontal" size={20} color={Colors.warning} />
+          <View style={styles.relevoAvisoTexto}>
+            <Text style={styles.relevoAvisoTitulo}>Recoge el encargo del otro repartidor</Text>
+            <Text style={styles.relevoAvisoBody}>
+              {order.handoffAddress
+                ? `Está en ${order.handoffAddress}. Cuando lo tengas, pídele su código.`
+                : 'Ve al punto marcado en el mapa y pídele su código cuando te lo entregue.'}
+            </Text>
+          </View>
+        </View>
+      )}
+
+      {esRelevoPendiente && (
+        <TouchableOpacity
+          style={styles.actionButton}
+          onPress={() => {
+            setHandoffCodeError(null)
+            setHandoffCodeVisible(true)
+          }}
+        >
+          <Ionicons name="keypad-outline" size={24} color={Colors.textPrimary} />
+          <Text style={styles.actionText}>Ya lo tengo — ingresar código</Text>
+        </TouchableOpacity>
+      )}
+
+      {currentAction && !isComplete && !esRelevoPendiente && (
         <TouchableOpacity
           style={styles.actionButton}
           onPress={handleNext}
@@ -570,12 +715,130 @@ export const ActiveDeliveryScreen = () => {
         </TouchableOpacity>
       )}
 
+      {/*
+        Ciclo 19 fase 7: la foto del encargo, opcional y solo con el encargo ya
+        recogido — antes de eso no hay nada que fotografiar. La versión vieja
+        bloqueaba el flujo con `needsPhoto`; esta no frena nada.
+      */}
+      {(order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT') && (
+        <TouchableOpacity
+          style={styles.pruebaButton}
+          onPress={enviarPrueba}
+          disabled={enviandoPrueba}
+        >
+          <Ionicons name="camera-outline" size={20} color={Colors.textPrimary} />
+          <Text style={styles.pruebaText}>
+            {enviandoPrueba ? 'Enviando foto...' : 'Enviar foto del encargo'}
+          </Text>
+          <Text style={styles.pruebaOpcional}>opcional</Text>
+        </TouchableOpacity>
+      )}
+
+      {/*
+        Soltar va acá abajo y en texto plano, nunca al lado del botón de
+        avanzar: son la acción esperada y la excepcional, y confundirlas con un
+        toque en falso le cuesta el mandado a alguien que iba bien.
+      */}
+      {!isComplete && (
+        <TouchableOpacity
+          style={styles.releaseLink}
+          onPress={() => {
+            setReleaseError(null)
+            setReleaseVisible(true)
+          }}
+          disabled={isLoading || releasing}
+        >
+          <Ionicons name="alert-circle-outline" size={18} color={Colors.textSecondary} />
+          <Text style={styles.releaseLinkText}>No puedo terminar este mandado</Text>
+        </TouchableOpacity>
+      )}
+
       {isComplete && (
         <View style={styles.completedBanner}>
           <Ionicons name="checkmark-circle" size={28} color={Colors.success} />
           <Text style={styles.completedText}>Entrega completada</Text>
         </View>
       )}
+
+      <NavAppSheet
+        visible={eligiendoNavApp}
+        onClose={() => setEligiendoNavApp(false)}
+        onSelect={async (app, recordar) => {
+          setEligiendoNavApp(false)
+          if (recordar) await setPreferredNavApp(app)
+          await navegarCon(app)
+        }}
+      />
+
+      <ReleaseOrderSheet
+        visible={releaseVisible}
+        onClose={() => setReleaseVisible(false)}
+        busy={releasing}
+        error={releaseError}
+        conEncargoEnMano={order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT'}
+        onConfirm={handleRelease}
+      />
+
+      {/* Mismo modal que el código de entrega, pero entre dos repartidores: el
+          que tiene el encargo dicta, el que llega teclea. */}
+      <Modal
+        visible={handoffCodeVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (verifyingHandoff) return
+          setHandoffCodeVisible(false)
+          setHandoffCodeInput('')
+          setHandoffCodeError(null)
+        }}
+      >
+        <View style={styles.codeModalBackdrop}>
+          <View style={styles.codeModalCard}>
+            <Text style={styles.codeModalTitle}>Código del repartidor</Text>
+            <Text style={styles.codeModalHint}>
+              Pídeselo EN PERSONA cuando te entregue el encargo. Con eso queda
+              registrado que el paquete pasó a tus manos.
+            </Text>
+            <TextInput
+              style={styles.codeInput}
+              value={handoffCodeInput}
+              onChangeText={(text) => {
+                setHandoffCodeInput(text.replace(/[^0-9]/g, '').slice(0, 6))
+                setHandoffCodeError(null)
+              }}
+              keyboardType="number-pad"
+              placeholder="000000"
+              placeholderTextColor={Colors.textDisabled}
+              maxLength={6}
+              autoFocus
+              editable={!verifyingHandoff}
+            />
+            {handoffCodeError ? <Text style={styles.codeError}>{handoffCodeError}</Text> : null}
+            <View style={styles.codeModalActions}>
+              <TouchableOpacity
+                style={styles.codeModalCancel}
+                onPress={() => {
+                  setHandoffCodeVisible(false)
+                  setHandoffCodeInput('')
+                  setHandoffCodeError(null)
+                }}
+                disabled={verifyingHandoff}
+              >
+                <Text style={styles.codeModalCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.codeModalConfirm}
+                onPress={handleConfirmHandoff}
+                disabled={verifyingHandoff}
+              >
+                <Text style={styles.codeModalConfirmText}>
+                  {verifyingHandoff ? 'Verificando...' : 'Confirmar'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={codeModalVisible}
@@ -896,6 +1159,54 @@ const styles = StyleSheet.create({
   actionText: {
     ...typography.bodyBold,
     color: '#FFFFFF',
+  },
+  pruebaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 12,
+  },
+  pruebaText: { ...typography.body, color: Colors.textPrimary, flex: 1 },
+  pruebaOpcional: { ...typography.small, color: Colors.textDisabled },
+  releaseLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    marginTop: 4,
+  },
+  releaseLinkText: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    textDecorationLine: 'underline',
+  },
+  relevoAviso: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 149, 0, 0.28)',
+    borderRadius: radius.md,
+    padding: 14,
+    marginBottom: 12,
+  },
+  relevoAvisoTexto: {
+    flex: 1,
+  },
+  relevoAvisoTitulo: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  relevoAvisoBody: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   completedBanner: {
     flexDirection: 'row',

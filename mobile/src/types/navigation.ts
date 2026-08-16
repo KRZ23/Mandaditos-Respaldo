@@ -5,10 +5,14 @@ export type RootStackParamList = {
   AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
   DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
+  /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
+  AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined
   Payment: undefined
   Chat: { orderId: string; counterpartName?: string }
   /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
   DriverProfile: { driverId: string }
+  /** Ciclo 39: mis papeles. Solo repartidores. */
+  MisDocumentos: undefined
 }
 
 export type AuthStackParamList = {
@@ -31,4 +35,12 @@ export type DriverTabParamList = {
   ActiveDelivery: undefined
   Earnings: undefined
   Profile: undefined
+}
+
+/** Ciclo 39: las cuatro pestañas del panel de administración. */
+export type AdminTabParamList = {
+  Resumen: undefined
+  Mandados: undefined
+  Personas: undefined
+  Documentos: undefined
 }

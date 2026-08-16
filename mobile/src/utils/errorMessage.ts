@@ -14,6 +14,8 @@ interface PosibleApiError {
   message?: string
   code?: string
   queued?: boolean
+  /** Minutos que faltan para poder reintentar. Solo con `cooldown` (ciclo 38). */
+  retryAfterMinutes?: number
 }
 
 /** Mensajes por código, para cuando el servidor no da uno propio. */
@@ -122,6 +124,32 @@ export function notifyError(err: unknown, fallback?: string): string {
   // Un aviso rojo encima de esa pantalla no aporta nada.
   if (e.status === 401) {
     notify.warning('Tu sesión venció. Vuelve a iniciar sesión')
+    return mensaje
+  }
+
+  // Los frenos del ciclo 38 no son errores: son reglas, y el usuario no hizo
+  // nada mal. Un mandado en curso o una espera por cancelar demasiado se avisan
+  // en ámbar y diciendo qué hacer, no en rojo como si algo se hubiera roto.
+  //
+  // El ciclo 43 suma el del repartidor que abandona (`abandon_cooldown`), que es
+  // el mismo tipo de aviso visto desde el otro lado.
+  if (
+    e.status === 429 &&
+    (e.code === 'too_many_active' || e.code === 'cooldown' || e.code === 'abandon_cooldown')
+  ) {
+    const pistas: Record<string, string> = {
+      cooldown: 'Mientras tanto puedes revisar tus mandados anteriores.',
+      abandon_cooldown: 'Sigue en línea: podrás ofertar en cuanto pase el tiempo.',
+    }
+    notify.warning(mensaje, e.code ? pistas[e.code] : undefined)
+    return mensaje
+  }
+
+  // Cuenta suspendida (ciclo 39, con plazo desde el 43). No es un error de la
+  // acción que se intentó: da igual qué estuviera haciendo, la respuesta es la
+  // misma y no la arregla reintentando.
+  if (e.status === 403 && e.code === 'account_suspended') {
+    notify.warning(mensaje)
     return mensaje
   }
 

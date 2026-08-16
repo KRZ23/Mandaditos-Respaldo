@@ -4,6 +4,8 @@ import type { User } from '../types'
 export interface AuthResponse {
   user: User
   token: string
+  /** Ciclo 42: rotativo, 30 días — renueva el acceso sin volver a loguear. */
+  refreshToken: string
 }
 
 export interface RegisterInput {
@@ -41,6 +43,11 @@ class AuthService {
 
   async resetPassword(token: string, newPassword: string): Promise<{ ok: boolean }> {
     return this.api.post<{ ok: boolean }>('/auth/reset-password', { token, newPassword })
+  }
+
+  /** Ciclo 42: cambia un refresh por acceso nuevo + otro refresh (rotación). */
+  async refresh(refreshToken: string): Promise<{ token: string; refreshToken: string }> {
+    return this.api.post<{ token: string; refreshToken: string }>('/auth/refresh', { refreshToken })
   }
 
   async me(): Promise<User> {

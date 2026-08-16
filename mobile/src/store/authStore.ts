@@ -7,6 +7,7 @@ import { notificationService } from '../services/notifications'
 import { publishPublicKey } from '../services/keyService'
 
 const TOKEN_KEY = 'mandaditos_token'
+const REFRESH_TOKEN_KEY = 'mandaditos_refresh_token'
 
 // El socket global (tracking + chat) se crea en el primer render de la app,
 // cuando aún no hay token; al iniciar sesión hay que recargar su auth.
@@ -15,13 +16,24 @@ function refreshSocketToken(): void {
   void import('../ws/trackingSocket').then((m) => m.updateSocketToken())
 }
 
+// Cada refresh silencioso (ciclo 42) llega acá desde apiService: persistir,
+// actualizar el estado y recargar el token del socket. Registrado una vez.
+apiService.setTokenRefreshHandler(async (token, refreshToken) => {
+  await AsyncStorage.multiSet([
+    [TOKEN_KEY, token],
+    [REFRESH_TOKEN_KEY, refreshToken],
+  ])
+  useAuthStore.setState({ token })
+  refreshSocketToken()
+})
+
 interface AuthState {
   user: User | null
   token: string | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER' }) => Promise<{ user: User; token: string }>
-  completeRegistration: (user: User, token: string) => void
+  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER' }) => Promise<{ user: User; token: string; refreshToken: string }>
+  completeRegistration: (user: User, token: string, refreshToken: string) => void
   updateUser: (patch: Partial<User>) => void
   logout: () => void
   restoreSession: () => Promise<void>
@@ -35,8 +47,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (email, password) => {
     try {
       const res = await authService.login({ email, password })
-      apiService.setToken(res.token)
-      await AsyncStorage.setItem(TOKEN_KEY, res.token)
+      apiService.setTokens(res.token, res.refreshToken)
+      await AsyncStorage.multiSet([
+        [TOKEN_KEY, res.token],
+        [REFRESH_TOKEN_KEY, res.refreshToken],
+      ])
       set({ user: res.user, token: res.token })
       // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
       publishPublicKey()
@@ -58,12 +73,15 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   register: async (data) => {
     const res = await authService.register(data)
-    apiService.setToken(res.token)
-    await AsyncStorage.setItem(TOKEN_KEY, res.token)
+    apiService.setTokens(res.token, res.refreshToken)
+    await AsyncStorage.multiSet([
+      [TOKEN_KEY, res.token],
+      [REFRESH_TOKEN_KEY, res.refreshToken],
+    ])
     return res
   },
 
-  completeRegistration: (user, token) => {
+  completeRegistration: (user, token, refreshToken) => {
     set({ user, token, isLoading: false })
     publishPublicKey()
     refreshSocketToken()
@@ -76,8 +94,8 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     await notificationService.unregisterCurrentToken()
-    apiService.setToken(null)
-    await AsyncStorage.removeItem(TOKEN_KEY)
+    apiService.setTokens(null, null)
+    await AsyncStorage.multiRemove([TOKEN_KEY, REFRESH_TOKEN_KEY])
     // Chat: limpiar conversaciones del usuario anterior (R2 del plan) y
     // desconectar el socket — conservaría el token viejo si no.
     const [{ useChatStore }, { disconnectTrackingSocket }] = await Promise.all([
@@ -92,20 +110,26 @@ export const useAuthStore = create<AuthState>((set) => ({
   restoreSession: async () => {
     set({ isLoading: true })
     try {
-      const storedToken = await AsyncStorage.getItem(TOKEN_KEY)
-      if (!storedToken) {
+      const [[, storedToken], [, storedRefresh]] = await AsyncStorage.multiGet([
+        TOKEN_KEY,
+        REFRESH_TOKEN_KEY,
+      ])
+      if (!storedToken && !storedRefresh) {
         set({ user: null, token: null, isLoading: false })
         return
       }
-      apiService.setToken(storedToken)
+      apiService.setTokens(storedToken, storedRefresh)
+      // Si el acceso venció, el interceptor de apiService lo renueva solo con
+      // el refresh (ciclo 42) y reintenta; acá llega el usuario fresco y el
+      // token ya es el nuevo.
       const user = await authService.me()
-      set({ user, token: storedToken, isLoading: false })
+      set({ user, token: apiService.getToken(), isLoading: false })
       publishPublicKey()
       refreshSocketToken()
       notificationService.registerCurrentToken()
     } catch {
-      await AsyncStorage.removeItem(TOKEN_KEY)
-      apiService.setToken(null)
+      await AsyncStorage.multiRemove([TOKEN_KEY, REFRESH_TOKEN_KEY])
+      apiService.setTokens(null, null)
       set({ user: null, token: null, isLoading: false })
     }
   },

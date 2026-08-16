@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback } from 'react'
+import React, { useRef, useEffect, useCallback, useState } from 'react'
 import { View, Animated, StyleSheet, type NativeSyntheticEvent } from 'react-native'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
 import {
@@ -70,6 +70,10 @@ interface CenterPinMapProps {
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
+  /** Callback cuando el mapa empieza a moverse o está moviéndose. */
+  onRegionIsChanging?: () => void
+  /** Callback cuando el mapa termina de moverse. */
+  onRegionDidChange?: () => void
   /** Cámara compartida con el padre, para saltar a una dirección buscada. */
   cameraRef?: React.RefObject<CameraRef | null>
   style?: any
@@ -87,6 +91,8 @@ export const CenterPinMap = ({
   nearbyPoints = [],
   route = [],
   fitPoints = [],
+  onRegionIsChanging,
+  onRegionDidChange,
   cameraRef,
   style,
 }: CenterPinMapProps) => {
@@ -106,6 +112,25 @@ export const CenterPinMap = ({
   const lastInsetRef = useRef(bottomInset)
   const insetSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  /**
+   * Inset con el que la cámara encuadró por última vez. Es el que usan las
+   * ondas, y no el `bottomInset` de ahora.
+   *
+   * Cambiar el `contentInset` no mueve el mapa: la imagen se queda donde está y
+   * solo cambia qué píxel llama "centro". Así que un overlay que siga a la hoja
+   * se despega del punto que dice señalar en cuanto la hoja cambia de alto,
+   * aunque el mapa no se haya movido ni un píxel.
+   *
+   * Recentrar la cámara para compensar tampoco vale: el punto se queda quieto
+   * respecto a la hoja, pero se ve moverse sobre el mapa —que es justo lo que
+   * no debe pasar—. La única forma de que el punto no se mueva es no tocar
+   * nada: ni la cámara ni el overlay. Si la hoja sube y lo tapa, lo tapa;
+   * el mapa se lee igual que en cualquier app de reparto.
+   */
+  const bottomInsetRef = useRef(bottomInset)
+  bottomInsetRef.current = bottomInset
+  const [pulseInset, setPulseInset] = useState(bottomInset)
+
   const animateLift = useCallback(
     (moving: boolean) => {
       if (isMovingRef.current === moving) return
@@ -121,24 +146,32 @@ export const CenterPinMap = ({
 
   const handleRegionIsChanging = useCallback(() => {
     animateLift(true)
-  }, [animateLift])
+    onRegionIsChanging?.()
+  }, [animateLift, onRegionIsChanging])
 
   const handleRegionDidChange = useCallback(
     (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
       animateLift(false)
       const { center, userInteraction } = event.nativeEvent
       lastCenterRef.current = fromLngLat(center)
+      // El mapa acaba de quedar quieto: el centro que reporta está en el centro
+      // del área libre según el inset de ESTE momento. Ahí se plantan las ondas
+      // y ahí se quedan hasta el próximo movimiento de cámara.
+      setPulseInset(bottomInsetRef.current)
+      onRegionDidChange?.()
       if (!userInteraction) return
       onCenterSettled?.(lastCenterRef.current)
     },
-    [animateLift, onCenterSettled],
+    [animateLift, onCenterSettled, onRegionDidChange],
   )
 
   // Re-centra la cámara cuando la hoja cambia de posición y se asienta. Sin
   // esto, el pin (que sigue a la hoja al instante) y la cámara (que solo
   // respeta el `contentInset` al animar) se desalinean y el pin "se va arriba".
-  // Se omite en `details` porque ahí no hay pin y el encuadre de la ruta
-  // (`fitBounds`) es el que manda.
+  //
+  // Solo con pin, o sea mientras se está eligiendo un punto: ahí el pin es la
+  // herramienta, tiene que quedarse sobre la coordenada elegida cueste lo que
+  // cueste. En los demás pasos el mapa no se toca — ver `pulseInset`.
   useEffect(() => {
     const delta = Math.abs(bottomInset - lastInsetRef.current)
     lastInsetRef.current = bottomInset
@@ -228,12 +261,13 @@ export const CenterPinMap = ({
         sin error, pero deja de verse. Memoizar el subárbol lo mitigaba, no lo
         resolvía. Como overlay de pantalla el problema no existe.
 
-        A cambio, las ondas quedan fijas en el centro del área visible en vez de
-        pegadas a la coordenada — que es justo lo que hace inDrive—, así que
-        durante la espera la cámara se mantiene centrada en el punto de recojo.
+        A cambio hay que sostenerlas sobre la coordenada a mano: van al centro
+        del área que dejaba libre la hoja en el último encuadre (`pulseInset`),
+        no de la que hay ahora. Durante la espera el mapa está bloqueado, así
+        que ese punto sigue siendo el de recojo por mucho que la hoja suba.
       */}
       {pulse && (
-        <View style={[styles.pulseLayer, { bottom: bottomInset }]} pointerEvents="none">
+        <View style={[styles.pulseLayer, { bottom: pulseInset }]} pointerEvents="none">
           <PulseRings color={Colors.primary} />
         </View>
       )}

@@ -10,13 +10,14 @@ import type { Order, OrderStatus } from '../types'
 /**
  * Por qué un mandado no se puede eliminar, según dónde esté.
  *
- * El servidor solo acepta cancelar desde `PENDING_ASSIGNMENT` y `ASSIGNED`: a
- * partir de `PICKED_UP` el repartidor ya tiene el encargo encima, y anularlo ahí
- * no es un cambio de estado, es una disputa.
+ * Desde el ciclo 38 cancelar sí es posible con el encargo ya recogido, pero
+ * deja de ser gratis —el repartidor puede quedárselo y la tarifa se cobra
+ * igual—, así que desde la lista no se ofrece: eso se decide en el seguimiento,
+ * que es donde el aviso se puede leer entero antes de confirmar.
  */
 const BLOQUEO_POR_ESTADO: Partial<Record<OrderStatus, string>> = {
-  PICKED_UP: 'El repartidor ya tiene tu encargo. Escríbele por el chat para resolverlo.',
-  IN_TRANSIT: 'Tu encargo va en camino. Escríbele al repartidor por el chat.',
+  PICKED_UP: 'El repartidor ya tiene tu encargo. Cancélalo desde el seguimiento si hace falta.',
+  IN_TRANSIT: 'Tu encargo va en camino. Cancélalo desde el seguimiento si hace falta.',
   DELIVERED: 'Ya fue entregado. Confírmalo desde el seguimiento.',
 }
 

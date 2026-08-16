@@ -9,6 +9,9 @@ export interface ServerToClientEvents {
   'order:status': (data: OrderStatusEvent) => void
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
+  'order:released': (data: OrderReleasedEvent) => void
+  'order:cancelled': (data: OrderCancelledEvent) => void
+  'order:handoff-moved': (data: HandoffMovedEvent) => void
   'order:new': (data: AvailableOrderEvent) => void
   'order:taken': (data: OrderTakenEvent) => void
   'bid:new': (data: BidNewEvent) => void
@@ -91,6 +94,51 @@ export interface OrderFeeEvent {
   orderId: string
   deliveryFee: number
   timestamp: string
+}
+
+// ── Ciclo de vida interrumpido (ciclo 38) ──
+
+/**
+ * El mandado volvió a la bolsa: el repartidor que lo tenía se cayó de él.
+ *
+ * Va a la room del pedido, donde está el cliente. Su pantalla de seguimiento no
+ * tiene ya nada que seguir y debe volver a la espera — el mandado sigue vivo,
+ * solo que otra vez sin dueño.
+ *
+ * `isHandoff` cambia el mensaje por completo: sin encargo recogido es "seguimos
+ * buscando"; con encargo recogido hay un paquete en la calle, en manos del
+ * repartidor anterior, esperando a que otro lo recoja.
+ */
+export interface OrderReleasedEvent {
+  orderId: string
+  reason: string
+  isHandoff: boolean
+  releasedCount: number
+}
+
+/**
+ * El mandado se acabó, con el motivo.
+ *
+ * Llega ANTES de `order:deleted`: primero se dice por qué, después se saca de
+ * las pantallas. `order:deleted` sigue yendo también a la room de repartidores,
+ * que no tiene por qué recibir el motivo.
+ */
+export interface OrderCancelledEvent {
+  orderId: string
+  reason: string
+}
+
+/**
+ * El repartidor que tiene el encargo corrigió dónde está.
+ *
+ * Solo a quien ya aceptó el relevo: una avería termina en un taller, no en la
+ * esquina donde ocurrió, y quien va en camino necesita saberlo.
+ */
+export interface HandoffMovedEvent {
+  orderId: string
+  latitude: number
+  longitude: number
+  address: string | null
 }
 
 /** Orden cancelada y borrada de la BD — la UI debe sacarla del store. */

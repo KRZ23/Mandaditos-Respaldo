@@ -9,6 +9,12 @@ export interface User {
   role: UserRole
   /** Ciclo 34: matrícula del vehículo. Solo repartidores; la edita el repartidor. */
   vehiclePlate?: string | null
+  /**
+   * Ciclo 39. `PENDING_REVIEW` entra a la app pero no puede ponerse en línea:
+   * le falta un documento o se le venció alguno. `SUSPENDED` no llega hasta
+   * acá — el login lo rechaza antes.
+   */
+  accountStatus?: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
 }
 
 export type OrderStatus =
@@ -63,6 +69,42 @@ export interface Order {
   recipientName?: string | null
   /** Ciclo 35: el cliente generó un código que el repartidor debe presentar antes de entregar. */
   deliveryCodeRequired?: boolean
+  // ── Relevo (ciclo 38) ──
+  /**
+   * El encargo YA fue recogido y está en manos del repartidor anterior.
+   *
+   * Cambia el mandado por completo para quien lo tome: no va a la dirección de
+   * recojo —ahí ya no hay nada— sino al punto de traspaso.
+   */
+  isHandoff?: boolean
+  /** Dónde está el encargo. Difuminado hasta que se acepta el mandado. */
+  handoffLat?: number | null
+  handoffLng?: number | null
+  /** Si el punto de arriba es aproximado (~275 m) o la posición real. */
+  handoffIsApproximate?: boolean
+  /** La dirección escrita. Solo llega a quien ya aceptó el relevo. */
+  handoffAddress?: string | null
+  /** Veces que este mandado se le cayó a un repartidor. */
+  releasedCount?: number
+}
+
+/**
+ * Un encargo que sigue en la moto de un repartidor que ya soltó el mandado
+ * (ciclo 38).
+ *
+ * No es un `Order`: el mandado ya no le pertenece —otro puede tomarlo— pero el
+ * paquete no se ha movido de su poder, y eso es lo único que describe esto.
+ */
+export interface Custody {
+  orderId: string
+  itemDescription: string | null
+  handoffLat: number | null
+  handoffLng: number | null
+  handoffAddress: string | null
+  releasedAt: string
+  /** Ya hay quien venga a recogerlo: toca generar el código. */
+  hasRelief: boolean
+  reliefName: string | null
 }
 
 /** Respuesta de GET /orders/:id/contact — solo la contraparte, nunca ambos. */

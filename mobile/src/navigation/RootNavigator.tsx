@@ -5,8 +5,10 @@ import { NavigationTheme } from '../theme/colors'
 import { Colors } from '../theme/colors'
 import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
-import { ClientTabs } from './ClientTabs'
+import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
+import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
+import { AdminTabs } from './AdminTabs'
 import { PaymentScreen } from '../screens/PaymentScreen'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
@@ -55,9 +57,22 @@ export const RootNavigator = () => {
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !user ? (
           <Stack.Screen name="AuthStack" component={AuthStack} />
+        ) : user.role === 'PLATFORM_ADMIN' ? (
+          // Ciclo 39. Antes caía en el `else` y veía la app de CLIENTE: un mapa
+          // vacío pidiéndole crear un mandado, porque `/orders` filtra por
+          // `client_id` y un admin no tiene ninguno.
+          <>
+            <Stack.Screen name="AdminTabs" component={AdminTabs} />
+            <Stack.Screen
+              name="DriverProfile"
+              component={DriverProfileScreen}
+              options={{ headerShown: false }}
+            />
+          </>
         ) : user.role === 'DRIVER' ? (
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
+            <Stack.Screen name="MisDocumentos" component={DriverDocumentosScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"
@@ -67,7 +82,7 @@ export const RootNavigator = () => {
           </>
         ) : (
           <>
-            <Stack.Screen name="ClientTabs" component={ClientTabs} />
+            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
             <Stack.Screen
               name="Payment"
               component={PaymentScreen}

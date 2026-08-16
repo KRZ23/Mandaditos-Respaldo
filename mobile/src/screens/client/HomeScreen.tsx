@@ -6,6 +6,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   Keyboard,
+  Animated,
 } from 'react-native'
 import BottomSheet, {
   BottomSheetView,
@@ -16,8 +17,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
-import { ErrandDetailsSheet } from '../../components/ErrandDetailsSheet'
 import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
+import { ErrandSummarySheet } from '../../components/ErrandSummarySheet'
+import { PriceOfferSheet } from '../../components/PriceOfferSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
 import {
   MAPS_ENABLED,
@@ -28,16 +30,20 @@ import {
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
+import { isValidPeruPhone } from '../../config/errandDetails'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
 import { useChatStore } from '../../store/chatStore'
+import { notify } from '../../store/feedbackStore'
 import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
 import { orderService } from '../../services'
+import { usePayment, gatewayForMethod } from '../../context/PaymentContext'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
 import { useNavigation } from '@react-navigation/native'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { DrawerNavigationProp } from '@react-navigation/drawer'
 import type { ClientTabParamList } from '../../types/navigation'
 import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
@@ -86,6 +92,13 @@ const STEP_COPY = {
     icon: 'options-outline' as const,
     color: Colors.primary,
   },
+  price: {
+    title: '¿Cuánto ofreces?',
+    subtitle: 'Los repartidores verán tu oferta y pueden proponer otra',
+    cta: '',
+    icon: 'cash-outline' as const,
+    color: Colors.primary,
+  },
   searching: {
     title: 'Buscando repartidor',
     subtitle: 'Te avisamos apenas alguien tome tu mandado',
@@ -111,7 +124,10 @@ export const HomeScreen = () => {
 
   const updateDeliveryFee = useOrderStore((s) => s.updateDeliveryFee)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
-  const navigation = useNavigation<BottomTabNavigationProp<ClientTabParamList, 'Home'>>()
+  const navigation = useNavigation<any>()
+
+  const { isLoading, createOrder } = useOrderStore()
+  const { onConfirm, paying, clearError } = usePayment()
 
   const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
@@ -121,6 +137,18 @@ export const HomeScreen = () => {
   const [sheetHeight, setSheetHeight] = useState(260)
   const [containerHeight, setContainerHeight] = useState(0)
 
+  const [isMapMoving, setIsMapMoving] = useState(false)
+  const fadeAnim = useRef(new Animated.Value(1)).current
+
+  useEffect(() => {
+    Animated.timing(fadeAnim, {
+      toValue: isMapMoving ? 0 : 1,
+      duration: 150,
+      useNativeDriver: true,
+    }).start()
+  }, [isMapMoving, fadeAnim])
+
+
   // El mandado en curso, para ofrecer la vuelta a su seguimiento: sin pestaña
   // propia, este aviso y la lista de "Mis Mandados" son los dos caminos.
   const trackableOrder = useOrderStore(selectTrackableOrder)
@@ -129,10 +157,26 @@ export const HomeScreen = () => {
   )
 
   const isSearching = step === 'searching'
-  // `extras` es una hoja hija de `details`: el mapa se comporta igual en las
-  // dos (recorrido dibujado, sin pin que colocar).
-  const isDetails = step === 'details' || step === 'extras'
+  // `extras` y `price` son hojas hijas de `details`: el mapa se comporta igual
+  const isDetails = step === 'details' || step === 'extras' || step === 'price'
   const isPicking = !isDetails && !isSearching
+
+  // Al arrastrar el mapa, la tarjeta de arriba se desvanece para no tapar el
+  // punto que se está eligiendo. Y la hoja se va con ella: desvanecer solo su
+  // CONTENIDO dejaba el panel blanco ocupando media pantalla, se veía igual de
+  // tapado, solo que vacío.
+  //
+  // Se mueve la hoja entera con su propia animación —`close` y `snapToIndex`—
+  // en vez de envolverla en un `Animated.View`, porque el `BottomSheet` maneja
+  // su posición internamente y animarlo por fuera lo desincroniza.
+  //
+  // Solo en los pasos de elegir punto: en los demás el mapa no se arrastra.
+  useEffect(() => {
+    if (!isPicking) return
+    if (isMapMoving) sheetRef.current?.close()
+    else sheetRef.current?.snapToIndex(0)
+  }, [isMapMoving, isPicking])
+
   const activeCoords = step === 'delivery' ? deliveryCoords : pickupCoords
   const activeAddress = step === 'delivery' ? deliveryAddress : pickupAddress
 
@@ -206,32 +250,34 @@ export const HomeScreen = () => {
     }
   }, [setPickup, setDelivery])
 
-  // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
-  // descripción y tocabas "Detalles de la entrega", el teclado seguía abierto
-  // sobre la hoja nueva y la tapaba entera: la hoja cambia de contenido sin
-  // desmontar nada, así que nada le quitaba el foco al campo anterior.
   // Al entrar en la espera, la cámara vuelve al punto de recojo.
   //
   // Venía de encuadrar el recorrido entero (`fitPoints` en el paso `details`), y
   // durante la espera el mapa se bloquea y `fitPoints` queda vacío —lo que hace
-  // que nadie la mueva—. Las ondas son un overlay fijo en el centro de la
-  // pantalla, así que sobre ese encuadre caían en cualquier lugar menos sobre el
+  // que nadie la mueva—. Las ondas son un overlay fijo en el centro del área
+  // libre, así que sobre ese encuadre caían en cualquier lugar menos sobre el
   // punto de recojo, que es justo lo que dicen estar señalando.
   //
-  // Con retardo: la hoja de la espera cambia de alto y el `contentInset` del
-  // mapa se aplica un tick después. Recentrar antes deja el punto corrido.
+  // Es el único movimiento de cámara de toda la espera, a propósito: a partir
+  // de acá el punto no se mueve más, ni siquiera cuando la hoja cambia de alto.
+  // De eso se ocupa `CenterPinMap` congelando dónde dibuja las ondas.
   useEffect(() => {
-    if (!isSearching) return
-    const timer = setTimeout(() => {
-      const coords = useErrandDraftStore.getState().pickupCoords
-      if (coords) moveCameraTo(coords)
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [isSearching, moveCameraTo])
+    if (!isSearching || !pickupCoords) return
+    moveCameraTo(pickupCoords)
+  }, [isSearching, pickupCoords, moveCameraTo])
 
+  // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
+  // descripción y tocabas "Detalles de la solicitud", el teclado seguía abierto
+  // sobre la hoja nueva y la tapaba entera: la hoja cambia de contenido sin
+  // desmontar nada, así que nada le quitaba el foco al campo anterior.
   const handleOpenExtras = useCallback(() => {
     Keyboard.dismiss()
     setStep('extras')
+  }, [setStep])
+
+  const handleOpenPrice = useCallback(() => {
+    Keyboard.dismiss()
+    setStep('price')
   }, [setStep])
 
   const handleLocateMe = useCallback(async () => {
@@ -260,6 +306,9 @@ export const HomeScreen = () => {
       // La cámara no se movió al abrir los extras: no hay que devolverla. El
       // teclado sí, por lo mismo que al entrar: la hoja de vuelta es más corta
       // y el teclado abierto le tapaba el botón de pedir.
+      Keyboard.dismiss()
+      setStep('details')
+    } else if (draft.step === 'price') {
       Keyboard.dismiss()
       setStep('details')
     } else if (draft.step === 'details') {
@@ -300,14 +349,6 @@ export const HomeScreen = () => {
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)
   }, [isSearching, searchingStartedAt])
-
-  // Las ondas son un overlay centrado en el área visible, así que al entrar en
-  // la espera la cámara tiene que ir al punto de recojo: si no, se verían sobre
-  // donde hubiera quedado el mapa.
-  useEffect(() => {
-    if (!isSearching || !pickupCoords) return
-    moveCameraTo(pickupCoords)
-  }, [isSearching, pickupCoords, moveCameraTo])
 
   const leaveSearching = useCallback(() => {
     // El borrador se limpia recién acá: durante la espera lo necesitábamos
@@ -454,6 +495,67 @@ export const HomeScreen = () => {
     if (ok) leaveSearching()
   }, [searchingOrderId, updateOrderStatus, leaveSearching])
 
+  const handleCreateAndSearch = useCallback(async () => {
+    const draft = useErrandDraftStore.getState()
+    if (!draft.description.trim()) {
+      notify.warning('Describe el encargo que hay que recoger', 'Añádelo en Detalles de la solicitud.')
+      return
+    }
+    if (!draft.pickupAddress.trim()) {
+      notify.warning('Falta el punto de recojo')
+      return
+    }
+    if (!draft.deliveryAddress.trim()) {
+      notify.warning('Falta la dirección de entrega')
+      return
+    }
+    if (draft.recipientType === 'OTHER' && (!draft.recipientName.trim() || !draft.recipientPhone.trim())) {
+      notify.warning('Falta quién recibe', 'Pon su nombre y teléfono en Detalles de la solicitud.')
+      return
+    }
+    // El servidor devuelve 400 por un teléfono que no se puede marcar. Avisar
+    // acá evita el viaje y, sobre todo, dice en qué hoja está el número malo:
+    // `ErrandExtrasSheet` lo pinta en rojo mientras se escribe, pero no impedía
+    // enviar el pedido. Vacío cuenta como válido — los teléfonos son opcionales.
+    if (!isValidPeruPhone(draft.senderPhone) || !isValidPeruPhone(draft.recipientPhone)) {
+      notify.warning(
+        'Revisa los teléfonos',
+        'En Detalles de la solicitud hay un número que no es un móvil peruano de 9 dígitos.',
+      )
+      return
+    }
+
+    const orderId = await createOrder({
+      itemDescription: draft.description.trim(),
+      pickupAddress: draft.pickupAddress.trim(),
+      pickupCoordinates: draft.pickupCoords ?? undefined,
+      deliveryAddress: draft.deliveryAddress.trim(),
+      deliveryCoordinates: draft.deliveryCoords ?? undefined,
+      deliveryFee: draft.fee,
+      paymentMethod: draft.paymentMethod,
+      deliveryMode: draft.deliveryMode,
+      itemCategory: draft.itemCategory ?? undefined,
+      senderPhone: draft.senderPhone.trim() || undefined,
+      recipientPhone: draft.recipientPhone.trim() || undefined,
+      driverNotes: draft.driverNotes.trim() || undefined,
+      recipientType: draft.recipientType,
+      recipientName: draft.recipientName.trim() || undefined,
+    })
+
+    if (!orderId) return
+    draft.startSearching(orderId)
+
+    const gateway = gatewayForMethod(draft.paymentMethod)
+    if (!gateway) return
+    const opened = await onConfirm(orderId, gateway)
+    if (!opened) {
+      notify.warning('No se pudo iniciar el pago', 'Reintenta desde Mis Mandados.')
+      clearError()
+      return
+    }
+    navigation.navigate('Payment')
+  }, [createOrder, onConfirm, clearError, navigation])
+
   const snapPoints = useMemo(
     () =>
       isDetails
@@ -464,11 +566,8 @@ export const HomeScreen = () => {
     [isDetails, step],
   )
 
-  // Cada paso tiene su propio par de posiciones: al cambiar, la hoja vuelve a
-  // la baja para que el mapa quede despejado. Los extras son la excepción —son
-  // un formulario entero, y en la posición baja no se ve ni la primera sección.
   useEffect(() => {
-    sheetRef.current?.snapToIndex(step === 'extras' ? 1 : 0)
+    sheetRef.current?.snapToIndex(step === 'extras' || step === 'price' ? 1 : 0)
   }, [step])
 
   // `position` es la coordenada Y del borde superior de la hoja dentro del
@@ -476,8 +575,13 @@ export const HomeScreen = () => {
   const sheetPositionRef = useRef<number | null>(null)
   const handleSheetChange = useCallback((_index: number, position: number) => {
     sheetPositionRef.current = position
+    // Mientras la hoja se esconde por el arrastre, su altura NO se propaga al
+    // mapa. Si se propagara, el `contentInset` cambiaría en mitad del gesto, la
+    // cámara se recentraría y el pin —que marca el punto que se está
+    // eligiendo— daría un salto justo cuando el dedo está encima.
+    if (isMapMoving) return
     if (containerHeight > 0) setSheetHeight(Math.max(0, containerHeight - position))
-  }, [containerHeight])
+  }, [containerHeight, isMapMoving])
 
   // El primer `onChange` puede llegar antes de que midamos el contenedor; sin
   // esto el `contentInset` del mapa se quedaría con el valor por defecto.
@@ -533,6 +637,22 @@ export const HomeScreen = () => {
   // el comportamiento en reposo no cambia.
   const mapInset =
     containerHeight > 0 ? Math.min(sheetHeight, containerHeight * 0.62) : sheetHeight
+
+  // El botón de centrar viaja con la hoja: se apoya en su borde superior, así
+  // que cuando la hoja se va al arrastrar el mapa tiene que irse con ella. Si
+  // no, queda flotando a media pantalla, anclado a un panel que ya no está.
+  //
+  // Baja justo lo que mide la hoja, hasta quedar sobre el borde inferior
+  // seguro. Va sobre `fadeAnim` —el mismo valor que desvanece la tarjeta de
+  // arriba— para que las dos cosas se muevan a la vez y no en cascada.
+  const locateShift = useMemo(
+    () =>
+      fadeAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [Math.max(0, mapInset - insets.bottom), 0],
+      }),
+    [fadeAnim, mapInset, insets.bottom],
+  )
 
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
@@ -629,23 +749,41 @@ export const HomeScreen = () => {
         gesturesEnabled={!isSearching}
         route={route}
         fitPoints={fitPoints}
+        onRegionIsChanging={() => setIsMapMoving(true)}
+        onRegionDidChange={() => setIsMapMoving(false)}
         cameraRef={cameraRef}
       />
 
       {/* El mapa va a pantalla completa, así que esta tarjeta flota sobre la
           barra de estado: el inset real evita que quede debajo del notch. */}
-      <View style={[styles.topCard, { paddingTop: insets.top + 12 }]} pointerEvents="box-none">
-        <View style={styles.topCardInner}>
-          {step !== 'pickup' && !isSearching && (
-            <TouchableOpacity style={styles.backButton} onPress={handleBack}>
-              <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
-            </TouchableOpacity>
-          )}
-          <View style={styles.topCardText}>
-            <Text style={styles.topTitle}>{copy.title}</Text>
-            <Text style={styles.topSubtitle}>{copy.subtitle}</Text>
+      {/* `renderToHardwareTextureAndroid`: sin esto, animar la opacidad sobre
+          hijos con `elevation` hace que Android componga la sombra en una capa
+          aparte y se vea un halo gris durante la transición. Con la textura, el
+          bloque entero se desvanece de una pieza. */}
+      <Animated.View
+        style={[styles.topOverlay, { paddingTop: insets.top + 12, opacity: fadeAnim }]}
+        pointerEvents={isMapMoving ? 'none' : 'box-none'}
+        renderToHardwareTextureAndroid
+      >
+        <View style={styles.topHeaderRow}>
+          <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
+            <Ionicons name="menu" size={24} color={Colors.textPrimary} />
+          </TouchableOpacity>
+          <View style={styles.topCardInner}>
+            {step !== 'pickup' && !isSearching && (
+              <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+                <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
+              </TouchableOpacity>
+            )}
+            <View style={styles.topCardText}>
+              <Text style={styles.topTitle}>{copy.title}</Text>
+              <Text style={styles.topSubtitle}>{copy.subtitle}</Text>
+            </View>
           </View>
-          <View style={styles.steps}>
+        </View>
+
+        {/* Pasos */}
+        <View style={styles.stepsWrapper}>
             {(isSearching ? [] : (['pickup', 'delivery', 'details'] as const)).map((s) => (
               <View
                 key={s}
@@ -660,12 +798,9 @@ export const HomeScreen = () => {
                 ]}
               />
             ))}
-          </View>
         </View>
 
-        {/* La vuelta al seguimiento, ahora que no es una pestaña. Durante la
-            espera no se muestra: ahí la tarjeta de arriba ya habla de este
-            mandado y dos avisos apilados tapan medio mapa. */}
+        {/* La vuelta al seguimiento, ahora que no es una pestaña. */}
         {trackableOrder && !isSearching && (
           <View style={styles.activeBanner}>
             <ActiveOrderBanner
@@ -675,15 +810,23 @@ export const HomeScreen = () => {
             />
           </View>
         )}
-      </View>
+      </Animated.View>
 
+      {/* El desplazamiento va en el contenedor y la sombra en el botón: animar
+          un `transform` sobre una vista con `elevation` vuelve a dejar el halo
+          gris de Android durante el movimiento. */}
       {isPicking && MAPS_ENABLED && (
-        <TouchableOpacity
-          style={[styles.locateButton, { bottom: mapInset + 16 }]}
-          onPress={handleLocateMe}
+        <Animated.View
+          style={[
+            styles.locateWrapper,
+            { bottom: mapInset + 16, transform: [{ translateY: locateShift }] },
+          ]}
+          pointerEvents="box-none"
         >
-          <Ionicons name="locate" size={20} color={Colors.primary} />
-        </TouchableOpacity>
+          <TouchableOpacity style={styles.locateButton} onPress={handleLocateMe}>
+            <Ionicons name="locate" size={20} color={Colors.primary} />
+          </TouchableOpacity>
+        </Animated.View>
       )}
 
       {MAPS_ENABLED ? (
@@ -723,30 +866,43 @@ export const HomeScreen = () => {
                 onDismissChooseError={() => setChooseError(null)}
               />
             </BottomSheetScrollView>
+          ) : step === 'price' ? (
+            <BottomSheetScrollView
+              contentContainerStyle={styles.sheetContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              <PriceOfferSheet
+                onDone={handleBack}
+                InputComponent={BottomSheetTextInput}
+                onInputFocus={handleDetailsFocus}
+              />
+            </BottomSheetScrollView>
           ) : step === 'extras' ? (
             <BottomSheetScrollView
               contentContainerStyle={styles.sheetContent}
               keyboardShouldPersistTaps="handled"
             >
-              <ErrandExtrasSheet
+              <ErrandExtrasSheet // now contains details as well
                 onDone={handleBack}
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
             </BottomSheetScrollView>
           ) : step === 'details' ? (
-            <BottomSheetScrollView
-              contentContainerStyle={styles.sheetContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              <ErrandDetailsSheet
-                routeInfo={info}
-                onBack={handleBack}
-                onOpenExtras={handleOpenExtras}
+            <BottomSheetView style={styles.sheetContent}>
+              <ErrandSummarySheet
+                pickupAddress={pickupAddress}
+                deliveryAddress={deliveryAddress}
+                onOpenDetails={handleOpenExtras}
+                onOpenPrice={handleOpenPrice}
+                onSearchDriver={handleCreateAndSearch}
+                busy={searchBusy || isLoading || paying}
+                isLoading={isLoading}
+                paying={paying}
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
-            </BottomSheetScrollView>
+            </BottomSheetView>
           ) : (
             <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
           )}
@@ -757,11 +913,20 @@ export const HomeScreen = () => {
         <View style={styles.sheetNoMap}>
           {step === 'extras' ? (
             <ErrandExtrasSheet onDone={handleBack} />
+          ) : step === 'price' ? (
+            <PriceOfferSheet onDone={handleBack} />
           ) : step === 'details' ? (
-            <ErrandDetailsSheet
-              routeInfo={info}
-              onBack={handleBack}
-              onOpenExtras={handleOpenExtras}
+            <ErrandSummarySheet
+              pickupAddress={pickupAddress}
+              deliveryAddress={deliveryAddress}
+              onOpenDetails={handleOpenExtras}
+              onOpenPrice={handleOpenPrice}
+              onSearchDriver={handleCreateAndSearch}
+              busy={searchBusy || isLoading || paying}
+              isLoading={isLoading}
+              paying={paying}
+              InputComponent={BottomSheetTextInput}
+              onInputFocus={handleDetailsFocus}
             />
           ) : (
             pickingContent
@@ -777,15 +942,29 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
-  topCard: {
+  topOverlay: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    // `paddingTop` lo pone el componente con el inset real del dispositivo.
     paddingHorizontal: 16,
   },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  menuButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
   topCardInner: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -794,6 +973,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     ...clayShadow,
+  },
+  stepsWrapper: {
+    marginLeft: 60, // Align with topCardInner
+    marginTop: 8,
   },
   activeBanner: {
     marginTop: 10,
@@ -826,9 +1009,11 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: Colors.border,
   },
-  locateButton: {
+  locateWrapper: {
     position: 'absolute',
     right: 16,
+  },
+  locateButton: {
     width: 46,
     height: 46,
     borderRadius: 23,

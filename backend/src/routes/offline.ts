@@ -55,7 +55,7 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
           `SELECT o.status
              FROM deliveries d
              JOIN orders o ON o.id = d.order_id
-            WHERE d.order_id = $1 AND d.driver_id = $2`,
+            WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
           [orderId, req.user!.userId]
         )
         if (assigned.length === 0) continue

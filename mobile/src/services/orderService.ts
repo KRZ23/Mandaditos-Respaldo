@@ -1,7 +1,14 @@
+import { API_BASE_URL } from '../config/api'
 import { ApiService } from './api'
-import type { Order, OrderStatus, DeliveryStatus, Coordinates, OrderContact, PaymentMethod } from '../types'
-
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:3000'
+import type {
+  Order,
+  OrderStatus,
+  DeliveryStatus,
+  Coordinates,
+  OrderContact,
+  PaymentMethod,
+  Custody,
+} from '../types'
 
 export interface CreateOrderInput {
   itemDescription: string
@@ -177,6 +184,108 @@ class OrderService {
   /** Ciclo 35: el repartidor presenta el código para poder marcar DELIVERED. */
   async verifyDeliveryCode(orderId: string, code: string): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/delivery-code/verify`, { code })
+  }
+
+  // ── Percance y relevo (ciclo 38) ──
+
+  /**
+   * El repartidor suelta un mandado que no puede terminar.
+   *
+   * Antes de recoger, el mandado vuelve a la bolsa y ahí acaba. Después de
+   * recoger devuelve `isHandoff: true`: el encargo sigue en su moto y queda en
+   * custodia hasta que otro repartidor vaya a buscarlo.
+   */
+  async releaseOrder(
+    orderId: string,
+    data: { reason: string; notes: string; handoffAddress?: string },
+  ): Promise<{ success: boolean; isHandoff?: boolean; cancelled?: boolean }> {
+    return this.api.post(`/orders/${orderId}/release`, data)
+  }
+
+  // ── Documentos del repartidor (ciclo 39) ──
+
+  /** Qué tengo subido, en qué estado, y qué me falta. */
+  async myDocuments(): Promise<{
+    accountStatus: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
+    documents: {
+      id: string
+      kind: string
+      status: 'PENDING' | 'APPROVED' | 'REJECTED'
+      expires_at: string | null
+      reject_reason: string | null
+      vencido: boolean
+    }[]
+    missing: string[]
+  }> {
+    return this.api.get('/documents/mine')
+  }
+
+  /**
+   * Sube un documento.
+   *
+   * Va por `fetch` a pelo y no por `ApiService` porque `FormData` necesita que
+   * el navegador ponga el `Content-Type` con su boundary — el mismo motivo por
+   * el que `uploadReceipt` lo hace así desde el ciclo 19.
+   */
+  async uploadDocument(
+    kind: string,
+    fileUri: string,
+    token: string,
+    expiresAt?: string,
+  ): Promise<{ id: string }> {
+    const formData = new FormData()
+    const filename = fileUri.split('/').pop() || 'documento.jpg'
+    const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
+    const mimeType =
+      ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'png'
+          ? 'image/png'
+          : ext === 'webp'
+            ? 'image/webp'
+            : 'image/jpeg'
+
+    formData.append('file', { uri: fileUri, name: filename, type: mimeType } as unknown as Blob)
+    formData.append('kind', kind)
+    if (expiresAt) formData.append('expiresAt', expiresAt)
+
+    const response = await fetch(`${API_BASE_URL}/documents`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'ngrok-skip-browser-warning': 'true',
+      },
+      body: formData,
+    })
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ error: 'No se pudo subir' }))
+      throw new Error(err.error || 'No se pudo subir')
+    }
+    return response.json()
+  }
+
+  /** El encargo que este repartidor sigue teniendo, si soltó un mandado con él. */
+  async getCustody(): Promise<{ custody: Custody | null }> {
+    return this.api.get('/orders/custody')
+  }
+
+  /** Corrige dónde está el encargo, si quien lo tiene se movió. */
+  async updateHandoffPoint(
+    orderId: string,
+    data: { latitude: number; longitude: number; address?: string },
+  ): Promise<void> {
+    return this.api.put<void>(`/orders/${orderId}/handoff-point`, data)
+  }
+
+  /** Genera el código que hay que dictarle al repartidor que viene a relevar. */
+  async generateHandoffCode(orderId: string): Promise<{ code: string; expiresInMinutes: number }> {
+    return this.api.post(`/orders/${orderId}/handoff-code`, {})
+  }
+
+  /** El repartidor nuevo ingresa el código y se queda con el encargo. */
+  async verifyHandoffCode(orderId: string, code: string): Promise<void> {
+    return this.api.post<void>(`/orders/${orderId}/handoff-verify`, { code })
   }
 
   async updateDriverLocation(orderId: string, data: DriverLocationInput): Promise<void> {

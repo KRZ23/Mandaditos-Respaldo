@@ -3,10 +3,23 @@ import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { queryOne } from '../db'
-import { generateToken, requireAuth } from '../middleware/auth'
-import { authLimiter, forgotPasswordLimiter, resetPasswordLimiter } from '../middleware/rateLimit'
+import {
+  generateToken,
+  requireAuth,
+  getSuspensionInfo,
+  mensajeDeSuspension,
+} from '../middleware/auth'
+import {
+  authLimiter,
+  registerLimiter,
+  forgotPasswordLimiter,
+  resetPasswordLimiter,
+  refreshLimiter,
+} from '../middleware/rateLimit'
+import { estadoInicial } from '../config/accounts'
 import { sendPasswordResetEmail } from '../services/mailer'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
+import { createRefreshToken, consumeRefreshToken } from '../services/refreshTokens'
 import type { DbUser } from '../types/db'
 
 const router = Router()
@@ -58,12 +71,40 @@ const loginSchema = z.object({
 
 const registerSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(8),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
   phone: z.string().min(1),
   role: z.enum(['CLIENT', 'DRIVER']),
 })
+
+/**
+ * Contraseñas demasiado fáciles de adivinar, rechazadas en registro y al
+ * cambiarla. Lista corta y deliberada: no es un filtro de diccionario, sino la
+ * franja que se prueba primero contra una cuenta robada. `password123` —la de
+ * los usuarios de prueba— no está: se usa a diario en el piloto.
+ */
+const PASSWORDS_FACILES = new Set([
+  'password',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty',
+  'qwerty123',
+  'abc12345',
+  'abcdefgh',
+  '11111111',
+  'iloveyou',
+  'admin123',
+  'contraseña',
+])
+
+function motivoContraseñaFacil(pass: string): string | null {
+  if (PASSWORDS_FACILES.has(pass.toLowerCase())) {
+    return 'Esa contraseña es demasiado fácil de adivinar. Elige otra.'
+  }
+  return null
+}
 
 // Clave pública X25519 en hex (32 bytes = 64 chars). Hex porque el ack de chat
 // ya usa senderPublicKey hex de hasta 64 chars — un solo formato para todo.
@@ -80,7 +121,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 
     // Sin `SELECT *`: traía el hash y todo lo demás para usar cinco columnas.
     const user = await queryOne<DbUser>(
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version FROM users WHERE email = $1',
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status FROM users WHERE email = $1',
       [email],
     )
 
@@ -100,6 +141,46 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       await padResponseTime(startedAt)
       res.status(401).json({ error: 'Invalid credentials' })
       return
+    }
+
+    // Ciclo 39: una cuenta suspendida no recibe token.
+    //
+    // Sin esto entraba igual —el token se emitía y cada petición devolvía 403—,
+    // así que veía la app cargar y fallar entera sin entender por qué. Cortarlo
+    // acá permite decirle en la pantalla de login qué pasó, que es donde puede
+    // leerlo.
+    //
+    // Va DESPUÉS de comprobar la contraseña a propósito: responder antes
+    // convertiría el login en una forma de averiguar qué cuentas están
+    // suspendidas sin conocer su clave.
+    //
+    // Ciclo 43: la suspensión puede tener fecha de fin, y una vencida ya no
+    // bloquea. `getSuspensionInfo` se consulta solo en esta rama —la de las
+    // cuentas suspendidas— y no en cada login de todo el mundo.
+    if (user.account_status === 'SUSPENDED') {
+      const { hasta } = await getSuspensionInfo(user.id)
+      if (!hasta || hasta.getTime() > Date.now()) {
+        await padResponseTime(startedAt)
+        res.status(403).json({
+          error: mensajeDeSuspension(hasta),
+          code: 'account_suspended',
+          suspendedUntil: hasta?.toISOString() ?? null,
+        })
+        return
+      }
+      // Cumplió su plazo y el barrido todavía no pasó. Se levanta acá mismo: es
+      // el mismo UPDATE que haría él, y hacerle esperar hasta un minuto por un
+      // temporizador nuestro no tiene sentido cuando está delante de la
+      // pantalla intentando entrar.
+      await queryOne(
+        `UPDATE users
+            SET account_status = 'ACTIVE', suspended_until = NULL,
+                suspended_reason = NULL, suspended_at = NULL, suspended_by = NULL
+          WHERE id = $1 AND account_status = 'SUSPENDED'
+          RETURNING id`,
+        [user.id],
+      )
+      user.account_status = 'ACTIVE'
     }
 
     // Hash antiguo: se rehace con el coste actual, ahora que la contraseña está
@@ -124,6 +205,11 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       tokenVersion: user.token_version,
     })
 
+    // Ciclo 42: el acceso dura 7 días; el refresh lo renueva sin volver a
+    // pedir la contraseña. Se emite en cada login y en cada uso del refresh
+    // (rotación).
+    const refreshToken = await createRefreshToken(user.id)
+
     res.json({
       user: {
         id: user.id,
@@ -132,8 +218,13 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
         lastName: user.last_name,
         phone: user.phone,
         role: user.role,
+        // Ciclo 39: un repartidor en revisión entra igual, pero la app tiene
+        // que llevarlo a subir documentos y no a la lista de mandados, donde
+        // solo encontraría un botón que le devuelve un 403.
+        accountStatus: user.account_status,
       },
       token,
+      refreshToken,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -151,7 +242,11 @@ const forgotPasswordSchema = z.object({
 
 const resetPasswordSchema = z.object({
   token: z.string().min(1),
-  newPassword: z.string().min(6),
+  newPassword: z.string().min(8),
+})
+
+const refreshSchema = z.object({
+  refreshToken: z.string().min(1),
 })
 
 router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request, res: Response) => {
@@ -191,6 +286,12 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
   try {
     const { token, newPassword } = resetPasswordSchema.parse(req.body)
 
+    const motivo = motivoContraseñaFacil(newPassword)
+    if (motivo) {
+      res.status(400).json({ error: motivo })
+      return
+    }
+
     // Invalida la contraseña vieja y, de paso, todos los JWT emitidos antes
     // (token_version sube en la misma transacción).
     await resetPassword(token, newPassword)
@@ -212,26 +313,29 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
   }
 })
 
-router.post('/auth/register', authLimiter, async (req: Request, res: Response) => {
+router.post('/auth/register', registerLimiter, async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body)
 
-    // Este 409 permite averiguar qué correos tienen cuenta. El email de
-    // recuperación ya existe (ciclo 31), pero cambiar la respuesta del registro
-    // es otra decisión: el 409 sigue siendo lo más claro para quien registra.
-    const existing = await queryOne('SELECT id FROM users WHERE email = $1', [data.email])
-    if (existing) {
-      res.status(409).json({ error: 'Email already registered' })
+    const motivo = motivoContraseñaFacil(data.password)
+    if (motivo) {
+      res.status(400).json({ error: motivo })
       return
     }
 
     const password_hash = await bcrypt.hash(data.password, SALT_ROUNDS)
 
+    // Ciclo 39: en producción un repartidor nace en revisión y no puede
+    // ponerse en línea hasta que sus papeles estén aprobados. Los clientes
+    // nacen activos siempre — quien pide un mandado no conduce por la vía
+    // pública. Ver `config/accounts.ts`.
+    const accountStatus = estadoInicial(data.role)
+
     const user = await queryOne<DbUser>(
-      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, email, first_name, last_name, phone, role, token_version`,
-      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role]
+      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, account_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, email, first_name, last_name, phone, role, token_version, account_status`,
+      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role, accountStatus]
     )
 
     if (!user) {
@@ -246,6 +350,8 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
       tokenVersion: user.token_version,
     })
 
+    const refreshToken = await createRefreshToken(user.id)
+
     res.status(201).json({
       user: {
         id: user.id,
@@ -254,12 +360,24 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
         lastName: user.last_name,
         phone: user.phone,
         role: user.role,
+        // La app lo necesita para llevarlo a subir documentos en vez de a la
+        // pantalla de mandados, donde no podría hacer nada.
+        accountStatus: user.account_status,
       },
       token,
+      refreshToken,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    // UNIQUE de `users.email` (23505). Antes había un 409 con pre-chequeo, y
+    // ese mensaje —y su velocidad— delataban qué correos tienen cuenta. Ahora
+    // el INSERT choca con el mismo 400 genérico que cualquier otro fallo, y el
+    // `bcrypt.hash` de arriba ya igualó el tiempo de los dos caminos.
+    if ((err as { code?: string }).code === '23505') {
+      res.status(400).json({ error: 'No se pudo crear la cuenta.' })
       return
     }
     console.error('[Auth] register error:', err)
@@ -267,10 +385,57 @@ router.post('/auth/register', authLimiter, async (req: Request, res: Response) =
   }
 })
 
+router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response) => {
+  try {
+    const { refreshToken } = refreshSchema.parse(req.body)
+
+    // Rotación: el token se revoca en el mismo UPDATE que lo lee, así que un
+    // refresh reutilizado ya no existe. Vencido, usado o con la sesión
+    // invalidada (reset de contraseña), el mismo 401: las pistas se las queda
+    // quien tiene el token, que es quien no debe saberlas.
+    const sesion = await consumeRefreshToken(refreshToken)
+    if (!sesion) {
+      res.status(401).json({ error: 'Tu sesión venció. Vuelve a iniciar sesión.' })
+      return
+    }
+    if (sesion.account_status === 'SUSPENDED') {
+      // Una suspensión ya cumplida no corta la sesión. Acá no se limpia la fila
+      // —de eso se encargan el barrido y el login—: este endpoint corre en cada
+      // renovación y no es sitio para escribir.
+      const { hasta } = await getSuspensionInfo(sesion.id)
+      if (!hasta || hasta.getTime() > Date.now()) {
+        res.status(403).json({
+          error: mensajeDeSuspension(hasta),
+          code: 'account_suspended',
+          suspendedUntil: hasta?.toISOString() ?? null,
+        })
+        return
+      }
+    }
+
+    const token = generateToken({
+      userId: sesion.id,
+      email: sesion.email,
+      role: sesion.role as 'CLIENT' | 'DRIVER',
+      tokenVersion: sesion.token_version,
+    })
+    const nuevoRefresh = await createRefreshToken(sesion.id)
+
+    res.json({ token, refreshToken: nuevoRefresh })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] refresh error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = await queryOne<DbUser>(
-      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status FROM users WHERE id = $1',
       [req.user!.userId]
     )
 
@@ -290,6 +455,9 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       publicKey: user.public_key,
       // Ciclo 34: matrícula del repartidor, para el perfil propio.
       vehiclePlate: user.vehicle_plate ?? null,
+      // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
+      // un documento pudo vencérsele mientras la app estaba cerrada.
+      accountStatus: user.account_status,
     })
   } catch (err) {
     console.error('[Auth] me error:', err)

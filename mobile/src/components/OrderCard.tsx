@@ -2,7 +2,7 @@ import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
-import { clay, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
+import { clay, clayShadow, clayPrimaryShadow, radius, spacing, typography } from '../theme/claymorphism'
 import { formatCurrency, formatDistance } from '../utils'
 import {
   CATEGORY_LABELS,
@@ -117,10 +117,32 @@ export const OrderCard = ({
         </View>
       ) : null}
 
+      {/*
+        Relevo (ciclo 38): este mandado NO empieza en la dirección de recojo. El
+        encargo ya está en la calle, en manos del repartidor anterior, y quien
+        lo tome tiene que ir a buscarlo ahí. Sin decirlo, iría al origen a
+        recoger algo que ya no está.
+      */}
+      {order.isHandoff && (
+        <View style={styles.relevoRow}>
+          <Ionicons name="swap-horizontal" size={16} color={Colors.warning} />
+          <Text style={styles.relevoText}>
+            <Text style={styles.relevoTitulo}>Encargo ya recogido. </Text>
+            No vayas al punto de recojo: tendrás que buscarlo donde está el repartidor
+            anterior{order.handoffIsApproximate ? ' (verás el punto exacto al aceptar)' : ''}.
+          </Text>
+        </View>
+      )}
+
       <View style={styles.addressSection}>
         <View style={styles.addressRow}>
           <View style={[styles.addressDot, { backgroundColor: Colors.mapStore }]} />
-          <Text style={styles.addressText} numberOfLines={1}>{order.pickupAddress}</Text>
+          <Text
+            style={[styles.addressText, order.isHandoff && styles.addressTachada]}
+            numberOfLines={1}
+          >
+            {order.pickupAddress}
+          </Text>
         </View>
         <View style={styles.tripRow}>
           <View style={styles.addressLine} />
@@ -294,6 +316,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.textDisabled,
     fontStyle: 'italic',
+  },
+  relevoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 149, 0, 0.25)',
+    borderRadius: radius.md,
+    padding: 10,
+    marginBottom: 10,
+  },
+  relevoText: {
+    ...typography.small,
+    color: Colors.textPrimary,
+    flex: 1,
+  },
+  relevoTitulo: {
+    fontWeight: '700',
+  },
+  // La dirección de origen se tacha: sigue siendo un dato del mandado, pero ya
+  // no es a donde hay que ir.
+  addressTachada: {
+    textDecorationLine: 'line-through',
+    color: Colors.textDisabled,
   },
   addressSection: {
     marginBottom: 12,

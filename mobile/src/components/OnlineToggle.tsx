@@ -1,6 +1,6 @@
 import React from 'react'
 import { View, Text, Switch, StyleSheet } from 'react-native'
-import { Colors } from '../theme/colors'
+import { Colors, tint } from '../theme/colors'
 import { clay, clayShadow, radius } from '../theme/claymorphism'
 
 interface OnlineToggleProps {
@@ -41,7 +41,9 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   onlineBg: {
-    backgroundColor: Colors.success + '15',
+    // Opaco, no `success + '15'`: con alfa, la sombra del `elevation` de
+    // Android se ve a través del relleno como un rectángulo gris.
+    backgroundColor: tint(Colors.success, 0x15 / 255, Colors.background),
   },
   offlineBg: {
     backgroundColor: Colors.surface,

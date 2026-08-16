@@ -13,7 +13,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Ionicons } from '@expo/vector-icons'
 import { orderService } from '../services'
 import { notify } from '../store/feedbackStore'
-import { Colors } from '../theme/colors'
+import { Colors, tint } from '../theme/colors'
 import { clay, typography, radius, clayShadow, clayPrimaryShadow } from '../theme/claymorphism'
 import { toE164Peru, toWhatsappNumber } from '../utils'
 import type { OrderContact, OrderStatus } from '../types'
@@ -176,7 +176,8 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   chatButton: {
-    backgroundColor: Colors.primary + '22',
+    // Opaco por el mismo motivo que `onlineBg`: con alfa se cuela la sombra.
+    backgroundColor: tint(Colors.primary, 0x22 / 255),
     borderWidth: 1,
     borderColor: Colors.primary,
     ...clayShadow,

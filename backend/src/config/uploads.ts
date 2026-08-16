@@ -70,3 +70,134 @@ export function resolveReceiptPath(filename: string): string | null {
 // convierte en un puntero libre a cualquier archivo del directorio. Ese evento
 // dejó de escribir. El único que registra una foto es el que la recibe, con un
 // nombre que genera este archivo.
+
+// ── Documentos del repartidor (ciclo 39) ──
+//
+// Mismo mecanismo que los recibos y por la misma razón, pero el material es más
+// delicado: acá hay DNI, licencias y SOAT. Un nombre adivinable en una carpeta
+// pública sería una filtración de documentos de identidad, no de una foto de un
+// paquete.
+//
+// El PDF se admite además de las imágenes porque el SOAT digital llega así.
+
+export const DOCUMENT_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+}
+
+export const DOCUMENT_MAX_BYTES = 8 * 1024 * 1024
+
+const DOCUMENT_NAME_RE = /^doc_[0-9a-f]{32}\.(jpg|png|webp|pdf)$/
+
+export function generateDocumentFilename(mimetype: string): string | null {
+  const ext = DOCUMENT_MIME_TO_EXT[mimetype]
+  if (!ext) return null
+  return `doc_${randomBytes(16).toString('hex')}${ext}`
+}
+
+/** Ruta absoluta del documento, o `null` si el nombre no es de fiar. */
+export function resolveDocumentPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !DOCUMENT_NAME_RE.test(filename)) return null
+
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+  return resolved
+}
+
+// ── Qué es de verdad el archivo (ciclo 41) ──
+//
+// `file.mimetype` de multer es el `Content-Type` que **declara quien sube**, no
+// lo que el archivo contiene. El filtro que había —`file.mimetype in
+// RECEIPT_MIME_TO_EXT`— aceptaba cualquier cosa con la etiqueta correcta: un
+// ejecutable, un HTML o un SVG con scripts anunciados como `image/jpeg` pasaban
+// y quedaban guardados con extensión `.jpg`.
+//
+// Los primeros bytes de un archivo sí dicen la verdad, y no los controla la
+// cabecera HTTP. Se comprueban DESPUÉS de que multer escriba —con
+// `diskStorage` no hay forma de verlos antes— y el archivo se borra si mintió.
+
+/** Firmas de los tipos que aceptamos. `offset` porque WebP no empieza por la suya. */
+const FIRMAS: { mime: string; offset: number; bytes: number[] }[] = [
+  { mime: 'image/jpeg', offset: 0, bytes: [0xff, 0xd8, 0xff] },
+  { mime: 'image/png', offset: 0, bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  // WebP es un contenedor RIFF: "RIFF" en 0, el tamaño en 4-7, y "WEBP" en 8.
+  { mime: 'image/webp', offset: 0, bytes: [0x52, 0x49, 0x46, 0x46] },
+  { mime: 'image/webp', offset: 8, bytes: [0x57, 0x45, 0x42, 0x50] },
+  { mime: 'application/pdf', offset: 0, bytes: [0x25, 0x50, 0x44, 0x46, 0x2d] }, // %PDF-
+]
+
+/** Cuántos bytes hay que leer para decidir. */
+export const MAGIC_BYTES_LENGTH = 12
+
+/**
+ * ¿El contenido corresponde al tipo declarado?
+ *
+ * WebP necesita las dos firmas —el contenedor RIFF y la marca WEBP— porque
+ * `RIFF` solo también lo cumplen los `.wav` y los `.avi`.
+ */
+export function contenidoCoincideConTipo(cabecera: Buffer, mimeDeclarado: string): boolean {
+  const esperadas = FIRMAS.filter((f) => f.mime === mimeDeclarado)
+  if (esperadas.length === 0) return false
+
+  return esperadas.every((firma) =>
+    firma.bytes.every((b, i) => cabecera[firma.offset + i] === b),
+  )
+}
+
+/**
+ * Lee la cabecera de un archivo ya escrito y comprueba que no mintió.
+ *
+ * Devuelve `true` si el contenido corresponde. Si no, **borra el archivo** y
+ * devuelve `false`: dejarlo en disco sería guardar exactamente lo que se acaba
+ * de rechazar.
+ */
+export async function verificarArchivoSubido(
+  rutaAbsoluta: string,
+  mimeDeclarado: string,
+): Promise<boolean> {
+  const fs = await import('fs/promises')
+  let handle
+  try {
+    handle = await fs.open(rutaAbsoluta, 'r')
+    const buffer = Buffer.alloc(MAGIC_BYTES_LENGTH)
+    await handle.read(buffer, 0, MAGIC_BYTES_LENGTH, 0)
+    await handle.close()
+    handle = undefined
+
+    if (contenidoCoincideConTipo(buffer, mimeDeclarado)) return true
+    await fs.unlink(rutaAbsoluta).catch(() => {})
+    return false
+  } catch {
+    await handle?.close().catch(() => {})
+    return false
+  }
+}
+
+// ── Adjuntos del chat (ciclo 41) ──
+//
+// Estos son BYTES CIFRADOS: el servidor no sabe qué contienen y no puede
+// validarlos. Por eso no hay lista de tipos ni firmas que comprobar — la
+// extensión es `.bin` para todos, porque decir `.jpg` sería afirmar algo que
+// nadie ha verificado de este lado.
+
+/** 5 MB del blob YA cifrado. La app redimensiona antes, así que sobra. */
+export const ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
+
+/** Sin tope, el chat de un pedido es almacenamiento gratis e ilimitado. */
+export const MAX_ATTACHMENTS_PER_ORDER = 20
+
+const ATTACHMENT_NAME_RE = /^att_[0-9a-f]{32}\.bin$/
+
+export function generateAttachmentFilename(): string {
+  return `att_${randomBytes(16).toString('hex')}.bin`
+}
+
+export function resolveAttachmentPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !ATTACHMENT_NAME_RE.test(filename)) return null
+
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+  return resolved
+}

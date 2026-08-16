@@ -32,7 +32,7 @@
 | 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
 | 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 🔒 Standby (RUC 10 no pasa KYB) — solo se registra el método de pago |
 | 18 | Historial solo completadas: cancelación audita y borra la orden | ✅ |
-| 19 | Modelo de recojo: el repartidor ya no compra, solo traslada | ✅ (fases 1-6 y 8; falta la 7, foto por chat) |
+| 19 | Modelo de recojo: el repartidor ya no compra, solo traslada | ✅ (8 de 8) — la fase 7 la desbloqueó el ciclo 41 |
 | 20 | Espera en el mapa estilo inDrive: ondas, repartidores cerca, sugerencia de tarifa | ✅ |
 | 21 | Liquidación al repartidor — tarjeta en standby hasta que exista forma de pagarle | 🔒 Standby aplicado; ledger y retiros planificados |
 | 22 | Coherencia del flujo de datos: lo que el código dice vs. lo que la base guarda | ✅ (6 de 6) |
@@ -49,6 +49,12 @@
 | 36 | Push reales con la pantalla apagada | ✅ verificado con la app cerrada |
 | 37 | Qué se sabe de dónde está el repartidor: difuminado, autorización y retención | ✅ Purga a 30 días con pg_cron; opciones de endurecimiento anotadas |
 | 34 | Calificaciones (estrellas + comentarios) y perfil público del repartidor; stats reales en su perfil | ✅ |
+| 38 | Ningún mandado se queda en el aire: expiración, vuelta a la bolsa, percance del repartidor y motivos en el DW | ✅ (7 de 7) — falta la addenda legal de §9 |
+| 39 | Panel de administración: métricas, acciones sobre pedidos y personas, y moderación de documentos | ✅ (7 de 7) — falta decidir si los repartidores nuevos nacen en revisión |
+| 40 | Navegar con Waze además de Google Maps, recordando la preferida | ✅ |
+| 41 | Fotos por el chat sin romper el cifrado de punta a punta | ✅ (6 de 6) |
+| 42 | Refresh token rotativo: el acceso se renueva solo sin volver a pedir la contraseña | ✅ |
+| 43 | Sanciones con plazo: cooldown al repartidor, suspensión temporal y push al admin | ✅ (8 de 8) |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
@@ -97,6 +103,10 @@
 | Push que suenan con la app cerrada: projectId de EAS, credenciales FCM, prioridad alta | [`36-push-real.md`](36-push-real.md) |
 | Privacidad de la ubicación: dónde se difumina, dónde protege la autorización, y el historial sin purgar | [`37-privacidad-ubicacion.md`](37-privacidad-ubicacion.md) |
 | Calificaciones, comentarios, perfil público del repartidor y stats reales en su perfil | [`34-clasificaciones.md`](34-clasificaciones.md) |
+| Expiración de mandados, vuelta a la bolsa, relevo con el encargo en la calle, frenos de abuso y motivos de cancelación en el DW | [`38-topes-y-liberacion.md`](38-topes-y-liberacion.md) |
+| Panel de administración: estado de cuenta, documentos del repartidor, acciones auditadas y las vistas del DW que nadie miraba | [`39-panel-admin.md`](39-panel-admin.md) |
+| Fotos por el chat E2EE: clave por archivo dentro del sobre cifrado, y por qué el servidor no puede validar el contenido | [`41-fotos-chat.md`](41-fotos-chat.md) |
+| Sanciones con plazo: cooldown al repartidor que abandona, suspensión temporal, push al admin y los dos rate limits rotos | [`43-sanciones-con-plazo.md`](43-sanciones-con-plazo.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |

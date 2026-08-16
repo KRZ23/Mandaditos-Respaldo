@@ -1,7 +1,7 @@
 import React from 'react'
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, type TextInputProps } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, type TextInputProps, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useErrandDraftStore } from '../store/errandDraftStore'
+import { useErrandDraftStore, MIN_FEE } from '../store/errandDraftStore'
 import { useAuthStore } from '../store/authStore'
 import {
   CATEGORY_LABELS,
@@ -14,24 +14,14 @@ import {
   isValidPeruPhone,
 } from '../config/errandDetails'
 import { Colors } from '../theme/colors'
-import { clay, typography, radius, clayShadow } from '../theme/claymorphism'
+import { clay, typography, radius } from '../theme/claymorphism'
 
 interface ErrandExtrasSheetProps {
-  /** Volver a la hoja de detalles. */
   onDone: () => void
-  /** Dentro de la hoja arrastrable tiene que ser `BottomSheetTextInput`. */
   InputComponent?: React.ComponentType<TextInputProps>
   onInputFocus?: () => void
 }
 
-/**
- * "Detalles de la solicitud" (ciclo 23): a quién se entrega, qué lleva y hasta
- * dónde sube el repartidor.
- *
- * No tiene botón de guardar: el borrador es un store, lo que se escribe ya está
- * guardado. El botón solo cierra. Nada acá es obligatorio — quien no quiere
- * detallar nada no entra a esta hoja y pide el mandado igual.
- */
 export const ErrandExtrasSheet = ({
   onDone,
   InputComponent = TextInput,
@@ -54,25 +44,62 @@ export const ErrandExtrasSheet = ({
   const recipientName = useErrandDraftStore((s) => s.recipientName)
   const setRecipientName = useErrandDraftStore((s) => s.setRecipientName)
   const userPhone = useAuthStore((s) => s.user?.phone)
+  const fee = useErrandDraftStore((s) => s.fee)
 
-  // El teléfono del remitente arranca con el del cliente: en la mayoría de los
-  // mandados el que entrega el encargo es él mismo. Solo se siembra si el campo
-  // está vacío, para no pisar lo que ya escribió.
+  const [touched, setTouched] = React.useState({ sender: false, recipient: false })
+
   React.useEffect(() => {
     if (!senderPhone && userPhone) setSenderPhone(userPhone)
-    // Deliberadamente solo al montar: después el campo es del usuario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // El aviso aparece al salir del campo, no mientras se teclea: con tres
-  // dígitos escritos el número todavía no es inválido, está a medias.
-  const [touched, setTouched] = React.useState({ sender: false, recipient: false })
+  /**
+   * El teléfono de quien recibe sigue a quién va dirigido el mandado.
+   *
+   * Con "Para mí" se rellena con el número registrado: preguntarlo era
+   * redundante, el destinatario es quien está pidiendo y su número ya está en
+   * la cuenta. Queda editable porque el de la cuenta no siempre es el bueno
+   * para ese encargo — el del trabajo, el de casa, el de alguien que espera.
+   *
+   * Al pasar a "Para otra persona" se vacía. Dejar ahí el número propio es
+   * peor que no tener nada: se envía sin querer y el repartidor llama al
+   * remitente creyendo que habla con quien recibe.
+   *
+   * Ambas cosas solo al CAMBIAR de tipo, no en cada render: si no, borrar el
+   * campo a propósito sería imposible, volvería a escribirse solo.
+   */
+  const tipoPrevio = React.useRef(recipientType)
+  React.useEffect(() => {
+    const cambioDeTipo = tipoPrevio.current !== recipientType
+    tipoPrevio.current = recipientType
+
+    if (recipientType === 'SELF') {
+      // `!recipientPhone` cubre el primer montaje con el campo vacío, que no
+      // llega a ser un cambio de tipo pero necesita el mismo relleno.
+      if (userPhone && (cambioDeTipo || !recipientPhone)) setRecipientPhone(userPhone)
+      return
+    }
+    if (cambioDeTipo) {
+      setRecipientPhone('')
+      // Sin esto el campo recién vaciado se marcaría en rojo por un `onBlur`
+      // anterior, señalando un error que el usuario no cometió.
+      setTouched((t) => ({ ...t, recipient: false }))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipientType, userPhone])
+
   const senderInvalid = touched.sender && !isValidPeruPhone(senderPhone)
   const recipientInvalid = touched.recipient && !isValidPeruPhone(recipientPhone)
 
   return (
     <View style={styles.content}>
-      <Text style={styles.sectionTitle}>¿Hasta dónde va el repartidor?</Text>
+      <View style={styles.header}>
+        <Text style={styles.title}>Detalles de la solicitud</Text>
+        <TouchableOpacity style={styles.closeButton} onPress={onDone}>
+          <Ionicons name="close" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.segmented}>
         {DELIVERY_MODES.map((mode) => (
           <TouchableOpacity
@@ -86,37 +113,45 @@ export const ErrandExtrasSheet = ({
           </TouchableOpacity>
         ))}
       </View>
-      <Text style={styles.hint}>{DELIVERY_MODE_LABELS[deliveryMode].hint}</Text>
 
       <Text style={styles.sectionTitle}>Lugar de recogida</Text>
-      {/* Dirección solo de lectura: se cambia moviendo el mapa, no escribiendo
-          acá. Va igual porque sin ella el teléfono de al lado no se entiende. */}
-      <View style={styles.addressRow}>
-        <Ionicons name="cube" size={16} color={Colors.mapStore} />
-        <Text style={styles.addressText} numberOfLines={2}>{pickupAddress || 'Sin dirección'}</Text>
+      <View style={styles.inputCard}>
+        <Text style={styles.inputCardLabel}>Dirección, edificio</Text>
+        <Text style={styles.inputCardText} numberOfLines={1}>{pickupAddress || 'Sin dirección'}</Text>
       </View>
-      <InputComponent
-        style={[styles.input, senderInvalid && styles.inputInvalid]}
-        value={senderPhone}
-        onChangeText={setSenderPhone}
-        onFocus={onInputFocus}
-        onBlur={() => setTouched((t) => ({ ...t, sender: true }))}
-        placeholder="Teléfono de quien entrega (opcional)"
-        placeholderTextColor={Colors.textDisabled}
-        keyboardType="phone-pad"
-        maxLength={15}
-      />
+      
+      <View style={styles.phoneInputContainer}>
+        <View style={styles.flagContainer}>
+          <Text style={styles.flagEmoji}>🇵🇪</Text>
+          <Ionicons name="caret-down" size={10} color={Colors.textSecondary} style={{ marginLeft: 2 }} />
+        </View>
+        <View style={styles.phoneContent}>
+          <Text style={styles.phoneLabel}>Teléfono del remitente</Text>
+          <View style={styles.phoneRow}>
+            <Text style={styles.phonePrefix}>+51 </Text>
+            <InputComponent
+              style={[styles.phoneInput, senderInvalid && styles.inputInvalid]}
+              value={senderPhone}
+              onChangeText={setSenderPhone}
+              onFocus={onInputFocus}
+              onBlur={() => setTouched((t) => ({ ...t, sender: true }))}
+              placeholder="999 999 999"
+              placeholderTextColor={Colors.textDisabled}
+              keyboardType="phone-pad"
+              maxLength={9}
+            />
+          </View>
+        </View>
+        <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.contactIcon} />
+      </View>
 
       <Text style={styles.sectionTitle}>Lugar de entrega</Text>
-      <View style={styles.addressRow}>
-        <Ionicons name="home" size={16} color={Colors.mapDelivery} />
-        <Text style={styles.addressText} numberOfLines={2}>{deliveryAddress || 'Sin dirección'}</Text>
+      <View style={styles.inputCard}>
+        <Text style={styles.inputCardLabel}>Dirección, edificio</Text>
+        <Text style={styles.inputCardText} numberOfLines={1}>{deliveryAddress || 'Sin dirección'}</Text>
       </View>
 
-      {/* Ciclo 26. Antes había dos teléfonos sueltos y nada explicaba por qué
-          eran dos. Ahora el segundo aparece solo cuando hace falta, y con el
-          nombre al lado: el repartidor llega sabiendo por quién preguntar. */}
-      <View style={styles.segmented}>
+      <View style={[styles.segmented, { marginTop: 8 }]}>
         {RECIPIENT_TYPES.map((type) => (
           <TouchableOpacity
             key={type}
@@ -131,9 +166,9 @@ export const ErrandExtrasSheet = ({
       </View>
 
       {recipientType === 'OTHER' && (
-        <>
+        <View style={[styles.inputCard, { marginTop: 8 }]}>
           <InputComponent
-            style={styles.input}
+            style={styles.plainInput}
             value={recipientName}
             onChangeText={setRecipientName}
             onFocus={onInputFocus}
@@ -141,33 +176,45 @@ export const ErrandExtrasSheet = ({
             placeholderTextColor={Colors.textDisabled}
             maxLength={100}
           />
-          <InputComponent
-            style={[styles.input, recipientInvalid && styles.inputInvalid]}
-            value={recipientPhone}
-            onChangeText={setRecipientPhone}
-            onFocus={onInputFocus}
-            onBlur={() => setTouched((t) => ({ ...t, recipient: true }))}
-            placeholder="Teléfono de quien recibe"
-            placeholderTextColor={Colors.textDisabled}
-            keyboardType="phone-pad"
-            maxLength={15}
-          />
-          {/* Los dos son obligatorios: un encargo para otra persona sin forma de
-              avisarle es un encargo que probablemente falla en la puerta. */}
-          <Text style={styles.hint}>
-            El repartidor necesita saber por quién preguntar y cómo avisar que llegó.
+        </View>
+      )}
+
+      <View style={[styles.phoneInputContainer, { marginTop: 8 }]}>
+        <View style={styles.flagContainer}>
+          <Text style={styles.flagEmoji}>🇵🇪</Text>
+          <Ionicons name="caret-down" size={10} color={Colors.textSecondary} style={{ marginLeft: 2 }} />
+        </View>
+        <View style={styles.phoneContent}>
+          <Text style={styles.phoneLabel}>
+            {recipientType === 'SELF' ? 'Tu teléfono de contacto' : 'Teléfono de quien recibe'}
           </Text>
-        </>
-      )}
+          <View style={styles.phoneRow}>
+            <Text style={styles.phonePrefix}>+51 </Text>
+            <InputComponent
+              style={[styles.phoneInput, recipientInvalid && styles.inputInvalid]}
+              value={recipientPhone}
+              onChangeText={setRecipientPhone}
+              onFocus={onInputFocus}
+              onBlur={() => setTouched((t) => ({ ...t, recipient: true }))}
+              placeholder="999 999 999"
+              placeholderTextColor={Colors.textDisabled}
+              keyboardType="phone-pad"
+              maxLength={9}
+            />
+          </View>
+        </View>
+        <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.contactIcon} />
+      </View>
 
-      {(senderInvalid || recipientInvalid) && (
-        <Text style={styles.errorText}>
-          El teléfono debe ser un móvil peruano de 9 dígitos (empieza con 9).
-        </Text>
-      )}
+      <TouchableOpacity style={styles.addStopButton}>
+        <Ionicons name="add-circle-outline" size={20} color={Colors.textPrimary} />
+        <Text style={styles.addStopText}>Añadir paradas</Text>
+      </TouchableOpacity>
 
-      <Text style={styles.sectionTitle}>¿Qué es la entrega?</Text>
-      <Text style={styles.hint}>Ayuda al repartidor a saber si puede llevarlo</Text>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitle}>¿Qué hay que entregar?</Text>
+        <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} style={{ marginTop: 14 }} />
+      </View>
       <View style={styles.chipRow}>
         {ERRAND_CATEGORIES.map((category) => {
           const active = itemCategory === category
@@ -175,12 +222,10 @@ export const ErrandExtrasSheet = ({
             <TouchableOpacity
               key={category}
               style={[styles.chip, active && styles.chipActive]}
-              // Volver a tocarla la deselecciona: la categoría es opcional y
-              // sin esto no habría forma de volver atrás.
               onPress={() => setItemCategory(active ? null : category)}
             >
               <Ionicons
-                name={active ? 'checkmark' : CATEGORY_LABELS[category].icon}
+                name={active ? 'checkmark' : 'add'}
                 size={14}
                 color={active ? '#000000' : Colors.textPrimary}
               />
@@ -192,120 +237,187 @@ export const ErrandExtrasSheet = ({
         })}
       </View>
 
-      <Text style={styles.sectionTitle}>Comentarios para el repartidor</Text>
-      <InputComponent
-        style={[styles.input, styles.notesInput]}
-        value={driverNotes}
-        onChangeText={setDriverNotes}
-        onFocus={onInputFocus}
-        placeholder="Ej: el timbre no funciona, llamar al llegar"
-        placeholderTextColor={Colors.textDisabled}
-        multiline
-        maxLength={DRIVER_NOTES_MAX}
-      />
+      <View style={styles.notesContainer}>
+        <InputComponent
+          style={styles.notesInput}
+          value={driverNotes}
+          onChangeText={setDriverNotes}
+          onFocus={onInputFocus}
+          placeholder="Comentarios para el repartidor"
+          placeholderTextColor={Colors.textDisabled}
+          multiline
+          maxLength={DRIVER_NOTES_MAX}
+        />
+        <Text style={styles.notesCounter}>{driverNotes.length} / {DRIVER_NOTES_MAX}</Text>
+      </View>
 
-      <TouchableOpacity style={styles.button} onPress={onDone}>
-        <Ionicons name="checkmark" size={20} color="#FFFFFF" />
-        <Text style={styles.buttonText}>Listo</Text>
-      </TouchableOpacity>
+      <View style={styles.footer}>
+        <Text style={styles.footerPrice}>desde S/ {fee.toFixed(2)}</Text>
+        <TouchableOpacity style={styles.saveButton} onPress={onDone}>
+          <Text style={styles.saveButtonText}>Guardar</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   content: {
-    gap: 6,
-    // Aire de sobra abajo: el último campo es la nota, y sin esto el teclado se
-    // le sienta encima sin que quede nada que scrollear para despejarla.
-    paddingBottom: 120,
+    gap: 12,
+    paddingBottom: 24,
   },
-  sectionTitle: {
-    ...typography.bodyBold,
-    marginTop: 14,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
-  hint: {
-    ...typography.small,
-    color: Colors.textDisabled,
+  title: {
+    ...typography.title,
+    color: Colors.textPrimary,
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surface,
     borderRadius: radius.lg,
     padding: 4,
-    gap: 4,
-    marginTop: 6,
   },
   segment: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: radius.md,
   },
   segmentActive: {
-    backgroundColor: Colors.surface,
-    ...clayShadow,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   segmentText: {
-    ...typography.caption,
-    fontWeight: '600',
+    ...typography.bodyBold,
     color: Colors.textSecondary,
   },
   segmentTextActive: {
+    color: '#000000',
+  },
+  sectionTitle: {
+    ...typography.bodyBold,
+    marginTop: 14,
     color: Colors.textPrimary,
   },
-  addressRow: {
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: Colors.background,
+    gap: 6,
+  },
+  inputCard: {
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginTop: 6,
+    gap: 2,
   },
-  addressText: {
-    ...typography.caption,
+  inputCardLabel: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  inputCardText: {
+    ...typography.body,
     color: Colors.textPrimary,
-    flex: 1,
   },
-  input: {
-    ...clay.input,
-    width: '100%',
+  phoneInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     marginTop: 8,
   },
-  inputInvalid: {
-    borderColor: Colors.error,
-    borderWidth: 1,
+  flagContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 12,
   },
-  notesInput: {
-    minHeight: 64,
-    textAlignVertical: 'top',
+  flagEmoji: {
+    fontSize: 20,
   },
-  errorText: {
+  phoneContent: {
+    flex: 1,
+  },
+  phoneLabel: {
     ...typography.small,
+    color: Colors.textSecondary,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  phonePrefix: {
+    ...typography.body,
+    color: Colors.textPrimary,
+  },
+  phoneInput: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    flex: 1,
+    padding: 0, // Remove default padding
+  },
+  plainInput: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    padding: 0,
+  },
+  inputInvalid: {
     color: Colors.error,
-    marginTop: 4,
+  },
+  contactIcon: {
+    paddingLeft: 12,
+    borderLeftWidth: 1,
+    borderLeftColor: Colors.border,
+  },
+  addStopButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    gap: 8,
+    marginTop: 8,
+  },
+  addStopText: {
+    ...typography.body,
+    color: Colors.textPrimary,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 8,
+    marginTop: 4,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 9999,
-    paddingHorizontal: 16,
+    borderRadius: 20,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
   chipActive: {
-    backgroundColor: '#CCFF00',
-    borderColor: '#CCFF00',
+    backgroundColor: Colors.primary,
   },
   chipText: {
     ...typography.caption,
@@ -313,13 +425,43 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   chipTextActive: {
-    color: '#000000',
+    color: '#FFFFFF',
   },
-  button: {
-    ...clay.buttonPrimary,
-    marginTop: 20,
+  notesContainer: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    padding: 16,
+    marginTop: 12,
   },
-  buttonText: {
+  notesInput: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    minHeight: 60,
+    textAlignVertical: 'top',
+  },
+  notesCounter: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    textAlign: 'right',
+    marginTop: 8,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 24,
+  },
+  footerPrice: {
+    ...typography.title,
+    color: Colors.textPrimary,
+  },
+  saveButton: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 32,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+  },
+  saveButtonText: {
     ...typography.bodyBold,
     color: '#FFFFFF',
   },

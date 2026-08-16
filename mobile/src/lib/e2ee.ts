@@ -96,3 +96,100 @@ export function decryptMessage(input: {
   const plaintext = cipher.decrypt(hexToBytes(input.ciphertext))
   return utf8Decode.decode(plaintext)
 }
+
+// ── Adjuntos (ciclo 41) ──
+//
+// Una foto no cabe en `order_messages.ciphertext` —CHECK de 4000 caracteres— ni
+// tendría sentido mandarla por el socket. Va aparte, y sigue el patrón de
+// Signal:
+//
+//   1. Se genera una clave de UN SOLO USO para ese archivo.
+//   2. Se cifra el archivo con ella y se sube el resultado. El servidor guarda
+//      bytes que no puede distinguir de ruido.
+//   3. La clave viaja dentro de un mensaje de chat NORMAL, o sea cifrado con
+//      las claves de siempre. El servidor nunca la ve.
+//
+// La clave es de un solo uso y no la derivada del par a propósito: así el
+// mismo archivo subido dos veces produce dos blobs distintos, y comprometer una
+// conversación no descifra los adjuntos de otra.
+
+/** Clave nueva para un archivo. 32 bytes, como pide XChaCha20-Poly1305. */
+export function generateFileKey(): string {
+  return bytesToHex(randomBytes(KEY_LENGTH))
+}
+
+/**
+ * Cifra el contenido de un archivo.
+ *
+ * El AAD es el `orderId`: un blob no se puede reubicar en otra conversación
+ * aunque alguien se hiciera con la clave. Es la misma idea que en el texto,
+ * sin el emisor — el archivo puede reenviarse dentro del mismo pedido.
+ */
+export function encryptBytes(input: {
+  fileKeyHex: string
+  data: Uint8Array
+  orderId: string
+}): { ciphertext: Uint8Array; nonce: string } {
+  const nonce = randomBytes(NONCE_LENGTH)
+  const cipher = xchacha20poly1305(hexToBytes(input.fileKeyHex), nonce, utf8.encode(input.orderId))
+  return { ciphertext: cipher.encrypt(input.data), nonce: bytesToHex(nonce) }
+}
+
+/**
+ * Descifra el contenido de un archivo.
+ *
+ * Lanza si la clave no corresponde o si el blob se manipuló: Poly1305 autentica
+ * además de cifrar, así que un byte cambiado no pasa desapercibido. Quien llama
+ * decide qué mostrar.
+ */
+export function decryptBytes(input: {
+  fileKeyHex: string
+  ciphertext: Uint8Array
+  nonce: string
+  orderId: string
+}): Uint8Array {
+  const cipher = xchacha20poly1305(
+    hexToBytes(input.fileKeyHex),
+    hexToBytes(input.nonce),
+    utf8.encode(input.orderId),
+  )
+  return cipher.decrypt(input.ciphertext)
+}
+
+/**
+ * Lo que viaja dentro del mensaje cifrado cuando hay una foto.
+ *
+ * Se serializa a JSON y se cifra como cualquier texto. El servidor ve un
+ * mensaje más; solo el receptor sabe que describe un archivo y con qué abrirlo.
+ */
+export interface AttachmentRef {
+  t: 'img'
+  /** Id de la fila en `order_attachments`. */
+  id: string
+  /** La clave del archivo. Esto es lo que NUNCA puede salir del sobre. */
+  k: string
+  n: string
+  /** Tipo real, comprobado antes de cifrar. El servidor no lo sabe. */
+  mime: string
+  /** Para reservar el hueco en la burbuja antes de descargar. */
+  w?: number
+  h?: number
+  /**
+   * Ciclo 19 fase 7: esta foto es la prueba de que el encargo se recogió.
+   *
+   * Va dentro del sobre como todo lo demás — el servidor no distingue una
+   * prueba de recojo de una foto cualquiera, y no debe.
+   */
+  proof?: true
+}
+
+/** ¿Este texto descifrado es en realidad la referencia a una foto? */
+export function parseAttachmentRef(plaintext: string): AttachmentRef | null {
+  if (!plaintext.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(plaintext) as AttachmentRef
+    return parsed?.t === 'img' && parsed.id && parsed.k && parsed.n ? parsed : null
+  } catch {
+    return null
+  }
+}

@@ -112,8 +112,21 @@ o tardan distinto.
 - **D1 — Bandera explícita, no inferida de `recipient_phone`.** Inferir falla en los dos sentidos y
   deja al repartidor adivinando.
 - **D2 — Con "otra persona", el nombre es obligatorio.** Es lo que hace útil el ciclo entero.
-- **D3 — Con "para mí" no se copia el teléfono del cliente al pedido.** Ya está en `users.phone`;
-  duplicarlo es PII repetida que puede quedar desincronizada.
+- **D3 — ~~Con "para mí" no se copia el teléfono del cliente al pedido~~. REVERTIDA.**
+  El razonamiento original era evitar PII duplicada: el número ya está en `users.phone` y una copia
+  puede quedar desincronizada. En la práctica salió peor: con "para mí" el campo quedaba **vacío**,
+  y había que escribir a mano el propio número que la app ya conoce. Redundante para quien pide, y
+  con riesgo de que el repartidor se quede sin ningún teléfono al que llamar.
+  **Ahora se rellena con el número registrado y queda editable** — el de la cuenta no siempre es el
+  bueno para ese encargo (el del trabajo, el de casa, el de quien está esperando).
+  La desincronización sigue siendo real, pero es lo correcto: el pedido guarda el teléfono que valía
+  **en ese momento**, no el que la cuenta tenga meses después.
+  El campo sigue al tipo en los dos sentidos: al pasar a **"otra persona" se vacía**. Heredar ahí el
+  número propio es peor que no tener nada — se manda sin querer y el repartidor llama al remitente
+  creyendo que habla con quien recibe.
+  Quien escribe el campo es `ErrandExtrasSheet`, no el store: es quien conoce el número de la cuenta,
+  y hacerlo en los dos sitios provocaba un parpadeo (el store limpiaba, la hoja reponía un tick
+  después).
 - **D4 — `recipient_type` viaja en la lista de disponibles; `recipient_name` no.** Saber que es para
   un tercero ayuda a decidir si acepta; el nombre no, y es PII de alguien que no usa la app.
 

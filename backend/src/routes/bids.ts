@@ -6,6 +6,11 @@ import { bidLimiter } from '../middleware/rateLimit'
 import { notifyUser } from '../services/notifications'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import {
+  puedeOfertar,
+  mensajeDeBloqueoDriver,
+  registrarSancion,
+} from '../services/driverLimits'
+import {
   acceptBid,
   getBid,
   listBids,
@@ -42,6 +47,29 @@ router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), bidLimiter, 
     // rango lo rechazaría después, un `Infinity` llegaría a `roundFee` y a la
     // consulta como `NaN`.
     const { amount } = z.object({ amount: z.number().finite().positive() }).parse(req.body)
+
+    // El cooldown por abandonos va ANTES de `placeBid` y no dentro: `placeBid`
+    // decide sobre este mandado —si sigue vivo, si el importe cabe—, y esto es
+    // sobre la persona. Mezclarlos haría que el motivo del rechazo dependiera
+    // del mandado que casualmente estuviera mirando.
+    const limite = await puedeOfertar(req.user!.userId)
+    if (!limite.ok) {
+      // 429 y `code`, igual que el freno del cliente en `POST /orders`: la app
+      // ya sabe leer `retryAfterMinutes` de esa forma.
+      await registrarSancion({
+        userId: req.user!.userId,
+        kind: 'ABANDON_COOLDOWN',
+        waitMinutes: limite.esperaMinutos ?? 0,
+        strikes: limite.peso,
+        detail: `Intentó ofertar en el mandado ${req.params.id}`,
+      })
+      res.status(429).json({
+        error: mensajeDeBloqueoDriver(limite),
+        code: limite.motivo,
+        retryAfterMinutes: limite.esperaMinutos,
+      })
+      return
+    }
 
     const result = await placeBid(String(req.params.id), req.user!.userId, amount)
     if (!result.ok) {

@@ -3,6 +3,7 @@ import type { Coordinates, Order, OrderStatus } from '../types'
 import { useTrackingSocket } from './useTrackingSocket'
 import { useOrderStore } from '../store/orderStore'
 import { gpsService } from '../services'
+import { notify } from '../store/feedbackStore'
 
 type ConnectionStatus = 'connected' | 'disconnected'
 
@@ -31,6 +32,21 @@ interface UseClientTrackingResult {
   currentStep: number
 }
 
+/**
+ * Por qué murió el mandado, dicho para el cliente.
+ *
+ * El texto que escribió el repartidor NO entra acá (D8): eso va a la auditoría.
+ * Lo que el cliente necesita saber es si puede volver a pedirlo y por qué no
+ * llegó, no la vida privada de quien iba a llevarlo.
+ */
+const MOTIVO_LEGIBLE: Record<string, string> = {
+  SIN_OFERTAS: 'Ningún repartidor lo tomó a tiempo. Puedes volver a pedirlo.',
+  SIN_ELECCION: 'Se acabó el tiempo para elegir repartidor.',
+  DRIVER_INACTIVO: 'Probamos con varios repartidores y ninguno pudo completarlo.',
+  DRIVER_PERCANCE: 'El repartidor tuvo un percance y no pudimos reemplazarlo.',
+  RELEVO_FALLIDO: 'Nadie pudo recoger tu encargo. Escríbele al repartidor por el chat.',
+}
+
 export function useClientTracking(order: Order | null | undefined): UseClientTrackingResult {
   const isActive = !!order && order.status !== 'COMPLETED_CONFIRMED' && order.status !== 'CANCELLED'
   const [driverLocation, setDriverLocation] = useState<Coordinates | null>(null)
@@ -57,6 +73,32 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
       if (orderId && mapped) {
         useOrderStore.getState().applyRemoteStatus(orderId, mapped)
       }
+    },
+    // El mandado volvió a la bolsa (ciclo 38). El repartidor que se estaba
+    // siguiendo ya no lo tiene, así que la posición y el recorrido dibujados
+    // dejan de significar nada y hay que limpiarlos: si no, el cliente seguiría
+    // viendo una moto avanzando hacia su encargo que no va hacia ningún lado.
+    onOrderReleased: (data) => {
+      setDriverLocation(null)
+      setRoute([])
+      lastUpdateRef.current = null
+      setLastUpdateAgo(null)
+      if (orderId) {
+        useOrderStore.getState().applyRemoteStatus(orderId, 'PENDING_ASSIGNMENT')
+      }
+      notify.warning(
+        data.isHandoff
+          ? 'Tu repartidor tuvo un percance'
+          : 'Tu repartidor no pudo seguir',
+        data.isHandoff
+          ? 'Buscamos a otro para que recoja tu encargo donde quedó. Tu mandado sigue en pie.'
+          : 'Ya estamos ofreciendo tu mandado a los demás repartidores.',
+      )
+    },
+    // Se acabó, con el motivo. Llega justo antes de `order:deleted`, que es
+    // quien saca el pedido del store.
+    onOrderCancelled: (data) => {
+      notify.error('Tu mandado se canceló', MOTIVO_LEGIBLE[data.reason] ?? undefined)
     },
   })
 

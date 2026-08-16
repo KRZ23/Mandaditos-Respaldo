@@ -8,6 +8,15 @@ Borradores para revisión de un abogado colegiado en Perú. **No son asesoría l
 | `Ficha_Registro_Repartidor.docx` | Ficha de datos, declaración jurada y consentimiento de datos |
 | `generar_documentos.py` | Genera los dos `.docx`. Editar acá y regenerar, no editar el Word suelto |
 
+> ⚠ **Los T&C del repartidor se quedaron cortos con el ciclo 38.** El documento actual es anterior a
+> la custodia y el traspaso, así que no cubre: que el encargo sigue siendo su responsabilidad tras un
+> percance, que un traspaso sin código confirmado no traslada esa responsabilidad, y que puede
+> disponer del contenido si el cliente cancela tarde. Hace falta una **addenda o una versión nueva**
+> antes de que esas funciones se usen en operación real.
+>
+> **Y faltan los T&C del cliente por completo** — no hay documento. Detalle de lo que deben cubrir en
+> `plan/33-legal-peru.md` §3.
+
 ```
 pip install python-docx
 python3 legal/generar_documentos.py

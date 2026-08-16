@@ -108,7 +108,8 @@ Mandaditos-SAC/
 │   │   │   ├── CenterPinMap.tsx       # Mapa full-screen con pin fijo al centro (elegir punto)
 │   │   │   ├── DeliveryMap.tsx        # Mapa de seguimiento (cliente + repartidor)
 │   │   │   ├── AutocompleteInput.tsx  # Búsqueda de direcciones (Nominatim, debounce)
-│   │   │   ├── ErrandDetailsSheet.tsx # Descripción + tarifa + método de pago (4 opciones, registro)
+│   │   │   ├── ErrandSummarySheet.tsx  # Paso `details`: descripción del encargo + accesos a extras y precio + crear
+│   │   │   ├── PriceOfferSheet.tsx     # Paso `price`: cuánto ofrece el cliente
 │   │   │   ├── ErrandExtrasSheet.tsx  # Detalles de la entrega: modalidad, teléfonos, categoría, nota
 │   │   │   ├── OrderActionsSheet.tsx  # Long press en la lista: eliminar u ocultar (hoja propia, no Alert)
 │   │   │   ├── BidSheet.tsx           # El repartidor propone su precio (stepper, hoja propia)
@@ -197,7 +198,22 @@ Mandaditos-SAC/
 - **Pool config:** `DATABASE_URL` en `backend/.env` (`postgresql://…@aws-0-sa-east-1.pooler.supabase.com:5432/postgres`, `ssl: { rejectUnauthorized: false }`)
 - **Proyecto Supabase:** `wdxfknrrsguhlbavdjai` (`SUPABASE_URL` en `.env`)
 - **Fallback local** (solo si `DATABASE_URL` no está seteado): `{ host: 'localhost', port: 5432, database: 'mandaditos', user: 'postgres' }`
-- **Nota:** las herramientas MCP de Supabase apuntan a otro proyecto (`ccclgqscmytwujknlxvo`, pausado) — los schemas se aplican vía pooler/psql contra `wdxfknrrsguhlbavdjai`.
+
+> **No hay ninguna base de datos local en uso.** La hubo, y puede quedar una `mandaditos` en el
+> `localhost:5432` de alguna máquina —comprobado: existe, con residuos viejos y **sin los schemas
+> del 20 en adelante**—. El backend no la toca mientras `DATABASE_URL` esté puesta, y lo está.
+>
+> **`psql` va a Supabase.** Correr `psql "$DATABASE_URL"` usa el cliente psql local contra
+> `aws-0-sa-east-1.pooler.supabase.com`, que es el proyecto `wdxfknrrsguhlbavdjai`. "Lo hice con
+> psql" y "lo hice en Supabase" son la misma frase; lo local es el binario, no los datos.
+>
+> **Las herramientas MCP de Supabase también apuntan a `wdxfknrrsguhlbavdjai`** — lo que decía antes
+> esta nota (que iban a `ccclgqscmytwujknlxvo`, pausado) dejó de ser cierto y confundió a quien la
+> leyó. Las dos vías llegan a la misma base; se puede aplicar por cualquiera y comprobar por la otra,
+> que es lo más fiable cuando algo no cuadra.
+>
+> **Aun así, los schemas se aplican por `psql -f`**, no por MCP: los archivos de `src/schema/` son la
+> fuente de verdad y así queda registro de qué se corrió. El MCP es para consultar y verificar.
 
 ### Tablas OLTP (6)
 
@@ -215,7 +231,47 @@ CREATE TABLE users (
     role VARCHAR(20) NOT NULL CHECK (role IN ('CLIENT','DRIVER','PLATFORM_ADMIN')),
     vehicle_plate VARCHAR(20),              -- Ciclo 34: matrícula del repartidor, editable por él
     token_version INTEGER NOT NULL DEFAULT 0,  -- Ciclo 31: cada reset de contraseña la sube y mata los JWT viejos
+    -- Ciclo 39. ACTIVE opera normal; PENDING_REVIEW entra pero no puede ponerse
+    -- en línea (le falta un papel o se le venció); SUSPENDED no entra siquiera.
+    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (account_status IN ('ACTIVE','PENDING_REVIEW','SUSPENDED')),
+    suspended_reason TEXT,
+    suspended_at TIMESTAMPTZ,
+    suspended_by UUID REFERENCES users(id),
     created_at TIMESTAMP DEFAULT now()
+);
+
+-- Ciclo 39: los papeles que el DS 006-2025-MTC exige para repartir.
+-- El archivo se sirve con autenticación, nunca por URL pública: son documentos
+-- de identidad. Mismo mecanismo que los recibos del ciclo 28.
+CREATE TABLE driver_documents (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('DNI','LICENCIA','SOAT','TARJETA_PROPIEDAD')),
+    file_name VARCHAR(255) NOT NULL,
+    expires_at DATE,                     -- licencia y SOAT vencen; el DNI no, para esto
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+    reviewed_by UUID REFERENCES users(id),
+    reviewed_at TIMESTAMPTZ,
+    reject_reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Uno vigente por tipo; los rechazados quedan fuera para poder volver a subir.
+CREATE UNIQUE INDEX driver_documents_uno_vigente
+    ON driver_documents (driver_id, kind) WHERE status <> 'REJECTED';
+
+-- Ciclo 39: todo lo que el admin escribe, con motivo obligatorio.
+-- RLS enabled sin políticas (patrón order_audit): solo el backend.
+CREATE TABLE admin_audit (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    admin_id UUID NOT NULL REFERENCES users(id),
+    action VARCHAR(40) NOT NULL,
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('ORDER','USER','DOCUMENT')),
+    target_id UUID NOT NULL,
+    reason TEXT,
+    snapshot JSONB,                      -- lo único que queda si el objetivo se borra
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE orders (
@@ -247,8 +303,24 @@ CREATE TABLE orders (
     recipient_type VARCHAR(10) NOT NULL DEFAULT 'SELF'
         CHECK (recipient_type IN ('SELF','OTHER')),
     recipient_name VARCHAR(100),         -- obligatorio con OTHER. PII de un TERCERO
+    -- Ciclo de vida del mandado (ciclo 38)
+    published_at TIMESTAMPTZ NOT NULL DEFAULT now(),  -- desde cuándo es visible para la flota
+    announced_at TIMESTAMPTZ,            -- cuándo se emitió el order:new y su push
+    released_count SMALLINT NOT NULL DEFAULT 0,       -- veces que volvió a la bolsa
+    cancel_reason_code VARCHAR(40),      -- POR QUÉ murió. Se escribe en el MISMO UPDATE que CANCELLED
+    cancel_notes TEXT,                   -- texto libre del repartidor; NULL si canceló el sistema
+    -- Relevo: dónde está el encargo cuando el repartidor lo soltó con él encima.
+    -- NO pisa pickup_lat/lng: el origen real es un dato del negocio y el DW lo necesita intacto.
+    handoff_from_driver_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    handoff_lat NUMERIC(10,8),
+    handoff_lng NUMERIC(11,8),
+    handoff_address TEXT,
+    handoff_updated_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT now()
 );
+-- El barrido busca pendientes vencidos y pendientes sin anunciar por esta vía.
+CREATE INDEX orders_pendientes_por_publicacion_idx
+    ON orders (status, published_at) WHERE status = 'PENDING_ASSIGNMENT';
 
 CREATE TABLE payments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -264,15 +336,34 @@ CREATE TABLE payments (
 
 CREATE TABLE deliveries (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    -- UNIQUE `deliveries_order_id_unico` (ciclo 22): dos repartidores que
-    -- aceptaban a la vez dejaban el pedido con dos filas acá.
-    order_id UUID NOT NULL UNIQUE REFERENCES orders(id),
+    -- El UNIQUE del ciclo 22 se cambió en el 38 por un índice PARCIAL: la
+    -- garantía que hacía falta no era "una entrega por pedido" sino "una
+    -- entrega VIVA por pedido". El histórico de quién lo tuvo y por qué lo
+    -- soltó es justo lo que hay que auditar, así que las filas no se borran.
+    order_id UUID NOT NULL REFERENCES orders(id),
     driver_id UUID NOT NULL REFERENCES users(id),
     status VARCHAR(20) NOT NULL DEFAULT 'ASSIGNED',
     assigned_at TIMESTAMP DEFAULT now(),
     picked_up_at TIMESTAMP,
-    delivered_at TIMESTAMP
+    delivered_at TIMESTAMP,
+    arrived_at TIMESTAMP,
+    -- Ciclo 38
+    released_at TIMESTAMPTZ,             -- cuándo dejó de ser la entrega activa
+    release_reason VARCHAR(40),
+    release_notes TEXT,
+    -- OTRA cosa que released_at, y por eso otra columna: al soltar con el
+    -- paquete encima hay que liberar la entrega —para que otro pueda tomar el
+    -- mandado— sin olvidar que el paquete no se movió de esa moto.
+    custody_state VARCHAR(20) NOT NULL DEFAULT 'NONE'
+        CHECK (custody_state IN ('NONE','PENDING_HANDOFF','HANDED_OFF')),
+    handoff_code_hash VARCHAR(64),       -- SHA-256 de `order_id:código`, nunca el código
+    handoff_code_expires_at TIMESTAMPTZ,
+    handoff_confirmed_at TIMESTAMPTZ
 );
+CREATE UNIQUE INDEX deliveries_una_activa_por_pedido
+    ON deliveries (order_id) WHERE released_at IS NULL;
+CREATE INDEX deliveries_custodia_pendiente_idx
+    ON deliveries (driver_id, released_at) WHERE custody_state = 'PENDING_HANDOFF';
 
 -- Ciclo 27. CASCADE obligatorio: el ciclo 18 BORRA el pedido al cancelarlo, y
 -- sin él cancelar un mandado con ofertas falla por clave foránea.
@@ -285,7 +376,10 @@ CREATE TABLE order_bids (
     -- comparar después contra `orders.delivery_fee` diría que hubo contraoferta
     -- donde no la hubo.
     published_fee DECIMAL(10,2) NOT NULL,
-    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',  -- PENDING|ACCEPTED|REJECTED|WITHDRAWN|EXPIRED
+    -- ABANDONED (ciclo 38): la oferta ganadora cuya entrega se liberó. No es lo
+    -- mismo que WITHDRAWN, y distinguirlas permite contar abandonos sin
+    -- mezclarlos con las retiradas del barrido de presencia.
+    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',  -- PENDING|ACCEPTED|REJECTED|WITHDRAWN|EXPIRED|ABANDONED
     created_at TIMESTAMP NOT NULL DEFAULT now(),
     expires_at TIMESTAMP NOT NULL                   -- BID_TTL_SECONDS = 120
 );
@@ -326,13 +420,16 @@ CREATE TABLE driver_gps_history (
 
 ### Seed Data (3 usuarios demo)
 
-| Email | Rol | Password |
-|---|---|---|
-| cliente@mandaditos.pe | CLIENT | password123 |
-| driver@mandaditos.pe | DRIVER | password123 |
-| admin@mandaditos.pe | PLATFORM_ADMIN | password123 |
+Los tres comparten la misma contraseña (`password123`) y quedan sembrados por
+`00_oltp_base.sql`. No hay que preguntar por ellas nunca más:
 
-La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 123", delivery="Calle Los Olivos 456, Piura", delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
+| Email | Rol | Password | Nombre | Teléfono |
+|---|---|---|---|---|
+| cliente@mandaditos.pe | CLIENT | password123 | Ana García | 999111222 |
+| driver@mandaditos.pe | DRIVER | password123 | Carlos López | 999333444 |
+| admin@mandaditos.pe | PLATFORM_ADMIN | password123 | María Torres | 999555666 |
+
+La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, Piura", delivery="Calle Los Olivos 456, Piura", delivery_fee=5, estado=ASSIGNED, driver=Carlos López.
 
 ---
 
@@ -347,6 +444,7 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
+| POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
 
 ### Orders
 | Método | Ruta | Auth | Descripción |
@@ -365,6 +463,18 @@ La orden demo: cliente=María García, pickup="Mercado Central, Av. Principal 12
 | POST | /orders/:id/receipt | JWT (DRIVER asignado) | Subir foto del encargo (multipart, máx 5 MB, solo jpeg/png/webp) |
 | GET | /orders/:id/receipt | JWT (dueño o repartidor asignado) | **Sirve la foto.** Sustituye a `/uploads`, que era público |
 | POST | /orders/:id/review | JWT (CLIENT dueño) | Ciclo 34: calificar `{ rating 1..5, comment? ≤500 }`. 409 `review_exists` = doble voto |
+| POST | /orders/:id/release | JWT (DRIVER asignado) | **Ciclo 38:** soltar el mandado. `{ reason, notes 10-500, handoffAddress? }`. Con el encargo recogido abre el relevo |
+| GET | /orders/custody | JWT (DRIVER) | El encargo que sigue en su moto tras soltar un mandado. `{ custody: null }` si no tiene |
+| PUT | /orders/:id/handoff-point | JWT (DRIVER en custodia) | Corregir dónde está el encargo si se movió |
+| POST | /orders/:id/handoff-code | JWT (DRIVER en custodia) | Genera el código de traspaso. Se devuelve **una vez** |
+| POST | /orders/:id/handoff-verify | JWT (DRIVER asignado) | El relevo ingresa el código y se queda con el encargo |
+
+> **`POST /orders` puede responder 429 con `code`** (ciclo 38): `too_many_active` —ya tiene un
+> mandado vivo— o `cooldown` —canceló demasiado, con `retryAfterMinutes`—. No son errores: son
+> reglas, y la app los muestra en ámbar, no en rojo.
+>
+> Además, el mandado creado **no es visible de inmediato**: nace con `published_at` unos segundos en
+> el futuro y lo publica el barrido. `GET /orders/available` filtra por eso.
 
 > `POST /orders/:id/accept` **ya no existe** (ciclo 27): aceptar es ofertar, y quien asigna es el
 > cliente eligiendo una oferta.
@@ -430,6 +540,51 @@ solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `
 |---|---|---|---|
 | POST | /offline/sync | JWT | Sincronizar eventos offline |
 
+### Admin (ciclo 39) — todas exigen `PLATFORM_ADMIN`
+
+La protección va en un solo `router.use('/admin', requireAuth, requireRole('PLATFORM_ADMIN'))` por
+archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | /admin/reports/resumen-diario | `v_resumen_diario`, 90 días |
+| GET | /admin/reports/conductores | `v_rendimiento_conductores` |
+| GET | /admin/reports/ubicaciones | `v_analisis_ubicaciones` |
+| GET | /admin/reports/financiero | `v_flujo_financiero`, 90 días |
+| GET | /admin/reports/hora-pico | `v_hora_pico` |
+| GET | /admin/reports/demanda-perdida | **`v_demanda_perdida`** — cuándo ampliar la flota (ciclo 38) |
+| GET | /admin/reports/ofertas | `v_ofertas_resumen` |
+| GET | /admin/reports/categorias | `v_categorias_populares` |
+| GET | /admin/reports/destinatarios | `v_destinatario_resumen` |
+| GET | /admin/reports/auditoria/:orderId | `v_auditoria_pedidos` de un pedido |
+| GET | /admin/orders | Mandados vivos, con `minutos_de_vida` y estado de custodia |
+| POST | /admin/orders/:id/cancel | Cancelar uno atascado. Motivo `ADMIN` en el DW |
+| POST | /admin/orders/:id/release | Quitárselo al repartidor sin cancelarlo (reusa `releaseDelivery`) |
+| GET | /admin/users | Personas, con entregas, abandonos y calificación |
+| POST | /admin/users/:id/suspend | Suspender. Sube `token_version` y suelta su mandado en curso |
+| POST | /admin/users/:id/restore | Devolver a `ACTIVE`. NO baja `token_version` |
+| GET | /admin/drivers/:id/incidents | Sus abandonos, con el texto que escribió (ciclo 38) |
+| GET | /admin/documents/pending | Bandeja de revisión |
+| POST | /admin/documents/:id/approve | Aprobar. El último **activa la cuenta sola** |
+| POST | /admin/documents/:id/reject | Rechazar con motivo → el repartidor pasa a `PENDING_REVIEW` |
+
+> **Toda ruta que escribe exige `reason` de 10-500 caracteres** y deja fila en `admin_audit`. Sin
+> excepción: un panel que suspende cuentas y cancela pedidos sin dejar rastro concentra poder sin
+> contrapeso.
+
+### Adjuntos del chat (ciclo 41)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /orders/:id/attachments | JWT (participante) | Sube el blob **ya cifrado**. Mismas reglas que escribir un mensaje |
+| GET | /attachments/:id | JWT (participante) | Lo sirve como `octet-stream`. A diferencia de subir, funciona con el pedido ya cerrado |
+
+### Documentos del repartidor (ciclo 39)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /documents/mine | JWT (DRIVER) | Lo suyo, su estado y **qué le falta** |
+| POST | /documents | JWT (DRIVER) | Subir (multipart). Licencia y SOAT exigen `expiresAt` |
+| GET | /documents/:id/file | JWT (dueño o admin) | Sirve el archivo. Nunca URL pública |
+
 ---
 
 ## Socket.IO — Tracking en Tiempo Real
@@ -453,6 +608,9 @@ solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `
 | `bid:accepted` | `{ orderId, bidId, amount, deliveryId }` | `user:{driverId}` (ganó) |
 | `bid:rejected` | `{ orderId, bidId, reason }` | `user:{driverId}` (perdió, venció o quedó ocupado) |
 | `driver:offline` | `{ reason: 'stale', timestamp }` | `user:{driverId}` (el barrido lo sacó de línea) |
+| `order:released` | `{ orderId, reason, isHandoff, releasedCount }` | Room `order:{id}` — **ciclo 38:** volvió a la bolsa; `isHandoff` cambia el mensaje por completo |
+| `order:cancelled` | `{ orderId, reason }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted` |
+| `order:handoff-moved` | `{ orderId, latitude, longitude, address }` | `user:{driverId}` que aceptó el relevo (el punto se corrigió) |
 | `error` | `{ message }` | Emisor |
 
 **Rooms:** `user:{userId}` (todos), `order:{orderId}` (previa autorización), `drivers` (todo
@@ -516,8 +674,23 @@ Mobile App
 
 ```
 PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVERED → COMPLETED_CONFIRMED
-                                                                       ↘ CANCELLED
+        ↑                ↓            ↓                 ↓
+        └────────────────┴────────────┴─────────────────┘   vuelta a la bolsa (ciclo 38)
+                                 ↘ CANCELLED
 ```
+
+**Quién puede qué (ciclo 38).** `canTransition` responde "¿es alcanzable?" y ya no alcanza: los
+mismos dos destinos se abren desde estados distintos según quién empuje.
+
+| Desde | El cliente puede | El repartidor puede |
+|---|---|---|
+| `PENDING_ASSIGNMENT` | cancelar | — |
+| `ASSIGNED` | cancelar | **soltar** → vuelve a la bolsa |
+| `PICKED_UP` / `IN_TRANSIT` | cancelar **perdiendo el encargo** (D12) | **soltar** → vuelve a la bolsa como RELEVO |
+| `DELIVERED` | confirmar | — |
+
+Un repartidor **no** puede cancelar: lo suyo es soltar, que devuelve el mandado a la bolsa con el
+paquete todavía en su moto. Por eso son `canClientCancel` y `canDriverRelease`, dos funciones.
 
 - **PENDING_ASSIGNMENT:** Cliente creó, recibiendo ofertas de los repartidores (ciclo 27)
 - **ASSIGNED:** El cliente eligió una oferta. `delivery_fee` pasa a ser el monto ofertado, y
@@ -527,7 +700,204 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 - **IN_TRANSIT:** Driver va hacia el cliente
 - **DELIVERED:** Driver entregó (marca delivered_at)
 - **COMPLETED_CONFIRMED:** Cliente confirma → payment se CAPTURA; se archiva snapshot en `order_audit`
-- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by`), se emite `order:deleted`, y la orden **se borra** de la BD (payments, deliveries y order_bids caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
+- **CANCELLED:** Cualquier parte cancela → se archiva snapshot en `order_audit` (`ORDER_CANCELLED`, con `cancelled_by` y, desde el ciclo 38, `reason_code`), se emite `order:cancelled` y luego `order:deleted`, y la orden **se borra** de la BD (payments, deliveries y order_bids caen por `ON DELETE CASCADE`). Sin gateway no hay reembolso real. Historial (Mis Mandados + Perfil) solo muestra `COMPLETED_CONFIRMED`.
+
+### Ciclo de vida: nada se queda en el aire (ciclo 38)
+
+Antes de este ciclo, un `PENDING_ASSIGNMENT` vivía **para siempre** —había pedidos de 18 días
+circulando en la lista de repartidores— y quien aceptaba sin moverse bloqueaba el mandado y su propia
+cuenta sin ninguna forma de soltarlo.
+
+**`services/orderSweep.ts`** corre cada 15 s (en Node y no en `pg_cron`, porque tiene que hablar por
+socket) y hace cuatro cosas:
+
+1. **Publica** los mandados cuya ventana de gracia venció (`published_at <= now()`), emitiendo el
+   `order:new` y su push. Eso ya no sale de `POST /orders`.
+2. **Expira** los pendientes vencidos: `SIN_OFERTAS` si no recibió ninguna, `SIN_ELECCION` si las
+   recibió y el cliente no eligió. La diferencia importa: la primera es demanda perdida.
+3. **Libera** los asignados muertos, con dos umbrales — al desconectado se le detecta rápido, al que
+   sigue en línea se le da margen porque puede estar yendo.
+4. **Cierra** las custodias que llevan demasiado esperando relevo (`RELEVO_FALLIDO`).
+
+**El relevo.** Si el repartidor suelta el mandado con el encargo ya recogido, el mandado vuelve a la
+bolsa pero **el paquete no**: se congela su última posición en `handoff_lat/lng`, la entrega queda en
+`custody_state = 'PENDING_HANDOFF'` y él no puede aceptar otros mandados hasta entregarlo. El
+siguiente repartidor ve el punto **difuminado** (`blurCoordinate`, ~275 m) hasta que acepta, y el
+encargo cambia de manos con un código de 6 dígitos, igual que la entrega al cliente.
+
+**Frenos de abuso.** `POST /orders` no comprobaba nada: ni cuántos mandados vivos tenía el cliente,
+ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un mandado activo por cliente, una
+ventana de gracia de 30 s antes de publicar —cancelar dentro no le cuesta nada a nadie—, un cooldown
+escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`, y
+`orderCreateLimiter` a 5/hora. El freno equivalente para el repartidor que abandona llegó dos ciclos
+después (ciclo 43).
+
+> **Cuidado con `deliveries`:** desde este ciclo un pedido puede tener VARIAS filas. Toda consulta que
+> busque la entrega actual necesita `AND d.released_at IS NULL`. Sin eso devuelve la del repartidor
+> que abandonó — o las dos. Se revisaron las 24 que había; las dos excepciones deliberadas son el chat
+> (quien tiene el encargo debe poder hablar con el cliente para devolverlo) y el barrido de custodias.
+
+### Fotos por el chat, cifradas (ciclo 41)
+
+El chat es E2EE, así que una foto no puede subirse tal cual sin romper la promesa. Sigue el patrón de
+Signal:
+
+1. El teléfono genera una **clave de un solo uso** para ese archivo y lo cifra con ella.
+2. Sube el resultado a `POST /orders/:id/attachments`. El servidor guarda **bytes que no puede
+   distinguir de ruido** y los sirve como `application/octet-stream`.
+3. Manda por el chat un mensaje **normal, cifrado**, cuyo texto es un JSON con `{id, clave, nonce,
+   mime}`. Para el servidor es un mensaje más.
+4. El receptor descifra el mensaje, baja el blob y lo descifra con esa clave.
+
+**`order_attachments` no tiene `mime_type`, ni dimensiones, ni miniatura**, y es deliberado: todo eso
+describe el contenido. Si la tabla lo supiera, el servidor sabría qué hay dentro de algo que se supone
+que no puede leer.
+
+**La validación por firmas se hace en los extremos**, nunca en el servidor: antes de cifrar (que lo
+elegido sea una imagen) y **después de descifrar** (porque el emisor podría haber metido cualquier
+cosa dentro del sobre, y el servidor no pudo mirar). Es la consecuencia lógica del E2EE: si no puede
+leer el contenido, tampoco puede protegerte de él.
+
+**Se redimensiona antes de cifrar**, a 1600 px y calidad 0.7 con
+`expo-image-manipulator` (nativo: **exige rebuild del dev-client**). Una foto de móvil son 4 MB y
+4000 px de ancho, y nada de eso hace falta para leer una dirección escrita a mano. Tiene que ocurrir
+antes del cifrado: después son bytes opacos y ya no hay imagen que tocar.
+
+**La foto del encargo** (`usePickupProof`) cierra la fase 7 del ciclo 19, que esperaba desde entonces
+a que el chat supiera mandar imágenes. Es **opcional** —la versión vieja bloqueaba el flujo con
+`needsPhoto`—, se toma con la **cámara y no la galería** (es prueba de que el encargo está delante
+ahora, no de que existe una foto suya en alguna parte) y solo aparece con el encargo ya recogido.
+Llega al chat etiquetada, y esa marca viaja dentro del sobre: el servidor no distingue una prueba de
+recojo de una foto cualquiera.
+
+> ⚠ **base64 se convierte a mano, y ahí vivió un fallo silencioso.** `expo-file-system` lee y escribe
+> en base64; el cifrado trabaja con bytes. `base64ToBytes` calculaba el tamaño con `(largo * 3) / 4`,
+> que solo da un entero cuando el largo es múltiplo de 4 — con padding truncaba el array y envenenaba
+> los últimos bytes a `0xFF`. Como `detectarImagen` solo mira la cabecera, la foto seguía validando
+> como JPEG y se mostraba rota sin que nada avisara.
+>
+> Lo cubre `mobile/scripts/probar-base64.mjs`, que **lee del fuente real**: romper esas dos funciones
+> otra vez hace fallar la prueba. El otro script (`ciclo-completo-adjunto.mjs`) usa `@noble` directo y
+> nunca las toca — probaba el viaje por el servidor, no el pipeline del teléfono.
+
+**El tope de 20 adjuntos por pedido se cuenta bajo `pg_advisory_xact_lock`** sobre el id del PEDIDO.
+Contar y luego insertar en dos consultas sueltas es una carrera: dos subidas a la vez leen 19 y pasan
+las dos. El lock es del pedido y no del usuario porque lo que se protege es el tope de ese chat, y
+los dos participantes compiten por él.
+
+**Purga a los 7 días del cierre** del mandado, con `purge-chat` en pg_cron — que de paso cierra la
+purga de `order_messages` que el ciclo 15 dejó sin programar. El SQL borra filas y devuelve los
+nombres; los archivos los quita `attachmentSweep` en Node, que compara disco contra tabla en vez de
+fiarse de esa lista: así recoge también los huérfanos de una subida que falló a medias.
+
+### Navegación externa: Google Maps y Waze (ciclo 40)
+
+`utils/externalNavigation.ts` abre la navegación paso a paso en la app que el repartidor prefiera. Se
+pregunta **una vez** y se recuerda en AsyncStorage; se cambia desde su perfil.
+
+| App | Enlace |
+|---|---|
+| Waze | `https://waze.com/ul?ll=LAT,LNG&navigate=yes` |
+| Google Maps | `https://www.google.com/maps/dir/?api=1&destination=LAT,LNG&travelmode=driving` |
+| Google Maps (Android, directo) | `google.navigation:q=LAT,LNG&mode=d` — salta la previsualización |
+
+**Por qué enlaces universales y no `waze://`.** Un `https` lo resuelve el sistema: abre la app si está
+instalada y la web si no. Un esquema propio obliga a saber de antemano si la app existe, y en
+**Android 11+ `canOpenURL` devuelve `false` para apps no declaradas** en `<queries>` del manifest —
+que en Expo exige un config plugin con `withAndroidManifest` y **un rebuild del dev-client**.
+
+Por eso el selector muestra las dos opciones sin comprobar nada: si Waze no está, el enlace abre su
+web, que es un rodeo y no un callejón. Si algún día se quiere ocultar la que no esté instalada, hace
+falta el config plugin (Android) más `ios.infoPlist.LSApplicationQueriesSchemes` (iOS).
+
+`google.navigation:` se intenta con `try/catch` y no con `canOpenURL`, por lo mismo: en Android 11+
+la comprobación fallaría aunque Maps esté instalado, y se perdería el modo directo.
+
+### El panel de administración (ciclo 39)
+
+Un `PLATFORM_ADMIN` entra a **`AdminTabs`**, su propio navegador. Antes caía en el `else` de
+`RootNavigator` y veía la app de CLIENTE: un mapa vacío pidiéndole crear un mandado, porque
+`/orders` filtra por `client_id` y un admin no tiene ninguno.
+
+**Cuatro pestañas:** Resumen (KPIs del día y demanda perdida por hora), Mandados (los vivos, con los
+de más de 45 min marcados), Personas (entregas contra abandonos, y el texto de cada percance) y
+Documentos (bandeja de revisión).
+
+**Los tres estados de cuenta** y qué significan de verdad:
+
+| Estado | Entra a la app | Se pone en línea | Cómo se sale |
+|---|---|---|---|
+| `ACTIVE` | sí | sí | — |
+| `PENDING_REVIEW` | **sí** | no | Aprobando sus cuatro documentos (se activa sola) |
+| `SUSPENDED` | **no** | no | Solo un admin, con motivo |
+
+`PENDING_REVIEW` entra a propósito: le falta un papel, no está castigado, y necesita poder subirlo.
+Lo corta `POST /gps/online`, y solo al ENTRAR en línea — dejar a alguien atrapado en línea porque se
+le venció el SOAT sería absurdo.
+
+**Suspender corta de verdad**, en tres capas: `requireAuth` responde 403 (no 401 — la sesión vale, lo
+que no vale es la cuenta, y con 401 la app entraría en bucle renovando), el socket rechaza la
+conexión, y el login ni siquiera emite token. Además sube `token_version`, el mecanismo del ciclo 31.
+Restaurar **no** lo baja: eso reviviría sesiones viejas, incluida la que motivó la suspensión.
+
+**`DRIVER_REQUIRES_REVIEW`** decide si un repartidor nuevo nace en revisión. Apagada en desarrollo,
+**en producción va encendida**: con ella apagada, cualquiera que se registre puede repartir sin haber
+presentado un solo papel. Los clientes nacen `ACTIVE` siempre.
+
+**`documentSweep`** corre cada hora y al arrancar: manda a `PENDING_REVIEW` a quien se le venció algo
+y lo saca de línea en el momento, y avisa siete días antes de cada vencimiento.
+
+### Sanciones con plazo (ciclo 43)
+
+Tres frenos que eran **esperas sin final**, y ahora tienen fecha de fin. Ver `plan/43`.
+
+**El repartidor que abandona paga cooldown.** El ciclo 38 frenó al cliente que crea y cancela en
+cadena y se olvidó del otro lado: `abandonos` se contaba, se guardaba, se pintaba en el panel y **no
+disparaba nada**. Ahora `puedeOfertar()` lo frena antes de `placeBid`, con escalones de
+`[0, 15, 60, 240]` minutos y ventana de 24 h, de la misma forma que el del cliente. Más altos que los
+suyos porque el daño es mayor: cancelar antes de publicar no le cuesta nada a nadie; abandonar a
+medias deja a un cliente esperando con su encargo en la moto de otro.
+
+**Desaparecer pesa el doble que avisar.** `DRIVER_PERCANCE` (lo soltó él, con motivo y texto) pesa 1;
+`DRIVER_INACTIVO` (se lo quitó el barrido tras hasta 12 min de mandado muerto) pesa 2. Si pesaran
+igual, **avisar sería la opción tonta** — saldría más barato desaparecer. `ADMIN` no cuenta: esa
+decisión fue de una persona y su sanción va aparte.
+
+**La suspensión ya no es solo perpetua.** `users.suspended_until` y tres tramos: 24 h (falta leve),
+7 días (reincidencia o incidente con el encargo) e indefinida (robo, agresión, documentos falsos). El
+campo **no tiene valor por defecto** en ninguno de los dos lados: la pena más dura no puede ser lo que
+sale de omitir un campo. Antes, siendo la perpetua la única disponible, lo que pasaba es que las
+faltas leves no se sancionaban.
+
+> El vencimiento se comprueba en `checkSession` **además** del barrido de cada minuto. Si el proceso
+> estuvo caído, seguir bloqueado tras cumplir el plazo convertiría un fallo nuestro en una sanción
+> suya. El login además limpia la fila en el momento; el refresh no escribe.
+
+> ⚠ Restaurar tiene que limpiar `suspended_until`. El CHECK `users_suspension_coherente` impide que
+> una cuenta activa conserve fecha de fin, así que olvidarlo hace fallar la restauración entera.
+
+**El admin recibe push.** `notifyAdmins()` busca por rol —quién es admin cambia sin que el código se
+entere— y excluye a los suspendidos. Cuatro avisos: documento nuevo en la bandeja, bandeja atrasada
+(>24 h, máximo uno cada 6 h), abandonos en cadena, y suspensión cumplida. El de abandonos no sirve
+para actuar rápido —el cooldown ya frena solo—: sirve para que **alguien mire**, que es una
+conversación que tiene que tener una persona.
+
+**`sanction_log`** guarda cada rechazo de un freno automático; las que decide una persona siguen en
+`admin_audit`. Se escribe cuando el freno **rebota**, no cuando se calcula: lo reconstruible tiene que
+ser el efecto, y recalcularlo después daría otro número porque la ventana de 24 h se mueve sola.
+
+> ⚠ `order_audit.created_at` es `timestamp` **sin zona**: toda comparación lleva `AT TIME ZONE 'UTC'`.
+> Sin eso, en Perú (UTC-5) la ventana se corre cinco horas. Mismo fallo que costó arreglar en el
+> ciclo 38.
+
+**Dos arreglos de rate limit que salieron de la misma revisión:**
+
+- **`writeLimiter` nunca estuvo montado.** Exportado desde que se creó y usado por ningún router: los
+  120/min de su documentación no existían. Ahora va en `index.ts` sobre los métodos que escriben.
+  Cuenta **por IP** —corre antes de `requireAuth`, así que `req.user` no existe todavía—, y por eso
+  subió a 240: en Paita se comparte salida móvil y un tope para una persona se agota entre siete.
+- **El registro compartía contador con el login.** Ahora `registerLimiter` va a 5/hora (crear cuentas
+  es raro y caro de deshacer) y el login se queda con 10/15 min (equivocarse es común y no deja nada).
 
 ---
 
@@ -558,6 +928,31 @@ PENDING_ASSIGNMENT → ASSIGNED → ARRIVED_TO_PICKUP → IN_TRANSIT → DELIVER
 | `dim_estados_pedido` | Estados de órdenes |
 | `dim_estados_pago` | Estados de pagos |
 | `dim_categorias_encargo` | Qué lleva el mandado (ciclo 23). Nullable en el hecho: los pedidos anteriores no tienen categoría y no se les inventa una |
+| `dim_motivos_cancelacion` | **Ciclo 38:** por qué murió el mandado. Su columna clave es `es_perdida_de_demanda`, que separa "había trabajo y no había quien lo hiciera" (contratar) de "el cliente cambió de idea" (no contratar). Ocho motivos; `SIN_OFERTAS`, `DRIVER_INACTIVO` y `RELEVO_FALLIDO` son los que cuentan como pérdida |
+
+> ⚠ **Los agregados llegan como cadena, no como número.** `count(*)` y `sum()` son `bigint` en
+> Postgres, y node-postgres serializa `bigint` como `string` para no perder precisión: la API devuelve
+> `"perdidos": "0"`. La app los tipa como `number`, así que `0 + "0"` **concatena** — un panel con
+> nueve filas mostraba `"000000000"` donde debía poner `0`.
+>
+> Se arregla en la vista con `::int` (o `::float8` en los `round()`), que es donde el dato nace, y no
+> con `Number(...)` en cada consumidor. **`CREATE OR REPLACE VIEW` no cambia tipos de columna**: hay
+> que `DROP VIEW` y recrearla.
+>
+> **Las diez vistas están casteadas** (`35_cast_vistas_reportes.sql`): comprobado que ninguna columna
+> de ningún `v_*` sigue siendo `bigint` ni `numeric`, y que la API devuelve números —sumar las 12
+> filas de `v_resumen_diario` da 47, no una cadena de dígitos pegados—.
+>
+> Las nueve que faltaban se arreglaron **envolviendo la definición original** en una subconsulta y
+> casteando solo en la capa de salida: cada una tiene sus `FILTER` y sus `JOIN`, y meter un `::int` a
+> mano en cada agregado era mucho riesgo por ninguna ganancia. Postgres aplana esa subconsulta al
+> planificar.
+>
+> Los importes pasan de `numeric` a `float8`. Con dos decimales no hay pérdida —float8 es exacto
+> hasta 2^53— pero la regla se mantiene: **las cuentas de dinero se hacen en la base**, no en la app.
+> Estas vistas son para mostrar.
+>
+> **Una vista nueva vuelve a nacer con el problema.** `count(*)` sin castear es `bigint` otra vez.
 
 ### Tabla de Hechos
 | Tabla | Métricas |
@@ -576,10 +971,25 @@ La foto se toma en el siguiente UPDATE de `orders` —aceptar pone `ASSIGNED`,
 cancelar pone `CANCELLED` antes de borrar—, así que un mandado que nunca se
 acepta ni se cancela queda con el contador en 0 aunque haya recibido ofertas.
 
-⚠ La versión vigente de `fn_sincronizar_pedido()` es la de `25_dw_ofertas.sql`.
-Reemplazarla partiendo de `03_triggers.sql` revierte el ciclo 19 en silencio;
-partiendo de `13_dw_modelo_recojo.sql` o `21_dw_categorias.sql`, los ciclos 23 y 26;
-y partiendo de `23_dw_destinatario.sql`, el 27.
+**Ciclo 38** añade `motivo_cancelacion_key` (FK a `dim_motivos_cancelacion`),
+`veces_reasignado`, `minutos_hasta_cancelacion` y `traspasos_con_encargo`. El
+motivo llega por `orders.cancel_reason_code`, que la aplicación escribe en el
+**mismo UPDATE** que pone `CANCELLED`: el trigger solo ve `NEW`, y abrir una
+segunda vía de escritura al hecho rompería la regla que sostiene el modelo. Se
+escribe una sola vez, al morir — un UPDATE posterior no lo pisa.
+
+`v_demanda_perdida` cruza todo eso por día, hora y zona: si un tramo concentra
+pérdidas **y** el tiempo hasta la primera oferta es alto, ahí falta flota. Hoy
+`distrito` sale vacío porque `dim_ubicaciones` nunca lo pobló.
+
+⚠ La versión vigente de `fn_sincronizar_pedido()` es la de
+`32_dw_motivos_cancelacion.sql`. Reemplazarla partiendo de `03_triggers.sql`
+revierte el ciclo 19 en silencio; partiendo de `13_dw_modelo_recojo.sql` o
+`21_dw_categorias.sql`, los ciclos 23 y 26; partiendo de `23_dw_destinatario.sql`,
+el 27; y partiendo de `25_dw_ofertas.sql`, el 38.
+
+**Antes de tocarlo, léelo de la base**, no de un archivo:
+`SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname = 'fn_sincronizar_pedido'`.
 
 Los montos financieros del hecho tienen **una sola fuente**: `fn_sincronizar_pago`
 los copia desde `payments`. `fn_sincronizar_pedido` solo copia la tarifa — antes
@@ -616,6 +1026,15 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 | `27_reviews.sql` | Ciclo 34: `users.vehicle_plate` + `driver_reviews` (UNIQUE por pedido, CASCADE, RLS) |
+| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso) |
+| `29_push_token_por_dispositivo.sql` | Ciclo 36: `UNIQUE (token)` — un token es un DISPOSITIVO, y su dueño es quien tiene la sesión ahí |
+| `30_purga_gps_history.sql` | Ciclo 37: `fn_purgar_gps_history(30)` + `cron.schedule` diario. Corre con el backend caído |
+| `31_liberacion_y_expiracion.sql` | Ciclo 38: `published_at`, `released_count`, motivo de cancelación, punto de traspaso, `custody_state` y el único parcial de `deliveries` |
+| `32_dw_motivos_cancelacion.sql` | Ciclo 38 en el DW: `dim_motivos_cancelacion` + `v_demanda_perdida`. **Versión vigente de `fn_sincronizar_pedido()`** |
+| `33_cuentas_y_documentos.sql` | Ciclo 39: `users.account_status`, `driver_documents` y `admin_audit` |
+| `34_adjuntos_chat.sql` | Ciclo 41: `order_attachments` (sin nada que describa el contenido) + `fn_purgar_chat` y el cron que faltaba desde el ciclo 15 |
+| `35_cast_vistas_reportes.sql` | Ciclo 41: las nueve vistas restantes devuelven `int`/`float8` en vez de cadenas. **Reaplicarlo es seguro**: hace DROP + CREATE |
+| `36_refresh_tokens.sql` | Ciclo 42: `refresh_tokens` (solo-hash, rotación en consumo, TTL 30 días, copia de `token_version`). El acceso de 7 días ya no obliga a re-loguear |
 
 ---
 
@@ -655,6 +1074,29 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 - **Tab Bar:** Shadow-based, no border
 
 ---
+
+## Frontend — Servicios
+
+**Todos los servicios comparten una sola `ApiService`, creada en `services/index.ts`.** Se instancian
+ahí y se importan desde el índice, nunca desde su módulo suelto.
+
+```ts
+export const apiService = new ApiService({ baseURL: API_BASE_URL })  // objeto, no cadena
+export const orderService = new OrderService(apiService)
+```
+
+> ⚠ **Un servicio que se construye su propia instancia tumba la app entera.** Pasó con
+> `adminService`: `new ApiService(API_BASE_URL)` con la cadena suelta, cuando el constructor hace
+> `config.baseURL.replace(...)`. Con `baseURL` a `undefined` reventaba **al cargar el módulo**, así
+> que se llevó por delante toda la cadena de imports y salió como `[runtime not ready]: TypeError` en
+> lugar de como el fallo de una pantalla.
+>
+> **TypeScript no lo detecta** —`ApiService` no valida la forma del argumento— y el typecheck en 0 da
+> falsa confianza. Solo se ve arrancando la app.
+
+Las dos excepciones son `orderService.uploadDocument` y todo `attachmentService`, que usan `fetch` a
+pelo: `FormData` necesita que el motor ponga el `Content-Type` con su boundary, y `ApiService` fija
+`application/json`.
 
 ## Frontend — Stores
 
@@ -804,8 +1246,17 @@ mandara el repartidor, y validar la forma del nombre no alcanza —uno bien form
 igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
 que recibe el archivo.
 
-**Sigue abierto**: refresco de tokens (hoy duran 7 días y solo se revocan al resetear contraseña); el registro revela si un correo ya existe;
-contraseña mínima de 6 sin comprobar contra listas filtradas.
+**Sigue abierto**: nada en autenticación. El refresco de tokens se cerró (ciclo 42): los JWT duran
+7 días y un refresh token rotativo de 30 días los renueva sin volver a loguear; un reset de contraseña
+o una suspensión los siguen matando a todos de golpe (`token_version`).
+
+**Cerrado (auditoría de seguridad, 2026-08)**: el registro ya no delata correos existentes —el UNIQUE
+se resuelve con un 400 genérico y el hasheo iguala el tiempo de los dos caminos— y las contraseñas
+nuevas exigen 8 caracteres y no estar en una lista corta de fáciles. También, en el mismo barrido: el
+socket solo acepta el token por `handshake.auth` (la vía por query string, que dejaba el token en los
+logs de cualquier proxy, se retiró), `/push/register` solo admite `ExponentPushToken` reales, y la URL
+del backend vive en un solo `mobile/src/config/api.ts` que exige `EXPO_PUBLIC_API_URL` en builds de
+producción (el fallback LAN queda solo para desarrollo).
 
 ---
 
@@ -855,12 +1306,20 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | Tarea | Prioridad |
 |---|---|
 | Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
-| Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); falta refresco de tokens (hoy 7 días) |
+| Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
+| **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
+| **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
+| **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
+| **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |
+| **Encender `DRIVER_REQUIRES_REVIEW`** al desplegar: con ella apagada cualquiera que se registre puede repartir sin presentar un papel. El aviso de bandeja atrasada (ciclo 43) no sirve de nada hasta entonces | **Alta** — al pasar a producción |
+| **Rate limits en memoria del proceso**: con varias instancias cada una cuenta por su lado y el tope real se multiplica. Incluye el `ultimoAvisoDocumentos` del ciclo 43, que haría avisar a cada nodo | Media — antes de escalar a más de una instancia |
+| **Rebuild del dev-client** pendiente: `expo-image-manipulator` (ciclo 41) es nativo y sin reconstruir la app las fotos del chat no se pueden enviar | **Alta** — antes de probar las fotos |
+| **Poblar `dim_ubicaciones.distrito`**: está vacío, así que `v_demanda_perdida` agrupa todo bajo "(sin zona)" y la parte de *dónde* falta flota no se puede responder | Media |
 | **Filtrar mandados por región** (hoy el repartidor ve los de todo el sistema; ver `plan/30`) | Media — cuando se opere fuera de Paita |
 | Dockerizar backend + DB para despliegue | Baja |
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |
-| Panel admin web | Baja |
+| Panel admin **web** (el de la app ya existe — ciclo 39) | Baja — cuando las tablas no quepan en un teléfono |
 
 ---
 
@@ -872,4 +1331,6 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | `casos_de_uso.mmd` | Diagrama de casos de uso |
 | `modelo_er.mmd` | Diagrama entidad-relación |
 | `diagrama_despliegue.mmd` | Diagrama de despliegue |
-| `flujo_financiamiento.mmd` | Diagrama de secuencia de pagos |
+| ~~`flujo_financiamiento.mmd`~~ | Diagrama de secuencia de pagos — **el archivo no existe**; el contenido está dentro de `flujo_mandado.mmd` |
+| `flujo_mandado.mmd` | Secuencia del camino feliz: crear, ofertar, recoger, entregar, confirmar |
+| `flujo_relevo.mmd` | **Ciclo 38:** los cuatro desvíos — nadie lo toma, lo toman y no avanza, percance con el encargo encima (relevo con código), y cancelación tardía del cliente |

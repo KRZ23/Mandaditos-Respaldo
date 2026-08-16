@@ -10,11 +10,20 @@ import gpsRoutes from './routes/gps'
 import offlineRoutes from './routes/offline'
 import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
+import adminActionRoutes from './routes/adminActions'
+import documentRoutes from './routes/documents'
+import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
+import handoffRoutes from './routes/handoff'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
+import { startOrderSweep } from './services/orderSweep'
+import { startDocumentSweep } from './services/documentSweep'
+import { startAttachmentSweep } from './services/attachmentSweep'
+import { startSanctionSweep } from './services/sanctionSweep'
+import { writeLimiter } from './middleware/rateLimit'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
@@ -55,13 +64,36 @@ app.use(express.json({ limit: '64kb' }))
 // piden por `GET /orders/:id/receipt`, que comprueba que quien pregunta es el
 // cliente dueño o el repartidor asignado. No volver a montar esto.
 
+// Techo global de escrituras (ciclo 43).
+//
+// `writeLimiter` llevaba escrito desde que se creó y **nunca se montó**: estaba
+// exportado y ningún router lo usaba, así que los 120 por minuto que dice su
+// documentación no existían en ningún sitio. No busca frenar a una persona
+// —para eso están los frenos por acción—, sino que un bucle en la app o una
+// cola offline que reintenta mal no tumbe el servidor para todos los demás.
+//
+// Va antes de las rutas y solo sobre los métodos que escriben: un GET de más no
+// hace daño, y meter las lecturas acá dentro convertiría el límite en algo que
+// se agota mirando la pantalla.
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next()
+  return writeLimiter(req, res, next)
+})
+
 app.use(authRoutes)
+// Handoff va ANTES de orders: `GET /orders/custody` y `POST /orders/:id/release`
+// son literales que compiten con `GET /orders/:id` — montarlos después hacía
+// que Express capturara "custody" como id y reventara en uuid.
+app.use(handoffRoutes)
 app.use(orderRoutes)
 app.use(bidRoutes)
 app.use(gpsRoutes)
 app.use(offlineRoutes)
 app.use(pushRoutes)
 app.use(adminRoutes)
+app.use(adminActionRoutes)
+app.use(documentRoutes)
+app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)
 
@@ -74,6 +106,15 @@ initTrackingWs(server)
 // Después de `initTrackingWs`: los barridos avisan por socket a quien apagan.
 startPresenceSweep()
 startBidSweep()
+// Publica los mandados cuya ventana de gracia venció, y con ellos su push.
+startOrderSweep()
+// Manda a revisión a quien se le venció la licencia o el SOAT (ciclo 39).
+startDocumentSweep()
+// Borra del disco los adjuntos que `purge-chat` dejó sin fila (ciclo 41).
+startAttachmentSweep()
+// Levanta las suspensiones cumplidas y avisa al equipo de lo que lleva días
+// esperando en la bandeja (ciclo 43).
+startSanctionSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

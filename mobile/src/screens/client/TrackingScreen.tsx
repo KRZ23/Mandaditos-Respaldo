@@ -162,7 +162,12 @@ export const TrackingScreen = () => {
   const isCompleted = order.status === 'COMPLETED_CONFIRMED'
   const connInfo = CONNECTION_MESSAGES[connectionStatus]
   const hasDriver = currentStepIndex >= 1 && !isCompleted
-  const canCancel = order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED'
+  // Ciclo 38: cancelar sigue siendo posible después del recojo, pero deja de
+  // ser gratis. `encargoYaRecogido` es lo que cambia el texto de la
+  // confirmación, que es donde el cliente tiene que enterarse.
+  const encargoYaRecogido = order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT'
+  const canCancel =
+    order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED' || encargoYaRecogido
   const isCancelled = order.status === 'CANCELLED'
 
   const handleConfirm = () => {
@@ -449,8 +454,21 @@ export const TrackingScreen = () => {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>¿Cancelar el pedido?</Text>
-            <Text style={styles.modalBody}>No se te cobrará nada. Esta acción no se puede deshacer.</Text>
+            <Text style={styles.modalTitle}>
+              {encargoYaRecogido ? '¿Cancelar con tu encargo ya recogido?' : '¿Cancelar el pedido?'}
+            </Text>
+            {/*
+              Cancelar después del recojo NO es lo mismo que antes, y hay que
+              decirlo acá —en la pantalla que decide— y no después. El encargo
+              está en la moto del repartidor: si cancela, lo pierde. Enterarse
+              de eso al leer la notificación siguiente sería descubrir lo que
+              perdió cuando ya no hay vuelta atrás.
+            */}
+            <Text style={styles.modalBody}>
+              {encargoYaRecogido
+                ? 'El repartidor ya recogió tu encargo y podrá quedarse con él. La tarifa se cobra igual porque el viaje ya está hecho. Esta acción no se puede deshacer.'
+                : 'No se te cobrará nada. Esta acción no se puede deshacer.'}
+            </Text>
             {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
             <View style={styles.modalButtons}>
               <TouchableOpacity

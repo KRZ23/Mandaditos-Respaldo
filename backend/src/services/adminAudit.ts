@@ -1,0 +1,62 @@
+import type { PoolClient } from 'pg'
+import { query } from '../db'
+
+// ============================================================
+// MANDADITOS SAC - Constancia de lo que hace el admin (ciclo 39)
+// ============================================================
+// Toda escritura del panel pasa por acá, con su motivo. No es burocracia: el
+// panel puede suspender cuentas y cancelar pedidos ajenos, y sin registro la
+// única versión de por qué sería la de quien apretó el botón.
+//
+// Es la misma regla que obliga al repartidor a escribir su percance (ciclo 38):
+// quien decide sobre otros deja dicho por qué.
+
+export type AdminAction =
+  | 'ORDER_CANCELLED'
+  | 'ORDER_RELEASED'
+  | 'USER_SUSPENDED'
+  | 'USER_RESTORED'
+  | 'DOCUMENT_APPROVED'
+  | 'DOCUMENT_REJECTED'
+
+export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT'
+
+/**
+ * Deja constancia.
+ *
+ * El `snapshot` es lo que hace útil el registro cuando el objetivo desaparece:
+ * cancelar un pedido lo borra (ciclo 18), así que esta fila es lo único que
+ * queda de él.
+ *
+ * Acepta un `client` para poder ir dentro de la misma transacción que la acción
+ * — auditar por fuera abre la ventana de que la acción ocurra y el registro no.
+ */
+export async function auditarAdmin(
+  datos: {
+    adminId: string
+    action: AdminAction
+    targetType: AdminTarget
+    targetId: string
+    reason: string
+    snapshot?: unknown
+  },
+  client?: PoolClient,
+): Promise<void> {
+  const sql = `INSERT INTO admin_audit
+      (admin_id, action, target_type, target_id, reason, snapshot)
+    VALUES ($1, $2, $3, $4, $5, $6::jsonb)`
+  const params = [
+    datos.adminId,
+    datos.action,
+    datos.targetType,
+    datos.targetId,
+    datos.reason,
+    datos.snapshot ? JSON.stringify(datos.snapshot) : null,
+  ]
+
+  if (client) {
+    await client.query(sql, params)
+    return
+  }
+  await query(sql, params)
+}

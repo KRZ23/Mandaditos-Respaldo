@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import type { Coordinates } from '../types'
+import type { Coordinates, PaymentMethod } from '../types'
 import {
   DEFAULT_DELIVERY_MODE,
   DEFAULT_RECIPIENT_TYPE,
@@ -18,7 +18,7 @@ import {
  * Va como paso y no como modal porque la hoja ya cambia de contenido según el
  * paso; un `Modal` encima del bottom sheet pelea con sus gestos en Android.
  */
-export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'searching'
+export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'price' | 'searching'
 
 interface ErrandDraftState {
   step: ErrandStep
@@ -40,6 +40,10 @@ interface ErrandDraftState {
   recipientType: RecipientType
   /** Por quién pregunta el repartidor al entregar. Obligatorio con `OTHER`. */
   recipientName: string
+  /** Método de pago seleccionado en la hoja de oferta (YAPE, PLIN, EFECTIVO). */
+  paymentMethod: PaymentMethod
+  /** Si el destinatario paga el envío al recibir. */
+  recipientPays: boolean
   /** Pedido ya creado que espera repartidor. Solo se usa en el paso `searching`. */
   searchingOrderId: string | null
   /** Epoch ms en que empezó la espera. Persistido para que el cronómetro
@@ -57,9 +61,11 @@ interface ErrandDraftState {
   setSenderPhone: (phone: string) => void
   setRecipientPhone: (phone: string) => void
   setDriverNotes: (notes: string) => void
-  /** Cambiar a `SELF` limpia nombre y teléfono: dejan de tener sentido. */
+  /** Cambiar a `SELF` limpia el nombre del tercero. Del teléfono se ocupa la hoja. */
   setRecipientType: (type: RecipientType) => void
   setRecipientName: (name: string) => void
+  setPaymentMethod: (method: PaymentMethod) => void
+  setRecipientPays: (pays: boolean) => void
   /** Pasa a la espera en el mapa conservando los puntos, para poder dibujarlos. */
   startSearching: (orderId: string) => void
   reset: () => void
@@ -107,6 +113,8 @@ const EMPTY_DRAFT = {
   driverNotes: '',
   recipientType: DEFAULT_RECIPIENT_TYPE,
   recipientName: '',
+  paymentMethod: 'EFECTIVO' as PaymentMethod,
+  recipientPays: false,
   searchingOrderId: null,
   searchingStartedAt: null,
 }
@@ -147,14 +155,21 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       setSenderPhone: (senderPhone) => set({ senderPhone }),
       setRecipientPhone: (recipientPhone) => set({ recipientPhone }),
       setDriverNotes: (driverNotes) => set({ driverNotes }),
-      // Volver a "Para mí" borra los datos del tercero. Si se quedaran, el
-      // pedido viajaría con el nombre y el teléfono de alguien que ya no tiene
-      // nada que ver, y el servidor los guardaría igual.
+      // Al volver a "para mí" se borra el NOMBRE: el destinatario es quien
+      // pide, y su nombre ya está en la cuenta.
+      //
+      // El TELÉFONO no se toca acá aunque también cambie con el tipo —vacío
+      // para un tercero, el número registrado para uno mismo—. Escribirlo en
+      // los dos sitios hacía parpadear el campo: el store lo limpiaba y la
+      // hoja lo reponía un instante después. Manda `ErrandExtrasSheet`, que es
+      // quien conoce el número de la cuenta.
       setRecipientType: (recipientType) =>
         set(recipientType === 'SELF'
-          ? { recipientType, recipientName: '', recipientPhone: '' }
+          ? { recipientType, recipientName: '' }
           : { recipientType }),
       setRecipientName: (recipientName) => set({ recipientName }),
+      setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
+      setRecipientPays: (recipientPays) => set({ recipientPays }),
       startSearching: (orderId) =>
         set({ step: 'searching', searchingOrderId: orderId, searchingStartedAt: Date.now() }),
       reset: () => set(EMPTY_DRAFT),
@@ -180,6 +195,8 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
         driverNotes: state.driverNotes,
         recipientType: state.recipientType,
         recipientName: state.recipientName,
+        paymentMethod: state.paymentMethod,
+        recipientPays: state.recipientPays,
         searchingOrderId: state.searchingOrderId,
         searchingStartedAt: state.searchingStartedAt,
       }),
