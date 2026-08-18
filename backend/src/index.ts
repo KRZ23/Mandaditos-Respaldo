@@ -17,6 +17,7 @@ import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
+import menuRoutes from './routes/menu'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
@@ -100,6 +101,7 @@ app.use(driverRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
 app.use(merchantRoutes)
+app.use(menuRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })
