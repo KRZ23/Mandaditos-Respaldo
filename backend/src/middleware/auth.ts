@@ -59,7 +59,7 @@ const JWT_EXPIRES_IN = '7d'
 export interface AuthPayload {
   userId: string
   email: string
-  role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN'
+  role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN' | 'MERCHANT'
   /** Ciclo 31: versión de sesión. Cada reset de contraseña la sube y mata los JWT viejos. */
   tokenVersion?: number
 }

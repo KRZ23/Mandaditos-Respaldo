@@ -55,6 +55,7 @@
 | 41 | Fotos por el chat sin romper el cifrado de punta a punta | ✅ (6 de 6) |
 | 42 | Refresh token rotativo: el acceso se renueva solo sin volver a pedir la contraseña | ✅ |
 | 43 | Sanciones con plazo: cooldown al repartidor, suspensión temporal y push al admin | ✅ (8 de 8) |
+| 44 | Mandaditos Courier: pedido a comercios, panel web y pago partido en dos | 🚧 En implementación — esquema 37-42 aplicado; rutas de comercios y catálogo en pie |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
@@ -108,6 +109,7 @@
 | Fotos por el chat E2EE: clave por archivo dentro del sobre cifrado, y por qué el servidor no puede validar el contenido | [`41-fotos-chat.md`](41-fotos-chat.md) |
 | Sanciones con plazo: cooldown al repartidor que abandona, suspensión temporal, push al admin y los dos rate limits rotos | [`43-sanciones-con-plazo.md`](43-sanciones-con-plazo.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
+| Courier: la raya de la SBS, el pago partido en dos con float cero, el comercio que no puede rechazar, rubros regulados, reembolsos con comprobante e idempotencia del dinero | [`44-mandaditos-courier.md`](44-mandaditos-courier.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
