@@ -1,24 +1,31 @@
 -- ============================================================
--- MANDADITOS SAC - Ciclo 19: limpieza diferida
+-- 14 — NEUTRALIZADO: NO CORRER (ciclo 19, desactivado en el ciclo 44)
 -- ============================================================
--- NO EJECUTAR JUNTO CON 12_modelo_recojo.sql.
+-- ⚠⚠ ESTE ARCHIVO SOLÍA BORRAR `orders.estimated_budget` y
+-- `orders.actual_product_cost`, Y CORRERLO HOY TUMBA LA CREACIÓN DE PEDIDOS.
 --
--- Requisitos antes de correrlo:
---   1. `SELECT count(*) FROM orders WHERE estimated_budget IS NOT NULL` = 0
---      (o los pedidos que quedan ya están cerrados y no se consultan).
---   2. Las tres Edge Functions ya no leen las columnas — verificado:
---      `grep -rn "estimated_budget\|actual_product_cost" supabase/functions/`
---      sin resultados. Usan `select("*")`, que sobrevive al DROP.
---   3. La app desplegada no muestra "Presupuesto" en ninguna pantalla.
+-- Qué pasó, en orden:
 --
--- `order_audit.snapshot` es JSONB: los snapshots viejos conservan los campos
--- aunque la columna desaparezca. Ninguna vista cuelga de `orders` — las de
--- `04_vistas_reportes.sql` salen de `fact_pedidos`—, así que el DROP no
--- arrastra nada.
+--   1. El ciclo 19 sacó el presupuesto del modelo —el repartidor ya no compra—
+--      y este archivo se escribió para borrar las dos columnas.
+--   2. **Nunca se aplicó.** No hay migración registrada suya y las columnas
+--      siguen existiendo en producción; `AGENTS.md` las documenta como
+--      "OBSOLETAS: NULL en pedidos nuevos", que es justo lo que quedó.
+--   3. Mientras tanto, `fn_sincronizar_pedido` se redefinió varias veces y la
+--      versión vigente —`32_dw_motivos_cancelacion.sql:310`— **sigue leyendo
+--      `NEW.estimated_budget`** para alimentar el DW.
+--
+-- Resultado: el `DROP COLUMN` y el trigger que la lee conviven en el mismo
+-- repositorio. Correr este archivo dejaría el trigger apuntando a una columna
+-- inexistente, y como se dispara en cada `INSERT`/`UPDATE` sobre `orders`,
+-- **ningún pedido se podría crear**. Se descubrió el 2026-08-18 al comprobar
+-- que la secuencia de `src/schema/` se pudiera replayar sobre una base limpia:
+-- reventaba exactamente acá.
+--
+-- Se deja el archivo vacío en vez de borrarlo para que el número no se reuse y
+-- para que esto quede escrito. Si algún día se quieren borrar de verdad esas
+-- columnas, el orden es: primero sacarlas de `fn_sincronizar_pedido` y de
+-- `fact_pedidos`, y recién después el DROP.
+-- ============================================================
 
-BEGIN;
-
-ALTER TABLE orders DROP COLUMN IF EXISTS estimated_budget;
-ALTER TABLE orders DROP COLUMN IF EXISTS actual_product_cost;
-
-COMMIT;
+-- Sin sentencias, a propósito.

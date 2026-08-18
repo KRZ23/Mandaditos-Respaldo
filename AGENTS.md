@@ -212,6 +212,22 @@ Mandaditos-SAC/
 > leyó. Las dos vías llegan a la misma base; se puede aplicar por cualquiera y comprobar por la otra,
 > que es lo más fiable cuando algo no cuadra.
 >
+> **La historia de migraciones se derivó de los archivos (ciclo 44).** `psql` no escribe en
+> `supabase_migrations.schema_migrations`, así que esa tabla se quedó atrás: 29 filas para 43
+> archivos, más 4 migraciones que solo existían ahí y en ningún archivo (`07_fix_search_path`,
+> `08_enable_rls`, `order_audit_enable_rls`, `rls_deny_all_newer_tables` — recuperadas ya como
+> `43`–`46`). Una historia incompleta no rompe nada hasta el día que haya que restaurar.
+>
+> Dos scripts lo mantienen alineado, y hay que correrlos **después de cada `psql -f`**:
+>
+> - `backend/scripts/replay_schema.sh` — corre toda la secuencia sobre una base local vacía y
+>   compara la estructura contra producción, columna por columna. Es la prueba de que "los archivos
+>   son la fuente de verdad" es cierto y no una intención.
+> - `backend/scripts/sincronizar_migraciones.sh` — reconstruye la tabla de migraciones desde los
+>   archivos. No ejecuta SQL: solo registra lo que ya está aplicado.
+>
+> Respaldo de la historia anterior: `backend/scripts/migraciones_backup_20260818.tsv`.
+
 > **Aun así, los schemas se aplican por `psql -f`**, no por MCP: los archivos de `src/schema/` son la
 > fuente de verdad y así queda registro de qué se corrió. El MCP es para consultar y verificar.
 
