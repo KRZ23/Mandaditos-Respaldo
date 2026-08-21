@@ -19,6 +19,8 @@ export interface ServerToClientEvents {
   'bid:accepted': (data: BidAcceptedEvent) => void
   'bid:rejected': (data: BidRejectedEvent) => void
   'driver:offline': (data: DriverOfflineEvent) => void
+  'merchant:order:new': (data: MerchantOrderNewEvent) => void
+  'merchant:order:state': (data: MerchantOrderStateEvent) => void
   'error': (data: { message: string }) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
@@ -241,6 +243,23 @@ export interface BidRejectedEvent {
  */
 export interface DriverOfflineEvent {
   reason: 'stale'
+  timestamp: string
+}
+
+// ── Courier (ciclo 44) ──
+// Contrato mínimo, espejo de backend/src/ws/events.ts. La web del panel no se
+// conecta todavía (fase 3); el móvil no escucha estos eventos.
+
+export interface MerchantOrderNewEvent {
+  orderId: string
+  merchantId: string
+  createdAt: string
+}
+
+export interface MerchantOrderStateEvent {
+  orderId: string
+  merchantId: string
+  status: string
   timestamp: string
 }
 

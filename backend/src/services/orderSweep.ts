@@ -8,6 +8,7 @@ import {
   ASSIGNED_OFFLINE_GRACE_MINUTES,
   MAX_ORDER_RELEASES,
   HANDOFF_TTL_MINUTES,
+  MERCHANT_AUTO_CONFIRM_HOURS,
   type CancelReason,
 } from '../config/orderLifetime'
 import { releaseDelivery, expireOrder } from './orderRelease'
@@ -90,6 +91,10 @@ export async function publicarPendientes(): Promise<number> {
  * UNA oferta, no había flota —eso es demanda perdida y cuenta para decidir
  * contratar—. Si recibió ofertas y el cliente no eligió ninguna, había gente
  * dispuesta y el mandado murió por otra razón.
+ *
+ * Solo los ERRAND expiran (ciclo 44): un pedido MERCHANT ya pagó y su reloj
+ * corre en la cocina, no en la bolsa. Ningún reloj cancela comida sola — eso
+ * es cosa de un incidente del local o del admin.
  */
 async function expirarPendientes(): Promise<number> {
   const vencidos = await query<{ id: string; client_id: string; ofertas: string }>(
@@ -97,6 +102,7 @@ async function expirarPendientes(): Promise<number> {
             (SELECT count(*) FROM order_bids b WHERE b.order_id = o.id)::text AS ofertas
        FROM orders o
       WHERE o.status = 'PENDING_ASSIGNMENT'
+        AND o.order_kind = 'ERRAND'
         AND o.published_at < now() - ($1 || ' minutes')::interval`,
     [String(ORDER_PENDING_TTL_MINUTES)],
   )
@@ -142,6 +148,7 @@ async function liberarAsignadosMuertos(): Promise<number> {
        JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
       WHERE o.status = 'ASSIGNED'
+        AND o.order_kind = 'ERRAND'
         AND d.picked_up_at IS NULL
         AND (
           d.assigned_at < now() - ($1 || ' minutes')::interval
@@ -190,6 +197,7 @@ async function cerrarCustodiasVencidas(): Promise<number> {
        JOIN deliveries d ON d.order_id = o.id
       WHERE d.custody_state = 'PENDING_HANDOFF'
         AND o.status = 'PENDING_ASSIGNMENT'
+        AND o.order_kind = 'ERRAND'
         AND d.released_at < now() - ($1 || ' minutes')::interval`,
     [String(HANDOFF_TTL_MINUTES)],
   )
@@ -284,11 +292,52 @@ async function avisarAlClienteDeLaLiberacion(
   }
 }
 
+/**
+ * Confirma automáticamente pedidos MERCHANT entregados hace más de 2 horas.
+ *
+ * Misma lógica que los marketplaces: si el cliente no dijo nada en el plazo, se
+ * da por recibido. El UPDATE usa `deliveries.delivered_at` porque `orders` no
+ * tiene `updated_at`.
+ */
+async function autoConfirmarMerchantDelivered(): Promise<number> {
+  const candidatos = await query<{ id: string; client_id: string }>(
+    `UPDATE orders o
+        SET status = 'COMPLETED_CONFIRMED'
+      FROM deliveries d
+      WHERE d.order_id = o.id AND d.released_at IS NULL
+        AND o.status = 'DELIVERED'
+        AND o.order_kind = 'MERCHANT'
+        AND d.delivered_at < now() - ($1 || ' hours')::interval
+      RETURNING o.id, o.client_id`,
+    [String(MERCHANT_AUTO_CONFIRM_HOURS)],
+  )
+
+  for (const fila of candidatos) {
+    getIo().to(`order:${fila.id}`).emit('order:status', {
+      orderId: fila.id,
+      status: 'COMPLETED_CONFIRMED',
+      timestamp: new Date().toISOString(),
+    })
+    notifyUser(
+      fila.client_id,
+      'Tu pedido fue confirmado automáticamente',
+      'No reportaste problemas con tu pedido, así que lo dimos por recibido.',
+      { type: 'order_confirmed', orderId: fila.id },
+    ).catch(() => {})
+  }
+
+  if (candidatos.length > 0) {
+    console.log(`[Orders] ${candidatos.length} pedido(s) MERCHANT auto-confirmado(s)`)
+  }
+  return candidatos.length
+}
+
 export async function sweepOrders(): Promise<void> {
   await publicarPendientes()
   await expirarPendientes()
   await liberarAsignadosMuertos()
   await cerrarCustodiasVencidas()
+  await autoConfirmarMerchantDelivered()
 }
 
 export function startOrderSweep(): NodeJS.Timeout {

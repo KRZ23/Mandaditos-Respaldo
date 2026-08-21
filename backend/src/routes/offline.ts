@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import { canTransition, type OrderStatus } from '../config/orderStatus'
 import { enforceGeofence } from '../services/geofence'
+import { marcarRecogido } from '../services/merchantOrders'
 import {
   ChatError,
   assertCanChat,
@@ -51,8 +52,8 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         // Solo el repartidor asignado puede mover el pedido. El UPDATE de
         // `deliveries` ya filtraba por `driver_id`, pero los de `orders` no:
         // un evento offline con un orderId ajeno cambiaba el pedido de otro.
-        const assigned = await query<{ status: string }>(
-          `SELECT o.status
+        const assigned = await query<{ status: string; order_kind: string }>(
+          `SELECT o.status, o.order_kind
              FROM deliveries d
              JOIN orders o ON o.id = d.order_id
             WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
@@ -103,6 +104,18 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
           continue
         }
 
+        // Ciclo 44: recoger un pedido de comercio exige el código verificado.
+        // La verificación es online (no encolable), así que si el evento de
+        // recojo llegó sin ella, se descarta: el repartidor está sin señal y
+        // recogió sin presentar el código, y el pedido debe seguir en el local.
+        if (orderStatus === 'PICKED_UP' && assigned[0].order_kind === 'MERCHANT') {
+          const pickup = await queryOne<{ pickup_code_verified_at: Date | null }>(
+            `SELECT pickup_code_verified_at FROM merchant_orders WHERE order_id = $1`,
+            [orderId],
+          )
+          if (!pickup?.pickup_code_verified_at) continue
+        }
+
         await query(
           `UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3`,
           [status, orderId, req.user!.userId]
@@ -121,6 +134,9 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
             `UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2`,
             [orderId, req.user!.userId]
           )
+          if (assigned[0].order_kind === 'MERCHANT') {
+            await marcarRecogido(orderId)
+          }
         } else if (status === 'IN_TRANSIT') {
           await query(
             `UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2`,

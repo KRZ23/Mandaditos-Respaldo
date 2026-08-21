@@ -60,6 +60,11 @@ export interface DbOrder {
   recipient_name?: string;
   driver_notes?: string;
   created_at: Date;
+  // ── Courier (ciclo 44) ──
+  /** ERRAND = mandado descrito por el cliente | MERCHANT = pedido de catálogo. */
+  order_kind?: string;
+  /** Comercio del pedido MERCHANT. NULL en ERRAND (CHECK `orders_comercio_coherente`). */
+  merchant_id?: string | null;
   // ── Ciclo de vida del mandado (ciclo 38) ──
   /** Desde cuándo es visible para la flota. Nace en el futuro: ventana de gracia. */
   published_at?: Date;

@@ -25,6 +25,8 @@ export interface PromoVigente {
   scope: 'ITEM' | 'CATEGORIA' | 'PEDIDO'
   targetId: string | null
   minOrder: number | null
+  /** Cupo total; `null` = ilimitada. Se re-chequea en el cobro bajo lock. */
+  maxRedemptions: number | null
   conditionsText: string
   endsAt: string | null
   bannerUrl: string | null
@@ -44,7 +46,7 @@ export interface PromoVigente {
 export async function promosVigentes(merchantId: string): Promise<PromoVigente[]> {
   const filas = await query<any>(
     `SELECT p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty, p.scope,
-            p.target_id, p.min_order, p.conditions_text, p.ends_at, p.banner_url
+            p.target_id, p.min_order, p.max_redemptions, p.conditions_text, p.ends_at, p.banner_url
        FROM menu_promotions p
       WHERE p.merchant_id = $1
         AND p.is_active = true
@@ -74,6 +76,7 @@ export async function promosVigentes(merchantId: string): Promise<PromoVigente[]
     scope: f.scope,
     targetId: f.target_id,
     minOrder: f.min_order === null ? null : Number(f.min_order),
+    maxRedemptions: f.max_redemptions === null ? null : Number(f.max_redemptions),
     conditionsText: f.conditions_text,
     endsAt: f.ends_at,
     bannerUrl: f.banner_url,

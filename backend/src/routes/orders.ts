@@ -7,6 +7,7 @@ import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
 import { mapOrder, type OrderRow } from '../services/orderMapper'
+import { marcarRecogido } from '../services/merchantOrders'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import {
@@ -91,7 +92,8 @@ const upload = multer({
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
-        cu.first_name as client_first_name, cu.last_name as client_last_name`
+        cu.first_name as client_first_name, cu.last_name as client_last_name,
+        m.name as merchant_name`
 
 router.get('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -102,6 +104,7 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE o.client_id = $1
        ORDER BY o.created_at DESC`,
       [user.userId]
@@ -132,7 +135,8 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req:
     const rows = await query<OrderRow>(
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
-              NULL::varchar as client_first_name, NULL::varchar as client_last_name
+              NULL::varchar as client_first_name, NULL::varchar as client_last_name,
+              NULL::varchar as merchant_name
        FROM orders o
        WHERE o.status = 'PENDING_ASSIGNMENT'
          AND o.published_at <= now()
@@ -177,6 +181,7 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -391,8 +396,8 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // El mismo agujero se cerró en su día en `POST /offline/sync`, que hace
     // exactamente esta comprobación antes de tocar nada; el camino online se
     // quedó sin ella.
-    const assigned = await queryOne<{ status: string }>(
-      `SELECT o.status
+    const assigned = await queryOne<{ status: string; order_kind: string }>(
+      `SELECT o.status, o.order_kind
          FROM deliveries d
          JOIN orders o ON o.id = d.order_id
         WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
@@ -460,6 +465,25 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       return
     }
 
+    // Ciclo 44: un pedido de comercio se recoge en el local presentando el
+    // código que el panel generó al marcar LISTO. Sin la verificación, pasar a
+    // PICKED_UP sería teatro: el repartidor diría que recogió algo que sigue en
+    // la vitrina. La verificación vive en `POST /orders/:id/pickup-code/verify`
+    // y solo se puede hacer mientras el pedido está ASSIGNED.
+    if (orderStatus === 'PICKED_UP' && assigned.order_kind === 'MERCHANT') {
+      const pickup = await queryOne<{ pickup_code_verified_at: Date | null }>(
+        `SELECT pickup_code_verified_at FROM merchant_orders WHERE order_id = $1`,
+        [req.params.id],
+      )
+      if (!pickup?.pickup_code_verified_at) {
+        res.status(409).json({
+          error: 'Este pedido tiene código de recojo. Preséntalo en el local para recogerlo.',
+          code: 'pickup_code_required',
+        })
+        return
+      }
+    }
+
     await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
     await query(
       'UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3',
@@ -474,6 +498,11 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
         'UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2',
         [req.params.id, req.user!.userId]
       )
+      // Ciclo 44: el pedido de comercio se recoge de verdad al llegar al local,
+      // con el código ya verificado. `merchant_orders` refleja el momento.
+      if (assigned.order_kind === 'MERCHANT') {
+        await marcarRecogido(String(req.params.id))
+      }
     }
     if (status === 'IN_TRANSIT') {
       await query(
@@ -662,7 +691,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // `item_description` la usa el texto de la notificación de cancelación.
       // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
       // siempre al texto genérico.
-      `SELECT o.client_id, o.status, o.item_description, d.driver_id
+      `SELECT o.client_id, o.status, o.item_description, o.order_kind, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
@@ -690,6 +719,16 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // Cancelar tiene su propia tabla de permisos (ciclo 38): el cliente puede
     // hacerlo también después del recojo, cosa que un repartidor no puede —lo
     // suyo es soltarlo—. Mismo estado de partida, permisos distintos.
+    //
+    // Ciclo 44: un pedido de comercio ya pagó y está en cocina. El cliente no
+    // lo cancela desde la app: lo cancela el local (incidente) o el admin.
+    if (status === 'CANCELLED' && order.order_kind === 'MERCHANT') {
+      res.status(409).json({
+        error: 'Un pedido de comercio no se cancela desde la app. Contacta al local.',
+        code: 'merchant_not_cancellable',
+      })
+      return
+    }
     if (status === 'CANCELLED' && !canClientCancel(order.status)) {
       res.status(409).json({ error: `No se puede cancelar un mandado en ${order.status}` })
       return

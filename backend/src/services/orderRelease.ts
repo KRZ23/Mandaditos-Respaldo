@@ -24,7 +24,7 @@ export type ReleaseTrigger = 'driver' | 'sweep'
 
 export interface ReleaseResult {
   ok: boolean
-  error?: 'not_found' | 'not_yours' | 'bad_status'
+  error?: 'not_found' | 'not_yours' | 'bad_status' | 'no_merchant'
   /** El mandado tal como quedó, para poder emitirlo por socket. */
   order?: DbOrder
   /** Si volvió a la bolsa arrastrando el encargo del cliente. */
@@ -39,6 +39,7 @@ interface FilaLiberable {
   order_id: string
   client_id: string
   status: string
+  order_kind: string
   driver_id: string
   delivery_id: string
   released_count: number
@@ -58,8 +59,8 @@ async function leerParaLiberar(
   client: PoolClient,
   orderId: string,
 ): Promise<FilaLiberable | null> {
-  const { rows } = await client.query<FilaLiberable>(
-    `SELECT o.id AS order_id, o.client_id, o.status, o.released_count,
+const { rows } = await client.query<FilaLiberable>(
+    `SELECT o.id AS order_id, o.client_id, o.status, o.order_kind,
             d.driver_id, d.id AS delivery_id,
             g.last_lat AS gps_lat, g.last_lng AS gps_lng
        FROM orders o
@@ -95,6 +96,12 @@ export async function releaseDelivery(opciones: {
     const previo = await leerParaLiberar(client, orderId)
     if (!previo) return { ok: false, error: 'not_found' as const }
     if (driverId && previo.driver_id !== driverId) return { ok: false, error: 'not_yours' as const }
+
+    // Ciclo 44 (Courier): un pedido MERCHANT no se suelta. No hay relevo para
+    // comida esperando en una moto — eso es basura —, y tampoco para volver a
+    // la bolsa: ya se pagó y el encargo tiene fecha de caducidad. Si el
+    // repartidor no puede, lo resuelve el local (incidente) o el admin.
+    if (previo.order_kind === 'MERCHANT') return { ok: false, error: 'no_merchant' as const }
 
     // Mismo lock que `acceptBid`, por el mismo motivo: todo lo que involucre a
     // este repartidor se serializa. Se libera al cerrar la transacción.

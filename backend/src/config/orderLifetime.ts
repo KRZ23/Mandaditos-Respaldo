@@ -127,6 +127,9 @@ export const CANCEL_REASONS = [
   'CLIENTE_DESISTIO_CON_ENCARGO',
   'RELEVO_FALLIDO',
   'ADMIN',
+  // Ciclo 44 (Courier): el local no pudo con el pedido y lo reportó desde el
+  // panel. Único camino a CANCELLED de un pedido MERCHANT junto con ADMIN.
+  'INCIDENTE_LOCAL',
 ] as const
 
 export type CancelReason = (typeof CANCEL_REASONS)[number]
@@ -141,6 +144,15 @@ export const DRIVER_RELEASE_REASONS = [
 ] as const
 
 export type DriverReleaseReason = (typeof DRIVER_RELEASE_REASONS)[number]
+
+/**
+ * Horas después de las cuales un pedido MERCHANT en DELIVERED se confirma solo.
+ *
+ * El cliente tiene tiempo de inspeccionar el pedido. Si no dice nada en dos
+ * horas, se da por recibido —misma lógica que los marketplaces que cierran
+ * disputas tras un plazo.
+ */
+export const MERCHANT_AUTO_CONFIRM_HOURS = Number(process.env.MERCHANT_AUTO_CONFIRM_HOURS ?? 2)
 
 /**
  * Cuántos minutos hay que esperar para crear otro mandado.
