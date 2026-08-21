@@ -1051,6 +1051,25 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `34_adjuntos_chat.sql` | Ciclo 41: `order_attachments` (sin nada que describa el contenido) + `fn_purgar_chat` y el cron que faltaba desde el ciclo 15 |
 | `35_cast_vistas_reportes.sql` | Ciclo 41: las nueve vistas restantes devuelven `int`/`float8` en vez de cadenas. **Reaplicarlo es seguro**: hace DROP + CREATE |
 | `36_refresh_tokens.sql` | Ciclo 42: `refresh_tokens` (solo-hash, rotación en consumo, TTL 30 días, copia de `token_version`). El acceso de 7 días ya no obliga a re-loguear |
+| `37_courier_comercios.sql` | Ciclo 44: `merchants`, `merchant_users`, `merchant_hours`, `merchant_reviews`, `merchant_menu_photos`, tablas de menú (`menu_categories`, `menu_items`, `menu_option_groups`, `menu_options`, `menu_promotions`, `promo_redemptions`) |
+| `38_courier_catalogo.sql` | Ciclo 44: vistas de catálogo público, horarios del comercio |
+| `39_courier_pedidos.sql` | Ciclo 44: `merchant_orders`, `merchant_order_items`, `merchant_incidents` |
+| `40_courier_rls.sql` | Ciclo 44: RLS para tablas de comercio |
+| `41_courier_rol_merchant.sql` | Ciclo 44: rol `MERCHANT` en `users.role` |
+| `42_courier_seed_demo.sql` | Ciclo 44: seed del comercio demo `Pollería El Buen Sabor` |
+| `43_fix_search_path.sql` | Fix: search_path en funciones |
+| `44_enable_rls_base.sql` | Fix: habilitar RLS en tablas base |
+| `45_order_audit_rls.sql` | Fix: RLS en `order_audit` |
+| `46_rls_deny_all_newer.sql` | Fix: denegar acceso por defecto en tablas nuevas |
+| `47_courier_menu_version.sql` | Ciclo 44: `menu_version` en merchants para control de caché |
+| `48_courier_seed_carta.sql` | Ciclo 44: seed del menú demo (categorías, ítems, opciones) |
+| `49_courier_pickup_code.sql` | Ciclo 44: ciclo de vida del código de recojo + `INCIDENTE_LOCAL` en DW |
+| `50_claims.sql` | Ciclo 44: `claim_codes` + `claims` + `claim_attachments` (Libro de Reclamaciones Virtual) |
+| `51_merchant_payments.sql` | Ciclo 44: `merchant_charges` + `payment_events` (pagos split, pendiente de gateway) |
+| `52_refunds.sql` | Ciclo 44: `refunds` (reembolsos con `fault` y `borne_by`) |
+| `53_dw_courier.sql` | Ciclo 44: `dim_merchant` + `dim_menu_item` + columnas merchant en `fact_pedidos` |
+
+> **Migraciones Supabase-only (54-56):** triggers de sync DW para merchant/menú, no tienen archivo SQL en el repo.
 
 ---
 
