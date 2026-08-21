@@ -18,6 +18,8 @@ import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
 import menuRoutes from './routes/menu'
+import merchantOrderRoutes from './routes/merchantOrders'
+import claimsRoutes from './routes/claims'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
@@ -102,6 +104,9 @@ app.use(driverRoutes)
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
 app.use(merchantRoutes)
 app.use(menuRoutes)
+// Pedidos de comercio: checkout, panel y código de recojo.
+app.use(merchantOrderRoutes)
+app.use(claimsRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })

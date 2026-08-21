@@ -217,3 +217,18 @@ export const deliveryCodeLimiter = rateLimit({
   keyGenerator: userOrIp,
   message: { error: 'Demasiados intentos de código. Espera un momento.' },
 })
+
+/**
+ * Libro de Reclamaciones: 5 cada 15 minutos por IP.
+ *
+ * Endpoint público (sin auth) — legalmente obligatorio acceso 24/7 —, así que
+ * cualquier visitante puede mandar un reclamo. Cinco por ventana es de sobra
+ * para quien tiene un problema real; un bot que llene el libro queda frenado.
+ */
+export const claimsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes. Espera unos minutos y vuelve a probar.' },
+})

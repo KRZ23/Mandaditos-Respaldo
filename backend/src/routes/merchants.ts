@@ -4,6 +4,7 @@ import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { requireMerchantMember, requireMerchantOwner } from '../middleware/merchant'
 import { SQL_COMERCIO_PEDIBLE, comprobarDisponibilidad } from '../services/merchantAvailability'
+import { estimarFeeDelivery } from '../services/merchantOrders'
 import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE } from '../config/merchants'
 
 const router = Router()
@@ -162,6 +163,107 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
   } catch (err) {
     console.error('[Merchants] ficha:', err)
     res.status(500).json({ error: 'No pudimos cargar el comercio' })
+  }
+})
+
+/**
+ * Calificaciones públicas de un comercio (catálogo).
+ *
+ * Paginadas, con el mismo formato que las del panel. Solo comercios ACTIVE.
+ * Primer nombre + inicial del apellido —PII de un cliente que no participa en
+ * esta relación comercial.
+ */
+router.get('/merchants/:id/reviews', requireAuth, async (req: Request, res: Response) => {
+  const page = Math.max(1, Number(req.query.page) || 1)
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20))
+  const offset = (page - 1) * limit
+
+  try {
+    // Verificar que el comercio existe y está activo
+    const merchant = await queryOne<{ id: string; status: string }>(
+      `SELECT id, status FROM merchants WHERE id = $1`,
+      [req.params.id],
+    )
+    if (!merchant || merchant.status !== 'ACTIVE') {
+      res.status(404).json({ error: 'Comercio no encontrado' })
+      return
+    }
+
+    const totalRow = await queryOne<{ count: string }>(
+      `SELECT count(*)::text AS count
+         FROM merchant_reviews
+        WHERE merchant_id = $1`,
+      [req.params.id],
+    )
+    const total = Number(totalRow?.count ?? 0)
+
+    const filas = await query<{
+      rating: number
+      comment: string | null
+      created_at: string
+      first_name: string
+      last_name: string
+    }>(
+      `SELECT r.rating, r.comment, r.created_at,
+              u.first_name, u.last_name
+         FROM merchant_reviews r
+         JOIN users u ON u.id = r.client_id
+        WHERE r.merchant_id = $1
+        ORDER BY r.created_at DESC
+        LIMIT $2 OFFSET $3`,
+      [req.params.id, limit, offset],
+    )
+
+    res.json({
+      reviews: filas.map((f) => ({
+        rating: f.rating,
+        comment: f.comment,
+        createdAt: f.created_at,
+        clientName: `${f.first_name} ${f.last_name.charAt(0)}.`,
+      })),
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+    })
+  } catch (err) {
+    console.error('[Merchants] reviews:', err)
+    res.status(500).json({ error: 'No pudimos cargar las calificaciones' })
+  }
+})
+
+/**
+ * Tarifa de delivery estimada para un pedido de comercio.
+ *
+ * La usa la pantalla de confirmación del cliente para mostrar "Reparto
+ * estimado: S/5-7". La tarifa se calcula con el promedio de ofertas aceptadas
+ * en la zona, con piso MIN_FEE y respaldo DEFAULT_FEE cuando no hay muestra.
+ */
+router.get('/merchants/:id/fee-suggestion', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const m = await queryOne<{
+      id: string
+      lat: string
+      lng: string
+      delivery_radius_km: string
+      status: string
+    }>(
+      `SELECT id, lat, lng, delivery_radius_km, status
+         FROM merchants WHERE id = $1`,
+      [req.params.id],
+    )
+    if (!m || m.status !== 'ACTIVE') {
+      res.status(404).json({ error: 'Comercio no encontrado' })
+      return
+    }
+    const suggestedFee = await estimarFeeDelivery({
+      lat: Number(m.lat),
+      lng: Number(m.lng),
+      delivery_radius_km: Number(m.delivery_radius_km),
+    })
+    res.json({ suggestedFee })
+  } catch (err) {
+    console.error('[Merchants] fee-suggestion:', err)
+    res.status(500).json({ error: 'No pudimos estimar la tarifa' })
   }
 })
 

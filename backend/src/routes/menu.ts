@@ -6,8 +6,27 @@ import { requireMerchantMember } from '../middleware/merchant'
 import { comprobarDisponibilidad } from '../services/merchantAvailability'
 import { promosVigentes, aplicarPromo, vendibleAhora } from '../services/menuPricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
+import { getIo } from '../ws/io'
 
 const router = Router()
+
+/** Notifica al panel web que la carta cambió. Fire-and-forget. */
+function emitMenuUpdated(merchantId: string): void {
+  queryOne<{ menu_version: number }>(
+    'SELECT menu_version FROM merchants WHERE id = $1',
+    [merchantId],
+  )
+    .then((m) => {
+      if (m) {
+        getIo().to(`merchant:${merchantId}`).emit('merchant:menu:updated', {
+          merchantId,
+          menuVersion: m.menu_version,
+          timestamp: new Date().toISOString(),
+        })
+      }
+    })
+    .catch(() => {})
+}
 
 // ============================================================
 // MANDADITOS SAC - La carta (ciclo 44)
@@ -248,6 +267,7 @@ router.post('/merchant/:merchantId/categories', async (req: Request, res: Respon
       ],
     )
     res.status(201).json({ id: fila!.id })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] crear categoría:', err)
     res.status(500).json({ error: 'No pudimos crear la categoría' })
@@ -283,6 +303,7 @@ router.put('/merchant/:merchantId/categories/:categoryId', async (req: Request, 
       return
     }
     res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] editar categoría:', err)
     res.status(500).json({ error: 'No pudimos guardar la categoría' })
@@ -307,6 +328,7 @@ router.delete('/merchant/:merchantId/categories/:categoryId', async (req: Reques
       return
     }
     res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] borrar categoría:', err)
     res.status(500).json({ error: 'No pudimos borrar la categoría' })
@@ -373,6 +395,7 @@ router.post('/merchant/:merchantId/items', async (req: Request, res: Response) =
       ],
     )
     res.status(201).json({ id: fila!.id })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] crear producto:', err)
     res.status(500).json({ error: 'No pudimos crear el producto' })
@@ -429,6 +452,7 @@ router.put('/merchant/:merchantId/items/:itemId', async (req: Request, res: Resp
       return
     }
     res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] editar producto:', err)
     res.status(500).json({ error: 'No pudimos guardar el producto' })
@@ -467,6 +491,7 @@ router.put('/merchant/:merchantId/items/:itemId/availability', async (req: Reque
       return
     }
     res.json({ ok: true, isAvailable: fila.is_available })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] disponibilidad:', err)
     res.status(500).json({ error: 'No pudimos cambiar la disponibilidad' })
@@ -488,6 +513,7 @@ router.delete('/merchant/:merchantId/items/:itemId', async (req: Request, res: R
     // NULL. Lo que se cobró aquel día no puede cambiar porque hoy se limpie la
     // carta.
     res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] borrar producto:', err)
     res.status(500).json({ error: 'No pudimos borrar el producto' })
@@ -536,6 +562,7 @@ router.post('/merchant/:merchantId/items/:itemId/option-groups', async (req: Req
       ],
     )
     res.status(201).json({ id: fila!.id })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] crear grupo:', err)
     res.status(500).json({ error: 'No pudimos crear el grupo de opciones' })
@@ -580,6 +607,7 @@ router.post('/merchant/:merchantId/option-groups/:groupId/options', async (req: 
       ],
     )
     res.status(201).json({ id: fila!.id })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] crear opción:', err)
     res.status(500).json({ error: 'No pudimos crear la opción' })
@@ -600,6 +628,7 @@ router.delete('/merchant/:merchantId/option-groups/:groupId', async (req: Reques
       return
     }
     res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] borrar grupo:', err)
     res.status(500).json({ error: 'No pudimos borrar el grupo' })
@@ -620,6 +649,7 @@ router.delete('/merchant/:merchantId/options/:optionId', async (req: Request, re
       return
     }
     res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] borrar opción:', err)
     res.status(500).json({ error: 'No pudimos borrar la opción' })
