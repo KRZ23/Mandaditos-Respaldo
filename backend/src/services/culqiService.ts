@@ -238,6 +238,16 @@ export async function createRefund(params: {
 
 /**
  * Registrar un cargo en la tabla payments.
+ *
+ * El pedido YA trae su fila de `payments` —la crea el checkout del mandado
+ * (`priceOrder`) y el del comercio (carrito + envío)— con la comisión y lo que
+ * gana el repartidor. Así que el cargo se cuelga de esa fila en vez de insertar
+ * otra: dos filas por pedido hacían que el `LEFT JOIN payments` de las ganancias
+ * del repartidor contara la entrega dos veces, y que el estado del pago leyera
+ * una fila distinta de la que liquida.
+ *
+ * Solo se adopta una fila sin `provider_payment_id`: un intento anterior
+ * que falló ya tiene el suyo y no se pisa.
  */
 export async function registrarPago(params: {
   orderId: string
@@ -245,11 +255,23 @@ export async function registrarPago(params: {
   amount: number
   method: PaymentMethod
 }): Promise<{ id: string }> {
+  const amountInSoles = params.amount / 100 // Convertir de céntimos
+
+  const adoptada = await queryOne<{ id: string }>(
+    `UPDATE payments
+        SET provider_payment_id = $2, provider = 'CULQI', status = 'PENDING', total_amount = $3
+      WHERE order_id = $1 AND provider_payment_id IS NULL
+      RETURNING id`,
+    [params.orderId, params.providerChargeId, amountInSoles],
+  )
+
+  if (adoptada) return adoptada
+
   const result = await queryOne<{ id: string }>(
-    `INSERT INTO payments (order_id, stripe_payment_intent_id, status, total_amount)
-     VALUES ($1, $2, 'PENDING', $3)
+    `INSERT INTO payments (order_id, provider_payment_id, provider, status, total_amount)
+     VALUES ($1, $2, 'CULQI', 'PENDING', $3)
      RETURNING id`,
-    [params.orderId, params.providerChargeId, params.amount / 100], // Convertir de céntimos
+    [params.orderId, params.providerChargeId, amountInSoles],
   )
 
   if (!result) throw new Error('Failed to register payment')
@@ -266,7 +288,7 @@ export async function confirmarPago(
   const result = await query<{ id: string }>(
     `UPDATE payments
      SET status = 'COMPLETED', captured_at = now()
-     WHERE stripe_payment_intent_id = $1 AND status = 'PENDING'
+     WHERE provider_payment_id = $1 AND status = 'PENDING'
      RETURNING id`,
     [providerChargeId],
   )
@@ -284,7 +306,7 @@ export async function marcarPagoFallido(
   const result = await query<{ id: string }>(
     `UPDATE payments
      SET status = 'FAILED'
-     WHERE stripe_payment_intent_id = $1 AND status = 'PENDING'
+     WHERE provider_payment_id = $1 AND status = 'PENDING'
      RETURNING id`,
     [providerChargeId],
   )

@@ -756,9 +756,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     }
 
     if (status === 'COMPLETED_CONFIRMED') {
-      // `PAID`, no `CAPTURED`: acá no se captura nada en Stripe —el checkout
-      // cobra de una— sino que se da por cobrado el mandado. Con la tarjeta en
-      // standby, el cobro fue en mano al entregar.
+      // `PAID`, no `CAPTURED`: un mandado no pasa por pasarela —se cobra en
+      // mano al entregar— así que esto no captura nada, solo lo da por cobrado.
+      // Los cobros con pasarela son del módulo Courier.
       await query(
         `UPDATE payments SET status = 'PAID', captured_at = now()
          WHERE order_id = $1`,
@@ -863,11 +863,14 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
     if (order.status !== 'PENDING_ASSIGNMENT') { res.status(409).json({ error: 'Only pending orders can change the fee' }); return }
 
     await query('UPDATE orders SET delivery_fee = $1 WHERE id = $2', [fee, req.params.id])
-    // Mantener el registro de pago coherente con la nueva tarifa.
+    // Mantener el registro de pago coherente con la nueva tarifa. Se filtra por
+    // "sin cargo emitido" y no por `status = 'PENDING'`: la fila nace con el
+    // DEFAULT 'AUTHORIZED' y ese WHERE nunca acertaba. Si ya hay un cargo en
+    // Culqi el importe no se reescribe — el dinero ya salió por el anterior.
     const pricing = priceOrder(fee)
     await query(
       `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
-       WHERE order_id = $4 AND status = 'PENDING'`,
+       WHERE order_id = $4 AND provider_payment_id IS NULL`,
       [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, req.params.id]
     )
 

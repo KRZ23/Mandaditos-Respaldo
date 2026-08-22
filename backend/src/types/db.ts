@@ -87,7 +87,7 @@ export interface DbOrder {
 export interface DbPayment {
   id: string;
   order_id: string;
-  stripe_payment_intent_id?: string;
+  provider_payment_id?: string;
   status: string;
   total_amount?: number;
   platform_commission?: number;

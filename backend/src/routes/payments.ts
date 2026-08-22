@@ -17,7 +17,7 @@ import {
   actualizarEstadoPedido,
   culqiOperationForMethod,
 } from '../services/culqiService'
-import { isCulqiConfigured } from '../config/culqi'
+import { culqiConfig, isCulqiConfigured } from '../config/culqi'
 
 const router = Router()
 
@@ -25,6 +25,10 @@ const router = Router()
 // POST /payments/checkout
 // ============================================================
 // Inicia el pago según el método elegido.
+//
+// SOLO para pedidos de comercio (`order_kind = 'MERCHANT'`). Un mandado se
+// acuerda y se cobra fuera de la app: su fila de `payments` es el registro
+// contable de lo que el repartidor cobró en mano, no un cobro con pasarela.
 //
 // Request:
 //   { orderId: string, method: 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO',
@@ -61,16 +65,27 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       return
     }
 
-    // Buscar la orden
+    // Buscar la orden junto con el importe que YA calculó quien la creó.
+    //
+    // `payments.total_amount` es la fuente: para un mandado es la tarifa más la
+    // comisión (`priceOrder`) y para un pedido de comercio es el carrito más el
+    // envío. Cobrar `delivery_fee` a secas —lo que se hacía— le cobraba a un
+    // pedido de comercio solo el envío y dejaba la comida gratis.
     const order = await queryOne<{
       id: string
-      delivery_fee: string
+      order_kind: string
       payment_status: string
       item_description: string | null
       client_id: string
+      payment_total: string | null
     }>(
-      `SELECT id, delivery_fee, payment_status, item_description, client_id
-       FROM orders WHERE id = $1`,
+      `SELECT o.id, o.order_kind, o.payment_status, o.item_description, o.client_id,
+              (SELECT p.total_amount
+                 FROM payments p
+                WHERE p.order_id = o.id
+                ORDER BY p.created_at DESC
+                LIMIT 1) AS payment_total
+         FROM orders o WHERE o.id = $1`,
       [orderId],
     )
 
@@ -85,18 +100,58 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       return
     }
 
+    // La pasarela es del módulo Courier. Un mandado que llegue acá es una app
+    // vieja o un cliente modificado: se rechaza en vez de abrir un cobro que
+    // el negocio no contempla.
+    if (order.order_kind !== 'MERCHANT') {
+      res.status(409).json({
+        error: 'Los mandados se pagan fuera de la app.',
+        code: 'pago_externo',
+      })
+      return
+    }
+
     // Verificar que no esté ya pagada
     if (order.payment_status === 'paid') {
       res.status(409).json({ error: 'La orden ya fue pagada.' })
       return
     }
 
-    const amountInSoles = Number(order.delivery_fee)
+    // El importe sale de `payments.total_amount`, que el checkout del comercio
+    // escribe con carrito + envío. No de `delivery_fee`: eso es solo el reparto
+    // y dejaría la comida gratis.
+    const amountInSoles = Number(order.payment_total)
+    if (!Number.isFinite(amountInSoles) || amountInSoles <= 0) {
+      res.status(409).json({ error: 'La orden no tiene un importe que cobrar.' })
+      return
+    }
     const amountInCents = Math.round(amountInSoles * 100)
     const description = order.item_description || 'Mandadito'
 
     // ¿Qué operación Culqi necesitamos?
-    const operation = culqiOperationForMethod(method as any, amountInSoles)
+    let operation = culqiOperationForMethod(method as any, amountInSoles)
+
+    // Yape directo exige un token de la SDK de Yape, que la app no genera: solo
+    // tokenizamos tarjetas. Sin token, Yape se cobra por QR, que es el mismo
+    // método para el cliente y no depende de esa SDK.
+    if (operation === 'charge' && !token && method !== 'TARJETA') {
+      if (amountInSoles > culqiConfig.maxWalletAmount) {
+        res.status(409).json({
+          error: `Yape por QR admite hasta S/ ${culqiConfig.maxWalletAmount}. Paga con tarjeta.`,
+          code: 'monto_fuera_de_rango',
+        })
+        return
+      }
+      operation = 'order'
+    }
+
+    if (operation === 'order' && amountInSoles < culqiConfig.minWalletAmount) {
+      res.status(409).json({
+        error: `El pago con billetera empieza en S/ ${culqiConfig.minWalletAmount}.`,
+        code: 'monto_fuera_de_rango',
+      })
+      return
+    }
 
     if (operation === null) {
       // EFECTIVO: solo registra el método, el cobro es externo
@@ -272,7 +327,7 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
         if (orderRef && orderStatus === 'paid') {
           // Buscar el payment por provider_charge_id
           const payment = await queryOne<{ id: string }>(
-            `SELECT id FROM payments WHERE stripe_payment_intent_id = $1`,
+            `SELECT id FROM payments WHERE provider_payment_id = $1`,
             [culqiOrderId],
           )
 
@@ -333,9 +388,9 @@ router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: R
       id: string
       status: string
       total_amount: string
-      stripe_payment_intent_id: string
+      provider_payment_id: string
     }>(
-      `SELECT id, status, total_amount, stripe_payment_intent_id
+      `SELECT id, status, total_amount, provider_payment_id
        FROM payments WHERE order_id = $1
        ORDER BY created_at DESC LIMIT 1`,
       [orderId],
@@ -349,7 +404,7 @@ router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: R
             id: payment.id,
             status: payment.status,
             amount: Number(payment.total_amount),
-            providerId: payment.stripe_payment_intent_id,
+            providerId: payment.provider_payment_id,
           }
         : null,
     })

@@ -341,10 +341,15 @@ export async function acceptBid(orderId: string, bidId: string): Promise<AcceptB
 
     // El precio final puede no ser el publicado: el pago tiene que reflejarlo,
     // igual que hace `PUT /orders/:id/fee`.
+    //
+    // La condición es "todavía no se mandó ningún cargo", no `status = 'PENDING'`: la fila nace con el DEFAULT 'AUTHORIZED' y ese WHERE no
+    // acertaba nunca, así que el pago se quedaba con la tarifa publicada.
+    // Ahora que el checkout cobra `payments.total_amount`, eso sería cobrarle
+    // al cliente un importe distinto del que aceptó.
     const pricing = priceOrder(amount)
     await client.query(
       `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
-        WHERE order_id = $4 AND status = 'PENDING'`,
+        WHERE order_id = $4 AND provider_payment_id IS NULL`,
       [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, orderId],
     )
 
