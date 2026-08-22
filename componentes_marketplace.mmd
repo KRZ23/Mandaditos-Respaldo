@@ -1,0 +1,67 @@
+graph TB
+    subgraph "HomeScreen (Cliente)"
+        HH[HomeHeader]
+        SB[SearchBar]
+        CG[CategoryGrid]
+        PC[PromoCarousel]
+        FCL[FeaturedCommerceList]
+        NCL[NearbyCommerceList]
+        BS[BottomSheet<br/>Wizard mandado]
+    end
+
+    subgraph "Componentes Marketplace"
+        MC[MerchantCard]
+        FC[FilterChips]
+        SB2[StatusBadge]
+        CCB[ContextualCartBar]
+        CS[CartStepper]
+        PDC[ProductCard]
+    end
+
+    subgraph "Pantallas Nuevas"
+        CATS[CategoryScreen<br/>/categorias/:type]
+        MERCH[MerchantScreen<br/>/merchants/:id]
+        PROD[ProductScreen<br/>/products/:id]
+        CART[CartScreen<br/>/cart]
+        CO[CheckoutScreen<br/>/checkout]
+    end
+
+    subgraph "Pantallas Existentes"
+        HS[HomeScreen]
+        TS[TrackingScreen]
+        PS[ProfileScreen]
+        CP[CulqiPayment]
+    end
+
+    subgraph "Stores"
+        CS2[cartStore<br/>Zustand]
+        ES[errandDraftStore]
+        OS[orderStore]
+    end
+
+    CG --> CATS
+    CATS --> MC
+    CATS --> FC
+    MERCH --> PDC
+    MERCH --> CCB
+    MERCH --> SB2
+    PROD --> CS
+    CART --> CS
+    CO --> CP
+    CCB --> CART
+
+    CS2 --> CART
+    CS2 --> CO
+    ES --> BS
+    OS --> BS
+    OS --> CO
+
+    style HS fill:#FF6B40,color:#fff
+    style TS fill:#FF6B40,color:#fff
+    style PS fill:#FF6B40,color:#fff
+    style CP fill:#00BFA6,color:#fff
+    style CATS fill:#3B82F6,color:#fff
+    style MERCH fill:#3B82F6,color:#fff
+    style PROD fill:#3B82F6,color:#fff
+    style CART fill:#3B82F6,color:#fff
+    style CO fill:#3B82F6,color:#fff

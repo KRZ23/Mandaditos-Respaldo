@@ -1,0 +1,58 @@
+graph TB
+    subgraph "App"
+        LOGIN[Login/Register]
+        SELECTOR[ModuleSelector]
+    end
+
+    subgraph "Módulo Mandados"
+        M_HOME[HomeScreen<br/>Mapa + Wizard]
+        M_TRACK[TrackingScreen]
+        M_ERRANDS[MyErrandsScreen]
+        M_SEARCH[SearchingSheet]
+    end
+
+    subgraph "Módulo Courier"
+        C_HOME[CourierHomeScreen<br/>Grid Categorías]
+        C_CAT[CategoryScreen]
+        C_MERCHANT[MerchantScreen]
+        C_PRODUCT[ProductScreen]
+        C_CART[CartScreen]
+        C_CHECKOUT[CheckoutScreen]
+        C_SUCCESS[OrderSuccessScreen]
+    end
+
+    subgraph "Compartido"
+        PROFILE[ProfileScreen]
+        CHAT[ChatScreen]
+        PAY[CulqiPayment]
+        ADMIN[AdminTabs]
+    end
+
+    LOGIN --> SELECTOR
+
+    SELECTOR -->|Mandados| M_HOME
+    SELECTOR -->|Courier| C_HOME
+
+    M_HOME --> M_SEARCH
+    M_HOME --> M_TRACK
+    M_HOME --> M_ERRANDS
+
+    C_HOME --> C_CAT
+    C_CAT --> C_MERCHANT
+    C_MERCHANT --> C_PRODUCT
+    C_PRODUCT --> C_CART
+    C_CART --> C_CHECKOUT
+    C_CHECKOUT --> C_SUCCESS
+    C_CHECKOUT --> PAY
+
+    M_HOME --> PROFILE
+    C_HOME --> PROFILE
+    M_HOME --> CHAT
+    C_HOME --> CHAT
+
+    SELECTOR --> ADMIN
+
+    style SELECTOR fill:#FF6B40,color:#fff
+    style M_HOME fill:#3B82F6,color:#fff
+    style C_HOME fill:#00BFA6,color:#fff
+    style PAY fill:#FFB020,color:#fff

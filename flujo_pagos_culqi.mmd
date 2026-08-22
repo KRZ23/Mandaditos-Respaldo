@@ -1,60 +1,41 @@
 sequenceDiagram
     autonumber
-    participant Mobile as Mobile App
+    participant UI as CulqiPayment
+    participant Form as CulqiCardForm
+    participant Hook as useCulqi
+    participant CulqiAPI as Culqi API
     participant Backend as Backend Express
-    participant Culqi as Culqi API
-    participant Webhook as Culqi Webhook
+    participant WS as Culqi Webhook
 
-    Note over Mobile,Webhook: Flujo de pago con Culqi — Tarjeta
+    Note over UI,WS: Flujo TARJETA — Tokenización + Cargo
 
-    Mobile->>Backend: POST /payments/checkout<br/>{ orderId, method: 'TARJETA' }
-    Backend->>Backend: Valida orden, calcula monto<br/>(delivery_fee)
-    Backend->>Culqi: POST /v2/charges<br/>{ amount, currency_code: 'PEN',<br/>source_id: token }
-    Culqi-->>Backend: { id: 'chr_test_...',<br/>outcome: { code: 'AUT0000' } }
+    UI->>Form: Renderiza formulario
+    Form->>Form: Usuario ingresa datos<br/>(tarjeta, CVV, vencimiento, email)
+    Form->>Hook: onSubmit(cardData)
+    Hook->>Hook: Validación local<br/>(formato, dígitos, email)
+    Hook->>CulqiAPI: POST /v2/tokens<br/>Authorization: Bearer pk_test_xxx<br/>{ card_number, cvv, exp_month, exp_year, email }
+    CulqiAPI-->>Hook: { id: 'tkn_test_xxx', card_number: '411111******1111' }
+    Hook->>UI: setStatus('processing')
+    Hook->>Backend: POST /payments/checkout<br/>Authorization: Bearer JWT<br/>{ orderId, method: 'TARJETA', token: 'tkn_test_xxx' }
+    Backend->>Backend: Valida orden, calcula monto<br/>(delivery_fee × 100 céntimos)
+    Backend->>CulqiAPI: POST /v2/charges<br/>Authorization: Bearer sk_test_xxx<br/>{ amount, currency_code: 'PEN', source_id: token }
+    CulqiAPI-->>Backend: { id: 'chr_test_xxx', outcome: { code: 'AUT0000' } }
     Backend->>Backend: INSERT payments<br/>(provider: 'CULQI', status: 'PENDING')
-    Backend-->>Mobile: { chargeId, status: 'pending' }
+    Backend-->>Hook: { chargeId, status: 'pending' }
+    Hook->>UI: setStatus('polling')
 
-    Note over Mobile,Webhook: Webhook confirma el pago
+    Note over UI,WS: Webhook confirma el pago
 
-    Webhook->>Backend: POST /webhooks/culqi<br/>{ type: 'charge.creation.succeeded',<br/>data: { id: 'chr_test_...' } }
-    Backend->>Backend: Verifica firma HMAC
+    WS->>Backend: POST /webhooks/culqi<br/>Authorization: Basic base64(user:pass)<br/>{ type: 'charge.creation.succeeded',<br/>data: { id: 'chr_test_xxx' } }
+    Backend->>Backend: Verifica Basic Auth
     Backend->>Backend: UPDATE payments SET status = 'COMPLETED'<br/>UPDATE orders SET payment_status = 'paid'
-    Backend-->>Webhook: { received: true }
+    Backend-->>WS: { received: true }
 
-    Note over Mobile,Webhook: Cliente verifica estado
+    Note over UI,WS: Polling detecta confirmación
 
-    Mobile->>Backend: GET /payments/:orderId/status
-    Backend-->>Mobile: { paymentStatus: 'paid' }
-
-    sequenceDiagram
-    autonumber
-    participant Mobile as Mobile App
-    participant Backend as Backend Express
-    participant Culqi as Culqi API
-    participant Webhook as Culqi Webhook
-    participant Cliente as Cliente (Yape/Plin)
-
-    Note over Mobile,Cliente: Flujo de pago con Culqi — Yape/Plin QR
-
-    Mobile->>Backend: POST /payments/checkout<br/>{ orderId, method: 'YAPE' }
-    Backend->>Backend: Valida orden, calcula monto
-    Backend->>Culqi: POST /v2/orders<br/>{ amount, currency: 'PEN',<br/>description, client_reference }
-    Culqi-->>Backend: { id: 'ord_test_...',<br/>qr_code: 'data:image/png;...',<br/>checkout_url: '...' }
-    Backend->>Backend: INSERT payments<br/>(provider: 'CULQI', status: 'PENDING')
-    Backend-->>Mobile: { qrCode, checkoutUrl,<br/>expiresAt }
-
-    Mobile-->>Cliente: Muestra QR en pantalla
-
-    Cliente->>Cliente: Abre Yape/Plin<br/>Escanea QR<br/>Confirma pago
-
-    Note over Cliente,Webhook: Webhook notifica pago exitoso
-
-    Webhook->>Backend: POST /webhooks/culqi<br/>{ type: 'order.status.changed',<br/>data: { id: 'ord_test_...',<br/>status: 'paid' } }
-    Backend->>Backend: Verifica firma HMAC
-    Backend->>Backend: UPDATE payments SET status = 'COMPLETED'<br/>UPDATE orders SET payment_status = 'paid'
-    Backend-->>Webhook: { received: true }
-
-    Note over Mobile,Webhook: Cliente verifica estado
-
-    Mobile->>Backend: GET /payments/:orderId/status
-    Backend-->>Mobile: { paymentStatus: 'paid' }
+    loop Cada 1s (máx 20 intentos)
+        UI->>Backend: GET /payments/:orderId/status
+        Backend-->>UI: { paymentStatus: 'paid' }
+    end
+    UI->>UI: setStatus('success')
+    UI-->>UI: Muestra ✓ Pago Exitoso

@@ -1,0 +1,72 @@
+sequenceDiagram
+    autonumber
+    participant U as Cliente
+    participant H as HomeScreen
+    participant C as CategoryScreen
+    participant M as MerchantScreen
+    participant P as ProductScreen
+    participant Cart as CartScreen
+    participant CO as CheckoutScreen
+    participant Pay as CulqiPayment
+    participant B as Backend
+
+    Note over U,B: Flujo Marketplace — De categoría a pedido
+
+    U->>H: Abre la app
+    H->>H: Carga categorías,<br/>promociones, destacados
+
+    alt Quiere pedir de un comercio
+        U->>H: Toca "Restaurantes"
+        H->>C: Navega a /categorias/restaurantes
+        C->>B: GET /merchants?category=restaurantes
+        B-->>C: Lista de restaurantes
+        C->>U: Muestra grid de cards
+
+        U->>C: Selecciona "Burger House"
+        C->>M: Navega a /merchants/burger-house
+        M->>B: GET /merchants/:id/products
+        B-->>M: Catálogo de productos
+        M->>U: Cover + info + categorías + productos
+
+        U->>M: Toca "Hamburguesa Clásica"
+        M->>P: Navega a /products/hamburguesa-clasica
+        P->>U: Imagen + opciones + extras + notas
+
+        U->>P: Selecciona opciones, agrega extras
+        P->>P: Calcula precio unitario
+        U->>P: Toca "Agregar al carrito S/ 25.50"
+        P->>Cart: addItem() → cartStore
+        P->>M: router.back()
+
+        U->>M: Toca barra flotante del carrito
+        M->>Cart: Navega a /cart
+        Cart->>U: Lista items, subtotal, total
+
+        U->>Cart: Toca "Proceder al pago"
+        Cart->>CO: Navega a /checkout
+        CO->>U: Dirección + receptor + instrucciones + pago
+
+        U->>CO: Confirma dirección y método de pago
+        CO->>Pay: Navega a CulqiPayment
+        Pay->>Pay: Tokeniza tarjeta (Culqi API)
+        Pay->>B: POST /payments/checkout
+        B->>B: Crea cargo en Culqi
+        B-->>Pay: { status: 'pending' }
+        Pay->>Pay: Polling webhook
+
+        Note over Pay,B: Webhook confirma pago
+
+        Pay->>CO: Pago exitoso
+        CO->>B: POST /merchant-orders
+        B-->>CO: Pedido creado
+        CO->>U: Navega a /orders/success
+    end
+
+    alt Quiere pedir un mandado genérico
+        U->>H: Toca "Pedir mandado"
+        H->>H: Abre BottomSheet wizard
+        H->>H: Flujo actual (pickup → delivery → details → price)
+        H->>B: POST /orders
+        B-->>H: Mandado creado
+        H->>U: SearchingSheet (espera repartidor)
+    end
