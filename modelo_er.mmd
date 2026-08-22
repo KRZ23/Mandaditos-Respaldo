@@ -42,7 +42,7 @@ erDiagram
         string provider_payment_id UK "Cargo u orden en Culqi. NULL = aun no se cobro nada"
         string provider "CULQI (ciclo 45)"
         string status "AUTHORIZED / PENDING / COMPLETED / PAID / FAILED"
-        decimal total_amount "Mandado: la tarifa. Pedido de comercio: carrito + envio"
+        decimal total_amount "Siempre la tarifa de reparto. La comida va en MERCHANT_CHARGE"
         decimal platform_commission "Tasa parametrizable; 0 en el MVP (cobro fuera de la app)"
         decimal driver_earnings "= delivery_fee - comisión (hoy comisión 0)"
         timestamp created_at

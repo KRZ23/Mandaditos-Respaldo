@@ -256,13 +256,11 @@ Con la tarifa fuera de la app:
 El checkout muestra dos líneas: *"Pagas ahora S/32.00 (comida) · Pagas al recibir la tarifa del
 repartidor"*, con la tarifa **estimada** ya visible (ver Parte 12).
 
-> ⚠️ **Lo implementado no respeta esto todavía (ciclo 45).** `checkoutMerchant` escribe
-> `payments.total_amount = comida + envío` y el checkout cobra ese total, así que la app está
-> cobrando también la tarifa de reparto. Eso reabre justo lo que esta sección evita: la plataforma
-> pasa a deberle dinero al repartidor y el ciclo 21 vuelve a hacer falta. Además
-> `merchant_charges` —la tabla que la migración 51 creó para el split— sigue sin escribirse.
-> Hay que decidir si se cobra solo la comida o si se asume la liquidación. Ver
-> `plan/45-cobros-en-app.md`, pendientes.
+> ✅ **Implementado así (ciclo 45).** `checkoutMerchant` escribe dos filas: `merchant_charges` con
+> la comida —lo único que cobra la app— y `payments` con la tarifa de reparto, que solo queda
+> registrada porque se paga en la puerta. `POST /payments/checkout` cobra
+> `merchant_charges.charged_amount`, y el webhook la pasa a `PAID`. El checkout de la app muestra
+> las dos líneas: *"Pagas ahora"* y *"Reparto, al recibir"*.
 
 ## Float cero
 

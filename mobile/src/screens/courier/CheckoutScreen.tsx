@@ -14,7 +14,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { useCartStore, DELIVERY_FEE } from '../../store/cartStore'
+import { useCartStore, ESTIMATED_DELIVERY_FEE } from '../../store/cartStore'
 import { merchantService } from '../../services'
 import type { MerchantPaymentMethod } from '../../services'
 import type { ApiError } from '../../services/api'
@@ -119,9 +119,10 @@ export const CheckoutScreen = () => {
     method: CulqiMethod
   } | null>(null)
 
-  // El envío que se muestra acá es una estimación: el importe real lo calcula
-  // el servidor con el radio y la tarifa del comercio, y llega en la respuesta.
-  const total = subtotal > 0 ? subtotal + DELIVERY_FEE : 0
+  // El pago va partido en dos (ciclo 44): acá se paga LA COMIDA y nada más. La
+  // tarifa del repartidor se paga en la puerta, y ni siquiera está decidida
+  // todavía — sale de la oferta que el cliente acepte cuando el pedido esté
+  // listo. Lo que se muestra es una estimación.
 
   useEffect(() => {
     if (!addressTouched && resolvedAddress) setAddress(resolvedAddress)
@@ -207,11 +208,11 @@ export const CheckoutScreen = () => {
       // El pedido ya existe: el carrito no puede volver a enviarse.
       clearCart()
 
-      // Tarjeta, Yape y Plin se cobran acá mismo. El efectivo se acuerda con el
-      // repartidor, y un pedido que el servidor ya dio por pagado no vuelve a
-      // cobrarse.
+      // Tarjeta, Yape y Plin cobran LA COMIDA acá mismo. El efectivo se paga
+      // todo en la puerta, y un pedido que el servidor ya dio por pagado no
+      // vuelve a cobrarse.
       if (method !== 'EFECTIVO' && result.order.payment_status !== 'paid') {
-        setPendingCharge({ orderId, amount: result.totalAmount, method })
+        setPendingCharge({ orderId, amount: result.foodTotal, method })
         return
       }
 
@@ -338,20 +339,21 @@ export const CheckoutScreen = () => {
           <Text style={styles.sectionTitle}>Resumen del pedido</Text>
 
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Subtotal</Text>
+            <Text style={styles.summaryLabel}>Comida</Text>
             <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Envío (estimado)</Text>
-            <Text style={styles.summaryValue}>S/ {DELIVERY_FEE.toFixed(2)}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.summaryRow}>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.totalValue}>S/ {total.toFixed(2)}</Text>
+            <Text style={styles.totalLabel}>Pagas ahora</Text>
+            <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
+          </View>
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
+            <Text style={styles.summaryValue}>~ S/ {ESTIMATED_DELIVERY_FEE.toFixed(2)}</Text>
           </View>
           <Text style={styles.summaryFootnote}>
-            El importe final lo calcula el comercio: promociones y envío se confirman al pagar.
+            La tarifa del repartidor se paga en la puerta. Cuando tu pedido esté listo eliges
+            entre las ofertas que lleguen, y ese es el precio final del reparto.
           </Text>
         </View>
 
@@ -370,7 +372,11 @@ export const CheckoutScreen = () => {
             <Ionicons name="lock-closed" size={20} color="#FFFFFF" />
           )}
           <Text style={styles.payButtonText}>
-            {placing ? 'Registrando pedido...' : `Pagar S/ ${total.toFixed(2)}`}
+            {placing
+              ? 'Registrando pedido...'
+              : method === 'EFECTIVO'
+                ? 'Confirmar pedido'
+                : `Pagar la comida · S/ ${subtotal.toFixed(2)}`}
           </Text>
         </TouchableOpacity>
       </View>

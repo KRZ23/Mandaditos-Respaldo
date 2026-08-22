@@ -112,7 +112,11 @@ export interface CheckoutResult {
   paymentId?: string
   itemsTotal: number
   promoDiscount: number
+  /** Tarifa del repartidor. ESTIMADA y NO se cobra en la app: se paga al recibir. */
   deliveryFee: number
+  /** Lo único que se cobra ahora: la comida, ya con descuentos. */
+  foodTotal: number
+  /** Referencial: comida + tarifa estimada. */
   totalAmount: number
 }
 

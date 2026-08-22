@@ -38,7 +38,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | **DB principal** | **Supabase Postgres** (sesión pooler, SSL) | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier (tarjeta tokenizada, Yape y Plin por QR); un mandado registra el método en `orders.payment_method` y se cobra fuera. Stripe y TAYPI eliminados (ciclo 45) | ✅ Implementado |
+| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`); la tarifa de reparto se paga en la puerta, igual que un mandado entero. Stripe y TAYPI eliminados (ciclo 45) | ✅ Implementado |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -529,7 +529,7 @@ de un tercero que ni siquiera usa la app.
 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /payments/checkout | JWT | Inicia el cobro. **Solo `order_kind = 'MERCHANT'`**: un mandado responde 409 `pago_externo`. Con TARJETA exige el token de Culqi; Yape y Plin devuelven `qrCode`. El importe sale de `payments.total_amount` |
+| POST | /payments/checkout | JWT | Inicia el cobro. **Solo `order_kind = 'MERCHANT'`**: un mandado responde 409 `pago_externo`. Con TARJETA exige el token de Culqi; Yape y Plin devuelven `qrCode`. Cobra **solo la comida** (`merchant_charges.charged_amount`); la tarifa de reparto se paga en la puerta |
 | GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }` — lo consulta el polling de la app |
 | POST | /webhooks/culqi | Basic Auth | `charge.creation.succeeded/failed`, `order.status.changed` → `payments.status` + `orders.payment_status` |
 | POST | /functions/v1/culqi-checkout | Anon Key | Mismo cobro desde Supabase (alternativa al backend) |
@@ -1072,6 +1072,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 
 | `57_rls_endurecimiento.sql` | Endurecimiento de RLS |
 | `58_solo_culqi.sql` | Ciclo 45: `payments.stripe_payment_intent_id` → `provider_payment_id`, `provider` con DEFAULT `'CULQI'` |
+| `59_split_comida.sql` | Ciclo 45: `merchant_charges.provider_ref` opcional — la fila nace en el checkout y el cargo se ata después |
 
 > **Migraciones Supabase-only (54-56):** triggers de sync DW para merchant/menú, no tienen archivo SQL en el repo.
 

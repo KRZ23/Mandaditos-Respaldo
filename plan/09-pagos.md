@@ -28,11 +28,17 @@ el backend responde 409 `monto_fuera_de_rango` y sugiere pagar con tarjeta.
 
 ### De dónde sale el importe
 
-De `payments.total_amount`, nunca de `orders.delivery_fee`. Para un pedido de
-comercio ese total es carrito + envío; cobrar la tarifa de reparto habría dejado
-la comida gratis. La fila de `payments` la crea quien crea el pedido, y el cobro
-la **adopta** en vez de insertar otra: dos filas por pedido duplicaban la entrega
-en el `LEFT JOIN` de las ganancias del repartidor.
+De **`merchant_charges.charged_amount`**: la comida, ya con descuentos. Nada más.
+
+El pago va partido en dos (ciclo 44): la comida se prepaga acá y **la tarifa de
+reparto se paga en la puerta**, al repartidor. Cobrar las dos juntas haría que la
+plataforma le debiera dinero al repartidor, que es lo que ese diseño evita.
+
+`payments` es la otra mitad: el registro de la tarifa, calculado con
+`priceOrder(fee)` igual que en un mandado, y nunca se cobra por la pasarela. La
+fila la crea quien crea el pedido, y un cobro la **adopta** en vez de insertar
+otra: dos filas por pedido duplicaban la entrega en el `LEFT JOIN` de las
+ganancias del repartidor.
 
 `provider_payment_id IS NULL` es la marca de "todavía no se emitió ningún
 cargo". Es el permiso para corregir el importe (cambio de tarifa, oferta
@@ -276,6 +282,7 @@ Culqi usa **Basic Authentication** (no HMAC):
 | `backend/src/routes/payments.ts` | Endpoints de pago |
 | `mobile/src/screens/courier/CheckoutScreen.tsx` | Único punto de entrada al cobro |
 | `backend/src/schema/58_solo_culqi.sql` | Migración que borra el rastro de Stripe |
+| `backend/src/schema/59_split_comida.sql` | `merchant_charges.provider_ref` deja de ser obligatorio |
 | `flujo_pagos_culqi.mmd` | Diagrama Mermaid del flujo |
 
 ## Criterio de aceptación

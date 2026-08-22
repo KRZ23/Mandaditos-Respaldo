@@ -21,6 +21,46 @@ import { culqiConfig, isCulqiConfigured } from '../config/culqi'
 
 const router = Router()
 
+/**
+ * Ata la fila de `merchant_charges` al cargo recién emitido en Culqi.
+ *
+ * La fila nace en el checkout con el importe y sin `provider_ref`, porque en
+ * ese momento todavía no existe nada en la pasarela. Acá se completa, y el
+ * webhook la pasa a PAID.
+ */
+async function enlazarCargoDeComida(
+  orderId: string,
+  providerRef: string,
+  method: string,
+): Promise<void> {
+  await query(
+    `UPDATE merchant_charges
+        SET provider_ref = $2, method = $3, provider = 'CULQI'
+      WHERE order_id = $1 AND status = 'PENDING'`,
+    [orderId, providerRef, method],
+  )
+}
+
+/** El webhook confirmó: la comida está cobrada y el comercio ya tiene su parte. */
+async function marcarComidaPagada(providerRef: string): Promise<void> {
+  await query(
+    `UPDATE merchant_charges
+        SET status = 'PAID', paid_at = now()
+      WHERE provider_ref = $1 AND status = 'PENDING'`,
+    [providerRef],
+  )
+}
+
+/** El cobro de la comida se cayó. La fila queda para poder reintentar. */
+async function marcarComidaFallida(providerRef: string): Promise<void> {
+  await query(
+    `UPDATE merchant_charges
+        SET status = 'FAILED'
+      WHERE provider_ref = $1 AND status = 'PENDING'`,
+    [providerRef],
+  )
+}
+
 // ============================================================
 // POST /payments/checkout
 // ============================================================
@@ -65,27 +105,24 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       return
     }
 
-    // Buscar la orden junto con el importe que YA calculó quien la creó.
-    //
-    // `payments.total_amount` es la fuente: para un mandado es la tarifa más la
-    // comisión (`priceOrder`) y para un pedido de comercio es el carrito más el
-    // envío. Cobrar `delivery_fee` a secas —lo que se hacía— le cobraba a un
-    // pedido de comercio solo el envío y dejaba la comida gratis.
+    // Lo que se cobra es la COMIDA, y solo la comida: `merchant_charges`
+    // (ciclo 44). La tarifa de reparto vive en `payments` y se paga en la
+    // puerta — cobrarla acá haría que la plataforma le debiera dinero al
+    // repartidor, que es justo lo que el split evita.
     const order = await queryOne<{
       id: string
       order_kind: string
       payment_status: string
       item_description: string | null
       client_id: string
-      payment_total: string | null
+      food_total: string | null
+      charge_status: string | null
     }>(
       `SELECT o.id, o.order_kind, o.payment_status, o.item_description, o.client_id,
-              (SELECT p.total_amount
-                 FROM payments p
-                WHERE p.order_id = o.id
-                ORDER BY p.created_at DESC
-                LIMIT 1) AS payment_total
-         FROM orders o WHERE o.id = $1`,
+              mc.charged_amount AS food_total, mc.status AS charge_status
+         FROM orders o
+         LEFT JOIN merchant_charges mc ON mc.order_id = o.id
+        WHERE o.id = $1`,
       [orderId],
     )
 
@@ -117,10 +154,12 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       return
     }
 
-    // El importe sale de `payments.total_amount`, que el checkout del comercio
-    // escribe con carrito + envío. No de `delivery_fee`: eso es solo el reparto
-    // y dejaría la comida gratis.
-    const amountInSoles = Number(order.payment_total)
+    if (order.charge_status === 'PAID') {
+      res.status(409).json({ error: 'La comida de este pedido ya fue pagada.' })
+      return
+    }
+
+    const amountInSoles = Number(order.food_total)
     if (!Number.isFinite(amountInSoles) || amountInSoles <= 0) {
       res.status(409).json({ error: 'La orden no tiene un importe que cobrar.' })
       return
@@ -188,6 +227,7 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
         amount: amountInCents,
         method: method as any,
       })
+      await enlazarCargoDeComida(orderId, charge.id, method)
 
       // Si el cargo fue aprobado inmediatamente (tarjeta sin 3DS)
       if (charge.paid) {
@@ -220,6 +260,7 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
         amount: amountInCents,
         method: method as any,
       })
+      await enlazarCargoDeComida(orderId, order_result.id, method)
 
       res.json({
         orderId: order_result.id,
@@ -300,6 +341,7 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
 
         if (orderId) {
           await confirmarPago(chargeId)
+          await marcarComidaPagada(chargeId)
           await actualizarEstadoPedido(orderId, 'paid')
           console.log(`[webhook-culqi] Pago confirmado: ${chargeId} → orden ${orderId}`)
         }
@@ -311,6 +353,7 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
         const orderId = eventData.metadata?.orderId
 
         await marcarPagoFallido(chargeId, eventData.outcome?.merchant_message)
+        await marcarComidaFallida(chargeId)
 
         if (orderId) {
           await actualizarEstadoPedido(orderId, 'payment_failed')
@@ -333,11 +376,13 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
 
           if (payment) {
             await confirmarPago(culqiOrderId)
+            await marcarComidaPagada(culqiOrderId)
             await actualizarEstadoPedido(orderRef, 'paid')
             console.log(`[webhook-culqi] Orden QR pagada: ${culqiOrderId} → orden ${orderRef}`)
           }
         } else if (orderRef && orderStatus === 'expired') {
           await marcarPagoFallido(culqiOrderId, 'QR expirado')
+          await marcarComidaFallida(culqiOrderId)
           console.log(`[webhook-culqi] Orden QR expirada: ${culqiOrderId}`)
         }
         break

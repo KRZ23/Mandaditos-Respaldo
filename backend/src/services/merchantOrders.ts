@@ -4,7 +4,7 @@ import { notifyUser, notifyUsers } from './notifications'
 import { comprobarDisponibilidad } from './merchantAvailability'
 import { aplicarPromo, vendibleAhora, type PromoVigente, type PrecioAplicado } from './menuPricing'
 import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } from '../config/deliveryCode'
-import { MIN_FEE, DEFAULT_FEE, roundFee } from '../config/pricing'
+import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder } from '../config/pricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
@@ -13,7 +13,7 @@ import type { DbOrder } from '../types/db'
 // ============================================================
 // MANDADITOS SAC - El tramo del comercio: checkout y cocina (ciclo 44)
 // ============================================================
-// El pedido MERCHANT nace PREPARING: pagado y en cocina. Aceptar no existe —
+// El pedido MERCHANT nace PREPARING y en cocina. Aceptar no existe —
 // si el comercio se afilió es para atender, y un pedido pagado no se rechaza.
 // Lo que sí existe es la válvula: el incidente, auditado, que es el único
 // camino a CANCELLED junto con el admin.
@@ -58,7 +58,14 @@ export interface CheckoutResult {
   paymentId?: string
   itemsTotal: number
   promoDiscount: number
+  /**
+   * La tarifa del repartidor. ESTIMADA y NO se cobra en la app: se paga en la
+   * puerta, y la oferta que el cliente acepte al marcar LISTO puede cambiarla.
+   */
   deliveryFee: number
+  /** Lo único que se cobra ahora: la comida, ya con descuentos. */
+  foodTotal: number
+  /** Referencial, para pintar "acabarás pagando": comida + tarifa estimada. */
   totalAmount: number
 }
 
@@ -242,9 +249,10 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       lat: string
       lng: string
       address: string
+      commission_rate: string
     }>(
       `SELECT id, name, status, is_open, paused_until, default_prep_minutes,
-              delivery_radius_km, menu_version, lat, lng, address
+              delivery_radius_km, menu_version, lat, lng, address, commission_rate
          FROM merchants WHERE id = $1`,
       [input.merchantId],
     )
@@ -537,10 +545,34 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       await bloquearYCanjearPromo(client, promoPedido, orderId)
     }
 
+    // `payments` es la TARIFA DE REPARTO, igual que en un mandado: se cobra en
+    // la puerta y por eso acá solo se registra. La comida no entra en esta fila.
+    const tarifa = priceOrder(fee)
     const payment = await client.query<{ id: string }>(
       `INSERT INTO payments (order_id, total_amount, platform_commission, driver_earnings)
-       VALUES ($1,$2,0,$3) RETURNING id`,
-      [orderId, total, fee],
+       VALUES ($1,$2,$3,$4) RETURNING id`,
+      [orderId, tarifa.totalAmount, tarifa.platformCommission, tarifa.driverEarnings],
+    )
+
+    // Y `merchant_charges` es la COMIDA: lo que sí se cobra en la app, con el
+    // split que lleva el dinero directo a la cuenta del comercio. Nace sin
+    // `provider_ref` porque todavía no se emitió ningún cargo; lo rellena
+    // `POST /payments/checkout` cuando Culqi devuelve el cargo o la orden QR.
+    const comisionComida = redondear(totalProducto * Number(m.commission_rate))
+    await client.query(
+      `INSERT INTO merchant_charges
+         (order_id, items_subtotal, discount_amount, charged_amount,
+          commission, paid_to_merchant, method, provider, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'CULQI','PENDING')`,
+      [
+        orderId,
+        subtotal,
+        redondear(descuentoPedido),
+        totalProducto,
+        comisionComida,
+        redondear(totalProducto - comisionComida),
+        input.paymentMethod,
+      ],
     )
 
     const { rows: ordenFinal } = await client.query<DbOrder>(
@@ -571,6 +603,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       itemsTotal: subtotal,
       promoDiscount: redondear(descuentoPedido),
       deliveryFee: fee,
+      foodTotal: totalProducto,
       totalAmount: total,
     }
   })

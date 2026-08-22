@@ -30,7 +30,8 @@ export const OrderSuccessScreen = ({ route }: Props) => {
         <Text style={styles.title}>¡Pedido Confirmado!</Text>
         <Text style={styles.subtitle}>Tu pedido #{orderId.slice(0, 8)} está siendo preparado</Text>
         <Text style={styles.description}>
-          Te notificaremos cuando tu pedido esté en camino
+          Te avisamos cuando esté listo para que elijas repartidor entre las ofertas que lleguen.
+          La tarifa del reparto se paga en la puerta, al recibir.
         </Text>
 
         <TouchableOpacity

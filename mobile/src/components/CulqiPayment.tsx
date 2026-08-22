@@ -310,7 +310,7 @@ export function CulqiPayment({
       {/* Amount display */}
       {amount !== undefined && (
         <View style={styles.amountCard}>
-          <Text style={styles.amountLabel}>Total a pagar</Text>
+          <Text style={styles.amountLabel}>Pagas ahora</Text>
           <Text style={styles.amountValue}>
             {currency} {amount.toFixed(2)}
           </Text>

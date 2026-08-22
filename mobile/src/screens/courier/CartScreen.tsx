@@ -6,7 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { useCartStore, cartItemKey, DELIVERY_FEE } from '../../store/cartStore'
+import { useCartStore, cartItemKey, ESTIMATED_DELIVERY_FEE } from '../../store/cartStore'
 import type { CartItem } from '../../store/cartStore'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
@@ -17,7 +17,6 @@ export const CartScreen = () => {
   const updateQuantity = useCartStore((s) => s.updateQuantity)
   const removeItem = useCartStore((s) => s.removeItem)
   const subtotal = useCartStore((s) => s.getSubtotal())
-  const total = useCartStore((s) => s.getTotal())
   const clearCart = useCartStore((s) => s.clearCart)
 
   const renderItem = ({ item }: { item: CartItem }) => {
@@ -92,17 +91,19 @@ export const CartScreen = () => {
 
       <View style={[styles.summaryCard, clayShadow]}>
         <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Subtotal</Text>
+          <Text style={styles.summaryLabel}>Comida</Text>
           <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
-        </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Envío (estimado)</Text>
-          <Text style={styles.summaryValue}>S/ {DELIVERY_FEE.toFixed(2)}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryRow}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalValue}>S/ {total.toFixed(2)}</Text>
+          <Text style={styles.totalLabel}>Pagas ahora</Text>
+          <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
+        </View>
+        {/* El pago va partido en dos: la comida se prepaga y la tarifa se paga
+            en la puerta, al repartidor que el cliente elija cuando esté lista. */}
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
+          <Text style={styles.summaryValue}>~ S/ {ESTIMATED_DELIVERY_FEE.toFixed(2)}</Text>
         </View>
 
         <TouchableOpacity

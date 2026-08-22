@@ -19,7 +19,7 @@ Y fija una regla que estaba difusa:
 
 | Módulo | Qué se paga | Cómo |
 |---|---|---|
-| **Courier** | La compra en el comercio (hoy: carrito + envío — ver pendiente 1) | Tarjeta, Yape o Plin dentro de la app, vía Culqi. O efectivo al recibir |
+| **Courier** | **Solo la comida.** La tarifa de reparto se paga en la puerta | Tarjeta, Yape o Plin dentro de la app, vía Culqi. O todo en efectivo al recibir |
 | **Mandaditos** | El servicio de traslado | Fuera de la app, entre cliente y repartidor. El pedido solo **registra** el método elegido |
 
 Consecuencias en el código:
@@ -74,8 +74,9 @@ Decisiones que vale la pena recordar:
   el servidor responde 409 `menu_changed` si los precios cambiaron mientras el
   cliente elegía. Si falta, el checkout lee la actual — pierde la protección,
   así que conviene que el catálogo siempre la informe.
-- El envío que muestra el carrito (`DELIVERY_FEE`) es una **estimación**: el
-  importe real lo calcula el servidor con el radio y la tarifa del comercio.
+- El reparto que muestra el carrito (`ESTIMATED_DELIVERY_FEE`) es una
+  **referencia visual**, no algo que se cobre: el servidor lo estima al crear el
+  pedido y el precio final sale de la oferta que el cliente acepte.
 
 ### Checkout (`CheckoutScreen`)
 
@@ -86,8 +87,11 @@ Decisiones que vale la pena recordar:
    **ningún importe**: los precios los pone el servidor.
 3. Creado el pedido, se vacía el carrito — el pedido ya existe y no puede
    reenviarse.
-4. Con tarjeta, Yape o Plin, la pantalla pasa a `CulqiPayment`. Con efectivo,
-   directo a `OrderSuccess`.
+4. Con tarjeta, Yape o Plin, la pantalla pasa a `CulqiPayment` **por el importe
+   de la comida**. Con efectivo, directo a `OrderSuccess`: se paga todo en la puerta.
+
+El resumen dice dos cosas y no una: *"Pagas ahora S/ 32.00"* y *"Reparto, al
+recibir ~S/ 5.00"*. Es el split del ciclo 44 dicho en la pantalla.
 
 Los rechazos de negocio se traducen por `code`, no por texto, y salen en ámbar
 (advertencia), no en rojo:
@@ -115,14 +119,43 @@ Detalle completo en `plan/09-pagos.md`. Lo que cambió acá:
   antes de cobrar nada, así que `POST /payments/checkout` respondía 409 "La orden
   ya fue pagada" y ningún pedido llegaba nunca a cobrarse. Lo pasa a `'paid'` el
   webhook de Culqi. El efectivo también nace `'pending'`: se cobra en mano.
-- **El importe sale de `payments.total_amount`**, no de `orders.delivery_fee`,
-  que solo es el reparto y dejaba la comida gratis. Hoy ese total es carrito +
-  envío, y el ciclo 44 dice que el envío se paga en la puerta: pendiente 1.
+- **Se cobra la comida y solo la comida** (`merchant_charges.charged_amount`).
+  Ver la sección siguiente.
 - **Yape sin token cae al QR.** El cargo directo de Culqi exige un token de la
   SDK de Yape que la app no genera —solo tokenizamos tarjetas—, así que
   respondía 400 siempre.
 - `CulqiPayment` recibe `method` y cubre los tres: formulario con tarjeta, QR
   con billetera.
+
+### El pago partido en dos
+
+El ciclo 44 lo fija y este ciclo lo implementa:
+
+| Concepto | Dónde se registra | Quién cobra | Cuándo |
+|---|---|---|---|
+| **La comida** | `merchant_charges` | El comercio, por split | Prepago en la app, antes de encender la plancha |
+| **La tarifa de reparto** | `payments` | El repartidor | En la puerta, efectivo o Yape directo |
+
+Cobrar las dos cosas juntas haría que la plataforma le debiera dinero al
+repartidor — que es justo lo que el ciclo 44 evita para no necesitar el ledger
+del ciclo 21.
+
+Cómo queda el ciclo de vida de `merchant_charges`:
+
+1. `checkoutMerchant` la crea en `PENDING` con `items_subtotal`,
+   `discount_amount`, `charged_amount`, la comisión del comercio
+   (`merchants.commission_rate`) y `paid_to_merchant`. Sin `provider_ref`:
+   todavía no existe nada en la pasarela. La migración 59 hizo esa columna
+   opcional precisamente para esto.
+2. `POST /payments/checkout` lee `charged_amount` como el importe a cobrar y,
+   creado el cargo o la orden QR, escribe `provider_ref`.
+3. El webhook la pasa a `PAID` con `paid_at`, o a `FAILED` si el cobro se cayó
+   o el QR expiró.
+
+`payments` sigue siendo lo que siempre fue: el registro de la tarifa, calculado
+con `priceOrder(fee)` igual que en un mandado. La tarifa que guarda al crear el
+pedido es la estimación de `estimarFeeDelivery`; cuando el pedido se publica a
+la flota al marcar LISTO y el cliente acepta una oferta, `acceptBid` la corrige.
 
 ---
 
@@ -185,6 +218,7 @@ Ninguno era visible mientras las pantallas eran mock.
 - [x] El carrito persiste y distingue líneas por opciones y nota
 - [x] El checkout crea el pedido con dirección y coordenadas reales
 - [x] Tarjeta, Yape y Plin se cobran dentro del módulo Courier
+- [x] Se cobra solo la comida; la tarifa de reparto se paga en la puerta (ciclo 44)
 - [x] Los mandados no abren pasarela
 - [x] Stripe eliminado del código y del esquema
 - [ ] Probado de punta a punta contra Culqi con un pedido real de prueba
@@ -192,16 +226,11 @@ Ninguno era visible mientras las pantallas eran mock.
 
 ## Pendientes
 
-1. **Se está cobrando el envío junto con la comida, y el diseño dice que no.**
-   El ciclo 44 parte el pago en dos: la comida se prepaga en la app con split
-   directo al comercio, y la tarifa de reparto se paga en la puerta, para que la
-   plataforma **nunca le deba nada al repartidor** (y el ciclo 21 no haga falta).
-   Pero `checkoutMerchant` escribe `payments.total_amount = comida + envío` y el
-   cobro toma ese total. O se cobra solo la comida —`total_amount` pasa a ser el
-   subtotal de productos y el checkout muestra la tarifa como "pagas al
-   recibir"— o se asume la liquidación al repartidor. Es la decisión más cara de
-   las que quedan abiertas, y arrastra a `merchant_charges` (migración 51), que
-   se creó para el split y hoy nadie escribe.
+1. **El split no llega hasta la pasarela.** `merchant_charges` ya guarda la
+   comisión y `paid_to_merchant`, pero el cargo en Culqi se hace contra la
+   cuenta de la plataforma: falta el split real (`split_ref`,
+   `merchants.payout_ref`). Hasta que exista, el dinero de la comida pasa por la
+   plataforma y el "float cero" del ciclo 44 no se cumple.
 
 2. **La cocina recibe el pedido antes de que el pago se confirme.** El aviso
    sale al crear el pedido; si la tarjeta falla, hay comida preparándose sin

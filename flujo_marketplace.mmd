@@ -48,13 +48,14 @@ sequenceDiagram
 
         U->>CO: Confirma dirección y método de pago
         CO->>B: POST /merchants/:id/checkout<br/>{items, menuVersion, dirección, método}
-        B->>B: Calcula precios y promos<br/>Crea el pedido en PREPARING, payment_status 'pending'
-        B-->>CO: { order, totalAmount }
+        B->>B: Calcula precios y promos<br/>Pedido en PREPARING, payment_status 'pending'<br/>merchant_charges(PENDING) = comida · payments = tarifa
+        B-->>CO: { order, foodTotal, deliveryFee estimada }
         CO->>CO: Vacía el carrito
 
         alt Efectivo
             CO->>U: Navega a /orders/success
         else Tarjeta, Yape o Plin
+            Note over CO,Pay: Se cobra SOLO la comida.<br/>La tarifa se paga en la puerta.
             CO->>Pay: Monta CulqiPayment (mismo screen)
             Pay->>B: POST /payments/checkout
             B->>B: Cargo (tarjeta) u orden QR (Yape/Plin) en Culqi
