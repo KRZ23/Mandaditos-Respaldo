@@ -38,7 +38,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | **DB principal** | **Supabase Postgres** (sesión pooler, SSL) | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | El cliente elige método (YAPE/PLIN/TARJETA/EFECTIVO) y se registra en `orders.payment_method`; cobro externo repartidor + receptor. Pasarelas (Stripe/TAYPI) en standby, no expuestas | ✅ Implementado (registro) |
+| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier (tarjeta tokenizada, Yape y Plin por QR); un mandado registra el método en `orders.payment_method` y se cobra fuera. Stripe y TAYPI eliminados (ciclo 45) | ✅ Implementado |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -101,7 +101,8 @@ Mandaditos-SAC/
 │   │   │   ├── auth/            # LoginScreen, RegisterScreen
 │   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen, DriverProfileScreen (ciclo 34)
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
-│   │   │   ├── PaymentScreen.tsx # WebView Stripe (CARD) o QR Yape/Plin (TAYPI) — STANDBY, sin entrada
+│   │   │   ├── courier/         # CourierHome, Category, Merchant, Product, Cart, Checkout, OrderSuccess (ciclos 44-45)
+│   │   │   ├── ModuleSelectorScreen.tsx # Elegir módulo: Mandados o Courier
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
 │   │   │   ├── MapViewSafe.tsx        # Primitivas MapLibre + MAPS_ENABLED + PIURA_CENTER
@@ -160,8 +161,6 @@ Mandaditos-SAC/
 │   │   │   ├── types.ts         # Config de cola
 │   │   │   ├── QueueManager.ts  # Core FIFO queue (REST + Socket)
 │   │   │   └── syncProcessor.ts # Processor on reconnect
-│   │   ├── context/
-│   │   │   └── PaymentContext.tsx # Estado de pago + Edge Function invoke
 │   │   ├── theme/
 │   │   │   ├── colors.ts        # Claymorphism palette
 │   │   │   └── claymorphism.ts  # Shared styles (shadows, typography, radius)
@@ -177,15 +176,11 @@ Mandaditos-SAC/
 │   └── app.json
 ├── supabase/                    # Supabase Edge Functions (pagos)
 │   └── functions/
-│       ├── stripe-checkout/     # Crea Checkout Session con monto real desde DB
+│       ├── culqi-checkout/      # Crea el cargo o la orden QR en Culqi
 │       │   └── index.ts
-│       ├── stripe-webhook/      # Webhook handler: checkout.session.completed → payment_status
+│       ├── culqi-webhook/       # Webhook Basic Auth: charge/order → payment_status
 │       │   └── index.ts
-│       ├── taypi-checkout/      # Crea pago QR (Yape/Plin) — firma HMAC + Idempotency-Key
-│       │   └── index.ts
-│       ├── taypi-webhook/       # Webhook HMAC: payment.completed → payment_status + payer_wallet
-│       │   └── index.ts
-│       └── taypi.env.example    # Secrets TAYPI (sandbox/producción)
+│       └── culqi.env.example    # Secrets Culqi (sandbox/producción)
 └── img/                         # Wireframes
 ```
 
@@ -341,7 +336,11 @@ CREATE INDEX orders_pendientes_por_publicacion_idx
 CREATE TABLE payments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     order_id UUID NOT NULL REFERENCES orders(id),
-    stripe_payment_intent_id VARCHAR(255),
+    -- Ciclo 45: era `stripe_payment_intent_id`. `NULL` significa "todavía no se
+    -- emitió ningún cargo", y es el predicado con el que se puede corregir el
+    -- importe o adoptar la fila para un cobro.
+    provider_payment_id VARCHAR(255),
+    provider VARCHAR(20) DEFAULT 'CULQI',
     status VARCHAR(20) NOT NULL DEFAULT 'AUTHORIZED',
     total_amount DECIMAL(10,2),
     platform_commission DECIMAL(10,2),
@@ -523,16 +522,18 @@ que alimenta `/orders/available` y el `order:new` de la room `drivers`— no van
 son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfono de quien recibe son
 de un tercero que ni siquiera usa la app.
 
-### Payments (Supabase Edge Functions — fuera del backend)
-> **Desactivadas en producción** (auditoría 2026-08): las 5 funciones fueron borradas del proyecto
-> `wdxfknrrsguhlbavdjai` — los cobros se acuerdan fuera de la app. Los archivos quedan en
-> `supabase/functions/` como referencia. Secrets y checklist de reactivación en `plan/13-deploy.md`.
+### Payments (ciclo 45 — Culqi, solo pedidos de comercio)
+> El cobro con pasarela vive en el backend Express. Las Edge Functions de Supabase
+> (`culqi-checkout`, `culqi-webhook`) quedan como el camino alternativo y comparten la
+> misma tabla `payments`. Detalle en `plan/09-pagos.md` y `plan/45-cobros-en-app.md`.
+
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /functions/v1/stripe-checkout | Anon Key | Crea Checkout Session (monto real desde DB) |
-| POST | /functions/v1/stripe-webhook | Webhook signature | Webhook handler: checkout.session.completed → payment_status |
-| POST | /functions/v1/taypi-checkout | Anon Key | Crea pago QR TAYPI (Yape/Plin) — firma HMAC + Idempotency-Key |
-| POST | /functions/v1/taypi-webhook | Webhook signature | payment.completed/expired → payment_status + payments (payer_wallet) |
+| POST | /payments/checkout | JWT | Inicia el cobro. **Solo `order_kind = 'MERCHANT'`**: un mandado responde 409 `pago_externo`. Con TARJETA exige el token de Culqi; Yape y Plin devuelven `qrCode`. El importe sale de `payments.total_amount` |
+| GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }` — lo consulta el polling de la app |
+| POST | /webhooks/culqi | Basic Auth | `charge.creation.succeeded/failed`, `order.status.changed` → `payments.status` + `orders.payment_status` |
+| POST | /functions/v1/culqi-checkout | Anon Key | Mismo cobro desde Supabase (alternativa al backend) |
+| POST | /functions/v1/culqi-webhook | Basic Auth | Webhook de Culqi hacia Supabase |
 
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
@@ -1069,6 +1070,9 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `52_refunds.sql` | Ciclo 44: `refunds` (reembolsos con `fault` y `borne_by`) |
 | `53_dw_courier.sql` | Ciclo 44: `dim_merchant` + `dim_menu_item` + columnas merchant en `fact_pedidos` |
 
+| `57_rls_endurecimiento.sql` | Endurecimiento de RLS |
+| `58_solo_culqi.sql` | Ciclo 45: `payments.stripe_payment_intent_id` → `provider_payment_id`, `provider` con DEFAULT `'CULQI'` |
+
 > **Migraciones Supabase-only (54-56):** triggers de sync DW para merchant/menú, no tienen archivo SQL en el repo.
 
 ---
@@ -1340,7 +1344,8 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 | Tarea | Prioridad |
 |---|---|
-| Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
+| **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
+| **Pedido de comercio que se cocina sin pagar**: el aviso a la cocina sale al crear el pedido, antes de la confirmación del pago (ciclo 45). Falta decidir si se avisa recién con el webhook o si un barrido cancela los `pending` viejos | **Alta** |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
 | **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |

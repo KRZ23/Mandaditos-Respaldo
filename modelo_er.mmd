@@ -39,9 +39,10 @@ erDiagram
     PAYMENT {
         uuid id PK
         uuid order_id FK
-        string stripe_payment_intent_id UK
-        string status "AUTHORIZED / CAPTURED / REFUNDED / FAILED"
-        decimal total_amount "= delivery_fee (el cliente solo paga la tarifa)"
+        string provider_payment_id UK "Cargo u orden en Culqi. NULL = aun no se cobro nada"
+        string provider "CULQI (ciclo 45)"
+        string status "AUTHORIZED / PENDING / COMPLETED / PAID / FAILED"
+        decimal total_amount "Mandado: la tarifa. Pedido de comercio: carrito + envio"
         decimal platform_commission "Tasa parametrizable; 0 en el MVP (cobro fuera de la app)"
         decimal driver_earnings "= delivery_fee - comisión (hoy comisión 0)"
         timestamp created_at

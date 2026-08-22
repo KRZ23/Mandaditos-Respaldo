@@ -143,7 +143,7 @@ RootNavigator
 | 4 | `MerchantScreen` | `/courier/merchants/:id` | Detalle del comercio + catálogo |
 | 5 | `ProductScreen` | `/courier/products/:id` | Detalle de producto + opciones |
 | 6 | `CartScreen` | `/courier/cart` | Carrito de compras |
-| 7 | `CourierCheckoutScreen` | `/courier/checkout` | Checkout: dirección + pago |
+| 7 | `CheckoutScreen` | `/courier/checkout` | Checkout: dirección, método y cobro con Culqi (ciclo 45) |
 | 8 | `OrderSuccessScreen` | `/courier/orders/success` | Confirmación de pedido |
 
 ### Compartidas (ya existen)
@@ -152,8 +152,11 @@ RootNavigator
 |----------|-----|
 | `ProfileScreen` | Perfil del usuario |
 | `ChatScreen` | Chat con repartidor/comercio |
-| `PaymentScreen` | Pago con Culqi |
 | `TrackingScreen` | Seguimiento de pedido |
+
+> El cobro **no** es una pantalla compartida: vive dentro de `CheckoutScreen`,
+> con el componente `CulqiPayment`. La antigua `PaymentScreen` del módulo de
+> mandados se eliminó en el ciclo 45 — los mandados se pagan fuera de la app.
 
 ## Componentes Courier (reutilizados de MandaditosGo)
 

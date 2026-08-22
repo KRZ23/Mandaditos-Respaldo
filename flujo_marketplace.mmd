@@ -47,19 +47,25 @@ sequenceDiagram
         CO->>U: Dirección + receptor + instrucciones + pago
 
         U->>CO: Confirma dirección y método de pago
-        CO->>Pay: Navega a CulqiPayment
-        Pay->>Pay: Tokeniza tarjeta (Culqi API)
-        Pay->>B: POST /payments/checkout
-        B->>B: Crea cargo en Culqi
-        B-->>Pay: { status: 'pending' }
-        Pay->>Pay: Polling webhook
+        CO->>B: POST /merchants/:id/checkout<br/>{items, menuVersion, dirección, método}
+        B->>B: Calcula precios y promos<br/>Crea el pedido en PREPARING, payment_status 'pending'
+        B-->>CO: { order, totalAmount }
+        CO->>CO: Vacía el carrito
 
-        Note over Pay,B: Webhook confirma pago
+        alt Efectivo
+            CO->>U: Navega a /orders/success
+        else Tarjeta, Yape o Plin
+            CO->>Pay: Monta CulqiPayment (mismo screen)
+            Pay->>B: POST /payments/checkout
+            B->>B: Cargo (tarjeta) u orden QR (Yape/Plin) en Culqi
+            B-->>Pay: { chargeId } o { qrCode, expiresAt }
+            Pay->>Pay: Polling de GET /payments/:orderId/status
 
-        Pay->>CO: Pago exitoso
-        CO->>B: POST /merchant-orders
-        B-->>CO: Pedido creado
-        CO->>U: Navega a /orders/success
+            Note over Pay,B: Webhook confirma pago
+
+            Pay->>CO: Pago exitoso
+            CO->>U: Navega a /orders/success
+        end
     end
 
     alt Quiere pedir un mandado genérico

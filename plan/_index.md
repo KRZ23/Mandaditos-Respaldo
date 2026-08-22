@@ -30,7 +30,7 @@
 | 14 | Migración de mapas: Google Maps → MapLibre + OpenFreeMap | ⏳ Pendiente (falta dev-client build) |
 | 15 | Contacto (teléfono) y chat E2EE cliente ↔ repartidor | 📋 Planificado |
 | 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
-| 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 🔒 Standby (RUC 10 no pasa KYB) — solo se registra el método de pago |
+| 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 📜 Histórico — TAYPI no pasó el KYB; lo reemplazó Culqi (ciclos 09 y 45) |
 | 18 | Historial solo completadas: cancelación audita y borra la orden | ✅ |
 | 19 | Modelo de recojo: el repartidor ya no compra, solo traslada | ✅ (8 de 8) — la fase 7 la desbloqueó el ciclo 41 |
 | 20 | Espera en el mapa estilo inDrive: ondas, repartidores cerca, sugerencia de tarifa | ✅ |
@@ -56,6 +56,7 @@
 | 42 | Refresh token rotativo: el acceso se renueva solo sin volver a pedir la contraseña | ✅ |
 | 43 | Sanciones con plazo: cooldown al repartidor, suspensión temporal y push al admin | ✅ (8 de 8) |
 | 44 | Mandaditos Courier: pedido a comercios, panel web y pago partido en dos | 🚧 En implementación — esquema 37-42 aplicado; rutas de comercios y catálogo en pie |
+| 45 | El cliente compra en el comercio y paga en la app: catálogo real, carrito persistido, checkout y cobro con Culqi. Solo Courier cobra en la app | ✅ Implementado — falta la prueba de punta a punta contra Culqi y decidir cuándo avisar a la cocina |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
@@ -77,6 +78,8 @@
 | Servicios (apiService) | `mobile/src/services/` |
 | Esquema DB | `Mandaditos-SAC/AGENTS.md` (sección Base de Datos) |
 | Navegación | `mobile/src/navigation/RootNavigator.tsx` |
+| Carrito de Courier | `mobile/src/store/cartStore.ts` |
+| Cobros (Culqi) | `backend/src/routes/payments.ts` + `mobile/src/components/CulqiPayment.tsx` |
 | Login | `mobile/src/screens/auth/LoginScreen.tsx` |
 | Register | `mobile/src/screens/auth/RegisterScreen.tsx` |
 | Credenciales demo | `Mandaditos-SAC/AGENTS.md` (seed) |

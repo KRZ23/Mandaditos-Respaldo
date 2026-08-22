@@ -20,7 +20,7 @@ sequenceDiagram
     Backend->>Backend: Valida que sea pedido de comercio<br/>y toma el monto (payments.total_amount × 100)
     Backend->>CulqiAPI: POST /v2/charges<br/>Authorization: Bearer sk_test_xxx<br/>{ amount, currency_code: 'PEN', source_id: token }
     CulqiAPI-->>Backend: { id: 'chr_test_xxx', outcome: { code: 'AUT0000' } }
-    Backend->>Backend: INSERT payments<br/>(provider: 'CULQI', status: 'PENDING')
+    Backend->>Backend: Adopta la fila de payments del pedido<br/>(provider_payment_id, status: 'PENDING')
     Backend-->>Hook: { chargeId, status: 'pending' }
     Hook->>UI: setStatus('polling')
 
@@ -39,3 +39,21 @@ sequenceDiagram
     end
     UI->>UI: setStatus('success')
     UI-->>UI: Muestra ✓ Pago Exitoso
+
+    Note over UI,WS: Flujo YAPE / PLIN — Orden de pago con QR
+
+    UI->>Hook: Sin formulario: se pide el QR al montar
+    Hook->>Backend: POST /payments/checkout<br/>{ orderId, method: 'YAPE' } (sin token)
+    Backend->>Backend: Yape sin token cae a QR<br/>(el cargo directo exige la SDK de Yape)<br/>Rango de billetera: S/ 6 a S/ 500
+    Backend->>CulqiAPI: POST /v2/orders<br/>{ amount, currency_code: 'PEN', expiration_date }
+    CulqiAPI-->>Backend: { id: 'ord_test_xxx', qr_code, checkout_url }
+    Backend-->>Hook: { qrCode, checkoutUrl, expiresAt, paymentId }
+    Hook->>UI: setStatus('polling') + pinta el QR
+    UI-->>UI: QR + cuenta atrás de expiración
+    WS->>Backend: POST /webhooks/culqi<br/>{ type: 'order.status.changed' }
+    Backend->>Backend: UPDATE payments / orders.payment_status = 'paid'
+    loop Cada 1s (máx 300 intentos — lo paga una persona desde otra app)
+        UI->>Backend: GET /payments/:orderId/status
+        Backend-->>UI: { paymentStatus: 'paid' }
+    end
+    UI->>UI: setStatus('success')
