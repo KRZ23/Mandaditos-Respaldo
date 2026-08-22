@@ -11,7 +11,6 @@ import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
 import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
 import { AdminTabs } from './AdminTabs'
-import { PaymentScreen } from '../screens/PaymentScreen'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
 import { useAuthStore } from '../store/authStore'
@@ -68,11 +67,6 @@ export const RootNavigator = () => {
             />
             <Stack.Screen name="ClientTabs" component={ClientDrawer} />
             <Stack.Screen name="CourierModule" component={CourierStack} />
-            <Stack.Screen
-              name="Payment"
-              component={PaymentScreen}
-              options={{ presentation: 'fullScreenModal', headerShown: false }}
-            />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"

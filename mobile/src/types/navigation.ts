@@ -11,7 +11,6 @@ export type RootStackParamList = {
   DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
   /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
   AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined
-  Payment: undefined
   Chat: { orderId: string; counterpartName?: string }
   /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
   DriverProfile: { driverId: string }

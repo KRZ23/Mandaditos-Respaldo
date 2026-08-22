@@ -21,7 +21,6 @@ interface ErrandSummarySheetProps {
   onSearchDriver: () => void
   busy: boolean
   isLoading: boolean
-  paying: boolean
   /** `BottomSheetTextInput` cuando la hoja vive dentro del bottom-sheet. */
   InputComponent?: React.ComponentType<TextInputProps>
   onInputFocus?: () => void
@@ -35,7 +34,6 @@ export const ErrandSummarySheet = ({
   onSearchDriver,
   busy,
   isLoading,
-  paying,
   InputComponent = TextInput,
   onInputFocus,
 }: ErrandSummarySheetProps) => {
@@ -115,7 +113,7 @@ export const ErrandSummarySheet = ({
           <ActivityIndicator size="small" color="#000000" />
         ) : (
           <Text style={styles.buttonText}>
-            {isLoading ? 'Creando...' : paying ? 'Abriendo pago...' : 'Buscar un repartidor'}
+            {isLoading ? 'Creando...' : 'Buscar un repartidor'}
           </Text>
         )}
       </TouchableOpacity>

@@ -2,8 +2,7 @@
  * Extrae el token de `mandaditos://reset?token=…`, el enlace que manda el
  * correo de recuperación. Sin match devuelve `undefined`: quien llama decide.
  *
- * El `URL` global funciona con schemes propios en Hermes —ya se usa igual en
- * PaymentScreen para parsear la respuesta de Stripe—.
+ * El `URL` global funciona con schemes propios en Hermes.
  */
 export function extractResetToken(url: string | null): string | undefined {
   if (!url) return undefined

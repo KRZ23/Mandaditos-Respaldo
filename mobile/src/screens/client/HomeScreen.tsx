@@ -37,7 +37,6 @@ import { useChatStore } from '../../store/chatStore'
 import { notify } from '../../store/feedbackStore'
 import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
 import { orderService } from '../../services'
-import { usePayment, gatewayForMethod } from '../../context/PaymentContext'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
@@ -127,7 +126,6 @@ export const HomeScreen = () => {
   const navigation = useNavigation<any>()
 
   const { isLoading, createOrder } = useOrderStore()
-  const { onConfirm, paying, clearError } = usePayment()
 
   const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
@@ -543,18 +541,11 @@ export const HomeScreen = () => {
     })
 
     if (!orderId) return
+    // Un mandado no se cobra en la app: el método elegido queda registrado en el
+    // pedido y el cobro se acuerda con el repartidor. La pasarela es cosa del
+    // módulo Courier, donde lo que se paga es la compra en el comercio.
     draft.startSearching(orderId)
-
-    const gateway = gatewayForMethod(draft.paymentMethod)
-    if (!gateway) return
-    const opened = await onConfirm(orderId, gateway)
-    if (!opened) {
-      notify.warning('No se pudo iniciar el pago', 'Reintenta desde Mis Mandados.')
-      clearError()
-      return
-    }
-    navigation.navigate('Payment')
-  }, [createOrder, onConfirm, clearError, navigation])
+  }, [createOrder])
 
   const snapPoints = useMemo(
     () =>
@@ -896,9 +887,8 @@ export const HomeScreen = () => {
                 onOpenDetails={handleOpenExtras}
                 onOpenPrice={handleOpenPrice}
                 onSearchDriver={handleCreateAndSearch}
-                busy={searchBusy || isLoading || paying}
+                busy={searchBusy || isLoading}
                 isLoading={isLoading}
-                paying={paying}
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
@@ -922,9 +912,8 @@ export const HomeScreen = () => {
               onOpenDetails={handleOpenExtras}
               onOpenPrice={handleOpenPrice}
               onSearchDriver={handleCreateAndSearch}
-              busy={searchBusy || isLoading || paying}
+              busy={searchBusy || isLoading}
               isLoading={isLoading}
-              paying={paying}
               InputComponent={BottomSheetTextInput}
               onInputFocus={handleDetailsFocus}
             />
