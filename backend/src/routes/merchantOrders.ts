@@ -26,7 +26,9 @@ const router = Router()
 //   /merchant/:merchantId/...      el PANEL del comercio: tablero y cocina
 //
 // El checkout es un POST y no un PUT a un pedido existente porque el pedido
-// nace pagado y en cocina — no hay borrador que editar. Y el código de recojo
+// nace en cocina — no hay borrador que editar. Nace con `payment_status`
+// 'pending': el cobro va después por `POST /payments/checkout` y lo confirma el
+// webhook de Culqi. Y el código de recojo
 // lo genera el panel al marcar LISTO: el repartidor no puede pedirlo él, o un
 // repartidor sin pedido podría generar códigos de locales ajenos.
 //

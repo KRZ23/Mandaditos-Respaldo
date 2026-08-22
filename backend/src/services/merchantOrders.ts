@@ -468,12 +468,17 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     const total = redondear(totalProducto + fee)
     const orderId = randomUUID()
 
+    // `payment_status` nace en 'pending', no en 'paid': el cobro ocurre DESPUÉS,
+    // en `POST /payments/checkout`, y el webhook de Culqi es quien lo pasa a
+    // 'paid'. Nacer pagado hacía que ese checkout respondiera 409 "La orden ya
+    // fue pagada" y ningún pedido de comercio llegara nunca a cobrarse.
+    // El efectivo también nace 'pending': se cobra en mano al entregar.
     await client.query(
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status,
          item_description, pickup_address, pickup_lat, pickup_lng,
          delivery_address, delivery_lat, delivery_lng,
          delivery_fee, payment_method, payment_status, published_at)
-       VALUES ($1,$2,'MERCHANT',$3,'PREPARING',$4,$5,$6,$7,$8,$9,$10,$11,$12,'paid', now())`,
+       VALUES ($1,$2,'MERCHANT',$3,'PREPARING',$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending', now())`,
       [
         orderId,
         clientId,
