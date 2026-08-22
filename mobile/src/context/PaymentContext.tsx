@@ -1,61 +1,40 @@
 import React, { createContext, useContext, useState, useCallback } from 'react'
-import { supabase } from '../config/supabase'
+import { API_BASE_URL } from '../config/api'
 import { orderService } from '../services'
 import type { PaymentMethod as OrderPaymentMethod } from '../types'
 
-const RETURN_URL = 'mandaditos://payment-return'
+/**
+ * Métodos de pago soportados por Culqi en Perú.
+ *
+ * TARJETA → Visa/Mastercard via CulqiJS (tokenización en frontend)
+ * YAPE → Directo (token Yape) o QR (billetera móvil)
+ * PLIN → Solo QR (billetera móvil)
+ * EFECTIVO → Sin pasarela (cobro externo)
+ */
+export type PaymentMethod = 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO'
 
 /**
- * Qué pasarela se usa, no lo que el usuario eligió. El método de negocio vive
- * en `types/index.ts` (`YAPE | PLIN | TARJETA | EFECTIVO`); se traduce con
- * `gatewayForMethod`. Ambos tipos se llamaban `PaymentMethod` y eso escondió
- * que nadie hacía la traducción: `method === 'QR'` nunca podía ser cierto.
- */
-export type PaymentGateway = 'CARD' | 'QR'
-
-/**
- * Tarjeta (Stripe) **en standby**. La integración queda entera —Edge Functions,
- * webhook, variables de entorno, columnas— y se reactiva poniendo esto en
- * `true`.
+ * Método de negocio → método de Culqi.
  *
- * El motivo no es técnico: el cobro con tarjeta funciona, pero ese dinero entra
- * a la cuenta de la plataforma y **no hay forma de hacerlo llegar al
- * repartidor**. Stripe no soporta negocios domiciliados en Perú, así que ni
- * Connect (cuentas conectadas) ni Issuing (tarjetas virtuales) están
- * disponibles: no hay payout posible hacia él. Cobrar así es quedarse con plata
- * que no se puede liquidar.
- *
- * Para reactivar hace falta, además de esta bandera, resolver la liquidación:
- * el registro de saldos por repartidor y su retiro. Mientras tanto, los métodos
- * que sí cierran el círculo son los que cobra el repartidor en mano.
+ * EFECTIVO no abre pasarela: el cobro se acuerda fuera de la app.
  */
-export const CARD_PAYMENTS_ENABLED = false
-
-/**
- * Método de negocio → pasarela, o `null` si se cobra fuera de la app.
- *
- * `YAPE`/`PLIN` devuelven `null` a propósito: TAYPI está **en standby** porque
- * el RUC 10 no pasa su validación KYB (ver `plan/17-pagos-yape-plin.md`), así
- * que solo se registra el método elegido en `orders.payment_method` y el cobro
- * lo acuerdan repartidor y cliente. Para reactivarlo, devolver `'QR'` acá: el
- * resto de la integración ya está hecha.
- */
-export function gatewayForMethod(method: OrderPaymentMethod): PaymentGateway | null {
+export function paymentMethodForOrder(method: OrderPaymentMethod): PaymentMethod {
   switch (method) {
     case 'TARJETA':
-      // Con la tarjeta en standby no se abre ninguna pasarela. Es una red por
-      // si llega un pedido viejo con este método: sin esto intentaría cobrar.
-      return CARD_PAYMENTS_ENABLED ? 'CARD' : null
+      return 'TARJETA'
     case 'YAPE':
+      return 'YAPE'
     case 'PLIN':
+      return 'PLIN'
     case 'EFECTIVO':
-      return null
+    default:
+      return 'EFECTIVO'
   }
 }
 
 export interface QrPayment {
   paymentId: string
-  /** Contenido del QR (payload CCE) o base64 — la UI decide cómo renderizar. */
+  /** Contenido del QR (base64 image) */
   qrCode: string
   checkoutUrl: string | null
   expiresAt: string | null
@@ -64,18 +43,26 @@ export interface QrPayment {
 interface PaymentState {
   paying: boolean
   paymentError: string | null
-  /** Solo para método CARD (Stripe Checkout en WebView). */
+  /** URL de Culqi Checkout (tarjeta) */
   checkoutUrl: string | null
-  /** Solo para método QR (TAYPI — Yape/Plin). */
+  /** QR para Yape/Plin */
   qrPayment: QrPayment | null
-  paymentMethod: PaymentGateway
+  paymentMethod: PaymentMethod
   currentOrderId: string | null
 }
 
 interface PaymentContextType extends PaymentState {
-  /** `false` si no se pudo abrir la pasarela; el detalle queda en `paymentError`. */
-  onConfirm: (orderId: string, method?: PaymentGateway) => Promise<boolean>
+  /**
+   * Inicia el pago.
+   * @param orderId - ID de la orden
+   * @param method - Método de pago (default: TARJETA)
+   * @param token - Token de CulqiJS (requerido para TARJETA/YAPE directo)
+   */
+  onConfirm: (orderId: string, method?: PaymentMethod, token?: string) => Promise<boolean>
+
+  /** Verifica si el pago se completó (polling). */
   finishPayment: (status: string, orderId: string) => Promise<boolean>
+
   clearError: () => void
 }
 
@@ -87,11 +74,15 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
     paymentError: null,
     checkoutUrl: null,
     qrPayment: null,
-    paymentMethod: 'CARD',
+    paymentMethod: 'TARJETA',
     currentOrderId: null,
   })
 
-  const onConfirm = useCallback(async (orderId: string, method: PaymentGateway = 'CARD'): Promise<boolean> => {
+  const onConfirm = useCallback(async (
+    orderId: string,
+    method: PaymentMethod = 'TARJETA',
+    token?: string,
+  ): Promise<boolean> => {
     setState({
       paying: true,
       paymentError: null,
@@ -102,39 +93,65 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
     })
 
     try {
-      if (method === 'QR') {
-        const { data, error } = await supabase.functions.invoke('taypi-checkout', {
-          body: { order_id: orderId },
-        })
+      const response = await fetch(`${API_BASE_URL}/payments/checkout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${await getToken()}`,
+        },
+        body: JSON.stringify({ orderId, method, token }),
+      })
 
-        if (error) throw new Error(error.message)
+      const data = await response.json()
 
+      if (!response.ok) {
+        throw new Error(data.error || 'Error al iniciar pago')
+      }
+
+      // EFECTIVO: sin pasarela
+      if (method === 'EFECTIVO') {
+        setState((prev) => ({
+          ...prev,
+          paying: false,
+          paymentError: null,
+        }))
+        return true
+      }
+
+      // TARJETA: CulqiJS ya tokenizó, el cargo fue creado
+      if (method === 'TARJETA') {
+        setState((prev) => ({
+          ...prev,
+          paying: false,
+          paymentError: null,
+          checkoutUrl: null,
+        }))
+        return true
+      }
+
+      // YAPE/PLIN QR: mostrar QR
+      if (data.qrCode) {
         setState((prev) => ({
           ...prev,
           paying: false,
           paymentError: null,
           qrPayment: {
-            paymentId: data.payment_id,
-            qrCode: data.qr_code,
-            checkoutUrl: data.checkout_url ?? null,
-            expiresAt: data.expires_at ?? null,
+            paymentId: data.paymentId || data.orderId,
+            qrCode: data.qrCode,
+            checkoutUrl: data.checkoutUrl ?? null,
+            expiresAt: data.expiresAt ?? null,
           },
         }))
-      } else {
-        const { data, error } = await supabase.functions.invoke('stripe-checkout', {
-          body: { order_id: orderId, return_url: RETURN_URL },
-        })
-
-        if (error) throw new Error(error.message)
-
-        setState((prev) => ({ ...prev, paying: false, paymentError: null, checkoutUrl: data.url }))
+        return true
       }
+
       return true
-    } catch {
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo iniciar el pago.'
       setState((prev) => ({
         ...prev,
         paying: false,
-        paymentError: 'No se pudo iniciar el pago.',
+        paymentError: message,
         checkoutUrl: null,
         qrPayment: null,
       }))
@@ -150,15 +167,18 @@ export const PaymentProvider = ({ children }: { children: React.ReactNode }) => 
       return false
     }
 
-    // El estado del pago se lee vía el backend Express (JWT propio), no con
-    // supabase-js: la tabla orders tiene RLS activo y la app no usa Supabase
-    // Auth, así que una lectura con la anon key siempre devuelve vacío.
-    // Espera a que el webhook propague (hasta 15s — cold starts).
+    // Polling: espera a que el webhook propague el pago (hasta 15s)
     for (let i = 0; i < 20; i++) {
       try {
         const order = await orderService.getById(orderId)
         if (order.paymentStatus === 'paid') {
-          setState((prev) => ({ ...prev, paying: false, paymentError: null, checkoutUrl: null, qrPayment: null }))
+          setState((prev) => ({
+            ...prev,
+            paying: false,
+            paymentError: null,
+            checkoutUrl: null,
+            qrPayment: null,
+          }))
           return true
         }
       } catch {
@@ -195,4 +215,18 @@ export const usePayment = () => {
   const ctx = useContext(PaymentContext)
   if (!ctx) throw new Error('usePayment must be inside PaymentProvider')
   return ctx
+}
+
+/**
+ * Obtener token JWT del almacenamiento local.
+ * Helper interno — reutiliza la misma lógica que authStore.
+ */
+async function getToken(): Promise<string> {
+  try {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default
+    const token = await AsyncStorage.getItem('auth_token')
+    return token ?? ''
+  } catch {
+    return ''
+  }
 }
