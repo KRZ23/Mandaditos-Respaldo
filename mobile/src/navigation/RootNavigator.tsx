@@ -5,6 +5,8 @@ import { NavigationTheme } from '../theme/colors'
 import { Colors } from '../theme/colors'
 import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
+import { ModuleSelectorScreen } from '../screens/ModuleSelectorScreen'
+import { CourierStack } from './CourierStack'
 import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
 import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
@@ -57,6 +59,27 @@ export const RootNavigator = () => {
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !user ? (
           <Stack.Screen name="AuthStack" component={AuthStack} />
+        ) : user.role === 'CLIENT' ? (
+          <>
+            <Stack.Screen
+              name="ModuleSelector"
+              component={ModuleSelectorScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
+            <Stack.Screen name="CourierModule" component={CourierStack} />
+            <Stack.Screen
+              name="Payment"
+              component={PaymentScreen}
+              options={{ presentation: 'fullScreenModal', headerShown: false }}
+            />
+            <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
+            <Stack.Screen
+              name="DriverProfile"
+              component={DriverProfileScreen}
+              options={{ headerShown: false }}
+            />
+          </>
         ) : user.role === 'PLATFORM_ADMIN' ? (
           // Ciclo 39. Antes caía en el `else` y veía la app de CLIENTE: un mapa
           // vacío pidiéndole crear un mandado, porque `/orders` filtra por
@@ -69,25 +92,10 @@ export const RootNavigator = () => {
               options={{ headerShown: false }}
             />
           </>
-        ) : user.role === 'DRIVER' ? (
+        ) : (
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
             <Stack.Screen name="MisDocumentos" component={DriverDocumentosScreen} />
-            <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
-            <Stack.Screen
-              name="DriverProfile"
-              component={DriverProfileScreen}
-              options={{ headerShown: false }}
-            />
-          </>
-        ) : (
-          <>
-            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
-            <Stack.Screen
-              name="Payment"
-              component={PaymentScreen}
-              options={{ presentation: 'fullScreenModal', headerShown: false }}
-            />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"

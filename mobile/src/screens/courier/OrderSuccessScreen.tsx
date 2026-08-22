@@ -1,0 +1,94 @@
+import React from 'react'
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Colors } from '../../theme/colors'
+import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
+import type { CourierStackParamList } from '../../types/navigation'
+
+type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
+
+type Props = {
+  route: {
+    params: {
+      orderId: string
+    }
+  }
+}
+
+export const OrderSuccessScreen = ({ route }: Props) => {
+  const navigation = useNavigation<NavigationProp>()
+  const { orderId } = route.params
+
+  return (
+    <View style={styles.container}>
+      <View style={[styles.successCard, clayShadow]}>
+        <View style={styles.iconContainer}>
+          <Ionicons name="checkmark-circle" size={80} color={Colors.success} />
+        </View>
+        <Text style={styles.title}>¡Pedido Confirmado!</Text>
+        <Text style={styles.subtitle}>Tu pedido #{orderId.slice(0, 8)} está siendo preparado</Text>
+        <Text style={styles.description}>
+          Te notificaremos cuando tu pedido esté en camino
+        </Text>
+
+        <TouchableOpacity
+          style={[styles.button, clayShadow]}
+          onPress={() => navigation.popToTop()}
+        >
+          <Text style={styles.buttonText}>Volver al inicio</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  successCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
+    alignItems: 'center',
+    width: '100%',
+  },
+  iconContainer: {
+    marginBottom: spacing.lg,
+  },
+  title: {
+    ...typography.headline,
+    fontSize: 24,
+    marginBottom: spacing.sm,
+  },
+  subtitle: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.xs,
+  },
+  description: {
+    ...typography.caption,
+    color: Colors.textDisabled,
+    textAlign: 'center',
+    marginBottom: spacing.xl,
+  },
+  button: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    width: '100%',
+    alignItems: 'center',
+  },
+  buttonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+})

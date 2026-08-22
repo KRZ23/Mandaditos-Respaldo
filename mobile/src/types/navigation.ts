@@ -3,7 +3,11 @@ import type { NavigatorScreenParams } from '@react-navigation/native'
 export type RootStackParamList = {
   Splash: undefined
   AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
+  /** Selector de módulo: Mandados o Courier */
+  ModuleSelector: undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
+  /** Módulo Courier: marketplace de comida y tiendas */
+  CourierModule: NavigatorScreenParams<CourierStackParamList> | undefined
   DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
   /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
   AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined
@@ -13,6 +17,17 @@ export type RootStackParamList = {
   DriverProfile: { driverId: string }
   /** Ciclo 39: mis papeles. Solo repartidores. */
   MisDocumentos: undefined
+}
+
+/** Módulo Courier: marketplace de comida y tiendas */
+export type CourierStackParamList = {
+  CourierHome: undefined
+  Category: { type: string }
+  Merchant: { id: string }
+  Product: { merchantId: string; productId: string }
+  Cart: undefined
+  Checkout: undefined
+  OrderSuccess: { orderId: string }
 }
 
 export type AuthStackParamList = {
