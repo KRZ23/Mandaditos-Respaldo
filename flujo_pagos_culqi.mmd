@@ -17,7 +17,7 @@ sequenceDiagram
     CulqiAPI-->>Hook: { id: 'tkn_test_xxx', card_number: '411111******1111' }
     Hook->>UI: setStatus('processing')
     Hook->>Backend: POST /payments/checkout<br/>Authorization: Bearer JWT<br/>{ orderId, method: 'TARJETA', token: 'tkn_test_xxx' }
-    Backend->>Backend: Valida orden, calcula monto<br/>(delivery_fee × 100 céntimos)
+    Backend->>Backend: Valida que sea pedido de comercio<br/>y toma el monto (payments.total_amount × 100)
     Backend->>CulqiAPI: POST /v2/charges<br/>Authorization: Bearer sk_test_xxx<br/>{ amount, currency_code: 'PEN', source_id: token }
     CulqiAPI-->>Backend: { id: 'chr_test_xxx', outcome: { code: 'AUT0000' } }
     Backend->>Backend: INSERT payments<br/>(provider: 'CULQI', status: 'PENDING')

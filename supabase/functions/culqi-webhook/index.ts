@@ -62,7 +62,7 @@ async function confirmarPago(providerChargeId: string): Promise<boolean> {
   const { error } = await supabase
     .from("payments")
     .update({ status: "COMPLETED", captured_at: new Date().toISOString() })
-    .eq("stripe_payment_intent_id", providerChargeId)
+    .eq("provider_payment_id", providerChargeId)
     .eq("status", "PENDING")
 
   return !error
@@ -77,7 +77,7 @@ async function marcarPagoFallido(
   const { error } = await supabase
     .from("payments")
     .update({ status: "FAILED" })
-    .eq("stripe_payment_intent_id", providerChargeId)
+    .eq("provider_payment_id", providerChargeId)
     .eq("status", "PENDING")
 
   return !error

@@ -122,7 +122,7 @@ async function registrarPago(params: {
     .from("payments")
     .insert({
       order_id: params.orderId,
-      stripe_payment_intent_id: params.providerChargeId,
+      provider_payment_id: params.providerChargeId,
       total_amount: params.amount / 100,
       status: "PENDING",
     })
@@ -139,7 +139,7 @@ async function confirmarPago(providerChargeId: string): Promise<boolean> {
   const { error } = await supabase
     .from("payments")
     .update({ status: "COMPLETED", captured_at: new Date().toISOString() })
-    .eq("stripe_payment_intent_id", providerChargeId)
+    .eq("provider_payment_id", providerChargeId)
     .eq("status", "PENDING")
 
   return !error
