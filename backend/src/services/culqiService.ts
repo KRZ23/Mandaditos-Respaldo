@@ -233,55 +233,6 @@ export async function createRefund(params: {
 }
 
 // ============================================================
-// Verificación de webhooks
-// ============================================================
-
-/**
- * Verificar la firma HMAC de un webhook de Culqi.
- *
- * Culqi firma con HMAC-SHA256 usando el webhook secret.
- * El body crudo se compara contra el header 'x-culqi-signature'.
- */
-export async function verifyWebhookSignature(
-  rawBody: string,
-  signatureHeader: string,
-): Promise<boolean> {
-  if (!culqiConfig.webhookSecret) {
-    console.error('[culqi] CULQI_WEBHOOK_SECRET no configurado')
-    return false
-  }
-
-  // Culqi envía: sha256={hex}
-  const receivedSignature = signatureHeader.replace('sha256=', '')
-
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(culqiConfig.webhookSecret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  )
-
-  const sig = await crypto.subtle.sign(
-    'HMAC',
-    key,
-    new TextEncoder().encode(rawBody),
-  )
-
-  const expectedSignature = [...new Uint8Array(sig)]
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-
-  // Comparación en tiempo constante
-  if (expectedSignature.length !== receivedSignature.length) return false
-  let diff = 0
-  for (let i = 0; i < expectedSignature.length; i++) {
-    diff |= expectedSignature.charCodeAt(i) ^ receivedSignature.charCodeAt(i)
-  }
-  return diff === 0
-}
-
-// ============================================================
 // Helpers para la DB
 // ============================================================
 

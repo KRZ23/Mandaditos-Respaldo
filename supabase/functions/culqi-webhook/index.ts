@@ -1,7 +1,10 @@
 // ============================================================
 // Edge Function: culqi-webhook
 // ============================================================
-// Recibe notificaciones de Culqi. Verifica firma HMAC y procesa eventos.
+// Recibe notificaciones de Culqi. Verifica Basic Auth y procesa eventos.
+//
+// Culqi usa Basic Authentication para webhooks:
+//   Authorization: Basic base64(username:password)
 //
 // Eventos:
 //   - charge.creation.succeeded → pago aprobado
@@ -10,54 +13,45 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { crypto } from "https://deno.land/std@0.168.0/crypto/mod.ts"
 
-const CULQI_WEBHOOK_SECRET = Deno.env.get("CULQI_WEBHOOK_SECRET") ?? ""
+const CULQI_WEBHOOK_USER = Deno.env.get("CULQI_WEBHOOK_USER") ?? ""
+const CULQI_WEBHOOK_PASS = Deno.env.get("CULQI_WEBHOOK_PASS") ?? ""
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? ""
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
 
 /**
- * Verificar firma HMAC de Culqi.
- * Culqi envía: sha256={hex} en x-culqi-signature
+ * Verificar Basic Authentication de Culqi.
+ * Culqi envía: Authorization: Basic base64(username:password)
  */
-async function verifyWebhookSignature(
-  body: string,
-  signature: string
-): Promise<boolean> {
-  if (!CULQI_WEBHOOK_SECRET) {
-    console.error("[webhook] CULQI_WEBHOOK_SECRET no configurado")
+function verifyBasicAuth(authHeader: string | null): boolean {
+  if (!authHeader) {
+    console.error("[webhook] Authorization header faltante")
+    return false
+  }
+
+  if (!CULQI_WEBHOOK_USER || !CULQI_WEBHOOK_PASS) {
+    console.error("[webhook] CULQI_WEBHOOK_USER/CULQI_WEBHOOK_PASS no configurados")
+    return false
+  }
+
+  const parts = authHeader.split(" ")
+  if (parts.length !== 2 || parts[0] !== "Basic") {
+    console.error("[webhook] Formato de Authorization inválido")
     return false
   }
 
   try {
-    const expectedPrefix = "sha256="
-    if (!signature.startsWith(expectedPrefix)) {
+    const decoded = atob(parts[1])
+    const [username, password] = decoded.split(":")
+
+    if (username !== CULQI_WEBHOOK_USER || password !== CULQI_WEBHOOK_PASS) {
+      console.error("[webhook] Credenciales inválidas")
       return false
     }
 
-    const signatureHex = signature.slice(expectedPrefix.length)
-
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(CULQI_WEBHOOK_SECRET),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    )
-
-    const signatureBuffer = await crypto.subtle.sign(
-      "HMAC",
-      key,
-      new TextEncoder().encode(body)
-    )
-
-    const computedHex = Array.from(new Uint8Array(signatureBuffer))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("")
-
-    return computedHex === signatureHex
+    return true
   } catch (err) {
-    console.error("[webhook] Error verificando firma:", err)
+    console.error("[webhook] Error decodificando Basic Auth:", err)
     return false
   }
 }
@@ -76,7 +70,7 @@ async function confirmarPago(providerChargeId: string): Promise<boolean> {
 
 async function marcarPagoFallido(
   providerChargeId: string,
-  reason?: string
+  _reason?: string
 ): Promise<boolean> {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
 
@@ -111,26 +105,16 @@ serve(async (req) => {
       })
     }
 
-    // Verificar firma
-    const signature = req.headers.get("x-culqi-signature")
-    if (!signature) {
-      console.error("[webhook] Firma faltante")
-      return new Response(JSON.stringify({ error: "Missing signature" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      })
-    }
-
-    const body = await req.text()
-    const valid = await verifyWebhookSignature(body, signature)
-    if (!valid) {
-      console.error("[webhook] Firma inválida")
-      return new Response(JSON.stringify({ error: "Invalid signature" }), {
+    // Verificar Basic Authentication
+    const authHeader = req.headers.get("Authorization")
+    if (!verifyBasicAuth(authHeader)) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { "Content-Type": "application/json" },
       })
     }
 
+    const body = await req.text()
     const event = JSON.parse(body)
     const eventType = event?.type
     const eventData = event?.data?.object

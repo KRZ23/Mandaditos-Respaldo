@@ -11,9 +11,6 @@ export const culqiConfig = {
   /** Llave privada — solo backend. Nunca exponer. */
   secretKey: process.env.CULQI_SECRET_KEY ?? '',
 
-  /** Secret del webhook — para verificar firma HMAC de Culqi. */
-  webhookSecret: process.env.CULQI_WEBHOOK_SECRET ?? '',
-
   /** URL base de la API Culqi. Sandbox y producción usan el mismo host. */
   apiBase: 'https://api.culqi.com/v2',
 

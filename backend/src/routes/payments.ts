@@ -11,7 +11,6 @@ import { queryOne, query } from '../db'
 import {
   createCharge,
   createOrder,
-  verifyWebhookSignature,
   registrarPago,
   confirmarPago,
   marcarPagoFallido,
@@ -188,7 +187,10 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
 // ============================================================
 // POST /webhooks/culqi
 // ============================================================
-// Recibe notificaciones de Culqi. NO requiere auth (Culqi llama directamente).
+// Recibe notificaciones de Culqi. Verifica Basic Auth.
+//
+// Culqi usa Basic Authentication para webhooks:
+//   Authorization: Basic base64(username:password)
 //
 // Eventos importantes:
 //   - charge.creation.succeeded → pago aprobado
@@ -197,27 +199,30 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
 
 router.post('/webhooks/culqi', async (req: Request, res: Response) => {
   try {
-    const signature = req.headers['x-culqi-signature'] as string
-
-    if (!signature) {
-      console.error('[webhook-culqi] Firma faltante')
-      res.status(400).json({ error: 'Missing signature' })
+    // Verificar Basic Authentication
+    const authHeader = req.headers.authorization as string
+    if (!authHeader || !authHeader.startsWith('Basic ')) {
+      console.error('[webhook-culqi] Authorization header faltante')
+      res.status(401).json({ error: 'Unauthorized' })
       return
     }
 
-    // Obtener body crudo para verificar firma
-    const rawBody = (req as any).rawBody
-    if (!rawBody) {
-      console.error('[webhook-culqi] rawBody no disponible — asegurar express.raw()')
-      res.status(500).json({ error: 'Missing raw body' })
+    const webhookUser = process.env.CULQI_WEBHOOK_USER ?? ''
+    const webhookPass = process.env.CULQI_WEBHOOK_PASS ?? ''
+
+    if (!webhookUser || !webhookPass) {
+      console.error('[webhook-culqi] CULQI_WEBHOOK_USER/CULQI_WEBHOOK_PASS no configurados')
+      res.status(500).json({ error: 'Webhook auth not configured' })
       return
     }
 
-    // Verificar firma HMAC
-    const valid = await verifyWebhookSignature(rawBody, signature)
-    if (!valid) {
-      console.error('[webhook-culqi] Firma inválida')
-      res.status(401).json({ error: 'Invalid signature' })
+    const encoded = authHeader.slice(6) // Remove "Basic "
+    const decoded = Buffer.from(encoded, 'base64').toString()
+    const [username, password] = decoded.split(':')
+
+    if (username !== webhookUser || password !== webhookPass) {
+      console.error('[webhook-culqi] Credenciales inválidas')
+      res.status(401).json({ error: 'Unauthorized' })
       return
     }
 
