@@ -1,10 +1,10 @@
 import React from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, StatusBar } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { Colors } from '../../theme/colors'
-import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
+import { Colors } from '../theme/colors'
+import { typography, clayShadow, radius, spacing } from '../theme/claymorphism'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import type { RootStackParamList } from '../../types/navigation'
+import type { RootStackParamList } from '../types/navigation'
 
 type Props = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'ModuleSelector'>
