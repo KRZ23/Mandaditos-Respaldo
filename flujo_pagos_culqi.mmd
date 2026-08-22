@@ -1,0 +1,60 @@
+sequenceDiagram
+    autonumber
+    participant Mobile as Mobile App
+    participant Backend as Backend Express
+    participant Culqi as Culqi API
+    participant Webhook as Culqi Webhook
+
+    Note over Mobile,Webhook: Flujo de pago con Culqi — Tarjeta
+
+    Mobile->>Backend: POST /payments/checkout<br/>{ orderId, method: 'TARJETA' }
+    Backend->>Backend: Valida orden, calcula monto<br/>(delivery_fee)
+    Backend->>Culqi: POST /v2/charges<br/>{ amount, currency_code: 'PEN',<br/>source_id: token }
+    Culqi-->>Backend: { id: 'chr_test_...',<br/>outcome: { code: 'AUT0000' } }
+    Backend->>Backend: INSERT payments<br/>(provider: 'CULQI', status: 'PENDING')
+    Backend-->>Mobile: { chargeId, status: 'pending' }
+
+    Note over Mobile,Webhook: Webhook confirma el pago
+
+    Webhook->>Backend: POST /webhooks/culqi<br/>{ type: 'charge.creation.succeeded',<br/>data: { id: 'chr_test_...' } }
+    Backend->>Backend: Verifica firma HMAC
+    Backend->>Backend: UPDATE payments SET status = 'COMPLETED'<br/>UPDATE orders SET payment_status = 'paid'
+    Backend-->>Webhook: { received: true }
+
+    Note over Mobile,Webhook: Cliente verifica estado
+
+    Mobile->>Backend: GET /payments/:orderId/status
+    Backend-->>Mobile: { paymentStatus: 'paid' }
+
+    sequenceDiagram
+    autonumber
+    participant Mobile as Mobile App
+    participant Backend as Backend Express
+    participant Culqi as Culqi API
+    participant Webhook as Culqi Webhook
+    participant Cliente as Cliente (Yape/Plin)
+
+    Note over Mobile,Cliente: Flujo de pago con Culqi — Yape/Plin QR
+
+    Mobile->>Backend: POST /payments/checkout<br/>{ orderId, method: 'YAPE' }
+    Backend->>Backend: Valida orden, calcula monto
+    Backend->>Culqi: POST /v2/orders<br/>{ amount, currency: 'PEN',<br/>description, client_reference }
+    Culqi-->>Backend: { id: 'ord_test_...',<br/>qr_code: 'data:image/png;...',<br/>checkout_url: '...' }
+    Backend->>Backend: INSERT payments<br/>(provider: 'CULQI', status: 'PENDING')
+    Backend-->>Mobile: { qrCode, checkoutUrl,<br/>expiresAt }
+
+    Mobile-->>Cliente: Muestra QR en pantalla
+
+    Cliente->>Cliente: Abre Yape/Plin<br/>Escanea QR<br/>Confirma pago
+
+    Note over Cliente,Webhook: Webhook notifica pago exitoso
+
+    Webhook->>Backend: POST /webhooks/culqi<br/>{ type: 'order.status.changed',<br/>data: { id: 'ord_test_...',<br/>status: 'paid' } }
+    Backend->>Backend: Verifica firma HMAC
+    Backend->>Backend: UPDATE payments SET status = 'COMPLETED'<br/>UPDATE orders SET payment_status = 'paid'
+    Backend-->>Webhook: { received: true }
+
+    Note over Mobile,Webhook: Cliente verifica estado
+
+    Mobile->>Backend: GET /payments/:orderId/status
+    Backend-->>Mobile: { paymentStatus: 'paid' }
