@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
@@ -6,89 +6,58 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { useCartStore, cartItemKey, DELIVERY_FEE } from '../../store/cartStore'
+import type { CartItem } from '../../store/cartStore'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
 
-type CartItem = {
-  id: string
-  name: string
-  description: string
-  price: number
-  quantity: number
-}
-
-const initialCartItems: CartItem[] = [
-  {
-    id: '1',
-    name: 'Hamburguesa Clásica',
-    description: 'Tamaño Mediana, + Queso adicional',
-    price: 23.00,
-    quantity: 2,
-  },
-  {
-    id: '2',
-    name: 'Papas Fritas',
-    description: 'Porción grande',
-    price: 8.00,
-    quantity: 1,
-  },
-  {
-    id: '3',
-    name: 'Gaseosa',
-    description: '500ml',
-    price: 5.00,
-    quantity: 2,
-  },
-]
-
 export const CartScreen = () => {
   const navigation = useNavigation<NavigationProp>()
-  const [cartItems, setCartItems] = useState<CartItem[]>(initialCartItems)
+  const cartItems = useCartStore((s) => s.items)
+  const updateQuantity = useCartStore((s) => s.updateQuantity)
+  const removeItem = useCartStore((s) => s.removeItem)
+  const subtotal = useCartStore((s) => s.getSubtotal())
+  const total = useCartStore((s) => s.getTotal())
+  const clearCart = useCartStore((s) => s.clearCart)
 
-  const updateQuantity = (id: string, delta: number) => {
-    setCartItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, quantity: Math.max(0, item.quantity + delta) }
-          : item
-      ).filter((item) => item.quantity > 0)
-    )
-  }
+  const renderItem = ({ item }: { item: CartItem }) => {
+    // La clave —y no el `id`— identifica la línea: el mismo producto con otras
+    // opciones es otra línea del carrito, y borrar por `id` se llevaría las dos.
+    const key = cartItemKey(item)
+    const unitPrice = item.price + item.options.reduce((d, o) => d + o.priceDelta, 0)
+    const optionsLabel = [item.options.map((o) => o.optionName).join(', '), item.note]
+      .filter(Boolean)
+      .join(' · ')
 
-  const removeItem = (id: string) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== id))
-  }
-
-  const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
-  const deliveryFee = 5.00
-  const total = subtotal + deliveryFee
-
-  const renderItem = ({ item }: { item: CartItem }) => (
-    <View style={[styles.cartItem, clayShadow]}>
-      <View style={styles.itemImage}>
-        <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
-      </View>
-      <View style={styles.itemInfo}>
-        <Text style={styles.itemName}>{item.name}</Text>
-        <Text style={styles.itemDescription}>{item.description}</Text>
-        <Text style={styles.itemPrice}>S/ {(item.price * item.quantity).toFixed(2)}</Text>
-      </View>
-      <View style={styles.itemActions}>
-        <TouchableOpacity onPress={() => removeItem(item.id)}>
-          <Ionicons name="trash-outline" size={20} color={Colors.error} />
-        </TouchableOpacity>
-        <View style={styles.quantityContainer}>
-          <TouchableOpacity onPress={() => updateQuantity(item.id, -1)}>
-            <Ionicons name="remove-circle-outline" size={24} color={Colors.primary} />
+    return (
+      <View style={[styles.cartItem, clayShadow]}>
+        <View style={styles.itemImage}>
+          <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
+        </View>
+        <View style={styles.itemInfo}>
+          <Text style={styles.itemName}>{item.name}</Text>
+          <Text style={styles.itemDescription} numberOfLines={2}>
+            {optionsLabel || item.description}
+          </Text>
+          <Text style={styles.itemPrice}>S/ {(unitPrice * item.quantity).toFixed(2)}</Text>
+        </View>
+        <View style={styles.itemActions}>
+          <TouchableOpacity onPress={() => removeItem(key)} hitSlop={8}>
+            <Ionicons name="trash-outline" size={20} color={Colors.error} />
           </TouchableOpacity>
-          <Text style={styles.quantityText}>{item.quantity}</Text>
-          <TouchableOpacity onPress={() => updateQuantity(item.id, 1)}>
-            <Ionicons name="add-circle-outline" size={24} color={Colors.primary} />
-          </TouchableOpacity>
+          <View style={styles.quantityContainer}>
+            <TouchableOpacity onPress={() => updateQuantity(key, item.quantity - 1)} hitSlop={8}>
+              <Ionicons name="remove-circle-outline" size={24} color={Colors.primary} />
+            </TouchableOpacity>
+            <Text style={styles.quantityText}>{item.quantity}</Text>
+            <TouchableOpacity onPress={() => updateQuantity(key, item.quantity + 1)} hitSlop={8}>
+              <Ionicons name="add-circle-outline" size={24} color={Colors.primary} />
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
-    </View>
-  )
+    )
+  }
 
   if (cartItems.length === 0) {
     return (
@@ -111,8 +80,14 @@ export const CartScreen = () => {
       <FlatList
         data={cartItems}
         renderItem={renderItem}
-        keyExtractor={(item) => item.id}
+        keyExtractor={cartItemKey}
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <TouchableOpacity style={styles.clearRow} onPress={clearCart} hitSlop={8}>
+            <Ionicons name="close-circle-outline" size={16} color={Colors.textSecondary} />
+            <Text style={styles.clearText}>Vaciar carrito</Text>
+          </TouchableOpacity>
+        }
       />
 
       <View style={[styles.summaryCard, clayShadow]}>
@@ -121,8 +96,8 @@ export const CartScreen = () => {
           <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
         </View>
         <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Envío</Text>
-          <Text style={styles.summaryValue}>S/ {deliveryFee.toFixed(2)}</Text>
+          <Text style={styles.summaryLabel}>Envío (estimado)</Text>
+          <Text style={styles.summaryValue}>S/ {DELIVERY_FEE.toFixed(2)}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryRow}>
@@ -150,6 +125,17 @@ const styles = StyleSheet.create({
   list: {
     padding: spacing.margin,
     paddingBottom: spacing.xxl,
+  },
+  clearRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 4,
+    marginBottom: spacing.sm,
+  },
+  clearText: {
+    ...typography.small,
+    color: Colors.textSecondary,
   },
   cartItem: {
     backgroundColor: Colors.surface,
