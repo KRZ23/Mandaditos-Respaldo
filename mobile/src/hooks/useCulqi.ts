@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
-import { API_BASE_URL } from '../config/api'
-import AsyncStorage from '@react-native-async-storage/async-storage'
+import { apiService } from '../services'
+import type { ApiError } from '../services/api'
 
 const CULQI_PUBLIC_KEY = 'pk_test_REDACTADO'
 
@@ -22,11 +22,25 @@ export interface CardData {
   email: string
 }
 
+/**
+ * Lo que devuelve `/payments/checkout`. Con tarjeta llega el cargo; con
+ * Yape/Plin llega el QR que el cliente escanea desde su billetera.
+ */
+export interface CheckoutStarted {
+  chargeId?: string
+  paymentId?: string
+  status?: string
+  /** Payload CCE o imagen base64. Solo en el flujo QR. */
+  qrCode?: string
+  checkoutUrl?: string | null
+  expiresAt?: string | null
+}
+
 interface UseCulqiReturn {
   /** Create a Culqi token from card data */
   createToken: (cardData: CardData) => Promise<CulqiToken | null>
-  /** Process payment with token */
-  processPayment: (orderId: string, method: string, token: string) => Promise<boolean>
+  /** Inicia el cobro. `token` solo con tarjeta; Yape/Plin van por QR. */
+  processPayment: (orderId: string, method: string, token?: string) => Promise<CheckoutStarted | null>
   /** Check payment status */
   checkPaymentStatus: (orderId: string) => Promise<'paid' | 'pending' | 'failed'>
   /** Loading state */
@@ -78,37 +92,28 @@ export function useCulqi(): UseCulqiReturn {
     }
   }, [])
 
+  // Contra NUESTRO backend va `apiService`, no `fetch` a pelo: es quien tiene el
+  // JWT vivo y quien lo renueva con el refresh cuando vence. La versión anterior
+  // leía la clave `auth_token` de AsyncStorage —el authStore guarda en
+  // `mandaditos_token`— y mandaba `Bearer null` en cada llamada.
   const processPayment = useCallback(async (
     orderId: string,
     method: string,
-    token: string,
-  ): Promise<boolean> => {
+    token?: string,
+  ): Promise<CheckoutStarted | null> => {
     setLoading(true)
     setError(null)
 
     try {
-      const authToken = await AsyncStorage.getItem('auth_token')
-
-      const response = await fetch(`${API_BASE_URL}/payments/checkout`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ orderId, method, token }),
+      return await apiService.post<CheckoutStarted>('/payments/checkout', {
+        orderId,
+        method,
+        token,
       })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Error al procesar pago')
-      }
-
-      return true
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Error al procesar pago'
+      const message = (err as ApiError | null)?.message || 'Error al procesar pago'
       setError(message)
-      return false
+      return null
     } finally {
       setLoading(false)
     }
@@ -116,16 +121,16 @@ export function useCulqi(): UseCulqiReturn {
 
   const checkPaymentStatus = useCallback(async (orderId: string): Promise<'paid' | 'pending' | 'failed'> => {
     try {
-      const authToken = await AsyncStorage.getItem('auth_token')
+      // El backend responde `{ orderId, paymentStatus, payment }`; leer `status`
+      // devolvía siempre `pending` y el polling moría por timeout.
+      const data = await apiService.get<{
+        paymentStatus?: string
+        payment?: { status?: string } | null
+      }>(`/payments/${orderId}/status`)
 
-      const response = await fetch(`${API_BASE_URL}/payments/${orderId}/status`, {
-        headers: {
-          'Authorization': `Bearer ${authToken}`,
-        },
-      })
-
-      const data = await response.json()
-      return data.status || 'pending'
+      if (data.paymentStatus === 'paid') return 'paid'
+      if (data.paymentStatus === 'failed' || data.payment?.status === 'FAILED') return 'failed'
+      return 'pending'
     } catch {
       return 'pending'
     }
