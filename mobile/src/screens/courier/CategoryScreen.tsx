@@ -1,11 +1,13 @@
-import React, { useState } from 'react'
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image } from 'react-native'
+import React, { useState, useEffect, useCallback } from 'react'
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { merchantService, type MerchantListItem } from '../../services'
+import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Category'>
 
@@ -16,67 +18,93 @@ const categoryNames: Record<string, string> = {
   licorerias: 'Licorerías',
 }
 
-const merchantsByCategory: Record<string, Array<{
-  id: string
-  name: string
-  rating: number
-  deliveryTime: string
-  isOpen: boolean
-  image?: string
-}>> = {
-  restaurantes: [
-    { id: '1', name: 'Burger House', rating: 4.8, deliveryTime: '25-35 min', isOpen: true },
-    { id: '2', name: 'Pizza Palace', rating: 4.6, deliveryTime: '30-40 min', isOpen: true },
-    { id: '3', name: 'Sushi Express', rating: 4.9, deliveryTime: '20-30 min', isOpen: false },
-    { id: '7', name: 'Tacos El Güero', rating: 4.5, deliveryTime: '15-25 min', isOpen: true },
-    { id: '8', name: 'La Parrilla', rating: 4.4, deliveryTime: '25-35 min', isOpen: true },
-  ],
-  tiendas: [
-    { id: '4', name: 'Fresh Market', rating: 4.3, deliveryTime: '20-30 min', isOpen: true },
-    { id: '9', name: 'Minimarket 24h', rating: 4.2, deliveryTime: '10-15 min', isOpen: true },
-    { id: '10', name: 'Super Express', rating: 4.5, deliveryTime: '15-20 min', isOpen: true },
-  ],
-  farmacias: [
-    { id: '5', name: 'Farmacia Central', rating: 4.7, deliveryTime: '10-20 min', isOpen: true },
-    { id: '11', name: 'Farmacia Salud', rating: 4.6, deliveryTime: '15-25 min', isOpen: true },
-  ],
-  licorerias: [
-    { id: '6', name: 'Vinoteca Premium', rating: 4.8, deliveryTime: '30-45 min', isOpen: false },
-    { id: '12', name: 'El Bodegón', rating: 4.4, deliveryTime: '25-35 min', isOpen: true },
-  ],
+const kindByCategory: Record<string, string> = {
+  restaurantes: 'RESTAURANTE',
+  tiendas: 'BODEGA',
+  farmacias: 'FARMACIA',
+  licorerias: 'LICORERIA',
 }
 
 export const CategoryScreen = () => {
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute()
   const { type } = route.params as { type: string }
-  const [merchants] = useState(merchantsByCategory[type] || [])
+  const { location } = useDeviceLocation()
 
-  const renderMerchant = ({ item }: { item: typeof merchants[0] }) => (
+  const [merchants, setMerchants] = useState<MerchantListItem[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchMerchants = useCallback(async () => {
+    if (!location) return
+    setIsLoading(true)
+    setError(null)
+    try {
+      const kind = kindByCategory[type]
+      const data = await merchantService.getMerchants(location.latitude, location.longitude, kind)
+      setMerchants(data)
+    } catch (err) {
+      setError('No pudimos cargar los comercios. Intenta de nuevo.')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [location, type])
+
+  useEffect(() => {
+    fetchMerchants()
+  }, [fetchMerchants])
+
+  const renderMerchant = ({ item }: { item: MerchantListItem }) => (
     <TouchableOpacity
       style={[styles.merchantCard, clayShadow]}
       onPress={() => navigation.navigate('Merchant', { id: item.id })}
       activeOpacity={0.7}
     >
       <View style={styles.merchantImage}>
-        <Ionicons name="storefront-outline" size={32} color={Colors.textDisabled} />
+        {item.logoFileName ? (
+          <Image source={{ uri: item.logoFileName }} style={styles.logoImage} />
+        ) : (
+          <Ionicons name="storefront-outline" size={32} color={Colors.textDisabled} />
+        )}
       </View>
       <View style={styles.merchantInfo}>
         <Text style={styles.merchantName}>{item.name}</Text>
         <View style={styles.merchantMeta}>
-          <Ionicons name="star" size={14} color="#FFB020" />
-          <Text style={styles.merchantRating}>{item.rating}</Text>
+          <Text style={styles.merchantDistance}>{item.distanceKm} km</Text>
           <Text style={styles.merchantDot}>•</Text>
-          <Text style={styles.merchantTime}>{item.deliveryTime}</Text>
+          <Text style={styles.merchantTime}>{item.prepMinutes} min</Text>
+          {item.promoCount > 0 && (
+            <>
+              <Text style={styles.merchantDot}>•</Text>
+              <Text style={styles.merchantPromo}>{item.promoCount} promos</Text>
+            </>
+          )}
         </View>
-      </View>
-      <View style={[styles.statusBadge, { backgroundColor: item.isOpen ? '#E8F8F5' : '#FEE2E2' }]}>
-        <Text style={[styles.statusText, { color: item.isOpen ? Colors.success : Colors.error }]}>
-          {item.isOpen ? 'Abierto' : 'Cerrado'}
-        </Text>
       </View>
     </TouchableOpacity>
   )
+
+  if (isLoading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+        <Text style={styles.loadingText}>Cargando comercios...</Text>
+      </View>
+    )
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centered}>
+        <Ionicons name="cloud-offline-outline" size={64} color={Colors.textDisabled} />
+        <Text style={styles.errorTitle}>Algo salió mal</Text>
+        <Text style={styles.errorSubtitle}>{error}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={fetchMerchants} activeOpacity={0.7}>
+          <Text style={styles.retryText}>Reintentar</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
 
   return (
     <View style={styles.container}>
@@ -102,6 +130,39 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
+  centered: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.margin,
+  },
+  loadingText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    marginTop: spacing.md,
+  },
+  errorTitle: {
+    ...typography.title,
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  errorSubtitle: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: spacing.lg,
+  },
+  retryButton: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.full,
+  },
+  retryText: {
+    ...typography.bodyBold,
+    color: '#fff',
+  },
   list: {
     padding: spacing.margin,
   },
@@ -121,6 +182,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.md,
+    overflow: 'hidden',
+  },
+  logoImage: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.md,
   },
   merchantInfo: {
     flex: 1,
@@ -134,7 +201,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  merchantRating: {
+  merchantDistance: {
     ...typography.small,
     color: Colors.textSecondary,
   },
@@ -146,14 +213,9 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
   },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-  },
-  statusText: {
+  merchantPromo: {
     ...typography.small,
-    fontSize: 11,
+    color: Colors.success,
     fontWeight: '600',
   },
   emptyContainer: {

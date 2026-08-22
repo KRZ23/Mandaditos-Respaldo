@@ -1,72 +1,68 @@
-import React, { useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList } from 'react-native'
+import React, { useEffect, useState, useCallback } from 'react'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { merchantService } from '../../services'
+import type { Merchant, MerchantMenu } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
-
-const merchantsData: Record<string, {
-  name: string
-  rating: number
-  deliveryTime: string
-  isOpen: boolean
-  address: string
-  categories: Array<{
-    id: string
-    name: string
-    products: Array<{
-      id: string
-      name: string
-      description: string
-      price: number
-    }>
-  }>
-}> = {
-  '1': {
-    name: 'Burger House',
-    rating: 4.8,
-    deliveryTime: '25-35 min',
-    isOpen: true,
-    address: 'Av. Principal 123, Piura',
-    categories: [
-      {
-        id: 'burgers',
-        name: 'Hamburguesas',
-        products: [
-          { id: 'p1', name: 'Hamburguesa Clásica', description: 'Carne, lechuga, tomate, cebolla', price: 18.00 },
-          { id: 'p2', name: 'Hamburguesa Doble', description: 'Doble carne, doble queso', price: 25.00 },
-          { id: 'p3', name: 'Hamburguesa Vegetariana', description: 'Falafel, aguacate, vegetales', price: 20.00 },
-        ],
-      },
-      {
-        id: 'sides',
-        name: 'Acompañamientos',
-        products: [
-          { id: 'p4', name: 'Papas Fritas', description: 'Porción grande', price: 8.00 },
-          { id: 'p5', name: 'Aros de Cebolla', description: '8 unidades', price: 10.00 },
-        ],
-      },
-      {
-        id: 'drinks',
-        name: 'Bebidas',
-        products: [
-          { id: 'p6', name: 'Gaseosa', description: '500ml', price: 5.00 },
-          { id: 'p7', name: 'Agua Mineral', description: '500ml', price: 3.00 },
-        ],
-      },
-    ],
-  },
-}
 
 export const MerchantScreen = () => {
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute()
   const { id } = route.params as { id: string }
-  const merchant = merchantsData[id] || merchantsData['1']
+
+  const [merchant, setMerchant] = useState<Merchant | null>(null)
+  const [menu, setMenu] = useState<MerchantMenu | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchData = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [merchantData, menuData] = await Promise.all([
+        merchantService.getMerchant(id),
+        merchantService.getMerchantMenu(id),
+      ])
+      setMerchant(merchantData)
+      setMenu(menuData)
+    } catch (err: any) {
+      setError(err?.message || 'No pudimos cargar el comercio')
+    } finally {
+      setLoading(false)
+    }
+  }, [id])
+
+  useEffect(() => {
+    fetchData()
+  }, [fetchData])
+
+  if (loading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    )
+  }
+
+  if (error || !merchant || !menu) {
+    return (
+      <View style={styles.centered}>
+        <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
+        <Text style={styles.errorText}>{error || 'Comercio no encontrado'}</Text>
+        <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchData}>
+          <Text style={styles.retryText}>Reintentar</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
+
+  const categories = menu.categories.filter((c) => c.items.length > 0 || menu.uncategorized.length > 0)
 
   return (
     <View style={styles.container}>
@@ -77,20 +73,31 @@ export const MerchantScreen = () => {
         <View style={styles.headerInfo}>
           <Text style={styles.merchantName}>{merchant.name}</Text>
           <View style={styles.merchantMeta}>
-            <Ionicons name="star" size={14} color="#FFB020" />
-            <Text style={styles.merchantRating}>{merchant.rating}</Text>
+            <Ionicons
+              name={merchant.available.abierto ? 'checkmark-circle' : 'close-circle'}
+              size={14}
+              color={merchant.available.abierto ? Colors.success : Colors.error}
+            />
+            <Text
+              style={[
+                styles.merchantStatus,
+                { color: merchant.available.abierto ? Colors.success : Colors.error },
+              ]}
+            >
+              {merchant.available.abierto ? 'Abierto' : merchant.available.motivo}
+            </Text>
             <Text style={styles.merchantDot}>•</Text>
-            <Text style={styles.merchantTime}>{merchant.deliveryTime}</Text>
+            <Text style={styles.merchantTime}>{merchant.prepMinutes} min</Text>
           </View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
         </View>
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {merchant.categories.map((category) => (
+        {categories.map((category) => (
           <View key={category.id} style={styles.categorySection}>
             <Text style={styles.categoryTitle}>{category.name}</Text>
-            {category.products.map((product) => (
+            {category.items.map((product) => (
               <TouchableOpacity
                 key={product.id}
                 style={[styles.productCard, clayShadow]}
@@ -103,7 +110,12 @@ export const MerchantScreen = () => {
                 <View style={styles.productInfo}>
                   <Text style={styles.productName}>{product.name}</Text>
                   <Text style={styles.productDescription}>{product.description}</Text>
-                  <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
+                  <View style={styles.priceRow}>
+                    {product.promo && (
+                      <Text style={styles.originalPrice}>S/ {product.listPrice.toFixed(2)}</Text>
+                    )}
+                    <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
+                  </View>
                 </View>
                 <TouchableOpacity style={styles.addButton}>
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
@@ -112,6 +124,37 @@ export const MerchantScreen = () => {
             ))}
           </View>
         ))}
+
+        {menu.uncategorized.length > 0 && (
+          <View style={styles.categorySection}>
+            <Text style={styles.categoryTitle}>Otros</Text>
+            {menu.uncategorized.map((product) => (
+              <TouchableOpacity
+                key={product.id}
+                style={[styles.productCard, clayShadow]}
+                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                activeOpacity={0.7}
+              >
+                <View style={styles.productImage}>
+                  <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
+                </View>
+                <View style={styles.productInfo}>
+                  <Text style={styles.productName}>{product.name}</Text>
+                  <Text style={styles.productDescription}>{product.description}</Text>
+                  <View style={styles.priceRow}>
+                    {product.promo && (
+                      <Text style={styles.originalPrice}>S/ {product.listPrice.toFixed(2)}</Text>
+                    )}
+                    <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
+                  </View>
+                </View>
+                <TouchableOpacity style={styles.addButton}>
+                  <Ionicons name="add-circle" size={32} color={Colors.primary} />
+                </TouchableOpacity>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
@@ -123,6 +166,30 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  centered: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
+  },
+  errorText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  retryButton: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.xl,
+  },
+  retryText: {
+    ...typography.bodyBold,
+    color: Colors.surface,
   },
   headerCard: {
     backgroundColor: Colors.surface,
@@ -153,9 +220,8 @@ const styles = StyleSheet.create({
     gap: 4,
     marginBottom: 4,
   },
-  merchantRating: {
+  merchantStatus: {
     ...typography.small,
-    color: Colors.textSecondary,
   },
   merchantDot: {
     ...typography.small,
@@ -208,6 +274,16 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
     marginBottom: 4,
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  originalPrice: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    textDecorationLine: 'line-through',
   },
   productPrice: {
     ...typography.bodyBold,
