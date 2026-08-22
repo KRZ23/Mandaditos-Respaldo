@@ -1,13 +1,143 @@
-import React from 'react'
-import { View, Text, StyleSheet } from 'react-native'
+import React, { useState } from 'react'
+import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
-import { typography, spacing } from '../../theme/claymorphism'
+import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
+import type { CourierStackParamList } from '../../types/navigation'
+
+type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
+
+type CartItem = {
+  id: string
+  name: string
+  description: string
+  price: number
+  quantity: number
+}
+
+const initialCartItems: CartItem[] = [
+  {
+    id: '1',
+    name: 'Hamburguesa Clásica',
+    description: 'Tamaño Mediana, + Queso adicional',
+    price: 23.00,
+    quantity: 2,
+  },
+  {
+    id: '2',
+    name: 'Papas Fritas',
+    description: 'Porción grande',
+    price: 8.00,
+    quantity: 1,
+  },
+  {
+    id: '3',
+    name: 'Gaseosa',
+    description: '500ml',
+    price: 5.00,
+    quantity: 2,
+  },
+]
 
 export const CartScreen = () => {
+  const navigation = useNavigation<NavigationProp>()
+  const [cartItems, setCartItems] = useState<CartItem[]>(initialCartItems)
+
+  const updateQuantity = (id: string, delta: number) => {
+    setCartItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, quantity: Math.max(0, item.quantity + delta) }
+          : item
+      ).filter((item) => item.quantity > 0)
+    )
+  }
+
+  const removeItem = (id: string) => {
+    setCartItems((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const deliveryFee = 5.00
+  const total = subtotal + deliveryFee
+
+  const renderItem = ({ item }: { item: CartItem }) => (
+    <View style={[styles.cartItem, clayShadow]}>
+      <View style={styles.itemImage}>
+        <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
+      </View>
+      <View style={styles.itemInfo}>
+        <Text style={styles.itemName}>{item.name}</Text>
+        <Text style={styles.itemDescription}>{item.description}</Text>
+        <Text style={styles.itemPrice}>S/ {(item.price * item.quantity).toFixed(2)}</Text>
+      </View>
+      <View style={styles.itemActions}>
+        <TouchableOpacity onPress={() => removeItem(item.id)}>
+          <Ionicons name="trash-outline" size={20} color={Colors.error} />
+        </TouchableOpacity>
+        <View style={styles.quantityContainer}>
+          <TouchableOpacity onPress={() => updateQuantity(item.id, -1)}>
+            <Ionicons name="remove-circle-outline" size={24} color={Colors.primary} />
+          </TouchableOpacity>
+          <Text style={styles.quantityText}>{item.quantity}</Text>
+          <TouchableOpacity onPress={() => updateQuantity(item.id, 1)}>
+            <Ionicons name="add-circle-outline" size={24} color={Colors.primary} />
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  )
+
+  if (cartItems.length === 0) {
+    return (
+      <View style={styles.emptyContainer}>
+        <Ionicons name="cart-outline" size={64} color={Colors.textDisabled} />
+        <Text style={styles.emptyTitle}>Tu carrito está vacío</Text>
+        <Text style={styles.emptySubtitle}>Agrega productos para continuar</Text>
+        <TouchableOpacity
+          style={[styles.shopButton, clayShadow]}
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.shopButtonText}>Ir a comprar</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Carrito</Text>
-      <Text style={styles.subtitle}>Pantalla en desarrollo</Text>
+      <FlatList
+        data={cartItems}
+        renderItem={renderItem}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.list}
+      />
+
+      <View style={[styles.summaryCard, clayShadow]}>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Subtotal</Text>
+          <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
+        </View>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Envío</Text>
+          <Text style={styles.summaryValue}>S/ {deliveryFee.toFixed(2)}</Text>
+        </View>
+        <View style={styles.divider} />
+        <View style={styles.summaryRow}>
+          <Text style={styles.totalLabel}>Total</Text>
+          <Text style={styles.totalValue}>S/ {total.toFixed(2)}</Text>
+        </View>
+
+        <TouchableOpacity
+          style={[styles.checkoutButton, clayShadow]}
+          onPress={() => navigation.navigate('Checkout')}
+        >
+          <Text style={styles.checkoutButtonText}>Proceder al pago</Text>
+          <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
     </View>
   )
 }
@@ -16,16 +146,127 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  list: {
+    padding: spacing.margin,
+    paddingBottom: spacing.xxl,
+  },
+  cartItem: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    flexDirection: 'row',
+    marginBottom: spacing.md,
+  },
+  itemImage: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.md,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  itemInfo: {
+    flex: 1,
+  },
+  itemName: {
+    ...typography.bodyBold,
+    marginBottom: 2,
+  },
+  itemDescription: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginBottom: 4,
+  },
+  itemPrice: {
+    ...typography.bodyBold,
+    color: Colors.primary,
+  },
+  itemActions: {
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+  },
+  quantityContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  quantityText: {
+    ...typography.bodyBold,
+    minWidth: 24,
+    textAlign: 'center',
+  },
+  summaryCard: {
+    backgroundColor: Colors.surface,
+    margin: spacing.margin,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  summaryLabel: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  summaryValue: {
+    ...typography.body,
+    color: Colors.textPrimary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: spacing.sm,
+  },
+  totalLabel: {
+    ...typography.bodyBold,
+  },
+  totalValue: {
+    ...typography.title,
+    color: Colors.primary,
+  },
+  checkoutButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  checkoutButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  emptyContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,
   },
-  title: {
-    ...typography.headline,
+  emptyTitle: {
+    ...typography.title,
+    marginTop: spacing.md,
     marginBottom: spacing.sm,
   },
-  subtitle: {
+  emptySubtitle: {
     ...typography.body,
     color: Colors.textSecondary,
+    marginBottom: spacing.lg,
+  },
+  shopButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+  },
+  shopButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
 })
