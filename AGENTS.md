@@ -1343,8 +1343,22 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 ## Pendientes para producción
 
+> Lista completa, con qué factura llega si se ignora cada una y cómo se arregla:
+> **[`plan/46-antes-de-publicar.md`](plan/46-antes-de-publicar.md)**. Las tres
+> primeras de abajo son **irreversibles** una vez publicada la app.
+
 | Tarea | Prioridad |
 |---|---|
+| **`com.anonymous.mandaditos` como package y bundle id**: es el marcador de Expo. Tras publicar NO se cambia — cambiarlo es una ficha nueva, sin instalaciones ni reseñas. Arrastra `google-services.json` y las huellas de FCM | **Alta** — antes del primer AAB |
+| **Respaldar el keystore de firma** (`eas credentials`): perderlo es no poder actualizar nunca la app publicada | **Alta** — antes del primer AAB |
+| **Política de privacidad publicada + formulario de Seguridad de los Datos**: la app recoge ubicación precisa, fotos, teléfono y datos de pago. Sin esto el envío se queda bloqueado en la consola | **Alta** — antes del primer AAB |
+| **`eas.json` apunta a `https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR`** en `preview` y `production`: una build de producción hoy sale sin backend, y arreglarlo es otra build y otra revisión | **Alta** |
+| **`usesCleartextTraffic: true`**: deja la app aceptando HTTP en producción, con los JWT dentro. Va condicionado al perfil de desarrollo con `app.config.js` | **Alta** |
+| **Rotar `CULQI_WEBHOOK_PASS`**: estaba en claro en `plan/09-pagos.md` y sigue en el historial de git. Con ella se firman webhooks falsos que marcan pedidos como pagados | **Alta** — antes de cobrar de verdad |
+| **El split de Culqi no existe todavía** (`merchants.payout_ref` vacío): el dinero de la comida pasa por la cuenta de la plataforma y el "float cero" del ciclo 44 no se cumple. Antes hay que preguntarle a Culqi si tienen modo marketplace en Perú | **Alta** — antes de cobrar de verdad |
+| **Webhook de Culqi sin idempotencia**: `registrarEventoWebhook` está escrito y nadie lo llama. Hoy lo salva que `confirmarPago` filtra por `PENDING` | Media |
+| **Cambio de tarifa después de un cobro**: lo pagado y lo pactado quedan distintos, sin 409 que lo impida ni ajuste que lo corrija | Media |
+| **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. Activar el GPS en segundo plano exige formulario, vídeo y `FOREGROUND_SERVICE_LOCATION`: es una release propia | Media |
 | **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
 | **Pedido de comercio que se cocina sin pagar**: el aviso a la cocina sale al crear el pedido, antes de la confirmación del pago (ciclo 45). Falta decidir si se avisa recién con el webhook o si un barrido cancela los `pending` viejos | **Alta** |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |

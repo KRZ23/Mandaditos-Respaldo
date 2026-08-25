@@ -57,6 +57,7 @@
 | 43 | Sanciones con plazo: cooldown al repartidor, suspensión temporal y push al admin | ✅ (8 de 8) |
 | 44 | Mandaditos Courier: pedido a comercios, panel web y pago partido en dos | 🚧 En implementación — esquema 37-42 aplicado; rutas de comercios y catálogo en pie |
 | 45 | El cliente compra en el comercio y paga en la app: catálogo real, carrito persistido, checkout y cobro con Culqi. Solo Courier cobra en la app | ✅ Implementado — falta la prueba de punta a punta contra Culqi y decidir cuándo avisar a la cocina |
+| 46 | Antes de publicar: identificadores irreversibles, permisos de Play, llaves de producción y las deudas del cobro | 📋 Checklist — nada bloqueante hoy, todo bloqueante el día del lanzamiento |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---

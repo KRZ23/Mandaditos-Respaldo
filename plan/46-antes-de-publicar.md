@@ -1,0 +1,302 @@
+# Antes de publicar — lo que pasa factura si se olvida
+
+**Ref:** `plan/13-deploy.md` (variables de entorno), `plan/09-pagos.md` (Culqi),
+`plan/44-mandaditos-courier.md` (el split), `AGENTS.md` §Pendientes para producción
+
+Esto no es un ciclo de código: es la lista de lo que hoy está a medias y **solo
+duele el día del lanzamiento**, cuando arreglarlo cuesta diez veces más. Está
+ordenada por cuándo hay que hacerlo, no por dificultad.
+
+Cada punto dice tres cosas: **qué pasa hoy**, **qué factura llega si se ignora**
+y **cómo se arregla**.
+
+---
+
+## A. Irreversible: antes de subir el PRIMER AAB
+
+Estas tres no se pueden deshacer después de publicar. No hay parche, no hay
+migración, no hay soporte de Google que lo cambie.
+
+### A1. El identificador de la app dice `anonymous`
+
+**Hoy:** `app.json` tiene `android.package` e `ios.bundleIdentifier` en
+`com.anonymous.mandaditos`. Es el marcador que pone Expo cuando uno no elige
+nombre.
+
+**La factura:** el identificador es la clave primaria de la app en Play y en App
+Store. Una vez publicada **no se cambia nunca**. Cambiarlo significa una ficha
+nueva: se pierden las instalaciones, las reseñas, la calificación, la URL, el
+historial de la consola y los usuarios se quedan en la app vieja sin
+actualizaciones. Y "anonymous" es lo que el usuario ve en la URL de Play.
+
+**Cómo se arregla:** elegir el definitivo —`pe.mandaditos.app` o el dominio real
+al revés— y cambiarlo en `app.json` **antes del primer envío**. Arrastra dos
+cosas más:
+
+- `google-services.json` está emitido para el package actual. Hay que crear la
+  app Android en Firebase con el nuevo y bajar el archivo otra vez, o las push
+  dejan de llegar.
+- Las huellas SHA-1/SHA-256 de FCM van atadas a la firma y al package.
+
+### A2. La firma del AAB
+
+**Hoy:** EAS genera y guarda el keystore. Nadie lo ha respaldado.
+
+**La factura:** perder el keystore es perder la app. Sin él no se puede publicar
+una actualización de la app ya instalada; hay que empezar de cero con otro
+identificador (ver A1).
+
+**Cómo se arregla:** `eas credentials` → descargar el keystore y guardarlo fuera
+del repositorio, en el gestor de contraseñas de la empresa. Si se activa Play App
+Signing, guardar igual la clave de subida.
+
+### A3. Datos que Play pide y no se improvisan
+
+**Hoy:** no hay política de privacidad publicada ni formulario de Seguridad de
+los Datos.
+
+**La factura:** el envío se queda bloqueado en la consola, no rechazado — que es
+peor, porque no avisa hasta que se intenta publicar.
+
+**Cómo se arregla:** una URL pública con la política (la app recoge ubicación
+precisa, fotos, teléfono y datos de pago) y el formulario declarando exactamente
+eso. `legal/` ya tiene material del ciclo 33. Ojo: declarar ubicación precisa
+**y** que no se comparte con terceros; si se declara de menos y Play lo detecta,
+la suspensión es inmediata.
+
+---
+
+## B. Configuración que hoy apunta a ninguna parte
+
+### B1. Una build de producción sale sin backend
+
+**Hoy:** `eas.json`, perfiles `preview` y `production`:
+
+```json
+"EXPO_PUBLIC_API_URL": "https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR"
+```
+
+**La factura:** el AAB compila, se sube, se instala y **no funciona nada**: ni
+login. Y como es una variable de compilación, arreglarlo es una build nueva y
+otra revisión de Play.
+
+**Cómo se arregla:** poner la URL real del backend desplegado. Verificarlo antes
+de cada build:
+
+```bash
+grep -rn "REEMPLAZAR" mobile/eas.json && echo "NO CONSTRUIR"
+```
+
+### B2. Tráfico sin cifrar habilitado en producción
+
+**Hoy:** `app.json` tiene `android.usesCleartextTraffic: true`, para poder pegarle
+al backend de desarrollo en `http://192.168.x.x:3000`.
+
+**La factura:** no es rechazo automático, pero deja la app aceptando HTTP en
+producción: cualquiera en la misma red puede leer y modificar el tráfico —
+incluidos los JWT. Y contradice lo que se declare en Seguridad de los Datos
+sobre cifrado en tránsito.
+
+**Cómo se arregla:** pasar `app.json` a `app.config.js` y activarlo solo en
+desarrollo:
+
+```js
+// app.config.js
+const esDesarrollo = process.env.EAS_BUILD_PROFILE === 'development'
+module.exports = ({ config }) => ({
+  ...config,
+  android: { ...config.android, usesCleartextTraffic: esDesarrollo },
+})
+```
+
+---
+
+## C. Permisos y revisión de Play
+
+### C1. Lo que ya se hizo (ciclo 45, commit `858d182`)
+
+El AAB declaraba **38 permisos** y `app.json` solo listaba 7: el resto los metían
+las librerías al fusionar sus manifiestos. Quedaron **8 declarados** y **26
+bloqueados** con `android.blockedPermissions`.
+
+Los que se fueron y por qué importan: `RECORD_AUDIO` (micrófono sin ninguna
+función en la app — rechazo directo), `SYSTEM_ALERT_WINDOW` (dibujar sobre otras
+apps, lo trae `expo-dev-client`, revisión manual garantizada),
+`WRITE_EXTERNAL_STORAGE`, `USE_BIOMETRIC`/`USE_FINGERPRINT`, y veinte de badge y
+launcher que arrastra `expo-notifications` — "escribir ajustes del launcher" en
+una app de delivery es exactamente lo que dispara una revisión a mano.
+
+**La regla, de acá en adelante:** cada permiso nuevo que aparezca se justifica
+con una función visible o se bloquea. Comprobar el manifiesto **fusionado**, no
+el de `app.json`, antes de cada release:
+
+```bash
+cd mobile && npx expo prebuild --platform android
+grep -o 'uses-permission [^>]*' \
+  android/app/build/intermediates/merged_manifest/*/*/AndroidManifest.xml | sort -u
+```
+
+> `android/` no está en git: lo regenera `prebuild` desde `app.json`. Editar el
+> manifiesto a mano se pierde en la siguiente regeneración.
+
+### C2. El GPS en segundo plano no es un permiso más
+
+**Hoy:** no se declara `ACCESS_BACKGROUND_LOCATION`. El ciclo 25 lo deja
+pendiente.
+
+**La factura:** el día que se active, Play exige un proceso aparte —formulario de
+uso de ubicación en segundo plano, **vídeo demostrando la función**, política de
+privacidad que lo mencione— y la revisión pasa de horas a semanas. En Android 14
+además hace falta `FOREGROUND_SERVICE_LOCATION` con su tipo declarado. Si se
+activa sin preparar eso, la actualización queda bloqueada y la versión anterior
+sigue siendo la publicada.
+
+**Cómo se arregla:** planificarlo como release propia, no colarlo en una de
+mantenimiento.
+
+### C3. `expo-dev-client` viaja en las dependencias
+
+**Hoy:** está en `dependencies`, no en `devDependencies`.
+
+**La factura:** es de donde salía `SYSTEM_ALERT_WINDOW`. Ya está bloqueado, pero
+conviene confirmar que el AAB de producción no lleva el lanzador de desarrollo.
+
+**Cómo se arregla:** compilar con el perfil `production` (sin
+`developmentClient`) y revisar el listado de permisos de C1 sobre el artefacto
+final.
+
+---
+
+## D. Dinero: antes de cobrar de verdad
+
+### D1. Las llaves de Culqi son de prueba
+
+**Hoy:** `pk_test_…` / `sk_test_…`, cuenta sin verificar. El cobro real nunca se
+ha ejecutado.
+
+**Cómo se arregla:** cuenta Culqi verificada, llaves `pk_live`/`sk_live` en
+`backend/.env` y en la app, webhook del panel apuntando al backend de producción,
+y **una compra de prueba de punta a punta** con tarjeta, Yape y Plin antes de
+abrir a clientes.
+
+### D2. La contraseña del webhook está en el historial de git
+
+**Hoy:** `CULQI_WEBHOOK_PASS` estaba escrita en claro en `plan/09-pagos.md`. Se
+quitó del documento, **pero sigue en el historial de commits**.
+
+**La factura:** cualquiera con acceso al repositorio —hoy o el día que se comparta
+con alguien— puede firmar webhooks falsos y marcar pedidos como pagados.
+
+**Cómo se arregla:** rotarla en CulqiPanel antes de pasar a producción. No sirve
+de nada reescribir el historial si la contraseña sigue siendo válida.
+
+### D3. El split no llega a la pasarela — el "float cero" no se cumple
+
+**Hoy:** `merchant_charges` guarda la comisión y `paid_to_merchant`, pero el cargo
+se hace contra la cuenta de la plataforma. `merchants.payout_ref` está vacío y
+nadie lo usa.
+
+**La factura:** es lo que el ciclo 44 evita a propósito. Si el dinero de la comida
+pasa por la cuenta de Mandaditos, aparecen las tres cosas que ese diseño elimina
+por construcción: retención de fondos de terceros, liquidación pendiente con cada
+comercio y riesgo concursal sobre dinero que no es propio. Y la frase comercial
+—"cobras al instante, antes de cocinar"— deja de ser cierta.
+
+**Cómo se arregla:** en este orden, que es el del ciclo 44:
+
+1. Preguntarle a Culqi si tienen **modo marketplace o split en Perú**. No hay
+   documentación pública; es la pregunta 1 de la lista del ciclo 44 y sigue sin
+   respuesta. Sin eso no se puede escribir el payload.
+2. Quién hace el KYC de cada comercio, si ellos o nosotros.
+3. Reembolso total y parcial por API.
+4. Si se puede descontar de un split futuro lo reembolsado en uno pasado.
+
+Si la 1 es **no**, el respaldo es cuenta segregada con liquidación corta: legal,
+pero reintroduce float y tesorería. El ciclo 44 pide documentarlo **como
+respaldo, no como plan**.
+
+Mientras tanto, la métrica de control del ciclo 44 ya se puede consultar: cargos
+`PAID` sin `split_ref` solo deberían existir por fallo de la pasarela — hoy son
+el 100%.
+
+### D4. Un pedido se cocina antes de que el pago se confirme
+
+**Hoy:** el aviso a la cocina sale al crear el pedido; la confirmación del pago
+llega después, por webhook.
+
+**La factura:** una tarjeta rechazada deja comida hecha que nadie paga. Con dos
+locales en piloto se absorbe; con veinte, no.
+
+**Cómo se arregla:** o se avisa a la cocina recién con el webhook —cuesta los
+segundos del cobro— o un barrido cancela los `PREPARING` con pago `pending` más
+viejos de N minutos. Es decisión de negocio, no técnica.
+
+### D5. Cambiar la tarifa después de cobrar
+
+**Hoy:** el importe cobrado ya no se reescribe (`provider_payment_id IS NULL` lo
+impide), pero si el cliente cambia la tarifa o acepta una oferta por otro monto
+**después** de un cobro, lo pagado y lo pactado quedan distintos.
+
+**Cómo se arregla:** o `PUT /orders/:id/fee` responde 409 cuando ya hay cargo
+emitido, o se cobra/devuelve la diferencia. Hoy no hace ninguna de las dos.
+
+### D6. El webhook no es idempotente
+
+**Hoy:** `merchantPayments.registrarEventoWebhook` implementa el guardado en
+`payment_events` que pide el ciclo 44 —"cada webhook se guarda ANTES de
+procesarlo"— y **nadie lo llama**.
+
+**La factura:** las pasarelas reintentan. Hoy salva la situación que
+`confirmarPago` filtra por `status = 'PENDING'`, pero cualquier efecto que se
+añada al handler (una notificación, un asiento contable) se ejecutará dos veces.
+
+### D7. Descuadre de borde en `merchant_charges`
+
+**Hoy:** `charged_amount` se limita con `Math.max(0.1, subtotal − descuento)`,
+pero `discount_amount` guarda el descuento entero. Con una promoción mayor que el
+subtotal, `items_subtotal − discount_amount ≠ charged_amount`.
+
+**La factura:** contabilidad que no cuadra en la tabla que es la fuente de verdad
+de lo cobrado, y es inmutable por diseño.
+
+---
+
+## E. Operación (ya listadas en `AGENTS.md`, no se repiten acá)
+
+`DRIVER_REQUIRES_REVIEW` encendido, rate limits que hoy viven en memoria del
+proceso, T&C del cliente y addenda del repartidor, verificación del teléfono.
+Todas con su prioridad en §Pendientes para producción.
+
+---
+
+## F. Limpieza
+
+- `PromotionsScreen` no está registrada en `CourierStack` ni en
+  `CourierStackParamList`: 273 líneas inalcanzables. Enrutarla o borrarla.
+- El mock de la pantalla de inicio ya se fue (commit `471e1f6`). Antes de
+  publicar, una pasada buscando lo que quede:
+  `grep -rn "mock\|Burger House\|Pizza Palace" mobile/src`.
+
+---
+
+## Verificación mínima antes de cada build de producción
+
+```bash
+# 1. Compila
+cd mobile   && npx tsc --noEmit
+cd ../backend && npx tsc --noEmit
+
+# 2. Nada apunta a un marcador
+grep -rn "REEMPLAZAR" mobile/eas.json
+
+# 3. Nada de pruebas en el camino del dinero
+grep -rn "pk_test_\|sk_test_" mobile/src backend/src
+
+# 4. Los permisos del artefacto, no los de app.json
+cd mobile && npx expo prebuild --platform android
+grep -o 'uses-permission [^>]*' \
+  android/app/build/intermediates/merged_manifest/*/*/AndroidManifest.xml | sort -u
+```
+
+Los cuatro tienen que salir limpios. El tercero encuentra las llaves de prueba en
+`useCulqi.ts`, que es exactamente el sitio donde olvidarlas cuesta dinero.
