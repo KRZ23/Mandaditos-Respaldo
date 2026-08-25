@@ -2,6 +2,8 @@ import React from 'react'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { Colors } from '../theme/colors'
 import { CourierHomeScreen } from '../screens/courier/CourierHomeScreen'
+import { ComerciosScreen } from '../screens/courier/ComerciosScreen'
+import { CourierOrdersScreen } from '../screens/courier/CourierOrdersScreen'
 import { CategoryScreen } from '../screens/courier/CategoryScreen'
 import { MerchantScreen } from '../screens/courier/MerchantScreen'
 import { ProductScreen } from '../screens/courier/ProductScreen'
@@ -21,6 +23,16 @@ export const CourierStack = () => {
       }}
     >
       <Stack.Screen name="CourierHome" component={CourierHomeScreen} />
+      <Stack.Screen
+        name="Comercios"
+        component={ComerciosScreen}
+        options={{ headerShown: true, title: 'Comercios', headerTintColor: Colors.primary }}
+      />
+      <Stack.Screen
+        name="CourierOrders"
+        component={CourierOrdersScreen}
+        options={{ headerShown: true, title: 'Mis Pedidos', headerTintColor: Colors.primary }}
+      />
       <Stack.Screen
         name="Category"
         component={CategoryScreen}

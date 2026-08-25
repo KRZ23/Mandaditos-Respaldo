@@ -21,6 +21,8 @@ export type RootStackParamList = {
 /** Módulo Courier: marketplace de comida y tiendas */
 export type CourierStackParamList = {
   CourierHome: undefined
+  Comercios: undefined
+  CourierOrders: undefined
   Category: { type: string }
   Merchant: { id: string }
   Product: { merchantId: string; productId: string }
