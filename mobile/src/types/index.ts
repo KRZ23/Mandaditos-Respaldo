@@ -18,6 +18,9 @@ export interface User {
 }
 
 export type OrderStatus =
+  /** Ciclo 44: solo pedidos de comercio. La cocina lo está preparando y todavía
+   *  no se publicó a la flota — eso ocurre al marcar LISTO. */
+  | 'PREPARING'
   | 'PENDING_ASSIGNMENT'
   | 'ASSIGNED'
   | 'PICKED_UP'

@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
-import { useOrderStore, selectVisibleOrders, isTrackable } from '../../store/orderStore'
+import { useOrderStore, selectErrandOrders, isTrackable } from '../../store/orderStore'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useHiddenOrdersStore } from '../../store/hiddenOrdersStore'
 import { useChatStore } from '../../store/chatStore'
@@ -24,7 +24,7 @@ export const MyErrandsScreen = () => {
   const insets = useSafeAreaInsets()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
-  const allOrders = useOrderStore(useShallow(selectVisibleOrders))
+  const allOrders = useOrderStore(useShallow(selectErrandOrders))
   const hiddenIds = useHiddenOrdersStore(useShallow((s) => s.hiddenIds))
   const hide = useHiddenOrdersStore((s) => s.hide)
   const showAll = useHiddenOrdersStore((s) => s.showAll)

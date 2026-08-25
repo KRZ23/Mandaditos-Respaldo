@@ -31,6 +31,9 @@ type TrackingNavProp = CompositeNavigationProp<
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
 
 const STATUS_ORDER: Record<OrderStatus, number> = {
+  // Un pedido de comercio en cocina todavía no busca repartidor: se pinta antes
+  // del primer paso, no dentro de él.
+  PREPARING: 0,
   PENDING_ASSIGNMENT: 0,
   ASSIGNED: 1,
   PICKED_UP: 1,

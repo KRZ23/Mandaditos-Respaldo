@@ -5,6 +5,7 @@ import { radius } from '../theme/claymorphism'
 import type { OrderStatus } from '../types'
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
+  PREPARING: 'En preparación',
   PENDING_ASSIGNMENT: 'Pendiente',
   ASSIGNED: 'Asignado',
   PICKED_UP: 'Recogido',
@@ -15,6 +16,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 }
 
 const STATUS_COLORS: Record<OrderStatus, string> = {
+  PREPARING: '#FFB020',
   PENDING_ASSIGNMENT: '#FFB020',
   ASSIGNED: '#3B82F6',
   PICKED_UP: '#3B82F6',

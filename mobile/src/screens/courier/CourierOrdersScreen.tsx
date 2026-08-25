@@ -12,7 +12,11 @@ import type { Order, OrderStatus } from '../../types'
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 type Tab = 'activos' | 'historial'
 
+// `PREPARING` faltaba, y es donde vive un pedido de comercio desde que se paga
+// hasta que la cocina marca LISTO: sin él, el pedido recién hecho aparecía en
+// "historial" justo mientras el cliente espera su comida.
 const ACTIVE_STATUSES: OrderStatus[] = [
+  'PREPARING',
   'PENDING_ASSIGNMENT',
   'ASSIGNED',
   'PICKED_UP',
@@ -21,6 +25,7 @@ const ACTIVE_STATUSES: OrderStatus[] = [
 ]
 
 const STATUS_LABELS: Record<string, string> = {
+  PREPARING: 'En preparación',
   PENDING_ASSIGNMENT: 'Buscando repartidor',
   ASSIGNED: 'Repartidor asignado',
   PICKED_UP: 'Recogido',
@@ -30,29 +35,33 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: 'Cancelado',
 }
 
+/**
+ * El recorrido del ciclo 44, en el orden en que ocurre: se paga, la cocina
+ * prepara, al marcar LISTO se publica a la flota, el cliente elige oferta y el
+ * repartidor recoge y entrega.
+ *
+ * Cada paso se compara con la posición del estado actual, así no hay que
+ * enumerar casos: lo anterior está hecho, lo de ahora es lo actual, lo que
+ * viene está pendiente.
+ */
+const TIMELINE: Array<{ label: string; statuses: OrderStatus[] }> = [
+  { label: 'Pedido confirmado', statuses: [] },
+  { label: 'En preparación', statuses: ['PREPARING'] },
+  { label: 'Buscando repartidor', statuses: ['PENDING_ASSIGNMENT'] },
+  { label: 'Repartidor va al comercio', statuses: ['ASSIGNED'] },
+  { label: 'En camino a tu dirección', statuses: ['PICKED_UP', 'IN_TRANSIT'] },
+  { label: 'Entregado', statuses: ['DELIVERED', 'COMPLETED_CONFIRMED'] },
+]
+
 function buildSteps(order: Order): Array<{ label: string; state: 'done' | 'current' | 'pending' }> {
-  const steps: Array<{ label: string; state: 'done' | 'current' | 'pending' }> = []
-  const statusIdx = ACTIVE_STATUSES.indexOf(order.status)
+  const actual = TIMELINE.findIndex((paso) => paso.statuses.includes(order.status))
+  // Un estado desconocido (o CANCELLED) no marca ningún paso como actual.
+  const posicion = actual === -1 ? 0 : actual
 
-  steps.push({ label: 'Pedido confirmado', state: statusIdx >= 0 ? 'done' : 'pending' })
-
-  if (order.status === 'ASSIGNED') {
-    steps.push({ label: 'Repartidor va al comercio', state: 'current' })
-  } else if (ACTIVE_STATUSES.indexOf(order.status) > 1) {
-    steps.push({ label: 'Repartidor va al comercio', state: 'done' })
-  } else {
-    steps.push({ label: 'Esperando repartidor', state: statusIdx >= 0 ? 'current' : 'pending' })
-  }
-
-  if (order.status === 'IN_TRANSIT') {
-    steps.push({ label: 'En camino a tu dirección', state: 'current' })
-  } else if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') {
-    steps.push({ label: 'Entregado', state: 'done' })
-  } else {
-    steps.push({ label: 'En camino a tu dirección', state: 'pending' })
-  }
-
-  return steps
+  return TIMELINE.map((paso, index) => ({
+    label: paso.label,
+    state: index < posicion ? 'done' : index === posicion ? 'current' : 'pending',
+  }))
 }
 
 function formatDate(dateStr: string): string {

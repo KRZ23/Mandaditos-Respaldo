@@ -1,12 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  TextInput,
+} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { merchantService, type MerchantListItem } from '../../services/merchantService'
+import { merchantService } from '../../services'
+import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
@@ -45,6 +54,8 @@ export const ComerciosScreen = () => {
   const navigation = useNavigation<NavigationProp>()
   const { location } = useDeviceLocation()
   const [query, setQuery] = useState('')
+  /** Lo que ya se puede consultar: la caja escribe `query` y esto la sigue con retardo. */
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [filter, setFilter] = useState<CommerceFilter>('Todos')
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -56,7 +67,7 @@ export const ComerciosScreen = () => {
     setError(null)
     try {
       const kind = filterToKind(filter)
-      const q = query.trim().length >= 2 ? query.trim() : undefined
+      const q = debouncedQuery.length >= 2 ? debouncedQuery : undefined
       const data = await merchantService.getMerchants(
         location.latitude,
         location.longitude,
@@ -69,17 +80,17 @@ export const ComerciosScreen = () => {
     } finally {
       setLoading(false)
     }
-  }, [location, filter, query])
+  }, [location, filter, debouncedQuery])
 
   useEffect(() => {
     fetchMerchants()
   }, [fetchMerchants])
 
-  // Búsqueda local de respaldo cuando no hay query al servidor
-  const filteredMerchants = useMemo(() => {
-    if (query.trim().length >= 2) return merchants // ya viene filtrado del server
-    return merchants
-  }, [merchants, query])
+  // Sin esto cada tecla dispara un request al catálogo.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 350)
+    return () => clearTimeout(t)
+  }, [query])
 
   return (
     <View style={styles.container}>
@@ -87,7 +98,20 @@ export const ComerciosScreen = () => {
         <View style={styles.searchContainer}>
           <View style={[styles.searchBar, clayShadow]}>
             <Ionicons name="search-outline" size={20} color={Colors.textDisabled} />
-            <Text style={styles.searchPlaceholder}>Buscar comercios...</Text>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Buscar comercios..."
+              placeholderTextColor={Colors.textDisabled}
+              value={query}
+              onChangeText={setQuery}
+              returnKeyType="search"
+              autoCorrect={false}
+            />
+            {query.length > 0 && (
+              <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={18} color={Colors.textDisabled} />
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -118,7 +142,7 @@ export const ComerciosScreen = () => {
         <View style={styles.countContainer}>
           {!loading && (
             <Text style={styles.countText}>
-              {filteredMerchants.length} comercios encontrados
+              {merchants.length} comercios encontrados
             </Text>
           )}
         </View>
@@ -138,7 +162,7 @@ export const ComerciosScreen = () => {
           </View>
         ) : (
           <View style={styles.grid}>
-            {filteredMerchants.map((merchant) => (
+            {merchants.map((merchant) => (
               <TouchableOpacity
                 key={merchant.id}
                 style={[styles.commerceCard, clayShadow]}
@@ -166,7 +190,7 @@ export const ComerciosScreen = () => {
                 </Text>
               </TouchableOpacity>
             ))}
-            {filteredMerchants.length === 0 && (
+            {merchants.length === 0 && (
               <Text style={styles.emptyText}>No se encontraron comercios.</Text>
             )}
           </View>
@@ -198,10 +222,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 4,
     gap: spacing.sm,
   },
-  searchPlaceholder: {
+  searchInput: {
     ...typography.body,
-    color: Colors.textDisabled,
+    color: Colors.textPrimary,
     flex: 1,
+    padding: 0,
   },
   filtersContainer: {
     paddingHorizontal: spacing.margin,

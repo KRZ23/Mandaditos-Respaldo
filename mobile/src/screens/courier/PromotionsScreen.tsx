@@ -234,7 +234,10 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   promoOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    // `StyleSheet.absoluteFillObject` no existe en React Native 0.85. Spread de
+    // `undefined` no revienta: el overlay se quedaba sin posición absoluta y en
+    // vez de tapar la imagen se apilaba debajo.
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.35)',
   },
   promoContent: {

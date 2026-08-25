@@ -63,6 +63,18 @@ export const selectAvailableOrders = (state: OrderState) =>
 export const selectVisibleOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status !== 'CANCELLED')
 
+/**
+ * Lo que se ve en "Mis Mandados": los mandados y nada más.
+ *
+ * `GET /orders` devuelve TODOS los pedidos del cliente, y desde el ciclo 44 eso
+ * incluye los de comercio. Sin este filtro un pedido de comida aparecía en la
+ * lista de mandados, con su tarjeta de recojo y entrega, en el otro módulo.
+ * El seguimiento sí los admite: una vez asignado, un pedido de comercio se
+ * sigue igual que un mandado.
+ */
+export const selectErrandOrders = (state: OrderState) =>
+  state.orders.filter((o) => o.status !== 'CANCELLED' && o.orderKind !== 'MERCHANT')
+
 /** Estados en los que ya hay un repartidor trabajando el pedido. */
 const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
