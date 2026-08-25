@@ -6,6 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { useDragToScroll } from '../../hooks/useDragToScroll'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -50,6 +51,8 @@ const allCommerces = [
 export const CourierHomeScreen = () => {
   const navigation = useNavigation<NavigationProp>()
   const [query, setQuery] = useState('')
+  const { scrollRef: promosScrollRef } = useDragToScroll()
+  const { scrollRef: featuredScrollRef } = useDragToScroll()
 
   const isSearching = query.trim().length >= 2
 
@@ -159,6 +162,7 @@ export const CourierHomeScreen = () => {
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Promociones</Text>
               <ScrollView
+                ref={promosScrollRef}
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.promosContainer}
@@ -193,6 +197,7 @@ export const CourierHomeScreen = () => {
                 </TouchableOpacity>
               </View>
               <ScrollView
+                ref={featuredScrollRef}
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.featuredContainer}

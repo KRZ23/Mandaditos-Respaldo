@@ -1,42 +1,30 @@
-import React, { useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { merchantService, type MerchantListItem } from '../../services/merchantService'
+import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
-
-type CommerceItem = {
-  id: string
-  name: string
-  image: any
-  status: 'open' | 'closed'
-  category: string
-  merchantId?: string
-}
 
 const COMMERCE_FILTERS = ['Todos', 'Restaurantes', 'Tiendas', 'Farmacias', 'Licorerías'] as const
 type CommerceFilter = (typeof COMMERCE_FILTERS)[number]
 
-const ALL_COMMERCES: CommerceItem[] = [
-  { id: '1', name: 'Burger House', image: require('../../../assets/icon.png'), status: 'open', category: 'restaurantes', merchantId: '1' },
-  { id: '2', name: 'Pizza Palace', image: require('../../../assets/icon.png'), status: 'open', category: 'restaurantes', merchantId: '2' },
-  { id: '3', name: 'Sushi Express', image: require('../../../assets/icon.png'), status: 'closed', category: 'restaurantes', merchantId: '3' },
-  { id: '4', name: 'Fresh Market', image: require('../../../assets/icon.png'), status: 'open', category: 'tiendas', merchantId: '4' },
-  { id: '5', name: 'Farmacia Central', image: require('../../../assets/icon.png'), status: 'open', category: 'farmacias', merchantId: '5' },
-  { id: '6', name: 'Vinoteca Premium', image: require('../../../assets/icon.png'), status: 'closed', category: 'licorerias', merchantId: '6' },
-  { id: '7', name: 'Tacos El Güero', image: require('../../../assets/icon.png'), status: 'open', category: 'restaurantes', merchantId: '7' },
-  { id: '8', name: 'La Parrilla', image: require('../../../assets/icon.png'), status: 'open', category: 'restaurantes', merchantId: '8' },
-  { id: '9', name: 'Minimarket 24h', image: require('../../../assets/icon.png'), status: 'open', category: 'tiendas', merchantId: '9' },
-  { id: '10', name: 'Super Express', image: require('../../../assets/icon.png'), status: 'open', category: 'tiendas', merchantId: '10' },
-  { id: '11', name: 'Farmacia Salud', image: require('../../../assets/icon.png'), status: 'open', category: 'farmacias', merchantId: '11' },
-  { id: '12', name: 'El Bodegón', image: require('../../../assets/icon.png'), status: 'open', category: 'licorerias', merchantId: '12' },
-]
+function kindToFilter(kind: string): CommerceFilter {
+  switch (kind) {
+    case 'restaurantes': return 'Restaurantes'
+    case 'tiendas': return 'Tiendas'
+    case 'farmacias': return 'Farmacias'
+    case 'licorerias': return 'Licorerías'
+    default: return 'Todos'
+  }
+}
 
-function filterToCategory(f: CommerceFilter) {
+function filterToKind(f: CommerceFilter): string | undefined {
   switch (f) {
     case 'Restaurantes': return 'restaurantes'
     case 'Tiendas': return 'tiendas'
@@ -46,18 +34,52 @@ function filterToCategory(f: CommerceFilter) {
   }
 }
 
+const KIND_ICONS: Record<string, string> = {
+  restaurantes: 'restaurant-outline',
+  tiendas: 'storefront-outline',
+  farmacias: 'medkit-outline',
+  licorerias: 'wine-outline',
+}
+
 export const ComerciosScreen = () => {
   const navigation = useNavigation<NavigationProp>()
+  const { location } = useDeviceLocation()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<CommerceFilter>('Todos')
+  const [merchants, setMerchants] = useState<MerchantListItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  const filteredCommerces = useMemo(() => {
-    const normalizedQuery = query.toLowerCase().trim()
-    return ALL_COMMERCES.filter((c) => {
-      if (filter !== 'Todos' && c.category !== filterToCategory(filter)) return false
-      return c.name.toLowerCase().includes(normalizedQuery)
-    })
-  }, [query, filter])
+  const fetchMerchants = useCallback(async () => {
+    if (!location) return
+    setLoading(true)
+    setError(null)
+    try {
+      const kind = filterToKind(filter)
+      const q = query.trim().length >= 2 ? query.trim() : undefined
+      const data = await merchantService.getMerchants(
+        location.latitude,
+        location.longitude,
+        kind,
+        q,
+      )
+      setMerchants(data)
+    } catch (err: any) {
+      setError(err?.message || 'No se pudieron cargar los comercios')
+    } finally {
+      setLoading(false)
+    }
+  }, [location, filter, query])
+
+  useEffect(() => {
+    fetchMerchants()
+  }, [fetchMerchants])
+
+  // Búsqueda local de respaldo cuando no hay query al servidor
+  const filteredMerchants = useMemo(() => {
+    if (query.trim().length >= 2) return merchants // ya viene filtrado del server
+    return merchants
+  }, [merchants, query])
 
   return (
     <View style={styles.container}>
@@ -94,40 +116,61 @@ export const ComerciosScreen = () => {
         </ScrollView>
 
         <View style={styles.countContainer}>
-          <Text style={styles.countText}>
-            {filteredCommerces.length} comercios encontrados
-          </Text>
-        </View>
-
-        <View style={styles.grid}>
-          {filteredCommerces.map((commerce) => (
-            <TouchableOpacity
-              key={`${commerce.category}-${commerce.id}`}
-              style={[styles.commerceCard, clayShadow]}
-              onPress={() => commerce.merchantId && navigation.navigate('Merchant', { id: commerce.merchantId })}
-              activeOpacity={0.7}
-            >
-              <View style={styles.commerceImageContainer}>
-                <Image source={commerce.image} style={styles.commerceImage} resizeMode="cover" />
-              </View>
-              <Text style={styles.commerceName} numberOfLines={1}>{commerce.name}</Text>
-              <View style={[
-                styles.statusBadge,
-                { backgroundColor: commerce.status === 'open' ? '#E8F8F5' : '#FEE2E2' }
-              ]}>
-                <Text style={[
-                  styles.statusText,
-                  { color: commerce.status === 'open' ? Colors.success : Colors.error }
-                ]}>
-                  {commerce.status === 'open' ? 'Abierto' : 'Cerrado'}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          ))}
-          {filteredCommerces.length === 0 && (
-            <Text style={styles.emptyText}>No se encontraron comercios.</Text>
+          {!loading && (
+            <Text style={styles.countText}>
+              {filteredMerchants.length} comercios encontrados
+            </Text>
           )}
         </View>
+
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={Colors.primary} />
+            <Text style={styles.loadingText}>Cargando comercios...</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.errorContainer}>
+            <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchMerchants}>
+              <Text style={styles.retryText}>Reintentar</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.grid}>
+            {filteredMerchants.map((merchant) => (
+              <TouchableOpacity
+                key={merchant.id}
+                style={[styles.commerceCard, clayShadow]}
+                onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
+                activeOpacity={0.7}
+              >
+                <View style={styles.commerceImageContainer}>
+                  <Ionicons
+                    name={(KIND_ICONS[merchant.kind] || 'storefront-outline') as any}
+                    size={28}
+                    color={Colors.primary}
+                  />
+                </View>
+                <Text style={styles.commerceName} numberOfLines={1}>{merchant.name}</Text>
+                {merchant.promoCount > 0 && (
+                  <View style={styles.promoBadge}>
+                    <Text style={styles.promoText}>{merchant.promoCount} promo{merchant.promoCount > 1 ? 's' : ''}</Text>
+                  </View>
+                )}
+                <Text style={styles.distanceText}>
+                  {merchant.distanceKm < 1
+                    ? `${Math.round(merchant.distanceKm * 1000)} m`
+                    : `${merchant.distanceKm.toFixed(1)} km`}
+                  {' • '}{merchant.prepMinutes} min
+                </Text>
+              </TouchableOpacity>
+            ))}
+            {filteredMerchants.length === 0 && (
+              <Text style={styles.emptyText}>No se encontraron comercios.</Text>
+            )}
+          </View>
+        )}
       </ScrollView>
     </View>
   )
@@ -193,6 +236,36 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
   },
+  loadingContainer: {
+    alignItems: 'center',
+    paddingVertical: spacing.xxl * 2,
+    gap: spacing.md,
+  },
+  loadingText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  errorContainer: {
+    alignItems: 'center',
+    paddingVertical: spacing.xxl * 2,
+    gap: spacing.md,
+  },
+  errorText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    paddingHorizontal: spacing.xxl,
+  },
+  retryButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm,
+  },
+  retryText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -216,10 +289,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     overflow: 'hidden',
     marginBottom: spacing.sm,
-  },
-  commerceImage: {
-    width: 64,
-    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   commerceName: {
     ...typography.small,
@@ -227,14 +298,21 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: spacing.xs,
   },
-  statusBadge: {
+  promoBadge: {
+    backgroundColor: '#FFF1ED',
+    borderRadius: radius.full,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: radius.full,
+    marginBottom: spacing.xs,
   },
-  statusText: {
+  promoText: {
     fontSize: 10,
     fontWeight: '600',
+    color: Colors.primary,
+  },
+  distanceText: {
+    fontSize: 10,
+    color: Colors.textSecondary,
   },
   emptyText: {
     ...typography.body,

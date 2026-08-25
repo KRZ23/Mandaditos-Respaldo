@@ -86,6 +86,13 @@ export interface Order {
   handoffAddress?: string | null
   /** Veces que este mandado se le cayó a un repartidor. */
   releasedCount?: number
+  // ── Courier (ciclo 44) ──
+  /** ERRAND | MERCHANT. Define el tipo de pedido. */
+  orderKind?: string
+  /** ID del comercio (solo MERCHANT). */
+  merchantId?: string | null
+  /** Nombre del comercio (solo MERCHANT). */
+  merchantName?: string | null
 }
 
 /**
