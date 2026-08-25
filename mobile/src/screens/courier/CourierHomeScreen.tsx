@@ -1,5 +1,15 @@
-import React, { useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList, Image, Dimensions } from 'react-native'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  FlatList,
+  ActivityIndicator,
+  Dimensions,
+} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -7,6 +17,9 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useDragToScroll } from '../../hooks/useDragToScroll'
+import { useDeviceLocation } from '../../hooks/useDeviceLocation'
+import { merchantService } from '../../services'
+import type { MerchantListItem } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -21,32 +34,19 @@ const categories = [
   { id: 'licorerias', name: 'Licorerías', icon: 'wine-outline', color: '#9333EA' },
 ]
 
-const promotions = [
-  { id: '1', badge: 'Promo', title: 'Hasta 30% dscto en Hamburguesas', image: require('../../../assets/icon.png'), badgeTone: 'primary' as const },
-  { id: '2', badge: '2x1', title: '2x1 en Rolls seleccionados', image: require('../../../assets/icon.png'), badgeTone: 'tertiary' as const },
-  { id: '3', badge: 'Combo', title: 'Familiar de pollo + gaseosa desde S/ 39.90', image: require('../../../assets/icon.png'), badgeTone: 'primary' as const },
-]
+/** Cuántos comercios se pintan en "Cerca de ti" antes de mandar a la lista completa. */
+const CERCANOS_VISIBLES = 6
 
-const featuredMerchants = [
-  { id: '1', name: 'Burger House', status: 'open' as const },
-  { id: '2', name: 'Pizza Palace', status: 'open' as const },
-  { id: '3', name: 'Sushi Express', status: 'closed' as const },
-]
+const NOMBRE_POR_KIND: Record<string, string> = {
+  restaurantes: 'Restaurantes',
+  tiendas: 'Tiendas',
+  farmacias: 'Farmacias',
+  licorerias: 'Licorerías',
+}
 
-const nearbyMerchants = [
-  { id: '4', name: 'Tacos El Güero', category: 'Restaurantes', status: 'open' as const },
-  { id: '5', name: 'Café Central', category: 'Restaurantes', status: 'open' as const },
-  { id: '6', name: 'Fresh Market', category: 'Tiendas', status: 'open' as const },
-]
-
-const allCommerces = [
-  { id: '1', name: 'Burger House', status: 'open' as const, category: 'restaurantes' },
-  { id: '2', name: 'Pizza Palace', status: 'open' as const, category: 'restaurantes' },
-  { id: '3', name: 'Sushi Express', status: 'closed' as const, category: 'restaurantes' },
-  { id: '4', name: 'Fresh Market', status: 'open' as const, category: 'tiendas' },
-  { id: '5', name: 'Farmacia Central', status: 'open' as const, category: 'farmacias' },
-  { id: '6', name: 'Vinoteca Premium', status: 'closed' as const, category: 'licorerias' },
-]
+function formatearDistancia(km: number): string {
+  return km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`
+}
 
 export const CourierHomeScreen = () => {
   const navigation = useNavigation<NavigationProp>()
@@ -54,13 +54,53 @@ export const CourierHomeScreen = () => {
   const { scrollRef: promosScrollRef } = useDragToScroll()
   const { scrollRef: featuredScrollRef } = useDragToScroll()
 
+  const { location } = useDeviceLocation()
+  const [merchants, setMerchants] = useState<MerchantListItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  // Una sola llamada al catálogo alimenta las tres secciones: el backend ya
+  // devuelve los comercios ordenados de más a menos cercano.
+  const fetchMerchants = useCallback(async () => {
+    if (!location) return
+    setLoading(true)
+    setError(null)
+    try {
+      setMerchants(await merchantService.getMerchants(location.latitude, location.longitude))
+    } catch (err: any) {
+      setError(err?.message || 'No pudimos cargar los comercios')
+    } finally {
+      setLoading(false)
+    }
+  }, [location])
+
+  useEffect(() => {
+    fetchMerchants()
+  }, [fetchMerchants])
+
   const isSearching = query.trim().length >= 2
 
+  // La búsqueda es local sobre lo ya cargado: son los comercios que reparten
+  // hasta acá, que es exactamente el universo que le sirve al cliente.
   const searchResults = useMemo(() => {
     if (!isSearching) return []
-    const normalizedQuery = query.toLowerCase().trim()
-    return allCommerces.filter((c) => c.name.toLowerCase().includes(normalizedQuery))
-  }, [query, isSearching])
+    const texto = query.toLowerCase().trim()
+    return merchants.filter((m) => m.name.toLowerCase().includes(texto))
+  }, [merchants, query, isSearching])
+
+  /** Destacados: los que tienen promoción viva. Si no hay ninguna, los más cercanos. */
+  const featured = useMemo(() => {
+    const conPromo = merchants.filter((m) => m.promoCount > 0)
+    return (conPromo.length > 0 ? conPromo : merchants).slice(0, 8)
+  }, [merchants])
+
+  const nearby = useMemo(() => merchants.slice(0, CERCANOS_VISIBLES), [merchants])
+
+  /** El carrusel sale de las promos reales de cada comercio, no de tarjetas fijas. */
+  const promotions = useMemo(
+    () => merchants.filter((m) => m.promoCount > 0).slice(0, 5),
+    [merchants],
+  )
 
   const renderCategory = ({ item }: { item: typeof categories[0] }) => (
     <TouchableOpacity
@@ -102,7 +142,20 @@ export const CourierHomeScreen = () => {
 
         <View style={[styles.searchBar, clayShadow]}>
           <Ionicons name="search-outline" size={20} color={Colors.textDisabled} />
-          <Text style={styles.searchPlaceholder}>Buscar restaurantes o tiendas...</Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Buscar restaurantes o tiendas..."
+            placeholderTextColor={Colors.textDisabled}
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+            autoCorrect={false}
+          />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
+              <Ionicons name="close-circle" size={18} color={Colors.textDisabled} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -118,7 +171,7 @@ export const CourierHomeScreen = () => {
               <View style={styles.searchResultsList}>
                 {searchResults.map((commerce) => (
                   <TouchableOpacity
-                    key={`${commerce.category}-${commerce.id}`}
+                    key={commerce.id}
                     style={[styles.searchResultCard, clayShadow]}
                     onPress={() => navigation.navigate('Merchant', { id: commerce.id })}
                     activeOpacity={0.7}
@@ -128,17 +181,10 @@ export const CourierHomeScreen = () => {
                     </View>
                     <View style={styles.searchResultInfo}>
                       <Text style={styles.searchResultName}>{commerce.name}</Text>
-                      <View style={[
-                        styles.statusBadge,
-                        { backgroundColor: commerce.status === 'open' ? '#E8F8F5' : '#FEE2E2' }
-                      ]}>
-                        <Text style={[
-                          styles.statusText,
-                          { color: commerce.status === 'open' ? Colors.success : Colors.error }
-                        ]}>
-                          {commerce.status === 'open' ? 'Abierto' : 'Cerrado'}
-                        </Text>
-                      </View>
+                      <Text style={styles.nearbyCategory}>
+                        {NOMBRE_POR_KIND[commerce.kind] ?? commerce.kind}
+                        {' • '}{formatearDistancia(commerce.distanceKm)}
+                      </Text>
                     </View>
                   </TouchableOpacity>
                 ))}
@@ -159,6 +205,30 @@ export const CourierHomeScreen = () => {
               />
             </View>
 
+            {loading && (
+              <View style={styles.stateBox}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+              </View>
+            )}
+
+            {!loading && error && (
+              <View style={styles.stateBox}>
+                <Ionicons name="cloud-offline-outline" size={40} color={Colors.textDisabled} />
+                <Text style={styles.emptyText}>{error}</Text>
+                <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchMerchants}>
+                  <Text style={styles.retryText}>Reintentar</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {!loading && !error && merchants.length === 0 && (
+              <View style={styles.stateBox}>
+                <Ionicons name="storefront-outline" size={40} color={Colors.textDisabled} />
+                <Text style={styles.emptyText}>Todavía no hay comercios que repartan hasta acá.</Text>
+              </View>
+            )}
+
+            {promotions.length > 0 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Promociones</Text>
               <ScrollView
@@ -171,24 +241,28 @@ export const CourierHomeScreen = () => {
                   <TouchableOpacity
                     key={promo.id}
                     style={[styles.promoCard, { width: CARD_WIDTH }]}
+                    onPress={() => navigation.navigate('Merchant', { id: promo.id })}
                     activeOpacity={0.7}
                   >
-                    <Image source={promo.image} style={styles.promoImage} resizeMode="cover" />
+                    <View style={styles.promoImage}>
+                      <Ionicons name="pricetags-outline" size={40} color={Colors.textDisabled} />
+                    </View>
                     <View style={styles.promoOverlay} />
                     <View style={styles.promoContent}>
-                      <View style={[
-                        styles.promoBadge,
-                        { backgroundColor: promo.badgeTone === 'primary' ? Colors.primary : Colors.success }
-                      ]}>
-                        <Text style={styles.promoBadgeText}>{promo.badge}</Text>
+                      <View style={[styles.promoBadge, { backgroundColor: Colors.primary }]}>
+                        <Text style={styles.promoBadgeText}>
+                          {promo.promoCount} promo{promo.promoCount > 1 ? 's' : ''}
+                        </Text>
                       </View>
-                      <Text style={styles.promoTitle}>{promo.title}</Text>
+                      <Text style={styles.promoTitle}>{promo.name}</Text>
                     </View>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
             </View>
+            )}
 
+            {featured.length > 0 && (
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Destacados</Text>
@@ -202,7 +276,7 @@ export const CourierHomeScreen = () => {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.featuredContainer}
               >
-                {featuredMerchants.map((merchant) => (
+                {featured.map((merchant) => (
                   <TouchableOpacity
                     key={merchant.id}
                     style={[styles.featuredCard, clayShadow]}
@@ -213,22 +287,22 @@ export const CourierHomeScreen = () => {
                       <Ionicons name="storefront-outline" size={32} color={Colors.textDisabled} />
                     </View>
                     <Text style={styles.featuredName} numberOfLines={1}>{merchant.name}</Text>
-                    <View style={[
-                      styles.statusBadge,
-                      { backgroundColor: merchant.status === 'open' ? '#E8F8F5' : '#FEE2E2' }
-                    ]}>
-                      <Text style={[
-                        styles.statusText,
-                        { color: merchant.status === 'open' ? Colors.success : Colors.error }
-                      ]}>
-                        {merchant.status === 'open' ? 'Abierto' : 'Cerrado'}
+                    {/* Abierto/cerrado no viaja en el catálogo: eso lo resuelve la
+                        pantalla del comercio, que sí consulta su disponibilidad. */}
+                    <View style={[styles.statusBadge, { backgroundColor: '#FFF1ED' }]}>
+                      <Text style={[styles.statusText, { color: Colors.primary }]}>
+                        {merchant.promoCount > 0
+                          ? `${merchant.promoCount} promo${merchant.promoCount > 1 ? 's' : ''}`
+                          : formatearDistancia(merchant.distanceKm)}
                       </Text>
                     </View>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
             </View>
+            )}
 
+            {nearby.length > 0 && (
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Cerca de ti</Text>
@@ -237,7 +311,7 @@ export const CourierHomeScreen = () => {
                 </TouchableOpacity>
               </View>
               <View style={styles.nearbyList}>
-                {nearbyMerchants.map((merchant) => (
+                {nearby.map((merchant) => (
                   <TouchableOpacity
                     key={merchant.id}
                     style={[styles.nearbyCard, clayShadow]}
@@ -249,23 +323,17 @@ export const CourierHomeScreen = () => {
                     </View>
                     <View style={styles.nearbyInfo}>
                       <Text style={styles.nearbyName}>{merchant.name}</Text>
-                      <Text style={styles.nearbyCategory}>{merchant.category}</Text>
-                      <View style={[
-                        styles.statusBadge,
-                        { backgroundColor: merchant.status === 'open' ? '#E8F8F5' : '#FEE2E2' }
-                      ]}>
-                        <Text style={[
-                          styles.statusText,
-                          { color: merchant.status === 'open' ? Colors.success : Colors.error }
-                        ]}>
-                          {merchant.status === 'open' ? 'Abierto' : 'Cerrado'}
-                        </Text>
-                      </View>
+                      <Text style={styles.nearbyCategory}>
+                        {NOMBRE_POR_KIND[merchant.kind] ?? merchant.kind}
+                        {' • '}{formatearDistancia(merchant.distanceKm)}
+                        {' • '}{merchant.prepMinutes} min
+                      </Text>
                     </View>
                   </TouchableOpacity>
                 ))}
               </View>
             </View>
+            )}
           </>
         )}
 
@@ -340,7 +408,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 4,
     gap: spacing.sm,
   },
-  searchPlaceholder: {
+  searchInput: {
     ...typography.body,
     color: Colors.textDisabled,
     flex: 1,
@@ -402,6 +470,9 @@ const styles = StyleSheet.create({
   promoImage: {
     width: '100%',
     height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
   },
   promoOverlay: {
     // `StyleSheet.absoluteFillObject` no existe en React Native 0.85. Spread de
@@ -544,6 +615,22 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     paddingVertical: spacing.xxl,
+  },
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xl,
+    gap: spacing.sm,
+  },
+  retryButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm,
+  },
+  retryText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
   bottomSpacer: {
     height: spacing.xl,
