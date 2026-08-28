@@ -99,6 +99,7 @@
         }
       ],
       "@maplibre/maplibre-react-native",
+      "expo-system-ui",
       "expo-dev-client",
       "expo-secure-store"
     ],
