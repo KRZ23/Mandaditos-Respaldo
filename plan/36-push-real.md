@@ -79,6 +79,13 @@ modelo estrella del informe, y obligado a rehacer ofertas, geocerca, código de 
 
 ### Lo que quedó configurado
 
+> **Cambió en el ciclo 47.** Al pasar el identificador a `pe.mandaditos.app` se
+> registró la app en un proyecto nuevo, `mandaditos-pe` (302642669269), app
+> `1:302642669269:android:8ed9e08ea27d76eb0de45c`. La credencial de envío de
+> EAS sigue apuntando a `tuencargoya`: hay que subir la Service Account de
+> `mandaditos-pe` o las push del proyecto nuevo no salen. La tabla de abajo es
+> el estado anterior.
+
 | Pieza | Valor |
 |---|---|
 | Proyecto Firebase | `tuencargoya` (número 37459208076) |

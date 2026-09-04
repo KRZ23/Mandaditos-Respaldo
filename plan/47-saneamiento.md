@@ -83,13 +83,32 @@ Se eligió con `.app` al final y no `pe.mandaditos` a secas porque un
 identificador de dos segmentos, aun siendo válido, incomoda a varias
 herramientas de la cadena de compilación.
 
-**Lo que falta, y hasta hacerlo la compilación de Android está rota:**
-`google-services.json` sigue emitido para `com.anonymous.mandaditos`, y el
-plugin de Google Services corta el build con *"No matching client found for
-package name"*. Hay que crear la app Android en Firebase (proyecto
-`tuencargoya`) con el identificador nuevo, bajar el archivo y reemplazarlo. Las
-huellas SHA-1/SHA-256 de FCM van atadas a la firma y al package, así que también
-se vuelven a registrar.
+**Firebase, hecho.** La app quedó registrada en un proyecto nuevo:
+
+| | Antes | Ahora |
+|---|---|---|
+| Proyecto | `tuencargoya` (37459208076) | **`mandaditos-pe`** (302642669269) |
+| App Android | `1:37459208076:android:3dcb…` | **`1:302642669269:android:8ed9e08ea27d76eb0de45c`** |
+| Package | `com.anonymous.mandaditos` | **`pe.mandaditos.app`** |
+
+`google-services.json` reemplazado y `expo prebuild` regenerado, con lo que
+`applicationId` pasa a `pe.mandaditos.app` y `processDebugGoogleServices` vuelve
+a pasar. El `namespace` de Gradle sigue en `com.anonymous.mandaditos` a
+propósito: es el paquete Java de las fuentes, no lo que ve Play ni Firebase, y
+cambiarlo obliga a mover `MainActivity` y `MainApplication` de carpeta. Un
+`prebuild --clean` lo haría solo, cuando convenga.
+
+> **Las huellas SHA-1/SHA-256 no hacen falta.** Lo dije antes y era incorrecto:
+> son obligatorias para Google Sign-In, Dynamic Links, phone auth y App Check, y
+> el proyecto no usa ninguno — Firebase acá es solo el transporte de las push.
+> Para FCM a secas, con `google-services.json` basta.
+
+**Lo que sí falta y rompe las push si se olvida:** la credencial de envío que
+EAS tiene cargada es una Service Account de `tuencargoya`
+(`firebase-adminsdk-fbsvc@tuencargoya.iam.gserviceaccount.com`, ver
+[`36-push-real.md`](36-push-real.md)). Apunta al proyecto viejo. Hay que generar
+la Service Account de `mandaditos-pe` y subirla con `eas credentials` →
+Android → FCM V1, o los tokens del proyecto nuevo no recibirán nada.
 
 Y respaldar el keystore (`eas credentials`) fuera del repositorio: perderlo es
 no poder volver a actualizar la app que la gente ya instaló.
@@ -101,9 +120,18 @@ no poder volver a actualizar la app que la gente ya instaló.
 ### 2.1 · El tráfico sin cifrar solo en desarrollo ✅
 
 `app.json` fijaba `usesCleartextTraffic: true` para poder pegarle al backend de
-la LAN por HTTP. Eso viajaba también al APK que sale de la máquina, donde
-cualquiera en la misma red lee y modifica el tráfico, JWT incluidos — y
-contradice lo que se declare en el formulario de Seguridad de los Datos de Play.
+la LAN por HTTP, y esa clave no distingue entre compilar para el escritorio y
+compilar para repartir.
+
+> **Corrección sobre lo que se dijo al hacerlo:** *no* estaba llegando al APK de
+> release. Al revisar los manifiestos fusionados del build real, el de release
+> sale **sin** `usesCleartextTraffic` y el de debug **con** él — y viene del
+> `android/app/src/debug/AndroidManifest.xml` del template de React Native, que
+> por definición solo aplica a compilaciones de depuración. Es decir: el agujero
+> no estaba abierto. Lo que había era un arma cargada — una clave en `app.json`
+> que el template actual no dispara, y que un cambio de versión o un
+> `prebuild --clean` podrían llevar al manifiesto principal, que sí aplica a
+> release. `app.config.js` la descarga.
 
 Nuevo `mobile/app.config.js`: Expo lee `app.json`, lo normaliza y se lo pasa
 como `config`; ahí solo se sobrescribe lo que depende del entorno. Comprobado:
@@ -250,7 +278,7 @@ el suyo. Si es un VPS, nginx o Caddy.
 | Fase | Estado | Qué la desbloquea |
 |---|---|---|
 | 0 · Relojes, importes, limpieza | ✅ | — |
-| 1 · Identidad de la app | ✅ `pe.mandaditos.app` · 🚧 Firebase | Regenerar `google-services.json` |
+| 1 · Identidad de la app | ✅ `pe.mandaditos.app` en `mandaditos-pe` | Falta subir la Service Account nueva a EAS |
 | 2.1 · Cleartext por perfil | ✅ | — |
 | 2.2 · Backend desplegado | 🚧 | Contratar y desplegar |
 | 3.1 · Webhook idempotente | ✅ | — |

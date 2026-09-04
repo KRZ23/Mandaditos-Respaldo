@@ -23,9 +23,10 @@ migración, no hay soporte de Google que lo cambie.
 
 ### A1. El identificador de la app dice `anonymous` — ✅ decidido (ciclo 47)
 
-> Es **`pe.mandaditos.app`**, el dominio `mandaditos.pe` invertido. Falta
-> regenerar `google-services.json` en Firebase con ese identificador: hasta
-> entonces la compilación de Android está rota.
+> Es **`pe.mandaditos.app`**, el dominio `mandaditos.pe` invertido, y la app ya
+> está registrada en el proyecto `mandaditos-pe` con su `google-services.json`
+> en sitio. Falta subir a EAS la Service Account del proyecto nuevo: la que hay
+> es de `tuencargoya` y sin cambiarla las push no salen.
 
 **Cómo era:** `app.json` tenía `android.package` e `ios.bundleIdentifier` en
 `com.anonymous.mandaditos`, el marcador que pone Expo cuando uno no elige.
@@ -98,7 +99,14 @@ grep -rn "REEMPLAZAR" mobile/eas.json && echo "NO CONSTRUIR"
 
 > Resuelto con `mobile/app.config.js`: `usesCleartextTraffic` queda en `true`
 > solo sin perfil de EAS o con el de desarrollo, y en `false` para `preview` y
-> `production`. Lo de abajo se conserva por el razonamiento.
+> `production`.
+>
+> Matiz comprobado después, en los manifiestos fusionados del build real: el de
+> release ya salía **sin** la clave, y el `true` del de debug viene del
+> `src/debug/AndroidManifest.xml` del template de React Native, que solo aplica
+> a depuración. El agujero no estaba abierto; lo que había era una clave en
+> `app.json` que un cambio de versión o un `prebuild --clean` podían llevar al
+> manifiesto principal. Lo de abajo se conserva por el razonamiento.
 
 **Cómo era:** `app.json` tenía `android.usesCleartextTraffic: true` fijo, para
 poder pegarle al backend de desarrollo en `http://192.168.x.x:3000`.
