@@ -66,7 +66,7 @@ export interface AdminUser {
   first_name: string
   last_name: string
   phone: string | null
-  role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN'
+  role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN' | 'MERCHANT'
   account_status: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
   suspended_reason: string | null
   suspended_at: string | null

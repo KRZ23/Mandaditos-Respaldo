@@ -1,72 +1,28 @@
-import React, { useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { useDeviceLocation } from '../../hooks/useDeviceLocation'
+import { merchantService } from '../../services'
+import type { MerchantListItem } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
-
-type Promotion = {
-  id: string
-  badge: string
-  title: string
-  image: any
-  badgeTone: 'primary' | 'tertiary'
-  category: string
-  merchantId?: string
-}
 
 const PROMOTIONS_FILTERS = ['Todos', 'Restaurantes', 'Tiendas', 'Farmacias', 'Licorerías'] as const
 type PromotionsFilter = (typeof PROMOTIONS_FILTERS)[number]
 
-const PROMOTIONS_DATA: Promotion[] = [
-  {
-    id: 'promo-1',
-    badge: 'Promo',
-    title: 'Hasta 30% dscto en Hamburguesas',
-    image: require('../../../assets/icon.png'),
-    badgeTone: 'primary',
-    category: 'restaurantes',
-    merchantId: '1',
-  },
-  {
-    id: 'promo-2',
-    badge: 'Supermercado',
-    title: 'Envío Gratis en tu primera compra',
-    image: require('../../../assets/icon.png'),
-    badgeTone: 'tertiary',
-    category: 'tiendas',
-  },
-  {
-    id: 'promo-3',
-    badge: '2x1',
-    title: '2x1 en Rolls seleccionados',
-    image: require('../../../assets/icon.png'),
-    badgeTone: 'tertiary',
-    category: 'restaurantes',
-  },
-  {
-    id: 'promo-4',
-    badge: 'Combo',
-    title: 'Familiar de pollo + gaseosa desde S/ 39.90',
-    image: require('../../../assets/icon.png'),
-    badgeTone: 'primary',
-    category: 'restaurantes',
-  },
-  {
-    id: 'promo-5',
-    badge: 'Salud',
-    title: '20% dscto en vitaminas y suplementos',
-    image: require('../../../assets/icon.png'),
-    badgeTone: 'primary',
-    category: 'farmacias',
-  },
-]
+const KIND_MAP: Record<string, string> = {
+  restaurantes: 'Restaurantes',
+  tiendas: 'Tiendas',
+  farmacias: 'Farmacias',
+  licorerias: 'Licorerías',
+}
 
-function filterToCategory(f: PromotionsFilter) {
+function filterToKind(f: PromotionsFilter): string | undefined {
   switch (f) {
     case 'Restaurantes': return 'restaurantes'
     case 'Tiendas': return 'tiendas'
@@ -76,29 +32,46 @@ function filterToCategory(f: PromotionsFilter) {
   }
 }
 
+function formatearDistancia(km: number): string {
+  return km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`
+}
+
 export const PromotionsScreen = () => {
   const navigation = useNavigation<NavigationProp>()
-  const [query, setQuery] = useState('')
+  const { location } = useDeviceLocation()
   const [filter, setFilter] = useState<PromotionsFilter>('Todos')
+  const [merchants, setMerchants] = useState<MerchantListItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const fetchMerchants = useCallback(async () => {
+    if (!location) return
+    setLoading(true)
+    setError(null)
+    try {
+      const kind = filterToKind(filter)
+      const data = await merchantService.getMerchants(location.latitude, location.longitude, kind)
+      setMerchants(data.filter((m) => m.promoCount > 0))
+    } catch (err: any) {
+      setError(err?.message || 'No pudimos cargar las promociones')
+    } finally {
+      setLoading(false)
+    }
+  }, [location, filter])
+
+  useEffect(() => {
+    fetchMerchants()
+  }, [fetchMerchants])
 
   const filteredPromotions = useMemo(() => {
-    const normalizedQuery = query.toLowerCase().trim()
-    return PROMOTIONS_DATA.filter((p) => {
-      if (filter !== 'Todos' && p.category !== filterToCategory(filter)) return false
-      return p.title.toLowerCase().includes(normalizedQuery)
-    })
-  }, [query, filter])
+    if (filter === 'Todos') return merchants
+    const kind = filterToKind(filter)
+    return merchants.filter((m) => m.kind === kind)
+  }, [merchants, filter])
 
   return (
     <View style={styles.container}>
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.searchContainer}>
-          <View style={[styles.searchBar, clayShadow]}>
-            <Ionicons name="search-outline" size={20} color={Colors.textDisabled} />
-            <Text style={styles.searchPlaceholder}>Buscar promociones...</Text>
-          </View>
-        </View>
-
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -123,37 +96,61 @@ export const PromotionsScreen = () => {
           ))}
         </ScrollView>
 
-        <View style={styles.countContainer}>
-          <Text style={styles.countText}>
-            {filteredPromotions.length} promociones encontradas
-          </Text>
-        </View>
+        {loading && (
+          <View style={styles.stateBox}>
+            <ActivityIndicator size="large" color={Colors.primary} />
+          </View>
+        )}
 
-        <View style={styles.promosList}>
-          {filteredPromotions.map((promo) => (
-            <TouchableOpacity
-              key={promo.id}
-              style={[styles.promoCard, clayShadow]}
-              onPress={() => promo.merchantId && navigation.navigate('Merchant', { id: promo.merchantId })}
-              activeOpacity={0.7}
-            >
-              <Image source={promo.image} style={styles.promoImage} resizeMode="cover" />
-              <View style={styles.promoOverlay} />
-              <View style={styles.promoContent}>
-                <View style={[
-                  styles.promoBadge,
-                  { backgroundColor: promo.badgeTone === 'primary' ? Colors.primary : Colors.success }
-                ]}>
-                  <Text style={styles.promoBadgeText}>{promo.badge}</Text>
-                </View>
-                <Text style={styles.promoTitle}>{promo.title}</Text>
-              </View>
+        {!loading && error && (
+          <View style={styles.stateBox}>
+            <Ionicons name="cloud-offline-outline" size={40} color={Colors.textDisabled} />
+            <Text style={styles.emptyText}>{error}</Text>
+            <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchMerchants}>
+              <Text style={styles.retryText}>Reintentar</Text>
             </TouchableOpacity>
-          ))}
-          {filteredPromotions.length === 0 && (
-            <Text style={styles.emptyText}>No se encontraron promociones.</Text>
-          )}
-        </View>
+          </View>
+        )}
+
+        {!loading && !error && filteredPromotions.length === 0 && (
+          <View style={styles.stateBox}>
+            <Ionicons name="pricetags-outline" size={40} color={Colors.textDisabled} />
+            <Text style={styles.emptyText}>No hay promociones disponibles ahora.</Text>
+          </View>
+        )}
+
+        {!loading && !error && filteredPromotions.length > 0 && (
+          <View style={styles.promosList}>
+            {filteredPromotions.map((merchant) => (
+              <TouchableOpacity
+                key={merchant.id}
+                style={[styles.promoCard, clayShadow]}
+                onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
+                activeOpacity={0.7}
+              >
+                <View style={styles.promoImage}>
+                  <Ionicons name="storefront-outline" size={40} color={Colors.textDisabled} />
+                </View>
+                <View style={styles.promoOverlay} />
+                <View style={styles.promoContent}>
+                  <View style={styles.promoBadge}>
+                    <Text style={styles.promoBadgeText}>
+                      {merchant.promoCount} promo{merchant.promoCount > 1 ? 's' : ''}
+                    </Text>
+                  </View>
+                  <Text style={styles.promoTitle}>{merchant.name}</Text>
+                  <Text style={styles.promoSubtitle}>
+                    {KIND_MAP[merchant.kind] ?? merchant.kind}
+                    {' • '}{formatearDistancia(merchant.distanceKm)}
+                    {' • '}{merchant.prepMinutes} min
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        <View style={styles.bottomSpacer} />
       </ScrollView>
     </View>
   )
@@ -167,27 +164,9 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
   },
-  searchContainer: {
-    paddingHorizontal: spacing.margin,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-  },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    gap: spacing.sm,
-  },
-  searchPlaceholder: {
-    ...typography.body,
-    color: Colors.textDisabled,
-    flex: 1,
-  },
   filtersContainer: {
     paddingHorizontal: spacing.margin,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
     gap: spacing.sm,
   },
@@ -211,14 +190,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '600',
   },
-  countContainer: {
-    paddingHorizontal: spacing.margin,
-    paddingBottom: spacing.sm,
-  },
-  countText: {
-    ...typography.small,
-    color: Colors.textSecondary,
-  },
   promosList: {
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.xxl,
@@ -232,11 +203,11 @@ const styles = StyleSheet.create({
   promoImage: {
     width: '100%',
     height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
   },
   promoOverlay: {
-    // `StyleSheet.absoluteFillObject` no existe en React Native 0.85. Spread de
-    // `undefined` no revienta: el overlay se quedaba sin posición absoluta y en
-    // vez de tapar la imagen se apilaba debajo.
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.35)',
   },
@@ -250,6 +221,7 @@ const styles = StyleSheet.create({
   promoBadge: {
     alignSelf: 'flex-start',
     borderRadius: radius.full,
+    backgroundColor: Colors.primary,
     paddingHorizontal: 10,
     paddingVertical: 4,
     marginBottom: spacing.sm,
@@ -267,10 +239,34 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
   },
+  promoSubtitle: {
+    ...typography.small,
+    color: 'rgba(255,255,255,0.8)',
+    marginTop: 2,
+  },
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xl,
+    gap: spacing.sm,
+  },
   emptyText: {
     ...typography.body,
     color: Colors.textSecondary,
     textAlign: 'center',
     paddingVertical: spacing.xxl,
+  },
+  retryButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm,
+  },
+  retryText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  bottomSpacer: {
+    height: spacing.xl,
   },
 })

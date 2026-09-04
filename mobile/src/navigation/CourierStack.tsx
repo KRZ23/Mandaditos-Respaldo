@@ -4,12 +4,14 @@ import { Colors } from '../theme/colors'
 import { CourierHomeScreen } from '../screens/courier/CourierHomeScreen'
 import { ComerciosScreen } from '../screens/courier/ComerciosScreen'
 import { CourierOrdersScreen } from '../screens/courier/CourierOrdersScreen'
+import { PromotionsScreen } from '../screens/courier/PromotionsScreen'
 import { CategoryScreen } from '../screens/courier/CategoryScreen'
 import { MerchantScreen } from '../screens/courier/MerchantScreen'
 import { ProductScreen } from '../screens/courier/ProductScreen'
 import { CartScreen } from '../screens/courier/CartScreen'
 import { CheckoutScreen } from '../screens/courier/CheckoutScreen'
 import { OrderSuccessScreen } from '../screens/courier/OrderSuccessScreen'
+import { CourierTrackingScreen } from '../screens/courier/CourierTrackingScreen'
 import type { CourierStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<CourierStackParamList>()
@@ -32,6 +34,11 @@ export const CourierStack = () => {
         name="CourierOrders"
         component={CourierOrdersScreen}
         options={{ headerShown: true, title: 'Mis Pedidos', headerTintColor: Colors.primary }}
+      />
+      <Stack.Screen
+        name="Promotions"
+        component={PromotionsScreen}
+        options={{ headerShown: true, title: 'Promociones', headerTintColor: Colors.primary }}
       />
       <Stack.Screen
         name="Category"
@@ -62,6 +69,11 @@ export const CourierStack = () => {
         name="OrderSuccess"
         component={OrderSuccessScreen}
         options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="CourierTracking"
+        component={CourierTrackingScreen}
+        options={{ headerShown: true, title: 'Seguimiento', headerTintColor: Colors.primary }}
       />
     </Stack.Navigator>
   )

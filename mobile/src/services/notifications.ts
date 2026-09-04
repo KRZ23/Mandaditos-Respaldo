@@ -15,13 +15,17 @@ Notifications.setNotificationHandler({
 })
 
 export interface PushNotificationData {
-  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'chat_message' | 'sync_complete' | 'delivery_code' | 'driver_review'
+  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'chat_message' | 'sync_complete' | 'delivery_code' | 'driver_review' | 'courier_ready'
   orderId?: string
   message: string
 }
 
 class NotificationService {
   private pushToken: string | null = null
+  /** Si getExpoPushTokenAsync falla (FIS_AUTH_ERROR, projectId incorrecto),
+   *  no reintenta antes de este plazo — evita inundar la consola. */
+  private pushFailedUntil = 0
+  private static PUSH_RETRY_COOLDOWN_MS = 5 * 60 * 1000
 
   async requestPermission(): Promise<boolean> {
     if (!Device.isDevice) {
@@ -48,6 +52,10 @@ class NotificationService {
   async getPushToken(): Promise<string | null> {
     if (this.pushToken) return this.pushToken
 
+    // Si la obtención del token falló recientemente (FIS_AUTH_ERROR, projectId
+    // incorrecto), no reintenta — evita inundar la consola con el mismo error.
+    if (Date.now() < this.pushFailedUntil) return null
+
     const granted = await this.requestPermission()
     if (!granted) return null
 
@@ -58,6 +66,7 @@ class NotificationService {
 
       if (!projectId) {
         console.warn('[Push] No projectId found in expo-constants')
+        this.pushFailedUntil = Date.now() + NotificationService.PUSH_RETRY_COOLDOWN_MS
         return null
       }
 
@@ -76,6 +85,7 @@ class NotificationService {
       return this.pushToken
     } catch (e) {
       console.warn('[Push] Failed to get push token:', e)
+      this.pushFailedUntil = Date.now() + NotificationService.PUSH_RETRY_COOLDOWN_MS
       return null
     }
   }
@@ -84,7 +94,11 @@ class NotificationService {
     try {
       await apiService.post('/push/register', { token, platform: Platform.OS })
     } catch {
+      // Si el servidor rechaza el token (formato inválido, FIS_AUTH_ERROR),
+      // limpiar el cache y aplicar cooldown para no reintentar en loop.
       console.warn('[Push] Failed to register token')
+      this.pushToken = null
+      this.pushFailedUntil = Date.now() + NotificationService.PUSH_RETRY_COOLDOWN_MS
     }
   }
 

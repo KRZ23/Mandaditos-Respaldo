@@ -40,6 +40,12 @@ export const OrderSuccessScreen = ({ route }: Props) => {
         >
           <Text style={styles.buttonText}>Volver al inicio</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.secondaryButton]}
+          onPress={() => navigation.replace('CourierTracking', { orderId })}
+        >
+          <Text style={styles.secondaryButtonText}>Ver mi pedido</Text>
+        </TouchableOpacity>
       </View>
     </View>
   )
@@ -91,5 +97,19 @@ const styles = StyleSheet.create({
   buttonText: {
     ...typography.bodyBold,
     color: '#FFFFFF',
+  },
+  secondaryButton: {
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    width: '100%',
+    alignItems: 'center',
+    marginTop: spacing.md,
+  },
+  secondaryButtonText: {
+    ...typography.bodyBold,
+    color: Colors.primary,
   },
 })

@@ -3,14 +3,14 @@ import type { NavigatorScreenParams } from '@react-navigation/native'
 export type RootStackParamList = {
   Splash: undefined
   AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
-  /** Selector de módulo: Mandados o Courier */
-  ModuleSelector: undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
   /** Módulo Courier: marketplace de comida y tiendas */
   CourierModule: NavigatorScreenParams<CourierStackParamList> | undefined
   DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
   /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
   AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined
+  /** Panel del comercio: cocina y estado del local. Solo para MERCHANT. */
+  MerchantDashboard: undefined
   Chat: { orderId: string; counterpartName?: string }
   /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
   DriverProfile: { driverId: string }
@@ -23,12 +23,14 @@ export type CourierStackParamList = {
   CourierHome: undefined
   Comercios: undefined
   CourierOrders: undefined
+  Promotions: undefined
   Category: { type: string }
   Merchant: { id: string }
   Product: { merchantId: string; productId: string }
   Cart: undefined
   Checkout: undefined
   OrderSuccess: { orderId: string }
+  CourierTracking: { orderId: string }
 }
 
 export type AuthStackParamList = {

@@ -24,6 +24,13 @@ import type { DbOrder } from '../types/db'
 
 const redondear = (n: number) => Math.round(n * 100) / 100
 
+/**
+ * Lo mínimo que puede quedar por cobrar tras aplicar promociones. Un cargo de
+ * S/0 lo rechaza la pasarela, así que ninguna promoción puede llevarse el
+ * pedido entero.
+ */
+const MINIMO_COBRABLE = 0.1
+
 /** Error de negocio del checkout: la ruta lo traduce a un 409 con código. */
 export class CheckoutRechazado extends Error {
   constructor(
@@ -471,7 +478,15 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         promoPedido = p
       }
     }
-    const totalProducto = Math.max(0.1, redondear(subtotal - descuentoPedido))
+    // El tope se le pone al DESCUENTO, no al resultado. Antes se recortaba el
+    // total a S/0.10 y el descuento se guardaba entero, así que una promoción
+    // mayor que el carrito dejaba `merchant_charges` sin cuadrar:
+    // `items_subtotal − discount_amount ≠ charged_amount`, y esa tabla es la
+    // fuente de verdad de lo cobrado y es inmutable por diseño.
+    const descuentoAplicado = redondear(
+      Math.min(descuentoPedido, Math.max(0, subtotal - MINIMO_COBRABLE)),
+    )
+    const totalProducto = redondear(subtotal - descuentoAplicado)
 
     const total = redondear(totalProducto + fee)
     const orderId = randomUUID()
@@ -567,7 +582,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       [
         orderId,
         subtotal,
-        redondear(descuentoPedido),
+        descuentoAplicado,
         totalProducto,
         comisionComida,
         redondear(totalProducto - comisionComida),
@@ -601,7 +616,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       order: ordenFinal[0],
       paymentId: payment.rows[0]?.id,
       itemsTotal: subtotal,
-      promoDiscount: redondear(descuentoPedido),
+      promoDiscount: descuentoAplicado,
       deliveryFee: fee,
       foodTotal: totalProducto,
       totalAmount: total,
@@ -774,13 +789,20 @@ export async function marcarListo(
     return { ok: true, pickupCode: code, clienteId: orden[0].client_id }
   }).then((r) => {
     if (!r.ok) return r
+    const { clienteId } = r as unknown as { clienteId: string }
     getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
       orderId,
       merchantId,
       status: 'READY',
       timestamp: new Date().toISOString(),
     })
-    return r as { ok: true; pickupCode: string }
+    notifyUser(
+      clienteId,
+      'Tu pedido está listo',
+      'Busca un repartidor para que recoja tu comida',
+      { type: 'courier_ready', orderId },
+    ).catch(() => {})
+    return r as { ok: true; pickupCode: string; clienteId: string }
   })
 }
 
@@ -879,19 +901,27 @@ export async function verificarCodigoRecojo(
   orderId: string,
   code: string,
 ): Promise<{ ok: boolean; error?: 'no_encontrado' | 'sin_codigo' | 'vencido' | 'incorrecto' }> {
+  // `vigente` lo calcula la base y no TypeScript: el vencimiento lo escribió
+  // Postgres con `now() + interval`, y compararlo contra el reloj del proceso
+  // mete un segundo reloj en la decisión. Con la API y la base en máquinas
+  // distintas, el código se caería antes de tiempo o valdría de más.
   const mo = await queryOne<{
     pickup_code_hash: string | null
-    pickup_code_expires_at: Date | null
+    tiene_vencimiento: boolean
+    vigente: boolean
     pickup_code_verified_at: Date | null
     status: string
   }>(
-    `SELECT pickup_code_hash, pickup_code_expires_at, pickup_code_verified_at, status
+    `SELECT pickup_code_hash,
+            (pickup_code_expires_at IS NOT NULL) AS tiene_vencimiento,
+            (pickup_code_expires_at > now())     AS vigente,
+            pickup_code_verified_at, status
        FROM merchant_orders WHERE order_id = $1`,
     [orderId],
   )
   if (!mo) return { ok: false, error: 'no_encontrado' }
-  if (!mo.pickup_code_hash || !mo.pickup_code_expires_at) return { ok: false, error: 'sin_codigo' }
-  if (new Date(mo.pickup_code_expires_at).getTime() <= Date.now()) return { ok: false, error: 'vencido' }
+  if (!mo.pickup_code_hash || !mo.tiene_vencimiento) return { ok: false, error: 'sin_codigo' }
+  if (!mo.vigente) return { ok: false, error: 'vencido' }
   if (mo.pickup_code_verified_at) return { ok: false, error: 'vencido' }
   if (mo.pickup_code_hash !== hashDeliveryCode(orderId, code)) return { ok: false, error: 'incorrecto' }
 

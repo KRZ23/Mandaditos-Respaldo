@@ -1308,6 +1308,7 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE d.driver_id = $1
          AND o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
        ORDER BY o.created_at DESC

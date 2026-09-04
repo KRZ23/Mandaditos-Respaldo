@@ -107,6 +107,11 @@ export function useNotificationNavigator() {
             navigation.navigate('DriverTabs', { screen: 'Profile' })
           }
           break
+        case 'courier_ready':
+          if (data.orderId) {
+            navigation.navigate('CourierModule', { screen: 'CourierOrders' })
+          }
+          break
       }
     })
 

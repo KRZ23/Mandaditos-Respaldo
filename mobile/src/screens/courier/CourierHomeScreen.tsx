@@ -15,6 +15,7 @@ import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
+import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useDragToScroll } from '../../hooks/useDragToScroll'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
@@ -119,9 +120,6 @@ export const CourierHomeScreen = () => {
     <View style={styles.container}>
       <View style={styles.header}>
         <View style={styles.headerTop}>
-          <TouchableOpacity style={styles.menuButton} onPress={() => navigation.navigate('Comercios')}>
-            <Ionicons name="menu-outline" size={24} color={Colors.textPrimary} />
-          </TouchableOpacity>
           <View style={styles.headerTitle}>
             <Text style={styles.greeting}>Courier</Text>
             <Text style={styles.subtitle}>¿Qué se te antoja?</Text>
@@ -230,7 +228,12 @@ export const CourierHomeScreen = () => {
 
             {promotions.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Promociones</Text>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Promociones</Text>
+                <TouchableOpacity onPress={() => navigation.navigate('Promotions')}>
+                  <Text style={styles.seeAll}>Ver todas</Text>
+                </TouchableOpacity>
+              </View>
               <ScrollView
                 ref={promosScrollRef}
                 horizontal
@@ -339,6 +342,7 @@ export const CourierHomeScreen = () => {
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
+      <ModuleSwitchFAB target="mandados" />
     </View>
   )
 }
@@ -362,14 +366,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: spacing.md,
-  },
-  menuButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   headerTitle: {
     flex: 1,

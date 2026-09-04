@@ -148,7 +148,7 @@ async function liberarAsignadosMuertos(): Promise<number> {
        JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
       WHERE o.status = 'ASSIGNED'
-        AND o.order_kind = 'ERRAND'
+        AND o.order_kind IN ('ERRAND', 'MERCHANT')
         AND d.picked_up_at IS NULL
         AND (
           d.assigned_at < now() - ($1 || ' minutes')::interval

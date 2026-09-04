@@ -117,7 +117,10 @@ export const MerchantScreen = () => {
                     <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
                   </View>
                 </View>
-                <TouchableOpacity style={styles.addButton}>
+                <TouchableOpacity
+                  style={styles.addButton}
+                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                >
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
                 </TouchableOpacity>
               </TouchableOpacity>
@@ -148,7 +151,10 @@ export const MerchantScreen = () => {
                     <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
                   </View>
                 </View>
-                <TouchableOpacity style={styles.addButton}>
+                <TouchableOpacity
+                  style={styles.addButton}
+                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                >
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
                 </TouchableOpacity>
               </TouchableOpacity>

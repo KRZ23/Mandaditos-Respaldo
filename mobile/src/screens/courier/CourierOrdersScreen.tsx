@@ -7,6 +7,7 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
 import { orderService } from '../../services'
+import { getTrackingSocket } from '../../ws/trackingSocket'
 import type { Order, OrderStatus } from '../../types'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
@@ -101,6 +102,17 @@ export const CourierOrdersScreen = () => {
   useEffect(() => {
     fetchOrders()
   }, [fetchOrders])
+
+  useEffect(() => {
+    const socket = getTrackingSocket()
+    const handler = (data: { orderId: string; status: string }) => {
+      setOrders(prev => prev.map(o =>
+        o.id === data.orderId ? { ...o, status: data.status as OrderStatus } : o
+      ))
+    }
+    socket.on('order:status', handler)
+    return () => { socket.off('order:status', handler) }
+  }, [])
 
   const activeOrders = useMemo(
     () => orders.filter((o) => ACTIVE_STATUSES.includes(o.status)),
@@ -197,7 +209,7 @@ export const CourierOrdersScreen = () => {
                   {(order.status === 'ASSIGNED' || order.status === 'IN_TRANSIT') && (
                     <TouchableOpacity
                       style={[styles.trackButton, clayShadow]}
-                      onPress={() => navigation.navigate('CourierHome')}
+                      onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
                     >
                       <Ionicons name="location-outline" size={16} color="#FFFFFF" />
                       <Text style={styles.trackButtonText}>Ver seguimiento</Text>
