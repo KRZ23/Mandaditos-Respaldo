@@ -65,7 +65,7 @@ tiene ruta y entrada desde el "Ver todos" de la sección de promociones.
 
 ---
 
-## Fase 1 — La identidad de la app ✅ decidida · 🚧 falta Firebase
+## Fase 1 — La identidad de la app ✅
 
 **Es lo único del plan que no se puede hacer después.** El identificador es la
 clave primaria de la app en Play y en App Store, y tras publicar no se cambia:
@@ -103,15 +103,28 @@ cambiarlo obliga a mover `MainActivity` y `MainApplication` de carpeta. Un
 > el proyecto no usa ninguno — Firebase acá es solo el transporte de las push.
 > Para FCM a secas, con `google-services.json` basta.
 
-**Lo que sí falta y rompe las push si se olvida:** la credencial de envío que
-EAS tiene cargada es una Service Account de `tuencargoya`
-(`firebase-adminsdk-fbsvc@tuencargoya.iam.gserviceaccount.com`, ver
-[`36-push-real.md`](36-push-real.md)). Apunta al proyecto viejo. Hay que generar
-la Service Account de `mandaditos-pe` y subirla con `eas credentials` →
-Android → FCM V1, o los tokens del proyecto nuevo no recibirán nada.
+**La credencial de envío también se rehizo.** La que EAS tenía era una Service
+Account de `tuencargoya`; ahora es la de `mandaditos-pe`
+(`firebase-adminsdk-fbsvc@mandaditos-pe.iam.gserviceaccount.com`), asignada a
+los dos identificadores:
 
-Y respaldar el keystore (`eas credentials`) fuera del repositorio: perderlo es
-no poder volver a actualizar la app que la gente ya instaló.
+```
+com.anonymous.mandaditos     FCM V1 → mandaditos-pe
+pe.mandaditos.app            FCM V1 → mandaditos-pe
+```
+
+El detalle que casi lo deja a medias: **EAS guarda las credenciales por
+identificador de aplicación**, y subir la clave solo creó la entrada del
+identificador viejo. La del nuevo había que crearla aparte, con la misma
+Service Account — no hace falta generar otra. Sin ese paso el síntoma habría
+sido de los que cuesta diagnosticar: `/push/register` responde 200, el token se
+guarda, y no llega ninguna notificación.
+
+La entrada del identificador viejo se deja viva mientras haya dev clients
+instalados con `com.anonymous.mandaditos`.
+
+Queda **respaldar el keystore** (`eas credentials`) fuera del repositorio:
+perderlo es no poder volver a actualizar la app que la gente ya instaló.
 
 ---
 
@@ -278,7 +291,7 @@ el suyo. Si es un VPS, nginx o Caddy.
 | Fase | Estado | Qué la desbloquea |
 |---|---|---|
 | 0 · Relojes, importes, limpieza | ✅ | — |
-| 1 · Identidad de la app | ✅ `pe.mandaditos.app` en `mandaditos-pe` | Falta subir la Service Account nueva a EAS |
+| 1 · Identidad de la app | ✅ | Falta respaldar el keystore |
 | 2.1 · Cleartext por perfil | ✅ | — |
 | 2.2 · Backend desplegado | 🚧 | Contratar y desplegar |
 | 3.1 · Webhook idempotente | ✅ | — |

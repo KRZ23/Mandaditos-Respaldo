@@ -80,11 +80,21 @@ modelo estrella del informe, y obligado a rehacer ofertas, geocerca, código de 
 ### Lo que quedó configurado
 
 > **Cambió en el ciclo 47.** Al pasar el identificador a `pe.mandaditos.app` se
-> registró la app en un proyecto nuevo, `mandaditos-pe` (302642669269), app
-> `1:302642669269:android:8ed9e08ea27d76eb0de45c`. La credencial de envío de
-> EAS sigue apuntando a `tuencargoya`: hay que subir la Service Account de
-> `mandaditos-pe` o las push del proyecto nuevo no salen. La tabla de abajo es
-> el estado anterior.
+> registró la app en un proyecto nuevo:
+>
+> | Pieza | Valor vigente |
+> |---|---|
+> | Proyecto Firebase | `mandaditos-pe` (302642669269) |
+> | App Android | `1:302642669269:android:8ed9e08ea27d76eb0de45c`, package `pe.mandaditos.app` |
+> | Credencial de envío | Service Account `firebase-adminsdk-fbsvc@mandaditos-pe.iam.gserviceaccount.com`, asignada como FCM V1 a `pe.mandaditos.app` **y** a `com.anonymous.mandaditos` |
+>
+> **EAS guarda las credenciales por identificador de aplicación.** Subir la
+> clave crea la entrada del identificador con el que se sube; la del otro hay
+> que crearla aparte reutilizando la misma Service Account. Olvidarlo da el
+> fallo más difícil de diagnosticar: `/push/register` responde 200, el token se
+> guarda y no llega ninguna notificación.
+>
+> La tabla de abajo es el estado anterior, se conserva por el histórico.
 
 | Pieza | Valor |
 |---|---|
