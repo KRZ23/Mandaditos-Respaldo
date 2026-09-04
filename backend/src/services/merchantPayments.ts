@@ -1,4 +1,4 @@
-import { query, queryOne } from '../db'
+import { queryOne } from '../db'
 
 // Types
 export interface MerchantCharge {
@@ -32,22 +32,28 @@ export async function registrarCargo(data: {
   throw new Error('Gateway not configured')
 }
 
-// Placeholder: will be implemented when gateway is connected
+/**
+ * Guarda el evento crudo de la pasarela y dice si es la primera vez que llega.
+ *
+ * `true` = evento nuevo, hay que procesarlo. `false` = repetido, ignorar.
+ *
+ * Una sola sentencia con `ON CONFLICT DO NOTHING ... RETURNING`, y no un SELECT
+ * seguido de un INSERT: dos reintentos simultáneos de la pasarela pasarían los
+ * dos por el SELECT antes de que ninguno insertara, y el evento se procesaría
+ * por duplicado — justo lo que esta función existe para impedir. Con el
+ * `RETURNING`, quien inserta recibe la fila y el otro no recibe nada.
+ */
 export async function registrarEventoWebhook(
   provider: string,
   eventId: string,
   payload: unknown,
 ): Promise<boolean> {
-  // Returns true if new, false if already processed (idempotent)
-  const existing = await queryOne<{ id: string }>(
-    `SELECT id FROM payment_events WHERE provider = $1 AND event_id = $2`,
-    [provider, eventId],
-  )
-  if (existing) return false
-
-  await query(
-    `INSERT INTO payment_events (provider, event_id, payload) VALUES ($1, $2, $3)`,
+  const insertado = await queryOne<{ id: string }>(
+    `INSERT INTO payment_events (provider, event_id, payload)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (provider, event_id) DO NOTHING
+     RETURNING id`,
     [provider, eventId, JSON.stringify(payload)],
   )
-  return true
+  return insertado !== null
 }

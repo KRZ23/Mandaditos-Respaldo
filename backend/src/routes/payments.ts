@@ -18,6 +18,7 @@ import {
   culqiOperationForMethod,
 } from '../services/culqiService'
 import { culqiConfig, isCulqiConfigured } from '../config/culqi'
+import { registrarEventoWebhook } from '../services/merchantPayments'
 
 const router = Router()
 
@@ -330,6 +331,25 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
 
     if (!eventType || !eventData) {
       res.status(400).json({ error: 'Invalid event payload' })
+      return
+    }
+
+    // Guardar ANTES de procesar, como pide el ciclo 44: si el handler se cae a
+    // mitad, el evento crudo queda en `payment_events` y se puede reprocesar
+    // sin pedirle nada a la pasarela.
+    //
+    // Y de paso da la idempotencia: las pasarelas reintentan, y el mismo evento
+    // puede llegar dos veces. Hasta hoy lo salvaba que `confirmarPago` filtra
+    // por `status = 'PENDING'`, pero cualquier efecto que se añada al handler
+    // —un push, un asiento contable— se ejecutaría por duplicado.
+    //
+    // La clave es el id del evento si Culqi lo manda; si no, el del objeto más
+    // el tipo, que identifica igual de bien "este cargo, este desenlace".
+    const eventId = String(event?.id ?? `${eventType}:${eventData?.id ?? 'sin-id'}`)
+    const esNuevo = await registrarEventoWebhook('CULQI', eventId, event)
+    if (!esNuevo) {
+      console.log(`[webhook-culqi] Evento repetido, ignorado: ${eventId}`)
+      res.json({ received: true, duplicate: true })
       return
     }
 
