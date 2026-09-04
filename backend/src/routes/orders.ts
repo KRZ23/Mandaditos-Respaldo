@@ -855,19 +855,35 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
     const { deliveryFee } = z.object({ deliveryFee: z.number().min(MIN_FEE) }).parse(req.body)
     const fee = roundFee(deliveryFee)
 
-    const order = await queryOne<{ client_id: string; status: string }>(
-      'SELECT client_id, status FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; status: string; cobrado: boolean }>(
+      `SELECT o.client_id, o.status,
+              EXISTS (
+                SELECT 1 FROM payments p
+                 WHERE p.order_id = o.id AND p.provider_payment_id IS NOT NULL
+              ) AS cobrado
+         FROM orders o WHERE o.id = $1`,
       [req.params.id]
     )
     if (!order) { res.status(404).json({ error: 'Order not found' }); return }
     if (order.client_id !== req.user!.userId) { res.status(403).json({ error: 'Not your order' }); return }
     if (order.status !== 'PENDING_ASSIGNMENT') { res.status(409).json({ error: 'Only pending orders can change the fee' }); return }
 
+    // El precio se congela cuando se emite el cargo. Un cambio posterior solo
+    // vale para pedidos nuevos, nunca para uno ya cobrado: reescribir el
+    // importe dejaría lo pagado y lo pactado diciendo cosas distintas.
+    //
+    // Antes esto era un `WHERE ... provider_payment_id IS NULL` que no hacía
+    // nada en silencio: la tarifa del pedido cambiaba, el registro de pago no,
+    // y el cliente veía un precio nuevo sobre un cobro viejo.
+    if (order.cobrado) {
+      res.status(409).json({
+        error: 'Este pedido ya tiene un cobro emitido: su precio no cambia.',
+        code: 'precio_congelado',
+      })
+      return
+    }
+
     await query('UPDATE orders SET delivery_fee = $1 WHERE id = $2', [fee, req.params.id])
-    // Mantener el registro de pago coherente con la nueva tarifa. Se filtra por
-    // "sin cargo emitido" y no por `status = 'PENDING'`: la fila nace con el
-    // DEFAULT 'AUTHORIZED' y ese WHERE nunca acertaba. Si ya hay un cargo en
-    // Culqi el importe no se reescribe — el dinero ya salió por el anterior.
     const pricing = priceOrder(fee)
     await query(
       `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
