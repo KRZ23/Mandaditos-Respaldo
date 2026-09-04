@@ -140,9 +140,17 @@ class NotificationService {
   }
 
   getTokenListener() {
-    return Notifications.addPushTokenListener(async (token) => {
-      this.pushToken = token.data
-      await this.registerToken(token.data)
+    // Ojo con lo que entrega este listener: es el token NATIVO del dispositivo
+    // —FCM en Android, APNs en iOS—, no el de Expo. Mandarlo tal cual a
+    // `/push/register` es lo que devolvía un 400 "token no es un ExpoPushToken
+    // válido" en cada arranque, y de paso pisaba `this.pushToken` con un valor
+    // que luego `unregisterCurrentToken` mandaba a dar de baja.
+    //
+    // Cuando el token nativo rota, lo que toca es volver a pedir el de Expo:
+    // es el que el servidor guarda y con el que se envían las notificaciones.
+    return Notifications.addPushTokenListener(async () => {
+      this.pushToken = null
+      await this.registerCurrentToken()
     })
   }
 }

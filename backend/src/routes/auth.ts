@@ -64,13 +64,24 @@ async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOG
   if (restante > 0) await new Promise((resolve) => setTimeout(resolve, restante))
 }
 
+/**
+ * El correo se normaliza SIEMPRE antes de tocar la base.
+ *
+ * `WHERE email = $1` es sensible a mayúsculas: quien escribía
+ * "Cliente@mandaditos.pe" —el autocompletado del teclado pone la primera en
+ * mayúscula— recibía un 401 "Invalid credentials" con la contraseña correcta.
+ * Y en el registro permitía que `Foo@x.com` y `foo@x.com` fueran dos cuentas
+ * distintas, porque el UNIQUE de la columna también distingue.
+ */
+const correo = z.string().trim().toLowerCase().pipe(z.string().email())
+
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: correo,
   password: z.string().min(1),
 })
 
 const registerSchema = z.object({
-  email: z.string().email(),
+  email: correo,
   password: z.string().min(8),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
@@ -121,7 +132,9 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 
     // Sin `SELECT *`: traía el hash y todo lo demás para usar cinco columnas.
     const user = await queryOne<DbUser>(
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status FROM users WHERE email = $1',
+      // `lower(email)`, no `email`: cubre también las cuentas que se crearon
+      // antes de normalizar y quedaron guardadas con mayúsculas.
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status FROM users WHERE lower(email) = $1',
       [email],
     )
 
@@ -237,7 +250,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 })
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email(),
+  email: correo,
 })
 
 const resetPasswordSchema = z.object({
@@ -254,7 +267,7 @@ router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request,
   try {
     const { email } = forgotPasswordSchema.parse(req.body)
 
-    const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE email = $1', [email])
+    const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE lower(email) = $1', [email])
 
     if (user) {
       const token = await createResetToken(user.id)
