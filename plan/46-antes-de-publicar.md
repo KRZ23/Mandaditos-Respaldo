@@ -3,6 +3,10 @@
 **Ref:** `plan/13-deploy.md` (variables de entorno), `plan/09-pagos.md` (Culqi),
 `plan/44-mandaditos-courier.md` (el split), `AGENTS.md` §Pendientes para producción
 
+> **Lo que ya se cerró de esta lista está en
+> [`47-saneamiento.md`](47-saneamiento.md)**, con el detalle de cada arreglo y
+> qué bloquea lo que queda.
+
 Esto no es un ciclo de código: es la lista de lo que hoy está a medias y **solo
 duele el día del lanzamiento**, cuando arreglarlo cuesta diez veces más. Está
 ordenada por cuándo hay que hacerlo, no por dificultad.
@@ -87,10 +91,14 @@ de cada build:
 grep -rn "REEMPLAZAR" mobile/eas.json && echo "NO CONSTRUIR"
 ```
 
-### B2. Tráfico sin cifrar habilitado en producción
+### B2. Tráfico sin cifrar habilitado en producción — ✅ resuelto (ciclo 47)
 
-**Hoy:** `app.json` tiene `android.usesCleartextTraffic: true`, para poder pegarle
-al backend de desarrollo en `http://192.168.x.x:3000`.
+> Resuelto con `mobile/app.config.js`: `usesCleartextTraffic` queda en `true`
+> solo sin perfil de EAS o con el de desarrollo, y en `false` para `preview` y
+> `production`. Lo de abajo se conserva por el razonamiento.
+
+**Cómo era:** `app.json` tenía `android.usesCleartextTraffic: true` fijo, para
+poder pegarle al backend de desarrollo en `http://192.168.x.x:3000`.
 
 **La factura:** no es rechazo automático, pero deja la app aceptando HTTP en
 producción: cualquiera en la misma red puede leer y modificar el tráfico —
@@ -240,21 +248,30 @@ impide), pero si el cliente cambia la tarifa o acepta una oferta por otro monto
 **Cómo se arregla:** o `PUT /orders/:id/fee` responde 409 cuando ya hay cargo
 emitido, o se cobra/devuelve la diferencia. Hoy no hace ninguna de las dos.
 
-### D6. El webhook no es idempotente
+### D6. El webhook no es idempotente — ✅ resuelto (ciclo 47)
 
-**Hoy:** `merchantPayments.registrarEventoWebhook` implementa el guardado en
-`payment_events` que pide el ciclo 44 —"cada webhook se guarda ANTES de
-procesarlo"— y **nadie lo llama**.
+> `POST /webhooks/culqi` ya guarda cada evento antes de procesarlo y descarta
+> los repetidos. La función además pasó a ser una sola sentencia con
+> `ON CONFLICT DO NOTHING ... RETURNING`, porque el `SELECT`+`INSERT` anterior
+> dejaba pasar dos reintentos simultáneos.
+
+**Cómo era:** `merchantPayments.registrarEventoWebhook` implementaba el guardado
+en `payment_events` que pide el ciclo 44 —"cada webhook se guarda ANTES de
+procesarlo"— y **no lo llamaba nadie**.
 
 **La factura:** las pasarelas reintentan. Hoy salva la situación que
 `confirmarPago` filtra por `status = 'PENDING'`, pero cualquier efecto que se
 añada al handler (una notificación, un asiento contable) se ejecutará dos veces.
 
-### D7. Descuadre de borde en `merchant_charges`
+### D7. Descuadre de borde en `merchant_charges` — ✅ resuelto (ciclo 47)
 
-**Hoy:** `charged_amount` se limita con `Math.max(0.1, subtotal − descuento)`,
-pero `discount_amount` guarda el descuento entero. Con una promoción mayor que el
-subtotal, `items_subtotal − discount_amount ≠ charged_amount`.
+> El tope se le pone al descuento y no al resultado, así que la identidad se
+> cumple para cualquier promoción.
+
+**Cómo era:** `charged_amount` se limitaba con `Math.max(0.1, subtotal −
+descuento)` pero `discount_amount` guardaba el descuento entero. Con una
+promoción mayor que el subtotal, `items_subtotal − discount_amount ≠
+charged_amount`.
 
 **La factura:** contabilidad que no cuadra en la tabla que es la fuente de verdad
 de lo cobrado, y es inmutable por diseño.
@@ -271,8 +288,8 @@ Todas con su prioridad en §Pendientes para producción.
 
 ## F. Limpieza
 
-- `PromotionsScreen` no está registrada en `CourierStack` ni en
-  `CourierStackParamList`: 273 líneas inalcanzables. Enrutarla o borrarla.
+- ~~`PromotionsScreen` sin ruta~~ — ✅ enrutada en el ciclo 47. No era una
+  pantalla mock: ya consumía el catálogo real.
 - El mock de la pantalla de inicio ya se fue (commit `471e1f6`). Antes de
   publicar, una pasada buscando lo que quede:
   `grep -rn "mock\|Burger House\|Pizza Palace" mobile/src`.

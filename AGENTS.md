@@ -1343,9 +1343,17 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 ## Pendientes para producción
 
+> **Un solo reloj manda, y es el de Postgres** (ciclo 47). Cualquier vencimiento
+> —códigos de entrega y de recojo, refresh tokens— se escribe y se compara con
+> `now()` de la base. Comparar contra `Date.now()` del proceso mete un segundo
+> reloj en una decisión de seguridad, y con la API y la base en máquinas
+> distintas el desfase existe siempre.
+
 > Lista completa, con qué factura llega si se ignora cada una y cómo se arregla:
-> **[`plan/46-antes-de-publicar.md`](plan/46-antes-de-publicar.md)**. Las tres
-> primeras de abajo son **irreversibles** una vez publicada la app.
+> **[`plan/46-antes-de-publicar.md`](plan/46-antes-de-publicar.md)**. Lo que ya
+> se cerró, y qué bloquea lo que queda:
+> **[`plan/47-saneamiento.md`](plan/47-saneamiento.md)**. Las tres primeras de
+> abajo son **irreversibles** una vez publicada la app.
 
 | Tarea | Prioridad |
 |---|---|
@@ -1353,10 +1361,10 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Respaldar el keystore de firma** (`eas credentials`): perderlo es no poder actualizar nunca la app publicada | **Alta** — antes del primer AAB |
 | **Política de privacidad publicada + formulario de Seguridad de los Datos**: la app recoge ubicación precisa, fotos, teléfono y datos de pago. Sin esto el envío se queda bloqueado en la consola | **Alta** — antes del primer AAB |
 | **`eas.json` apunta a `https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR`** en `preview` y `production`: una build de producción hoy sale sin backend, y arreglarlo es otra build y otra revisión | **Alta** |
-| **`usesCleartextTraffic: true`**: deja la app aceptando HTTP en producción, con los JWT dentro. Va condicionado al perfil de desarrollo con `app.config.js` | **Alta** |
+| ~~`usesCleartextTraffic: true`~~ | ✅ Hecho (ciclo 47): `app.config.js` lo deja en `true` solo en desarrollo |
 | **Rotar `CULQI_WEBHOOK_PASS`**: estaba en claro en `plan/09-pagos.md` y sigue en el historial de git. Con ella se firman webhooks falsos que marcan pedidos como pagados | **Alta** — antes de cobrar de verdad |
 | **El split de Culqi no existe todavía** (`merchants.payout_ref` vacío): el dinero de la comida pasa por la cuenta de la plataforma y el "float cero" del ciclo 44 no se cumple. Antes hay que preguntarle a Culqi si tienen modo marketplace en Perú | **Alta** — antes de cobrar de verdad |
-| **Webhook de Culqi sin idempotencia**: `registrarEventoWebhook` está escrito y nadie lo llama. Hoy lo salva que `confirmarPago` filtra por `PENDING` | Media |
+| ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | **Cambio de tarifa después de un cobro**: lo pagado y lo pactado quedan distintos, sin 409 que lo impida ni ajuste que lo corrija | Media |
 | **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. Activar el GPS en segundo plano exige formulario, vídeo y `FOREGROUND_SERVICE_LOCATION`: es una release propia | Media |
 | **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
