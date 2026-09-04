@@ -21,11 +21,14 @@ y **cómo se arregla**.
 Estas tres no se pueden deshacer después de publicar. No hay parche, no hay
 migración, no hay soporte de Google que lo cambie.
 
-### A1. El identificador de la app dice `anonymous`
+### A1. El identificador de la app dice `anonymous` — ✅ decidido (ciclo 47)
 
-**Hoy:** `app.json` tiene `android.package` e `ios.bundleIdentifier` en
-`com.anonymous.mandaditos`. Es el marcador que pone Expo cuando uno no elige
-nombre.
+> Es **`pe.mandaditos.app`**, el dominio `mandaditos.pe` invertido. Falta
+> regenerar `google-services.json` en Firebase con ese identificador: hasta
+> entonces la compilación de Android está rota.
+
+**Cómo era:** `app.json` tenía `android.package` e `ios.bundleIdentifier` en
+`com.anonymous.mandaditos`, el marcador que pone Expo cuando uno no elige.
 
 **La factura:** el identificador es la clave primaria de la app en Play y en App
 Store. Una vez publicada **no se cambia nunca**. Cambiarlo significa una ficha
@@ -227,10 +230,15 @@ Mientras tanto, la métrica de control del ciclo 44 ya se puede consultar: cargo
 `PAID` sin `split_ref` solo deberían existir por fallo de la pasarela — hoy son
 el 100%.
 
-### D4. Un pedido se cocina antes de que el pago se confirme
+### D4. Un pedido se cocina antes de que el pago se confirme — ✅ resuelto (ciclo 47)
 
-**Hoy:** el aviso a la cocina sale al crear el pedido; la confirmación del pago
-llega después, por webhook.
+> Un comercio no recibe pedidos sin pagar: el aviso sale del webhook al
+> confirmarse el pago, y el tablero filtra por `payment_status = 'paid'`. El
+> efectivo se va del checkout de Courier — un pedido en efectivo nunca estaría
+> pagado al crearse.
+
+**Cómo era:** el aviso a la cocina salía al crear el pedido y la confirmación
+del pago llegaba después, por webhook.
 
 **La factura:** una tarjeta rechazada deja comida hecha que nadie paga. Con dos
 locales en piloto se absorbe; con veinte, no.
@@ -239,11 +247,14 @@ locales en piloto se absorbe; con veinte, no.
 segundos del cobro— o un barrido cancela los `PREPARING` con pago `pending` más
 viejos de N minutos. Es decisión de negocio, no técnica.
 
-### D5. Cambiar la tarifa después de cobrar
+### D5. Cambiar la tarifa después de cobrar — ✅ resuelto (ciclo 47)
 
-**Hoy:** el importe cobrado ya no se reescribe (`provider_payment_id IS NULL` lo
-impide), pero si el cliente cambia la tarifa o acepta una oferta por otro monto
-**después** de un cobro, lo pagado y lo pactado quedan distintos.
+> El precio se congela al emitir el cargo: `PUT /orders/:id/fee` responde
+> **409 `precio_congelado`**. Un cambio posterior solo vale para pedidos nuevos.
+
+**Cómo era:** el importe cobrado no se reescribía, pero el filtro era silencioso
+— la tarifa del pedido cambiaba, el registro de pago no, y el cliente veía un
+precio nuevo sobre un cobro viejo.
 
 **Cómo se arregla:** o `PUT /orders/:id/fee` responde 409 cuando ya hay cargo
 emitido, o se cobra/devuelve la diferencia. Hoy no hace ninguna de las dos.

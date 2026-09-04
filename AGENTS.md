@@ -38,7 +38,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | **DB principal** | **Supabase Postgres** (sesión pooler, SSL) | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`); la tarifa de reparto se paga en la puerta, igual que un mandado entero. Stripe y TAYPI eliminados (ciclo 45) | ✅ Implementado |
+| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta, Yape o Plin — sin efectivo: un comercio no recibe pedidos sin pagar (ciclo 47). La tarifa de reparto se paga en la puerta, igual que un mandado entero | ✅ Implementado |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -1357,7 +1357,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 | Tarea | Prioridad |
 |---|---|
-| **`com.anonymous.mandaditos` como package y bundle id**: es el marcador de Expo. Tras publicar NO se cambia — cambiarlo es una ficha nueva, sin instalaciones ni reseñas. Arrastra `google-services.json` y las huellas de FCM | **Alta** — antes del primer AAB |
+| **Regenerar `google-services.json`** para `pe.mandaditos.app` (ciclo 47): el identificador ya cambió en `app.json`, pero el archivo sigue emitido para el anterior y **el build de Android está roto** hasta que se rehaga en Firebase | **Alta** — bloquea compilar |
 | **Respaldar el keystore de firma** (`eas credentials`): perderlo es no poder actualizar nunca la app publicada | **Alta** — antes del primer AAB |
 | **Política de privacidad publicada + formulario de Seguridad de los Datos**: la app recoge ubicación precisa, fotos, teléfono y datos de pago. Sin esto el envío se queda bloqueado en la consola | **Alta** — antes del primer AAB |
 | **`eas.json` apunta a `https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR`** en `preview` y `production`: una build de producción hoy sale sin backend, y arreglarlo es otra build y otra revisión | **Alta** |
@@ -1365,10 +1365,10 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Rotar `CULQI_WEBHOOK_PASS`**: estaba en claro en `plan/09-pagos.md` y sigue en el historial de git. Con ella se firman webhooks falsos que marcan pedidos como pagados | **Alta** — antes de cobrar de verdad |
 | **El split de Culqi no existe todavía** (`merchants.payout_ref` vacío): el dinero de la comida pasa por la cuenta de la plataforma y el "float cero" del ciclo 44 no se cumple. Antes hay que preguntarle a Culqi si tienen modo marketplace en Perú | **Alta** — antes de cobrar de verdad |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
-| **Cambio de tarifa después de un cobro**: lo pagado y lo pactado quedan distintos, sin 409 que lo impida ni ajuste que lo corrija | Media |
+| ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |
 | **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. Activar el GPS en segundo plano exige formulario, vídeo y `FOREGROUND_SERVICE_LOCATION`: es una release propia | Media |
 | **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
-| **Pedido de comercio que se cocina sin pagar**: el aviso a la cocina sale al crear el pedido, antes de la confirmación del pago (ciclo 45). Falta decidir si se avisa recién con el webhook o si un barrido cancela los `pending` viejos | **Alta** |
+| ~~Pedido de comercio que se cocina sin pagar~~ | ✅ Hecho (ciclo 47): la cocina se entera con el webhook, el tablero filtra por pagado y el efectivo sale del checkout de Courier |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
 | **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |

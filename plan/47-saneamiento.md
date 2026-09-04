@@ -65,20 +65,34 @@ tiene ruta y entrada desde el "Ver todos" de la sección de promociones.
 
 ---
 
-## Fase 1 — La identidad de la app 🚧 Bloqueada: hay que elegir
+## Fase 1 — La identidad de la app ✅ decidida · 🚧 falta Firebase
 
 **Es lo único del plan que no se puede hacer después.** El identificador es la
 clave primaria de la app en Play y en App Store, y tras publicar no se cambia:
 sería una ficha nueva, sin instalaciones, sin reseñas y con otra URL.
 
-Hoy es `com.anonymous.mandaditos`, el marcador que pone Expo cuando uno no
-elige. Falta decidir el definitivo y con él:
+Era `com.anonymous.mandaditos`, el marcador que pone Expo cuando uno no elige.
+El dominio de la empresa es **mandaditos.pe**, así que el identificador es su
+forma invertida:
 
-1. Cambiarlo en `app.json` (`android.package` e `ios.bundleIdentifier`).
-2. Crear la app Android en Firebase con ese identificador y bajar el
-   `google-services.json` nuevo, **o las push dejan de llegar**.
-3. Respaldar el keystore (`eas credentials`) fuera del repositorio. Perderlo es
-   no poder volver a actualizar la app que la gente ya instaló.
+```
+pe.mandaditos.app     ← android.package e ios.bundleIdentifier
+```
+
+Se eligió con `.app` al final y no `pe.mandaditos` a secas porque un
+identificador de dos segmentos, aun siendo válido, incomoda a varias
+herramientas de la cadena de compilación.
+
+**Lo que falta, y hasta hacerlo la compilación de Android está rota:**
+`google-services.json` sigue emitido para `com.anonymous.mandaditos`, y el
+plugin de Google Services corta el build con *"No matching client found for
+package name"*. Hay que crear la app Android en Firebase (proyecto
+`tuencargoya`) con el identificador nuevo, bajar el archivo y reemplazarlo. Las
+huellas SHA-1/SHA-256 de FCM van atadas a la firma y al package, así que también
+se vuelven a registrar.
+
+Y respaldar el keystore (`eas credentials`) fuera del repositorio: perderlo es
+no poder volver a actualizar la app que la gente ya instaló.
 
 ---
 
@@ -168,15 +182,33 @@ respaldo, no como plan**.
 Métrica de control mientras tanto: cargos `PAID` sin `split_ref` solo deberían
 existir por fallo de la pasarela. Hoy son el 100%.
 
-### 3.3 · Dos políticas por decidir 🚧 Bloqueada: es decisión de negocio
+### 3.3 · Las dos políticas, decididas y aplicadas ✅
 
-Son decisiones, no implementaciones. Cualquiera de las dos ramas se programa en
-un rato; lo que no se puede es elegirla desde el código.
+**Un comercio no recibe pedidos sin pagar.** Es la regla, y evita el pedido
+fantasma: comida ocupando la cocina que una tarjeta rechazada deja sin pagar.
 
-| Situación | Opción A | Opción B |
-|---|---|---|
-| La cocina recibe el pedido antes de que el pago se confirme. Una tarjeta rechazada deja comida hecha que nadie paga | Avisar a la cocina recién con el webhook, al coste de los segundos del cobro | Un barrido cancela los `PREPARING` con pago `pending` más viejos de N minutos |
-| La tarifa cambia después de un cobro: lo pagado y lo pactado quedan distintos | `PUT /orders/:id/fee` responde 409 si ya hay cargo emitido | Cobrar o devolver la diferencia |
+Antes el aviso salía al crear el pedido, con el cobro todavía por delante. Ahora
+sale de `anunciarPedidoPagado`, que llama el webhook al confirmar el pago, y son
+tres cosas a la vez: el `merchant:order:new` por socket, el push a quien atiende
+el panel y el "Pedido en preparación" al cliente. El tablero de la cocina
+(`tableroMerchant`) además filtra por `orders.payment_status = 'paid'`, así que
+un pedido sin cobrar no aparece ni aunque el aviso se pierda.
+
+> **Consecuencia: se va el efectivo del checkout de Courier.** Un pedido en
+> efectivo no está pagado al crearse, así que nunca llegaría a la cocina — se
+> quedaría muerto. El `checkoutSchema` acepta ahora `YAPE | PLIN | TARJETA`, sin
+> valor por defecto, y la app deja de ofrecer la opción. El **reparto** se sigue
+> pagando en la puerta: eso no pasa por la pasarela y no cambia.
+
+**El precio se congela al emitir el cargo.** Lo que se cobra es lo que se pactó
+al hacer el pedido; un cambio posterior solo vale para pedidos nuevos.
+
+Para la comida ya se cumplía: `merchant_charges.charged_amount` se escribe en el
+checkout y no se vuelve a tocar, y `menuVersion` protege del cambio de carta a
+mitad de la elección. Faltaba `PUT /orders/:id/fee`, que traía un
+`WHERE ... provider_payment_id IS NULL` silencioso: la tarifa del pedido cambiaba,
+el registro de pago no, y el cliente veía un precio nuevo sobre un cobro viejo.
+Ahora responde **409 `precio_congelado`** si el pedido ya tiene cargo emitido.
 
 ---
 
@@ -218,12 +250,12 @@ el suyo. Si es un VPS, nginx o Caddy.
 | Fase | Estado | Qué la desbloquea |
 |---|---|---|
 | 0 · Relojes, importes, limpieza | ✅ | — |
-| 1 · Identidad de la app | 🚧 | Elegir el identificador definitivo |
+| 1 · Identidad de la app | ✅ `pe.mandaditos.app` · 🚧 Firebase | Regenerar `google-services.json` |
 | 2.1 · Cleartext por perfil | ✅ | — |
 | 2.2 · Backend desplegado | 🚧 | Contratar y desplegar |
 | 3.1 · Webhook idempotente | ✅ | — |
 | 3.2 · Split real | 🚧 | Respuesta de Culqi a la pregunta 1 |
-| 3.3 · Cocina y tarifa | 🚧 | Decisión de negocio |
+| 3.3 · Cocina y tarifa | ✅ | — |
 | 4 · Operación y legal | 🚧 | Despliegue + textos legales |
 | 5 · Dos instancias | 📋 | Medir que una no da |
 
