@@ -44,19 +44,37 @@ cosas más:
 - `google-services.json` está emitido para el package actual. Hay que crear la
   app Android en Firebase con el nuevo y bajar el archivo otra vez, o las push
   dejan de llegar.
-- Las huellas SHA-1/SHA-256 de FCM van atadas a la firma y al package.
+- ~~Las huellas SHA-1/SHA-256 de FCM van atadas a la firma y al package.~~
+  **Falso, comprobado en el ciclo 47:** las huellas SHA solo hacen falta para
+  Google Sign-In, Dynamic Links, phone auth y App Check. Este proyecto usa
+  Firebase únicamente como transporte de las push, y para FCM basta con
+  `google-services.json`.
 
 ### A2. La firma del AAB
 
-**Hoy:** EAS genera y guarda el keystore. Nadie lo ha respaldado.
+**Hoy:** **no existe ningún keystore todavía.** Comprobado contra la API de EAS
+en el ciclo 47: `pe.mandaditos.app → keystores: 0`. La versión anterior de este
+documento decía que EAS ya lo tenía guardado y era incorrecto.
+
+El keystore **nace en la primera build de EAS**: al correr
+`eas build --platform android`, EAS ofrece generarlo y lo guarda en su servidor.
+Hasta entonces no hay nada que respaldar.
+
+> No confundirlo con `android/app/debug.keystore`, que sí está en el proyecto:
+> ese viene con la plantilla de React Native, es idéntico en todos los proyectos
+> del mundo y no sirve para Play. Ojo con que **las builds de release locales se
+> firman hoy con él** — está así en `android/app/build.gradle`, con su comentario
+> de advertencia. Para probar un APK a mano da igual; para Play, no.
 
 **La factura:** perder el keystore es perder la app. Sin él no se puede publicar
 una actualización de la app ya instalada; hay que empezar de cero con otro
-identificador (ver A1).
+identificador (ver A1), dejando a quien la tenga instalada en una versión que ya
+nunca se actualiza. No lo arregla el soporte de Google.
 
-**Cómo se arregla:** `eas credentials` → descargar el keystore y guardarlo fuera
-del repositorio, en el gestor de contraseñas de la empresa. Si se activa Play App
-Signing, guardar igual la clave de subida.
+**Cómo se arregla:** en cuanto exista, `eas credentials` → Android → *Keystore* →
+*Download existing keystore*. Baja el `.jks` e imprime la contraseña del almacén,
+el alias y la contraseña de la clave: **se guardan las cuatro cosas juntas**, en
+el gestor de contraseñas de la empresa, fuera del repositorio.
 
 ### A3. Datos que Play pide y no se improvisan
 

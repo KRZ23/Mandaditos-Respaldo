@@ -123,8 +123,34 @@ guarda, y no llega ninguna notificación.
 La entrada del identificador viejo se deja viva mientras haya dev clients
 instalados con `com.anonymous.mandaditos`.
 
-Queda **respaldar el keystore** (`eas credentials`) fuera del repositorio:
-perderlo es no poder volver a actualizar la app que la gente ya instaló.
+### Qué implica para el trabajo diario
+
+Cambiar el package no es cosmético: para Android, `pe.mandaditos.app` y
+`com.anonymous.mandaditos` son **dos aplicaciones distintas**. Y los tres
+cambios recientes —package, `expo-system-ui` y los permisos recortados— son
+nativos: ninguno entra recargando el bundle de JavaScript.
+
+```bash
+adb uninstall com.anonymous.mandaditos    # el dev client viejo
+npx expo run:android                      # uno nuevo, ya con pe.mandaditos.app
+```
+
+Después de esa vez, el desarrollo vuelve a ser el de siempre: recargar JS y
+listo, hasta el próximo cambio nativo.
+
+> **Al probar push, no mezclar builds.** Los tokens son por proyecto de
+> Firebase: el dev client viejo lleva dentro el `google-services.json` de
+> `tuencargoya` y sus tokens apuntan ahí; los del build nuevo salen contra
+> `mandaditos-pe`. Que el viejo no reciba algo no dice nada sobre la
+> configuración nueva.
+
+### Lo único que queda, y es de producción
+
+**Respaldar el keystore** — pero todavía no existe: EAS reporta `keystores: 0`.
+Nace en la primera build de EAS, y ahí mismo se descarga y se guarda, con su
+contraseña de almacén, alias y contraseña de clave. Mientras tanto las builds
+locales se firman con el `debug.keystore` de la plantilla, que sirve para
+instalar a mano y no para Play. Detalle en [`46-antes-de-publicar.md`](46-antes-de-publicar.md) §A2.
 
 ---
 
