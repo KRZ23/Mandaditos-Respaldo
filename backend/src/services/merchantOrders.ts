@@ -595,22 +595,13 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       [orderId],
     )
 
-    // Fuera de la transacción, con el commit ya hecho: nada de esto debe hacer
-    // fallar el pedido, y por eso los errores no se propagan.
-    getIo().to(`merchant:${m.id}`).emit('merchant:order:new', {
-      orderId,
-      merchantId: m.id,
-      createdAt: new Date().toISOString(),
-    })
-    notifyUser(
-      clientId,
-      'Pedido en preparación',
-      `${m.name} recibió tu pedido. Te avisamos cuando esté listo.`,
-      { type: 'merchant_order_created', orderId },
-    ).catch(() => {})
-    // Quien atiende el panel: la cascada on_call → OWNER → admin ya la arma la
-    // consulta de arriba. Acá el aviso es para que ALGUIEN mire el tablero.
-    avisarAlComercio(m.id, m.name, orderId, lineas).catch(() => {})
+    // Acá NO se avisa a nadie. La cocina se entera cuando el pago está
+    // confirmado, y de eso se encarga `anunciarPedidoPagado` desde el webhook.
+    //
+    // Regla de negocio: un comercio no recibe pedidos sin pagar. Avisar al
+    // crearlos llenaba el tablero de pedidos fantasma —comida que se empieza a
+    // preparar y que una tarjeta rechazada deja sin pagar— y era el problema
+    // que el ciclo 45 dejó abierto.
 
     return {
       order: ordenFinal[0],
@@ -624,12 +615,58 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
   })
 }
 
+/**
+ * El pago se confirmó: recién ahora el pedido existe para la cocina.
+ *
+ * Lo llama el webhook de Culqi al pasar el pedido a `paid`. Es idempotente
+ * hacia afuera —el webhook descarta los eventos repetidos antes de llegar acá—
+ * y ninguno de sus fallos puede tumbar la confirmación del pago, por eso todo
+ * va con `catch`.
+ */
+export async function anunciarPedidoPagado(orderId: string): Promise<void> {
+  const fila = await queryOne<{
+    merchant_id: string
+    merchant_name: string
+    client_id: string
+    lineas: string | null
+  }>(
+    `SELECT o.merchant_id, m.name AS merchant_name, o.client_id,
+            (SELECT string_agg(i.quantity || 'x ' || i.name_snapshot, ', ' ORDER BY i.name_snapshot)
+               FROM merchant_order_items i WHERE i.order_id = o.id) AS lineas
+       FROM orders o
+       JOIN merchants m ON m.id = o.merchant_id
+      WHERE o.id = $1 AND o.order_kind = 'MERCHANT'`,
+    [orderId],
+  )
+  if (!fila) return
+
+  getIo().to(`merchant:${fila.merchant_id}`).emit('merchant:order:new', {
+    orderId,
+    merchantId: fila.merchant_id,
+    createdAt: new Date().toISOString(),
+  })
+
+  notifyUser(
+    fila.client_id,
+    'Pedido en preparación',
+    `${fila.merchant_name} recibió tu pedido. Te avisamos cuando esté listo.`,
+    { type: 'merchant_order_created', orderId },
+  ).catch(() => {})
+
+  avisarAlComercio(
+    fila.merchant_id,
+    fila.merchant_name,
+    orderId,
+    fila.lineas ?? 'tu pedido',
+  ).catch(() => {})
+}
+
 /** Avisa a los miembros del comercio según la cascada on_call → OWNER → admin. */
 async function avisarAlComercio(
   merchantId: string,
   merchantName: string,
   orderId: string,
-  lineas: { name: string; quantity: number }[],
+  resumen: string,
 ): Promise<void> {
   const rows = await query<{ user_id: string }>(
     `SELECT user_id FROM merchant_users WHERE merchant_id = $1 AND is_on_call = true
@@ -642,7 +679,7 @@ async function avisarAlComercio(
     await notifyUsers(
       destinatarios,
       'Nuevo pedido',
-      `${merchantName} · ${resumenCarrito(lineas)}`,
+      `${merchantName} · ${resumen}`,
       { type: 'merchant_new_order', orderId },
     )
   }
@@ -688,7 +725,11 @@ export async function tableroMerchant(merchantId: string): Promise<FilaTablero[]
                WHERE i.order_id = mo.order_id AND i.requires_age_check = true
             ) AS requiere_edad
        FROM merchant_orders mo
+       JOIN orders o ON o.id = mo.order_id
       WHERE mo.merchant_id = $1
+        -- Un pedido sin pagar no está en el tablero. Es la misma regla que el
+        -- aviso: la cocina no ve nada que no esté cobrado.
+        AND o.payment_status = 'paid'
         AND (mo.status IN ('PREPARING','READY')
              OR mo.created_at > now() - interval '24 hours')
       ORDER BY mo.created_at DESC

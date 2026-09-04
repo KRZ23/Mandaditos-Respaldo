@@ -76,8 +76,14 @@ export interface MenuOption {
   priceDelta: number
 }
 
-/** Los cuatro que acepta el checkout del backend (`checkoutSchema`). */
-export type MerchantPaymentMethod = 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO'
+/**
+ * Los tres que acepta el checkout del backend (`checkoutSchema`).
+ *
+ * Sin efectivo a propósito: la comida se prepaga y un comercio no recibe
+ * pedidos sin pagar, así que un pedido en efectivo nunca llegaría a la cocina.
+ * El reparto sí se paga en la puerta, pero eso no se cobra por la app.
+ */
+export type MerchantPaymentMethod = 'TARJETA' | 'YAPE' | 'PLIN'
 
 export interface CheckoutLineInput {
   itemId: string

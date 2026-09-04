@@ -44,7 +44,11 @@ const checkoutSchema = z.object({
   deliveryAddress: z.string().trim().min(5).max(300),
   deliveryLat: z.number().min(-90).max(90),
   deliveryLng: z.number().min(-180).max(180),
-  paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
+  // Sin EFECTIVO: la comida se prepaga. Un comercio no recibe pedidos sin
+  // pagar —ni en el tablero ni por aviso—, así que un pedido en efectivo se
+  // quedaría muerto sin llegar nunca a la cocina. El reparto sí se paga en la
+  // puerta, pero eso no pasa por acá.
+  paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA']),
   // La versión que vio el carrito. Si la carta cambió, 409 con el diff.
   menuVersion: z.number().int().min(1),
   items: z

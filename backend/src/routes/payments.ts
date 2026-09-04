@@ -19,6 +19,7 @@ import {
 } from '../services/culqiService'
 import { culqiConfig, isCulqiConfigured } from '../config/culqi'
 import { registrarEventoWebhook } from '../services/merchantPayments'
+import { anunciarPedidoPagado } from '../services/merchantOrders'
 
 const router = Router()
 
@@ -233,7 +234,10 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       // Si el cargo fue aprobado inmediatamente (tarjeta sin 3DS)
       if (charge.paid) {
         await confirmarPago(charge.id)
+        await marcarComidaPagada(charge.id)
         await actualizarEstadoPedido(orderId, 'paid')
+        // Recién ahora el pedido llega a la cocina.
+        await anunciarPedidoPagado(orderId)
       }
 
       res.json({
@@ -363,6 +367,8 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
           await confirmarPago(chargeId)
           await marcarComidaPagada(chargeId)
           await actualizarEstadoPedido(orderId, 'paid')
+          // La cocina se entera acá y no antes: sin pago no hay pedido.
+          await anunciarPedidoPagado(orderId)
           console.log(`[webhook-culqi] Pago confirmado: ${chargeId} → orden ${orderId}`)
         }
         break
@@ -398,6 +404,7 @@ router.post('/webhooks/culqi', async (req: Request, res: Response) => {
             await confirmarPago(culqiOrderId)
             await marcarComidaPagada(culqiOrderId)
             await actualizarEstadoPedido(orderRef, 'paid')
+            await anunciarPedidoPagado(orderRef)
             console.log(`[webhook-culqi] Orden QR pagada: ${culqiOrderId} → orden ${orderRef}`)
           }
         } else if (orderRef && orderStatus === 'expired') {

@@ -62,14 +62,6 @@ const PAYMENT_METHODS: Array<{
     tint: '#EEF2FF',
     hint: 'Escaneas el QR desde tu app de Plin',
   },
-  {
-    id: 'EFECTIVO',
-    label: 'Efectivo',
-    icon: 'cash-outline',
-    color: Colors.textSecondary,
-    tint: '#F3F4F6',
-    hint: 'Pagas al recibir el pedido',
-  },
 ]
 
 /** Rechazos de negocio del checkout: el `code` del 409 decide el texto. */
@@ -208,10 +200,9 @@ export const CheckoutScreen = () => {
       // El pedido ya existe: el carrito no puede volver a enviarse.
       clearCart()
 
-      // Tarjeta, Yape y Plin cobran LA COMIDA acá mismo. El efectivo se paga
-      // todo en la puerta, y un pedido que el servidor ya dio por pagado no
-      // vuelve a cobrarse.
-      if (method !== 'EFECTIVO' && result.order.payment_status !== 'paid') {
+      // La comida se cobra acá mismo, siempre: el comercio no recibe pedidos
+      // sin pagar. Un pedido que el servidor ya dio por pagado no se recobra.
+      if (result.order.payment_status !== 'paid') {
         setPendingCharge({ orderId, amount: result.foodTotal, method })
         return
       }
@@ -352,8 +343,9 @@ export const CheckoutScreen = () => {
             <Text style={styles.summaryValue}>~ S/ {ESTIMATED_DELIVERY_FEE.toFixed(2)}</Text>
           </View>
           <Text style={styles.summaryFootnote}>
-            La tarifa del repartidor se paga en la puerta. Cuando tu pedido esté listo eliges
-            entre las ofertas que lleguen, y ese es el precio final del reparto.
+            La comida se paga ahora: el comercio empieza a prepararla en cuanto se confirma
+            el pago. La tarifa del repartidor se paga en la puerta — cuando tu pedido esté
+            listo eliges entre las ofertas que lleguen, y ese es el precio final del reparto.
           </Text>
         </View>
 
@@ -372,11 +364,7 @@ export const CheckoutScreen = () => {
             <Ionicons name="lock-closed" size={20} color="#FFFFFF" />
           )}
           <Text style={styles.payButtonText}>
-            {placing
-              ? 'Registrando pedido...'
-              : method === 'EFECTIVO'
-                ? 'Confirmar pedido'
-                : `Pagar la comida · S/ ${subtotal.toFixed(2)}`}
+            {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${subtotal.toFixed(2)}`}
           </Text>
         </TouchableOpacity>
       </View>
