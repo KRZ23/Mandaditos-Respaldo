@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.mandaditos",
+      "bundleIdentifier": "pe.mandaditos.app",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
@@ -24,7 +24,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.mandaditos",
+      "package": "pe.mandaditos.app",
       "usesCleartextTraffic": true,
       "googleServicesFile": "./google-services.json",
       "permissions": [
