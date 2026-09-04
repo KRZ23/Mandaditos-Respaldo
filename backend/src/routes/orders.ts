@@ -41,7 +41,7 @@ import {
   DELIVERY_CODE_TTL_MINUTES,
   generateDeliveryCode,
   hashDeliveryCode,
-  isDeliveryCodeActive,
+  SQL_CODIGO_ENTREGA_ACTIVO,
 } from '../config/deliveryCode'
 import { deliveryCodeLimiter, orderCreateLimiter } from '../middleware/rateLimit'
 import { PUBLISH_DELAY_SECONDS } from '../config/orderLifetime'
@@ -428,11 +428,12 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       delivery_lat: string | null
       delivery_lng: string | null
       delivery_code_hash: string | null
-      delivery_code_expires_at: Date | null
-      delivery_code_verified_at: Date | null
+      delivery_code_activo: boolean
     }>(
-      `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng,
-              delivery_code_hash, delivery_code_expires_at, delivery_code_verified_at
+      // La vigencia del código la resuelve la base, que es quien escribió el
+      // vencimiento. Ver `SQL_CODIGO_ENTREGA_ACTIVO`.
+      `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng, delivery_code_hash,
+              ${SQL_CODIGO_ENTREGA_ACTIVO} AS delivery_code_activo
        FROM orders WHERE id = $1`,
       [req.params.id]
     )
@@ -456,7 +457,7 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // Ciclo 35: entregar un mandado con código de confirmación activo exige
     // haberlo presentado antes (`delivery-code/verify`). Sin código generado
     // por el cliente, el flujo es el de siempre.
-    const codeActive = isDeliveryCodeActive(orderForGate)
+    const codeActive = orderForGate.delivery_code_activo
     if (status === 'DELIVERED' && codeActive) {
       res.status(409).json({
         error: 'Este mandado tiene código de confirmación. Pídelo al cliente en persona e ingrésalo antes de entregar.',
@@ -638,10 +639,10 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
     const order = await queryOne<{
       driver_id: string | null
       delivery_code_hash: string | null
-      delivery_code_expires_at: Date | null
-      delivery_code_verified_at: Date | null
+      delivery_code_activo: boolean
     }>(
-      `SELECT d.driver_id, o.delivery_code_hash, o.delivery_code_expires_at, o.delivery_code_verified_at
+      `SELECT d.driver_id, o.delivery_code_hash,
+              ${SQL_CODIGO_ENTREGA_ACTIVO} AS delivery_code_activo
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
@@ -655,7 +656,7 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
       res.status(403).json({ error: 'Not your delivery' })
       return
     }
-    if (!order.delivery_code_hash || !isDeliveryCodeActive(order)) {
+    if (!order.delivery_code_activo) {
       res.status(409).json({ error: 'Este mandado no tiene un código activo', code: 'no_active_code' })
       return
     }

@@ -5,7 +5,7 @@ import { query, queryOne } from '../db'
  * 30 días de vida para un token de refresco. Se renueva solo: cada uso emite
  * uno nuevo, así que basta con abrir la app al menos una vez al mes.
  */
-const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const REFRESH_TTL_SEGUNDOS = 30 * 24 * 60 * 60
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex')
@@ -29,10 +29,15 @@ export async function createRefreshToken(userId: string): Promise<string> {
     'SELECT token_version FROM users WHERE id = $1',
     [userId],
   )
+  // El vencimiento lo calcula la base con su propio reloj, no el proceso con
+  // `Date.now()`. `consumeRefreshToken` lo compara con `now()`, así que
+  // escribirlo desde acá enfrentaba dos relojes en la misma fila: con la API
+  // adelantada la sesión moría antes de los 30 días, y con la API atrasada
+  // duraba de más. La constante sigue mandando, solo que viaja como segundos.
   await query(
     `INSERT INTO refresh_tokens (user_id, token_hash, token_version, expires_at)
-     VALUES ($1, $2, $3, $4)`,
-    [userId, sha256(raw), user?.token_version ?? 0, new Date(Date.now() + REFRESH_TTL_MS)],
+     VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
+    [userId, sha256(raw), user?.token_version ?? 0, REFRESH_TTL_SEGUNDOS],
   )
   return raw
 }
