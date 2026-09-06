@@ -6,7 +6,7 @@ import { Colors } from '../theme/colors'
 import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
 import { CourierStack } from './CourierStack'
-import { ClientDrawer } from './ClientDrawer'
+import { ClientMainTabs } from './ClientMainTabs'
 import { DriverTabs } from './DriverTabs'
 import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
 import { AdminTabs } from './AdminTabs'
@@ -60,7 +60,7 @@ export const RootNavigator = () => {
           <Stack.Screen name="AuthStack" component={AuthStack} />
         ) : user.role === 'CLIENT' ? (
           <>
-            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
+            <Stack.Screen name="ClientTabs" component={ClientMainTabs} />
             <Stack.Screen name="CourierModule" component={CourierStack} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen

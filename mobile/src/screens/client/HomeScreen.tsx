@@ -757,9 +757,7 @@ export const HomeScreen = () => {
         renderToHardwareTextureAndroid
       >
         <View style={styles.topHeaderRow}>
-          <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
-            <Ionicons name="menu" size={24} color={Colors.textPrimary} />
-          </TouchableOpacity>
+          <View style={styles.menuButton} />
           <View style={styles.topCardInner}>
             {step !== 'pickup' && !isSearching && (
               <TouchableOpacity style={styles.backButton} onPress={handleBack}>

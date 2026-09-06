@@ -1,7 +1,6 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore } from '../../store/orderStore'
@@ -9,12 +8,9 @@ import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
-import type { DrawerNavigationProp } from '@react-navigation/drawer'
-import type { ClientTabParamList } from '../../types/navigation'
 
 export const ProfileScreen = () => {
   const insets = useSafeAreaInsets()
-  const drawerNav = useNavigation<DrawerNavigationProp<ClientTabParamList>>()
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
   // Historial solo con pedidos completados (y pagados): las canceladas se
@@ -26,12 +22,6 @@ export const ProfileScreen = () => {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
       <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
-        <TouchableOpacity
-          style={styles.menuButton}
-          onPress={() => drawerNav.openDrawer()}
-        >
-          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
         <View style={styles.avatar}>
           <Ionicons name="person" size={40} color={Colors.primary} />
         </View>
@@ -111,16 +101,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     ...clayShadow,
-  },
-  menuButton: {
-    position: 'absolute',
-    top: 12,
-    left: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   avatar: {
     width: 80,

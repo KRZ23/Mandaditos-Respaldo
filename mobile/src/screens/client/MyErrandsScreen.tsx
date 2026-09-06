@@ -17,13 +17,11 @@ import { formatCurrency } from '../../utils'
 import type { Order } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
-import type { DrawerNavigationProp } from '@react-navigation/drawer'
 
 type MyErrandsNavProp = BottomTabNavigationProp<ClientTabParamList, 'MyErrands'>
 
 export const MyErrandsScreen = () => {
   const insets = useSafeAreaInsets()
-  const drawerNav = useNavigation<DrawerNavigationProp<ClientTabParamList>>()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
   const allOrders = useOrderStore(useShallow(selectErrandOrders))
@@ -143,12 +141,6 @@ export const MyErrandsScreen = () => {
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <TouchableOpacity
-          style={styles.menuButton}
-          onPress={() => drawerNav.openDrawer()}
-        >
-          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
         <Text style={styles.title}>Mis Mandados</Text>
         {/* Un gesto que nadie anuncia es un gesto que nadie usa. Solo se
             muestra si hay algo sobre lo que mantener presionado. */}
@@ -226,14 +218,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     ...clayShadow,
-  },
-  menuButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
   },
   title: {
     ...typography.headline,

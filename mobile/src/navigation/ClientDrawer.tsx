@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
 import { createDrawerNavigator } from '@react-navigation/drawer'
+import { CommonActions } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { HomeScreen } from '../screens/client/HomeScreen'
 import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
@@ -45,8 +46,7 @@ function CustomDrawerContent(props: any) {
         <TouchableOpacity
           style={styles.drawerItem}
           onPress={() => {
-            const root = navigation.getParent() ?? navigation
-            root.navigate('CourierModule')
+            navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
           }}
         >
           <Ionicons name="storefront-outline" size={22} color={Colors.success} />
