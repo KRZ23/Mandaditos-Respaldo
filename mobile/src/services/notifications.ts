@@ -25,7 +25,12 @@ class NotificationService {
   /** Si getExpoPushTokenAsync falla (FIS_AUTH_ERROR, projectId incorrecto),
    *  no reintenta antes de este plazo — evita inundar la consola. */
   private pushFailedUntil = 0
+  /** Timestamp del último intento de registro. Evita que getTokenListener y
+   *  AppState Listener disparen registers en ráfaga. */
+  private lastRegisterAttempt = 0
   private static PUSH_RETRY_COOLDOWN_MS = 5 * 60 * 1000
+  /** Mínimo entre intentos de registro (ráfagas de token rotations + AppState). */
+  private static REGISTER_THROTTLE_MS = 30_000
 
   async requestPermission(): Promise<boolean> {
     if (!Device.isDevice) {
@@ -92,6 +97,7 @@ class NotificationService {
 
   async registerToken(token: string): Promise<void> {
     try {
+      this.lastRegisterAttempt = Date.now()
       await apiService.post('/push/register', { token, platform: Platform.OS })
     } catch {
       // Si el servidor rechaza el token (formato inválido, FIS_AUTH_ERROR),
@@ -124,6 +130,9 @@ class NotificationService {
    * login/register/restore, que es cuando el token de auth ya existe.
    */
   async registerCurrentToken(): Promise<void> {
+    // Throttle: no reintentar si el último intento fue hace menos de 30 s.
+    // Evita ráfagas de getTokenListener + AppState Listener.
+    if (Date.now() - this.lastRegisterAttempt < NotificationService.REGISTER_THROTTLE_MS) return
     if (!apiService.getToken?.()) return
     const token = await this.getPushToken()
     if (token) await this.registerToken(token)
@@ -163,7 +172,10 @@ class NotificationService {
     // Cuando el token nativo rota, lo que toca es volver a pedir el de Expo:
     // es el que el servidor guarda y con el que se envían las notificaciones.
     return Notifications.addPushTokenListener(async () => {
-      this.pushToken = null
+      // Si ya tenemos un token Expo válido, no limpiarlo: el token nativo rota
+      // frecuentemente en Android dev pero el Expo token sigue válido hasta que
+      // el servidor lo rechace. Esto corta la ráfaga de re-registros.
+      if (this.pushToken) return
       await this.registerCurrentToken()
     })
   }
