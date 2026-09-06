@@ -69,8 +69,6 @@ export const ClientDrawer = () => {
         drawerContent={(props) => <CustomDrawerContent {...props} />}
         screenOptions={{
           headerShown: false,
-          swipeEnabled: true,
-          swipeEdgeWidth: 60,
           drawerActiveTintColor: Colors.primary,
           drawerInactiveTintColor: Colors.textSecondary,
           drawerActiveBackgroundColor: Colors.surface,

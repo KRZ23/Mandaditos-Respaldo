@@ -8,7 +8,7 @@ import { clayPrimaryShadow } from '../theme/claymorphism'
 /**
  * FAB flotante para cambiar entre Mandados y Courier.
  *
- * - En Mandados (ClientMainTabs): muestra storefront → navega a CourierModule
+ * - En Mandados (ClientDrawer): muestra storefront → navega a CourierModule
  * - En Courier (CourierStack): muestra bicycle → navega a ClientTabs
  */
 export const ModuleSwitchFAB = ({ target }: { target: 'courier' | 'mandados' }) => {
@@ -18,11 +18,7 @@ export const ModuleSwitchFAB = ({ target }: { target: 'courier' | 'mandados' }) 
 
   const handlePress = () => {
     const targetScreen = isCourier ? 'CourierModule' : 'ClientTabs'
-    // Usar dispatch con CommonActions.navigate para navegar entre
-    // navigators hermanos (Drawer → Stack, Stack → Stack).
-    navigation.dispatch(
-      CommonActions.navigate({ name: targetScreen }),
-    )
+    navigation.dispatch(CommonActions.navigate({ name: targetScreen }))
   }
 
   return (
