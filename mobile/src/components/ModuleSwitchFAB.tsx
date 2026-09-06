@@ -18,9 +18,14 @@ export const ModuleSwitchFAB = ({ target }: { target: 'courier' | 'mandados' }) 
 
   const handlePress = () => {
     if (isCourier) {
-      navigation.getParent()?.navigate('CourierModule')
+      // El FAB puede estar en un Drawer (ClientDrawer) o en un Stack
+      // (CourierStack). En el Stack, navigate() funciona directo. En el
+      // Drawer, el padre es el Stack y navigate() también llega.
+      const root = navigation.getParent() ?? navigation
+      root.navigate('CourierModule')
     } else {
-      navigation.getParent()?.navigate('ClientTabs')
+      const root = navigation.getParent() ?? navigation
+      root.navigate('ClientTabs')
     }
   }
 

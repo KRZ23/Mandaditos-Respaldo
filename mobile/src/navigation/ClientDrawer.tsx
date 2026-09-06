@@ -44,7 +44,10 @@ function CustomDrawerContent(props: any) {
 
         <TouchableOpacity
           style={styles.drawerItem}
-          onPress={() => navigation.getParent()?.navigate('CourierModule')}
+          onPress={() => {
+            const root = navigation.getParent() ?? navigation
+            root.navigate('CourierModule')
+          }}
         >
           <Ionicons name="storefront-outline" size={22} color={Colors.success} />
           <Text style={[styles.drawerLabel, { color: Colors.success }]}>Courier</Text>
@@ -66,6 +69,8 @@ export const ClientDrawer = () => {
         drawerContent={(props) => <CustomDrawerContent {...props} />}
         screenOptions={{
           headerShown: false,
+          swipeEnabled: true,
+          swipeEdgeWidth: 60,
           drawerActiveTintColor: Colors.primary,
           drawerInactiveTintColor: Colors.textSecondary,
           drawerActiveBackgroundColor: Colors.surface,
