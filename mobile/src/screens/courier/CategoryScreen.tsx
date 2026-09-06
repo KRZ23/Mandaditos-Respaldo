@@ -6,7 +6,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { merchantService, type MerchantListItem } from '../../services'
+import { useCourierStore } from '../../store/courierStore'
+import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Category'>
@@ -34,6 +35,7 @@ export const CategoryScreen = () => {
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const fetchMerchantsStore = useCourierStore((s) => s.fetchMerchants)
 
   const fetchMerchants = useCallback(async () => {
     if (!location) return
@@ -41,14 +43,14 @@ export const CategoryScreen = () => {
     setError(null)
     try {
       const kind = kindByCategory[type]
-      const data = await merchantService.getMerchants(location.latitude, location.longitude, kind)
+      const data = await fetchMerchantsStore(location.latitude, location.longitude, kind)
       setMerchants(data)
     } catch (err) {
       setError('No pudimos cargar los comercios. Intenta de nuevo.')
     } finally {
       setIsLoading(false)
     }
-  }, [location, type])
+  }, [location, type, fetchMerchantsStore])
 
   useEffect(() => {
     fetchMerchants()

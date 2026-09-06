@@ -7,7 +7,7 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
-import { merchantService } from '../../services'
+import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
@@ -43,6 +43,7 @@ export const PromotionsScreen = () => {
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const fetchMerchantsStore = useCourierStore((s) => s.fetchMerchants)
 
   const fetchMerchants = useCallback(async () => {
     if (!location) return
@@ -50,14 +51,14 @@ export const PromotionsScreen = () => {
     setError(null)
     try {
       const kind = filterToKind(filter)
-      const data = await merchantService.getMerchants(location.latitude, location.longitude, kind)
+      const data = await fetchMerchantsStore(location.latitude, location.longitude, kind)
       setMerchants(data.filter((m) => m.promoCount > 0))
     } catch (err: any) {
       setError(err?.message || 'No pudimos cargar las promociones')
     } finally {
       setLoading(false)
     }
-  }, [location, filter])
+  }, [location, filter, fetchMerchantsStore])
 
   useEffect(() => {
     fetchMerchants()

@@ -14,7 +14,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { merchantService } from '../../services'
+import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 
@@ -60,6 +60,7 @@ export const ComerciosScreen = () => {
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const fetchMerchantsStore = useCourierStore((s) => s.fetchMerchants)
 
   const fetchMerchants = useCallback(async () => {
     if (!location) return
@@ -68,19 +69,24 @@ export const ComerciosScreen = () => {
     try {
       const kind = filterToKind(filter)
       const q = debouncedQuery.length >= 2 ? debouncedQuery : undefined
-      const data = await merchantService.getMerchants(
+      const data = await fetchMerchantsStore(
         location.latitude,
         location.longitude,
         kind,
-        q,
       )
-      setMerchants(data)
+      // Búsqueda local sobre lo ya cacheado
+      if (q) {
+        const texto = q.toLowerCase()
+        setMerchants(data.filter((m) => m.name.toLowerCase().includes(texto)))
+      } else {
+        setMerchants(data)
+      }
     } catch (err: any) {
       setError(err?.message || 'No se pudieron cargar los comercios')
     } finally {
       setLoading(false)
     }
-  }, [location, filter, debouncedQuery])
+  }, [location, filter, debouncedQuery, fetchMerchantsStore])
 
   useEffect(() => {
     fetchMerchants()

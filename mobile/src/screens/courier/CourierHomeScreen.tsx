@@ -19,7 +19,7 @@ import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useDragToScroll } from '../../hooks/useDragToScroll'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
-import { merchantService } from '../../services'
+import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
@@ -56,28 +56,21 @@ export const CourierHomeScreen = () => {
   const { scrollRef: featuredScrollRef } = useDragToScroll()
 
   const { location } = useDeviceLocation()
+  const fetchMerchants = useCourierStore((s) => s.fetchMerchants)
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  // Una sola llamada al catálogo alimenta las tres secciones: el backend ya
-  // devuelve los comercios ordenados de más a menos cercano.
-  const fetchMerchants = useCallback(async () => {
-    if (!location) return
-    setLoading(true)
-    setError(null)
-    try {
-      setMerchants(await merchantService.getMerchants(location.latitude, location.longitude))
-    } catch (err: any) {
-      setError(err?.message || 'No pudimos cargar los comercios')
-    } finally {
-      setLoading(false)
-    }
-  }, [location])
-
   useEffect(() => {
-    fetchMerchants()
-  }, [fetchMerchants])
+    if (!location) return
+    let cancelled = false
+    setLoading(true)
+    fetchMerchants(location.latitude, location.longitude)
+      .then((data) => { if (!cancelled) setMerchants(data) })
+      .catch((err) => { if (!cancelled) setError(err?.message || 'No pudimos cargar los comercios') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [location, fetchMerchants])
 
   const isSearching = query.trim().length >= 2
 
@@ -213,7 +206,10 @@ export const CourierHomeScreen = () => {
               <View style={styles.stateBox}>
                 <Ionicons name="cloud-offline-outline" size={40} color={Colors.textDisabled} />
                 <Text style={styles.emptyText}>{error}</Text>
-                <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchMerchants}>
+                <TouchableOpacity
+                  style={[styles.retryButton, clayShadow]}
+                  onPress={() => { if (location) fetchMerchants(location.latitude, location.longitude) }}
+                >
                   <Text style={styles.retryText}>Reintentar</Text>
                 </TouchableOpacity>
               </View>

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { Colors } from '../theme/colors'
 import { CourierHomeScreen } from '../screens/courier/CourierHomeScreen'
@@ -12,11 +12,21 @@ import { CartScreen } from '../screens/courier/CartScreen'
 import { CheckoutScreen } from '../screens/courier/CheckoutScreen'
 import { OrderSuccessScreen } from '../screens/courier/OrderSuccessScreen'
 import { CourierTrackingScreen } from '../screens/courier/CourierTrackingScreen'
+import { useCourierStore } from '../store/courierStore'
+import { useDeviceLocation } from '../hooks/useDeviceLocation'
 import type { CourierStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<CourierStackParamList>()
 
 export const CourierStack = () => {
+  const { location } = useDeviceLocation()
+  const preload = useCourierStore((s) => s.preload)
+
+  // Precarga comercios + pedidos al entrar a Courier.
+  useEffect(() => {
+    if (location) preload(location.latitude, location.longitude)
+  }, [location, preload])
+
   return (
     <Stack.Navigator
       screenOptions={{

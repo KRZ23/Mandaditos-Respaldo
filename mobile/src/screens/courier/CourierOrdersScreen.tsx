@@ -6,7 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { orderService } from '../../services'
+import { useCourierStore } from '../../store/courierStore'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import type { Order, OrderStatus } from '../../types'
 
@@ -84,20 +84,20 @@ export const CourierOrdersScreen = () => {
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const fetchOrdersStore = useCourierStore((s) => s.fetchOrders)
 
   const fetchOrders = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const all = await orderService.list()
-      // Solo pedidos de comercio (courier)
-      setOrders(all.filter((o) => o.orderKind === 'MERCHANT'))
+      const data = await fetchOrdersStore()
+      setOrders(data)
     } catch (err: any) {
       setError(err?.message || 'No se pudieron cargar los pedidos')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [fetchOrdersStore])
 
   useEffect(() => {
     fetchOrders()
