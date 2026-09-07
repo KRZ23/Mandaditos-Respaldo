@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useRoute } from '@react-navigation/native'
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
@@ -11,6 +11,7 @@ import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Category'>
+type CategoryRouteProp = RouteProp<CourierStackParamList, 'Category'>
 
 const categoryNames: Record<string, string> = {
   restaurantes: 'Restaurantes',
@@ -28,8 +29,8 @@ const kindByCategory: Record<string, string> = {
 
 export const CategoryScreen = () => {
   const navigation = useNavigation<NavigationProp>()
-  const route = useRoute()
-  const { type } = route.params as { type: string }
+  const route = useRoute<CategoryRouteProp>()
+  const { type } = route.params
   const { location } = useDeviceLocation()
 
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])

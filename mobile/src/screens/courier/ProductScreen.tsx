@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useRoute } from '@react-navigation/native'
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
@@ -20,6 +20,7 @@ import { merchantService } from '../../services'
 import type { MenuItem, MenuOptionGroup } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Product'>
+type ProductRouteProp = RouteProp<CourierStackParamList, 'Product'>
 
 const MAX_NOTE_LENGTH = 300
 
@@ -34,8 +35,8 @@ interface ProductData {
 
 export const ProductScreen = () => {
   const navigation = useNavigation<NavigationProp>()
-  const route = useRoute()
-  const { merchantId, productId } = route.params as { merchantId: string; productId: string }
+  const route = useRoute<ProductRouteProp>()
+  const { merchantId, productId } = route.params
 
   const addItem = useCartStore((s) => s.addItem)
 

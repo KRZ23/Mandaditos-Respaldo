@@ -265,7 +265,7 @@ export const ActiveDeliveryScreen = () => {
       } else {
         notify.success('Mandado liberado', 'Ya está disponible para otro repartidor.')
       }
-      navigation.navigate('DriverHome' as never)
+      navigation.navigate('Home')
     } catch (err) {
       setReleaseError(errorMessage(err, 'No se pudo soltar el mandado'))
     } finally {

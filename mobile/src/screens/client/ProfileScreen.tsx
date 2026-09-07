@@ -9,12 +9,10 @@ import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
-import type { DrawerNavigationProp } from '@react-navigation/drawer'
-import type { ClientTabParamList } from '../../types/navigation'
 
 export const ProfileScreen = () => {
   const insets = useSafeAreaInsets()
-  const drawerNav = useNavigation<DrawerNavigationProp<ClientTabParamList>>()
+  const navigation = useNavigation<any>()
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
   // Historial solo con pedidos completados (y pagados): las canceladas se
@@ -28,7 +26,7 @@ export const ProfileScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
         <TouchableOpacity
           style={styles.menuButton}
-          onPress={() => drawerNav.openDrawer()}
+          onPress={() => navigation.openDrawer()}
         >
           <Ionicons name="menu" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>

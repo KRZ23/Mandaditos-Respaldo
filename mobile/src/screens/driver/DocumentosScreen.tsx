@@ -21,12 +21,12 @@ import { typography, radius, clayShadow } from '../../theme/claymorphism'
  * El DS 006-2025-MTC exige licencia y SOAT vigentes para repartir (`plan/33`).
  */
 
-const TIPOS = [
+const TIPOS: { kind: string; label: string; icono: keyof typeof Ionicons.glyphMap; vence: boolean }[] = [
   { kind: 'DNI', label: 'DNI', icono: 'card-outline', vence: false },
   { kind: 'LICENCIA', label: 'Licencia de conducir', icono: 'document-text-outline', vence: true },
   { kind: 'SOAT', label: 'SOAT', icono: 'shield-checkmark-outline', vence: true },
   { kind: 'TARJETA_PROPIEDAD', label: 'Tarjeta de propiedad', icono: 'bicycle-outline', vence: false },
-] as const
+]
 
 type Doc = {
   id: string
@@ -160,7 +160,7 @@ export const DriverDocumentosScreen = () => {
         return (
           <View key={t.kind} style={styles.tarjeta}>
             <View style={styles.cabecera}>
-              <Ionicons name={t.icono as never} size={20} color={Colors.textSecondary} />
+              <Ionicons name={t.icono} size={20} color={Colors.textSecondary} />
               <Text style={styles.tipoNombre}>{t.label}</Text>
               {doc && (
                 <Text style={[styles.estado, { color: ESTADO_COLOR[doc.status] }]}>

@@ -17,7 +17,7 @@ import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../.
 import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
-import type { ClientTabParamList, RootStackParamList } from '../../types/navigation'
+import type { ClientTabParamList } from '../../types/navigation'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
 

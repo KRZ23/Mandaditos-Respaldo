@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useRoute } from '@react-navigation/native'
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
@@ -10,11 +10,12 @@ import { merchantService } from '../../services'
 import type { Merchant, MerchantMenu } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
+type MerchantRouteProp = RouteProp<CourierStackParamList, 'Merchant'>
 
 export const MerchantScreen = () => {
   const navigation = useNavigation<NavigationProp>()
-  const route = useRoute()
-  const { id } = route.params as { id: string }
+  const route = useRoute<MerchantRouteProp>()
+  const { id } = route.params
 
   const [merchant, setMerchant] = useState<Merchant | null>(null)
   const [menu, setMenu] = useState<MerchantMenu | null>(null)

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useRoute } from '@react-navigation/native'
+import { useRoute, type RouteProp } from '@react-navigation/native'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { orderService } from '../../services'
@@ -11,7 +11,7 @@ import { ContactCard } from '../../components/ContactCard'
 import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
 
-type RouteParams = { orderId: string }
+type CourierTrackingRouteProp = RouteProp<CourierStackParamList, 'CourierTracking'>
 
 const TIMELINE: Array<{ label: string; statuses: OrderStatus[] }> = [
   { label: 'Pedido confirmado', statuses: [] },
@@ -35,8 +35,8 @@ const MAP_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 const CONTACT_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 export const CourierTrackingScreen = () => {
-  const route = useRoute()
-  const { orderId } = route.params as RouteParams
+  const route = useRoute<CourierTrackingRouteProp>()
+  const { orderId } = route.params
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

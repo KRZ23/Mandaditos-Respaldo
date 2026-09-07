@@ -15,14 +15,10 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { Order } from '../../types'
-import type { DrawerNavigationProp } from '@react-navigation/drawer'
-import type { ClientTabParamList } from '../../types/navigation'
-
-type MyErrandsNavProp = any
 
 export const MyErrandsScreen = () => {
   const insets = useSafeAreaInsets()
-  const drawerNav = useNavigation<DrawerNavigationProp<ClientTabParamList>>()
+  const navigation = useNavigation<any>()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
   const allOrders = useOrderStore(useShallow(selectErrandOrders))
@@ -41,7 +37,6 @@ export const MyErrandsScreen = () => {
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
-  const navigation = useNavigation<MyErrandsNavProp>()
   // El objeto del store, no un derivado: `useShallow` compara sus claves y solo
   // re-renderiza cuando cambia algún contador.
   const unreadByOrder = useChatStore(useShallow((s) => s.unreadByOrder))
@@ -144,7 +139,7 @@ export const MyErrandsScreen = () => {
       <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
         <TouchableOpacity
           style={styles.menuButton}
-          onPress={() => drawerNav.openDrawer()}
+          onPress={() => navigation.openDrawer()}
         >
           <Ionicons name="menu" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>

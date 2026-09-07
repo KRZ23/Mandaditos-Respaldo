@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { createDrawerNavigator } from '@react-navigation/drawer'
 import { CommonActions } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
@@ -15,6 +16,7 @@ const Drawer = createDrawerNavigator<ClientTabParamList>()
 
 function CustomDrawerContent(props: any) {
   const { navigation } = props
+  const insets = useSafeAreaInsets()
 
   // Navega a las tabs usando los nombres de ruta que el drawer conoce.
   const goToTab = (tabName: string) => {
@@ -26,7 +28,7 @@ function CustomDrawerContent(props: any) {
 
   return (
     <View style={styles.drawerContainer}>
-      <View style={styles.drawerItems}>
+      <View style={[styles.drawerItems, { paddingTop: insets.top + 12 }]}>
         <TouchableOpacity
           style={[styles.drawerItem, styles.drawerItemActive]}
           onPress={() => goToTab('Home')}
@@ -112,7 +114,6 @@ const styles = StyleSheet.create({
   },
   drawerItems: {
     flex: 1,
-    paddingTop: 60,
     paddingHorizontal: 12,
   },
   drawerItem: {
