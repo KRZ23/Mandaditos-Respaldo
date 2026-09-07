@@ -8,7 +8,7 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
-  Dimensions,
+  useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
@@ -20,12 +20,12 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useDragToScroll } from '../../hooks/useDragToScroll'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useCourierStore } from '../../store/courierStore'
+import { responsiveCardWidth } from '../../utils/responsive'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MerchantListItem } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
-const SCREEN_WIDTH = Dimensions.get('window').width
-const CARD_WIDTH = SCREEN_WIDTH - 32
 const CARD_GAP = 12
 
 const categories = [
@@ -54,6 +54,8 @@ export const CourierHomeScreen = () => {
   const [query, setQuery] = useState('')
   const { scrollRef: promosScrollRef } = useDragToScroll()
   const { scrollRef: featuredScrollRef } = useDragToScroll()
+  const { width: screenW } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
 
   const { location } = useDeviceLocation()
   const fetchMerchants = useCourierStore((s) => s.fetchMerchants)
@@ -111,7 +113,7 @@ export const CourierHomeScreen = () => {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <View style={styles.headerTop}>
           <View style={styles.headerTitle}>
             <Text style={styles.greeting}>Courier</Text>
@@ -239,7 +241,7 @@ export const CourierHomeScreen = () => {
                 {promotions.map((promo) => (
                   <TouchableOpacity
                     key={promo.id}
-                    style={[styles.promoCard, { width: CARD_WIDTH }]}
+                    style={[styles.promoCard, { width: responsiveCardWidth(screenW) }]}
                     onPress={() => navigation.navigate('Merchant', { id: promo.id })}
                     activeOpacity={0.7}
                   >
@@ -349,7 +351,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   header: {
-    paddingTop: 60,
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.md,
     backgroundColor: Colors.surface,

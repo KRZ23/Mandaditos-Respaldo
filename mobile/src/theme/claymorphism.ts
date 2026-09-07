@@ -199,7 +199,7 @@ export const clay = StyleSheet.create({
 
   // ── Header ──
   header: {
-    paddingTop: 60,
+    paddingTop: 20,
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.md,
     backgroundColor: Colors.surface,
