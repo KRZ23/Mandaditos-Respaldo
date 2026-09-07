@@ -18,15 +18,8 @@ import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList, RootStackParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import type { CompositeNavigationProp } from '@react-navigation/native'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
-type TrackingNavProp = CompositeNavigationProp<
-  BottomTabNavigationProp<ClientTabParamList, 'Tracking'>,
-  NativeStackNavigationProp<RootStackParamList>
->
 
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
 
@@ -61,7 +54,7 @@ export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
   const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
   const navRoute = useRoute<TrackingRouteProp>()
-  const navigation = useNavigation<TrackingNavProp>()
+  const navigation = useNavigation<any>()
   const requestedOrderId = navRoute.params?.orderId
   // Solo pedidos con repartidor asignado: seguir uno que nadie tomó no muestra
   // nada —no hay posición ni avance— y el mapa del inicio ya cubre la espera.

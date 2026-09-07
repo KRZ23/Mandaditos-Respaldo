@@ -1,4 +1,7 @@
 import type { NavigatorScreenParams } from '@react-navigation/native'
+import type { CompositeNavigationProp as CNP } from '@react-navigation/native'
+import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
+import type { DrawerNavigationProp } from '@react-navigation/drawer'
 
 export type RootStackParamList = {
   Splash: undefined
@@ -40,13 +43,26 @@ export type AuthStackParamList = {
   ResetPassword: { token?: string } | undefined
 }
 
+/** Drawer navigator: Main (tabs swipeables) + Tracking (oculto). */
 export type ClientTabParamList = {
-  /** Mapa a pantalla completa: es donde se pide un mandado. */
+  Main: NavigatorScreenParams<ClientScreensParamList>
+  Tracking: { orderId?: string } | undefined
+}
+
+/** Las tres pantallas swipeables dentro de Main. */
+export type ClientScreensParamList = {
   Home: undefined
   MyErrands: undefined
-  Tracking: { orderId?: string } | undefined
   Profile: undefined
 }
+
+/** Navegación compuesta para pantallas dentro de las tabs client.
+ *  Puede navegar a rutas de tabs (Home/MyErrands/Profile), drawer (Tracking)
+ *  y root stack (Chat, DriverProfile, CourierModule). */
+export type ClientScreenNav = CNP<
+  MaterialTopTabNavigationProp<ClientScreensParamList>,
+  DrawerNavigationProp<ClientTabParamList>
+>
 
 export type DriverTabParamList = {
   Home: undefined

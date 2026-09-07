@@ -87,7 +87,7 @@ export function useNotificationNavigator() {
           if (role === 'DRIVER') {
             navigation.navigate('DriverTabs', { screen: 'Home' })
           } else {
-            navigation.navigate('ClientTabs', { screen: 'MyErrands' })
+            navigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'MyErrands' } })
           }
           break
         case 'chat_message':

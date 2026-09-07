@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, CommonActions } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
@@ -115,6 +115,12 @@ export const CourierHomeScreen = () => {
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <View style={styles.headerTop}>
+          <TouchableOpacity
+            style={styles.menuButton}
+            onPress={() => navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))}
+          >
+            <Ionicons name="menu" size={24} color={Colors.textPrimary} />
+          </TouchableOpacity>
           <View style={styles.headerTitle}>
             <Text style={styles.greeting}>Courier</Text>
             <Text style={styles.subtitle}>¿Qué se te antoja?</Text>
@@ -377,6 +383,14 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   cartButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFF1ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuButton: {
     width: 44,
     height: 44,
     borderRadius: 22,

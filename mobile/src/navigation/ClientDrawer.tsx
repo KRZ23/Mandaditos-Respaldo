@@ -3,10 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
 import { createDrawerNavigator } from '@react-navigation/drawer'
 import { CommonActions } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
-import { HomeScreen } from '../screens/client/HomeScreen'
-import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
+import { ClientMainTabs } from './ClientMainTabs'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
-import { ProfileScreen } from '../screens/client/ProfileScreen'
 import { ModuleSwitchFAB } from '../components/ModuleSwitchFAB'
 import { useOrderStore } from '../store/orderStore'
 import { Colors } from '../theme/colors'
@@ -18,28 +16,40 @@ const Drawer = createDrawerNavigator<ClientTabParamList>()
 function CustomDrawerContent(props: any) {
   const { navigation } = props
 
+  // Navega a las tabs usando los nombres de ruta que el drawer conoce.
+  const goToTab = (tabName: string) => {
+    // Primero navega al screen principal del drawer (las tabs), luego
+    // el screen de tabs recibe la ruta como parámetro.
+    navigation.navigate('Main', { screen: tabName })
+    navigation.closeDrawer()
+  }
+
   return (
     <View style={styles.drawerContainer}>
       <View style={styles.drawerItems}>
-        {props.descriptors &&
-          Object.entries(props.descriptors).map(([key, descriptor]: [string, any]) => {
-            const route = descriptor.route
-            const options = descriptor.options
-            if (options.drawerItemStyle?.display === 'none') return null
-            const isFocused = props.state.routeNames[props.state.index] === route.name
-            return (
-              <TouchableOpacity
-                key={key}
-                style={[styles.drawerItem, isFocused && styles.drawerItemActive]}
-                onPress={() => navigation.navigate(route.name)}
-              >
-                {options.drawerIcon && options.drawerIcon({ color: isFocused ? Colors.primary : Colors.textSecondary, size: 22 })}
-                <Text style={[styles.drawerLabel, isFocused && styles.drawerLabelActive]}>
-                  {options.drawerLabel || route.name}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
+        <TouchableOpacity
+          style={[styles.drawerItem, styles.drawerItemActive]}
+          onPress={() => goToTab('Home')}
+        >
+          <Ionicons name="map-outline" size={22} color={Colors.primary} />
+          <Text style={[styles.drawerLabel, styles.drawerLabelActive]}>Pedir</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('MyErrands')}
+        >
+          <Ionicons name="list-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Mis Mandados</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('Profile')}
+        >
+          <Ionicons name="person-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Perfil</Text>
+        </TouchableOpacity>
 
         <View style={styles.drawerDivider} />
 
@@ -78,24 +88,9 @@ export const ClientDrawer = () => {
         }}
       >
         <Drawer.Screen
-          name="Home"
-          component={HomeScreen}
-          options={{
-            drawerLabel: 'Pedir',
-            drawerIcon: ({ color, size }) => (
-              <Ionicons name="map-outline" size={size} color={color} />
-            ),
-          }}
-        />
-        <Drawer.Screen
-          name="MyErrands"
-          component={MyErrandsScreen}
-          options={{
-            drawerLabel: 'Mis Mandados',
-            drawerIcon: ({ color, size }) => (
-              <Ionicons name="list-outline" size={size} color={color} />
-            ),
-          }}
+          name="Main"
+          component={ClientMainTabs}
+          options={{ drawerItemStyle: { display: 'none' } }}
         />
         <Drawer.Screen
           name="Tracking"
@@ -103,16 +98,6 @@ export const ClientDrawer = () => {
           options={{
             drawerLabel: 'Seguimiento',
             drawerItemStyle: { display: 'none' },
-          }}
-        />
-        <Drawer.Screen
-          name="Profile"
-          component={ProfileScreen}
-          options={{
-            drawerLabel: 'Perfil',
-            drawerIcon: ({ color, size }) => (
-              <Ionicons name="person-outline" size={size} color={color} />
-            ),
           }}
         />
       </Drawer.Navigator>

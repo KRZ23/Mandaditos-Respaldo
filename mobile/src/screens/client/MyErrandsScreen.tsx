@@ -15,11 +15,10 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { Order } from '../../types'
-import type { ClientTabParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import type { DrawerNavigationProp } from '@react-navigation/drawer'
+import type { ClientTabParamList } from '../../types/navigation'
 
-type MyErrandsNavProp = BottomTabNavigationProp<ClientTabParamList, 'MyErrands'>
+type MyErrandsNavProp = any
 
 export const MyErrandsScreen = () => {
   const insets = useSafeAreaInsets()
