@@ -43,7 +43,7 @@ const PAYMENT_METHODS: Array<{
     label: 'Tarjeta',
     icon: 'card-outline',
     color: Colors.primary,
-    tint: '#FFF1ED',
+    tint: Colors.chipBg,
     hint: 'Visa o Mastercard, cobrada por Culqi',
   },
   {
@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
   },
   paymentSelected: {
     borderColor: Colors.primary,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
   },
   paymentIcon: {
     width: 44,

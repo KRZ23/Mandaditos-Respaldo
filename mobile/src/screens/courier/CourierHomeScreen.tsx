@@ -296,7 +296,7 @@ export const CourierHomeScreen = () => {
                     <Text style={styles.featuredName} numberOfLines={1}>{merchant.name}</Text>
                     {/* Abierto/cerrado no viaja en el catálogo: eso lo resuelve la
                         pantalla del comercio, que sí consulta su disponibilidad. */}
-                    <View style={[styles.statusBadge, { backgroundColor: '#FFF1ED' }]}>
+                    <View style={[styles.statusBadge, { backgroundColor: Colors.chipBg }]}>
                       <Text style={[styles.statusText, { color: Colors.primary }]}>
                         {merchant.promoCount > 0
                           ? `${merchant.promoCount} promo${merchant.promoCount > 1 ? 's' : ''}`
@@ -386,7 +386,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -402,7 +402,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
   },

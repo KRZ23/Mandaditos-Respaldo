@@ -448,7 +448,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   optionSelected: {
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
   },
   optionRadio: {
     width: 22,

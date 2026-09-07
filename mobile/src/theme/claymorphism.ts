@@ -15,7 +15,7 @@ import { Colors } from './colors';
 
 /** Outer shadow — lifts element off background */
 export const clayShadow = {
-  shadowColor: '#2D1B4E',
+  shadowColor: Colors.textPrimary,
   shadowOffset: { width: 0, height: 4 },
   shadowOpacity: 0.08,
   shadowRadius: 12,
@@ -224,7 +224,7 @@ export const clay = StyleSheet.create({
 
   // ── Chips / Badges ──
   chip: {
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.primary + '15',
     borderRadius: radius.full,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -246,7 +246,7 @@ export const clay = StyleSheet.create({
     borderTopWidth: 0,
     ...Platform.select({
       ios: {
-        shadowColor: '#2D1B4E',
+        shadowColor: Colors.textPrimary,
         shadowOffset: { width: 0, height: -4 },
         shadowOpacity: 0.06,
         shadowRadius: 12,

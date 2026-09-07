@@ -330,7 +330,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   promoBadge: {
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     borderRadius: radius.full,
     paddingHorizontal: 6,
     paddingVertical: 2,
