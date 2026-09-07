@@ -29,9 +29,9 @@ type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 const CARD_GAP = 12
 
 const categories = [
-  { id: 'restaurantes', name: 'Restaurantes', icon: 'restaurant-outline', color: '#FF6B40' },
-  { id: 'tiendas', name: 'Tiendas', icon: 'storefront-outline', color: '#3B82F6' },
-  { id: 'farmacias', name: 'Farmacias', icon: 'medkit-outline', color: '#00BFA6' },
+  { id: 'restaurantes', name: 'Restaurantes', icon: 'restaurant-outline', color: Colors.primary },
+  { id: 'tiendas', name: 'Tiendas', icon: 'storefront-outline', color: Colors.info },
+  { id: 'farmacias', name: 'Farmacias', icon: 'medkit-outline', color: Colors.success },
   { id: 'licorerias', name: 'Licorerías', icon: 'wine-outline', color: '#9333EA' },
 ]
 

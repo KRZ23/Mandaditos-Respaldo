@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#FFB02012',
+    backgroundColor: Colors.warningBg,
     marginHorizontal: 16,
     marginTop: 12,
     padding: 14,

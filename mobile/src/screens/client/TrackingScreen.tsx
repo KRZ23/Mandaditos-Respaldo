@@ -839,7 +839,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#FF475710',
+    backgroundColor: Colors.errorBg,
     borderWidth: 1,
     borderColor: Colors.error,
   },

@@ -3,6 +3,7 @@ import * as Device from 'expo-device'
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { apiService } from './index'
+import { Colors } from '../theme/colors'
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -83,7 +84,7 @@ class NotificationService {
           name: 'Mandaditos',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#FF6B40',
+          lightColor: Colors.primary,
         })
       }
 

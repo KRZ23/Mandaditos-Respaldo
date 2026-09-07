@@ -24,6 +24,11 @@ export const Colors = {
   mapRoute: '#FF6B40',
   mapStore: '#FFB020',
   mapDelivery: '#00BFA6',
+
+  // Fondo con opacidad baja (para badges/alertas sutiles)
+  errorBg: '#FF475710',      // ~6% error
+  warningBg: '#FFB02012',    // ~7% warning
+  successBg: '#00BFA618',    // ~9% success
 };
 
 // React Navigation Theme — Light/Warm for Claymorphism

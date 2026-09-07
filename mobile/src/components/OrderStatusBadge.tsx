@@ -16,14 +16,14 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 }
 
 const STATUS_COLORS: Record<OrderStatus, string> = {
-  PREPARING: '#FFB020',
-  PENDING_ASSIGNMENT: '#FFB020',
-  ASSIGNED: '#3B82F6',
-  PICKED_UP: '#3B82F6',
-  IN_TRANSIT: '#FF6B40',
-  DELIVERED: '#00BFA6',
-  COMPLETED_CONFIRMED: '#00BFA6',
-  CANCELLED: '#FF4757',
+  PREPARING: Colors.warning,
+  PENDING_ASSIGNMENT: Colors.warning,
+  ASSIGNED: Colors.info,
+  PICKED_UP: Colors.info,
+  IN_TRANSIT: Colors.primary,
+  DELIVERED: Colors.success,
+  COMPLETED_CONFIRMED: Colors.success,
+  CANCELLED: Colors.error,
 }
 
 interface OrderStatusBadgeProps {

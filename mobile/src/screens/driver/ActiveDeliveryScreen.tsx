@@ -1217,7 +1217,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#00BFA618',
+    backgroundColor: Colors.successBg,
     ...clayShadow,
   },
   completedText: {
