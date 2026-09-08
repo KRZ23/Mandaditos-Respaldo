@@ -1,19 +1,21 @@
 import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HomeScreen } from '../screens/driver/HomeScreen'
 import { ActiveDeliveryScreen } from '../screens/driver/ActiveDeliveryScreen'
 import { EarningsScreen } from '../screens/driver/EarningsScreen'
+import { ShiftSubscriptionScreen } from '../screens/driver/ShiftSubscriptionScreen'
+import { ProfileScreen } from '../screens/driver/ProfileScreen'
 import { Colors } from '../theme/colors'
 import type { DriverScreensParamList } from '../types/navigation'
 
 const Tab = createMaterialTopTabNavigator<DriverScreensParamList>()
 
 /**
- * Tres pantallas swipeables del repartidor.
+ * Cinco pantallas swipeables del repartidor.
  * Vive DENTRO del DrawerNavigator — el drawer abre con hamburger o swipe
  * desde el borde izquierdo, el pager maneja el swipe horizontal en el centro.
+ * tabBarScrollEnabled porque 5 tabs no caben fijos.
  */
 export const DriverMainTabs = () => {
   return (
@@ -26,7 +28,7 @@ export const DriverMainTabs = () => {
           tabBarInactiveTintColor: Colors.textSecondary,
           tabBarLabelStyle: styles.tabLabel,
           tabBarIndicatorStyle: styles.indicator,
-          tabBarScrollEnabled: false,
+          tabBarScrollEnabled: true,
         }}
       >
         <Tab.Screen
@@ -43,6 +45,16 @@ export const DriverMainTabs = () => {
           name="Earnings"
           component={EarningsScreen}
           options={{ tabBarLabel: 'Ganancias' }}
+        />
+        <Tab.Screen
+          name="ShiftSubscription"
+          component={ShiftSubscriptionScreen}
+          options={{ tabBarLabel: 'Turnos' }}
+        />
+        <Tab.Screen
+          name="Profile"
+          component={ProfileScreen}
+          options={{ tabBarLabel: 'Perfil' }}
         />
       </Tab.Navigator>
     </View>

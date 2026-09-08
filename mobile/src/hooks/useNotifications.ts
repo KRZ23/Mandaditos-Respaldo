@@ -104,7 +104,7 @@ export function useNotificationNavigator() {
           break
         case 'driver_review':
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'Profile' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Profile' } })
           }
           break
         case 'courier_ready':

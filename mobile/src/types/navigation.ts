@@ -64,18 +64,18 @@ export type ClientScreenNav = CNP<
   DrawerNavigationProp<ClientTabParamList>
 >
 
-/** Drawer navigator: Main (tabs swipeables) + ShiftSubscription + Profile (ocultos). */
+/** Drawer navigator: Main (tabs swipeables). Sidebar + logout. */
 export type DriverDrawerParamList = {
   Main: NavigatorScreenParams<DriverScreensParamList>
-  ShiftSubscription: undefined
-  Profile: undefined
 }
 
-/** Las tres pantallas swipeables dentro de Main (driver). */
+/** Las cinco pantallas swipeables dentro de Main (driver). */
 export type DriverScreensParamList = {
   Home: undefined
   ActiveDelivery: undefined
   Earnings: undefined
+  ShiftSubscription: undefined
+  Profile: undefined
 }
 
 /** Navegación compuesta para pantallas dentro de las tabs driver. */

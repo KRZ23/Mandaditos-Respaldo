@@ -1,23 +1,16 @@
 /**
- * Ciclo 61: Navegación del repartidor — Drawer + tabs swipeables.
+ * Navegación del repartidor — Drawer sidebar + 5 tabs swipeables.
  *
- * Patrón idéntico al client: un DrawerNavigator con sidebar custom,
- * dentro un material-top-tabs con swipe horizontal.
- *
- * Sidebar: Inicio, Entrega, Ganancias, Turnos, Perfil, Cerrar sesión.
- * Tabs swipeables: Home, ActiveDelivery, Earnings.
- * Screens ocultos en drawer: ShiftSubscription, Profile.
+ * Sidebar: acceso rápido a cada tab + cerrar sesión.
+ * Tabs swipeables: Inicio, Entrega, Ganancias, Turnos, Perfil.
  */
 
 import React from 'react'
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { createDrawerNavigator } from '@react-navigation/drawer'
-import { CommonActions, useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DriverMainTabs } from './DriverMainTabs'
-import { ShiftSubscriptionScreen } from '../screens/driver/ShiftSubscriptionScreen'
-import { ProfileScreen } from '../screens/driver/ProfileScreen'
 import { useChatStore } from '../store/chatStore'
 import { useAuthStore } from '../store/authStore'
 import { Colors } from '../theme/colors'
@@ -36,11 +29,6 @@ function CustomDrawerContent(props: any) {
 
   const goToTab = (tabName: string) => {
     navigation.navigate('Main', { screen: tabName })
-    navigation.closeDrawer()
-  }
-
-  const goToScreen = (screenName: string) => {
-    navigation.navigate(screenName)
     navigation.closeDrawer()
   }
 
@@ -85,7 +73,7 @@ function CustomDrawerContent(props: any) {
 
         <TouchableOpacity
           style={styles.drawerItem}
-          onPress={() => goToScreen('ShiftSubscription')}
+          onPress={() => goToTab('ShiftSubscription')}
         >
           <Ionicons name="time-outline" size={22} color={Colors.textSecondary} />
           <Text style={styles.drawerLabel}>Turnos</Text>
@@ -93,7 +81,7 @@ function CustomDrawerContent(props: any) {
 
         <TouchableOpacity
           style={styles.drawerItem}
-          onPress={() => goToScreen('Profile')}
+          onPress={() => goToTab('Profile')}
         >
           <Ionicons name="person-outline" size={22} color={Colors.textSecondary} />
           <Text style={styles.drawerLabel}>Perfil</Text>
@@ -130,16 +118,6 @@ export const DriverTabs = () => {
       <Drawer.Screen
         name="Main"
         component={DriverMainTabs}
-        options={{ drawerItemStyle: { display: 'none' } }}
-      />
-      <Drawer.Screen
-        name="ShiftSubscription"
-        component={ShiftSubscriptionScreen}
-        options={{ drawerItemStyle: { display: 'none' } }}
-      />
-      <Drawer.Screen
-        name="Profile"
-        component={ProfileScreen}
         options={{ drawerItemStyle: { display: 'none' } }}
       />
     </Drawer.Navigator>

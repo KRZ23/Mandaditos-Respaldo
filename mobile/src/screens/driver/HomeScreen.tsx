@@ -372,7 +372,7 @@ export const HomeScreen = () => {
         </View>
         <TouchableOpacity
           style={styles.profileButton}
-          onPress={() => navigation.getParent()?.navigate('Profile')}
+          onPress={() => navigation.navigate('Profile')}
         >
           <Ionicons name="person-circle-outline" size={32} color={Colors.textPrimary} />
         </TouchableOpacity>
@@ -383,7 +383,7 @@ export const HomeScreen = () => {
         onToggle={handleToggleOnline}
         busy={isTogglingOnline}
         shiftRequired={!canGoOnline}
-        onPressShiftRequired={() => navigation.getParent()?.navigate('ShiftSubscription')}
+        onPressShiftRequired={() => navigation.navigate('ShiftSubscription')}
       />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
