@@ -13,6 +13,7 @@ import BottomSheet, {
   BottomSheetScrollView,
   BottomSheetTextInput,
 } from '@gorhom/bottom-sheet'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
@@ -143,6 +144,29 @@ export const HomeScreen = () => {
     }).start()
   }, [isMapMoving, fadeAnim])
 
+  // Swipe horizontal en la hoja inferior → navegar entre tabs.
+  // El mapa captura pan horizontal, así que el conflicto no existe:
+  // la hoja solo recibe toques que NO están sobre el mapa.
+  const TAB_ORDER = ['Home', 'MyErrands', 'Profile'] as const
+  const goToAdjacentTab = useCallback(
+    (dir: 'left' | 'right') => {
+      const idx = TAB_ORDER.indexOf('Home')
+      const next = dir === 'right' ? idx + 1 : idx - 1
+      if (next >= 0 && next < TAB_ORDER.length) navigation.navigate(TAB_ORDER[next])
+    },
+    [navigation],
+  )
+  const sheetSwipe = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-25, 25])
+        .failOffsetY([-15, 15])
+        .onEnd((e) => {
+          if (e.translationX < -50 || e.velocityX < -500) goToAdjacentTab('right')
+          else if (e.translationX > 50 || e.velocityX > 500) goToAdjacentTab('left')
+        }),
+    [goToAdjacentTab],
+  )
 
   // El mandado en curso, para ofrecer la vuelta a su seguimiento: sin pestaña
   // propia, este aviso y la lista de "Mis Mandados" son los dos caminos.
@@ -818,6 +842,7 @@ export const HomeScreen = () => {
       )}
 
       {MAPS_ENABLED ? (
+        <GestureDetector gesture={sheetSwipe}>
         <BottomSheet
           ref={sheetRef}
           index={0}
@@ -894,6 +919,7 @@ export const HomeScreen = () => {
             <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
           )}
         </BottomSheet>
+        </GestureDetector>
       ) : (
         // Sin mapa (web) una hoja arrastrable no tiene sentido: no hay nada
         // debajo que despejar.
