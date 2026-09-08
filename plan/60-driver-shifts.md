@@ -315,3 +315,74 @@ export type AdminTabParamList = {
 | **Navegación** | 2 tipos actualizados, 2 navegadores modificados |
 
 **Total:** ~12 archivos (7 nuevos + 5 modificados)
+
+---
+
+## Implementación Real (commits `2b7b17d` → `930b077`)
+
+### Estado actual
+
+| Componente | Estado | Nota |
+|------------|--------|------|
+| **DB** | ✅ Producción | Tabla `driver_shift_subscriptions` + 3 índices (unique active, driver lookup, expiry) |
+| **Backend** | ✅ Completo | Config, utils, adminShifts, driverShifts, gps.ts mod |
+| **Frontend Admin** | ✅ `DriverShiftsScreen` | Pestaña "Turnos" en AdminTabs |
+| **Frontend Driver** | ✅ `ShiftSubscriptionScreen` | Pantalla oculta en DriverTabs (accesible vía OnlineToggle) |
+| **Compra desde app** | ⏸️ Deshabilitada | `SHIFT_PURCHASE_ENABLED = false` en `config/shifts.ts` |
+| **E2E Tests** | ✅ 17/17 | `verificar-ciclo-60.sh` time-aware |
+| **Commit principal** | `2b7b17d` | "feat(cycle-60): driver shift subscription system" |
+| **Commit fix** | `930b077` | "fix(cycle-60): E2E tests pass + admin reassign cancels all active shifts" |
+
+### Desviaciones del plan
+
+1. **Reasignar turno cancela TODAS las activas** (no solo del mismo tipo). Antes, `POST /admin/driver-shifts` solo cancelaba la del mismo `shift_type`, permitiendo que un driver tuviera una MORNING y una NIGHT activas a la vez. Fix: `UPDATE driver_shift_subscriptions SET status='CANCELLED' WHERE driver_id=$1 AND status='ACTIVE'`.
+
+2. **`driver_gps_track` FK** — el limpiador incluye cleanup de `driver_gps_track` antes de borrar users (foreign key constraint).
+
+3. **Índice de expiración** — se agregó `driver_shift_subscriptions_expiry_idx` para el barrido futuro de suscripciones vencidas (no implementado todavía).
+
+### Archivos creados
+
+| Archivo | Rol |
+|---------|-----|
+| `backend/src/schema/60_driver_shifts.sql` | DDL: tabla + 3 índices |
+| `backend/src/config/shifts.ts` | Precios S/20/S/20/S/30, `SHIFT_PURCHASE_ENABLED=false` |
+| `backend/src/utils/shifts.ts` | `getCurrentShift()` (UTC→Peru), `shiftCoversCurrent()` |
+| `backend/src/routes/adminShifts.ts` | GET/POST/DELETE `/admin/driver-shifts` |
+| `backend/src/routes/driverShifts.ts` | GET `/driver/shifts/{config,active,history}` |
+| `backend/scripts/verificar-ciclo-60.sh` | 17 checks E2E (time-aware) |
+| `backend/scripts/verificar-ciclo-60-limpiar.sh` | Cleanup datos @v60.test (incluye driver_gps_track) |
+| `mobile/src/store/shiftStore.ts` | Zustand store |
+| `mobile/src/screens/admin/DriverShiftsScreen.tsx` | Panel admin turnos |
+| `mobile/src/screens/driver/ShiftSubscriptionScreen.tsx` | Ver estado (compra deshabilitada) |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+|---------|--------|
+| `backend/src/routes/gps.ts` | Verificar turno antes de `POST /gps/online` |
+| `backend/src/index.ts` | Registrar rutas adminShifts + driverShifts |
+| `mobile/src/navigation/AdminTabs.tsx` | Pestaña "Turnos" agregada |
+| `mobile/src/navigation/DriverTabs.tsx` | Pantalla ShiftSubscription (oculta) |
+| `mobile/src/components/OnlineToggle.tsx` | Prop `shiftRequired` + navegación |
+| `mobile/src/screens/driver/HomeScreen.tsx` | Fetch turno activo |
+| `mobile/src/types/navigation.ts` | `ShiftSubscription` en DriverTabParamList, `Turnos` en AdminTabParamList |
+
+### Cómo probar
+
+```bash
+# 1. Backend arrancado (puerto 3000)
+# 2. Correr verificación:
+bash backend/scripts/verificar-ciclo-60.sh
+
+# 3. Limpiar datos de prueba:
+bash backend/scripts/verificar-ciclo-60-limpiar.sh
+```
+
+El script es **time-aware**: detecta si estás en MORNING (06-18 Perú) o NIGHT (18-06 Perú) y prueba con el turno correcto. Los datos viven bajo `@v60.test`.
+
+### Pendiente (ciclo 61+)
+
+- **Habilitar compra en app**: poner `SHIFT_PURCHASE_ENABLED = true` en `config/shifts.ts` y completar `POST /driver/shifts/purchase` en `driverShifts.ts` (hoy solo lee, no compra)
+- **Barrido de expiración**: `services/shiftSweep.ts` que pase a `EXPIRED` las suscripciones cuyo `ends_at` ya pasó (el índice ya existe para eso)
+- **Culqi para turnos**: adaptar el flujo de checkout existente (Culqi → charge → webhook) para montos de S/20/S/30
