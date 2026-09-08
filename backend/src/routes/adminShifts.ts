@@ -154,7 +154,7 @@ router.post('/', async (req: Request, res: Response) => {
 
   try {
     await withTransaction(async (client) => {
-      // Cancelar suscripción activa anterior del mismo turno
+      // Cancelar TODAS las suscripciones activas del driver (no solo del mismo turno)
       await client.query(
         `UPDATE driver_shift_subscriptions
             SET status = 'CANCELLED',
@@ -162,9 +162,8 @@ router.post('/', async (req: Request, res: Response) => {
                 cancelled_by = $1,
                 cancel_reason = 'Reemplazada por nueva suscripción'
           WHERE driver_id = $2
-            AND shift_type = $3
             AND status = 'ACTIVE'`,
-        [req.user!.userId, driverId, shiftType],
+        [req.user!.userId, driverId],
       );
 
       // Calcular periodo: desde ahora hasta el final del turno actual
