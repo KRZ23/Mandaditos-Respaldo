@@ -14,10 +14,10 @@ import { useShiftStore } from '../../store/shiftStore'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 import type { ShiftType } from '../../store/shiftStore'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
-import type { DriverTabParamList } from '../../types/navigation'
+import type { DrawerNavigationProp } from '@react-navigation/drawer'
+import type { DriverDrawerParamList } from '../../types/navigation'
 
-type Nav = BottomTabNavigationProp<DriverTabParamList, 'ShiftSubscription'>
+type Nav = DrawerNavigationProp<DriverDrawerParamList, 'ShiftSubscription'>
 
 const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: number; icon: string; color: string }> = {
   MORNING: { label: 'Diurno', hours: '06:00 – 18:00', price: 20, icon: 'sunny-outline', color: '#F7941D' },

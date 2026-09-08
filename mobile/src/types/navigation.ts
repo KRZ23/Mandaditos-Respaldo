@@ -9,7 +9,7 @@ export type RootStackParamList = {
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
   /** Módulo Courier: marketplace de comida y tiendas */
   CourierModule: NavigatorScreenParams<CourierStackParamList> | undefined
-  DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
+  DriverTabs: NavigatorScreenParams<DriverDrawerParamList> | undefined
   /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
   AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined
   /** Panel del comercio: cocina y estado del local. Solo para MERCHANT. */
@@ -64,14 +64,25 @@ export type ClientScreenNav = CNP<
   DrawerNavigationProp<ClientTabParamList>
 >
 
-export type DriverTabParamList = {
+/** Drawer navigator: Main (tabs swipeables) + ShiftSubscription + Profile (ocultos). */
+export type DriverDrawerParamList = {
+  Main: NavigatorScreenParams<DriverScreensParamList>
+  ShiftSubscription: undefined
+  Profile: undefined
+}
+
+/** Las tres pantallas swipeables dentro de Main (driver). */
+export type DriverScreensParamList = {
   Home: undefined
   ActiveDelivery: undefined
   Earnings: undefined
-  Profile: undefined
-  /** Ciclo 60: ver suscripción de turno */
-  ShiftSubscription: undefined
 }
+
+/** Navegación compuesta para pantallas dentro de las tabs driver. */
+export type DriverScreenNav = CNP<
+  MaterialTopTabNavigationProp<DriverScreensParamList>,
+  DrawerNavigationProp<DriverDrawerParamList>
+>
 
 /** Ciclo 39: las cuatro pestañas del panel de administración. */
 export type AdminTabParamList = {

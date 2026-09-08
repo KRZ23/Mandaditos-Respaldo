@@ -35,8 +35,8 @@ import {
   type DeliveryMode,
 } from '../../config/errandDetails'
 import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
-import type { DriverTabParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { DriverScreensParamList } from '../../types/navigation'
+import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 
 /** Mientras el mandado está en curso los teléfonos se muestran; después no. */
 const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
@@ -75,7 +75,7 @@ export const ActiveDeliveryScreen = () => {
   const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
-  const navigation = useNavigation<BottomTabNavigationProp<DriverTabParamList, 'ActiveDelivery'>>()
+  const navigation = useNavigation<MaterialTopTabNavigationProp<DriverScreensParamList, 'ActiveDelivery'>>()
   const order = activeOrder
 
   const gpsActive = !!order && order.status !== 'DELIVERED' && order.status !== 'COMPLETED_CONFIRMED' && order.status !== 'CANCELLED'

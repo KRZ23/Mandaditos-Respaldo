@@ -68,7 +68,7 @@ export function useNotificationNavigator() {
           break
         case 'status_change':
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
           } else {
             navigation.navigate('ClientTabs', {
               screen: 'Tracking',
@@ -78,14 +78,14 @@ export function useNotificationNavigator() {
           break
         case 'payment_received':
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'Earnings' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Earnings' } })
           }
           break
         case 'order_cancelled':
           // El mandado fue borrado del servidor. El repartidor vuelve a su
           // lista; el cliente a sus mandados, que ya no lo incluyen.
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'Home' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Home' } })
           } else {
             navigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'MyErrands' } })
           }
@@ -99,7 +99,7 @@ export function useNotificationNavigator() {
         // va directo a la entrega a pedirlo en persona.
         case 'delivery_code':
           if (role === 'DRIVER' && data.orderId) {
-            navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
           }
           break
         case 'driver_review':
@@ -128,7 +128,7 @@ export function useNotificationNavigator() {
       if (useAuthStore.getState().user?.role !== 'DRIVER') return
       useBidStore.getState().clear(data.orderId)
       useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
-        if (ok) navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+        if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
       })
     }
     socket.on('bid:accepted', handleBidAccepted)

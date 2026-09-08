@@ -36,10 +36,10 @@ import type {
   OrderFeeEvent,
   OrderTakenEvent,
 } from '../../ws/types'
-import type { DriverTabParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { DriverScreensParamList } from '../../types/navigation'
+import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 
-type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
+type HomeNavProp = MaterialTopTabNavigationProp<DriverScreensParamList, 'Home'>
 
 /** Cuánto hay que moverse para recalcular las distancias de la lista. */
 const DISTANCE_REFRESH_M = 100
@@ -372,7 +372,7 @@ export const HomeScreen = () => {
         </View>
         <TouchableOpacity
           style={styles.profileButton}
-          onPress={() => navigation.navigate('Profile')}
+          onPress={() => navigation.getParent()?.navigate('Profile')}
         >
           <Ionicons name="person-circle-outline" size={32} color={Colors.textPrimary} />
         </TouchableOpacity>
@@ -383,7 +383,7 @@ export const HomeScreen = () => {
         onToggle={handleToggleOnline}
         busy={isTogglingOnline}
         shiftRequired={!canGoOnline}
-        onPressShiftRequired={() => navigation.navigate('ShiftSubscription')}
+        onPressShiftRequired={() => navigation.getParent()?.navigate('ShiftSubscription')}
       />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
