@@ -384,5 +384,45 @@ El script es **time-aware**: detecta si estás en MORNING (06-18 Perú) o NIGHT 
 ### Pendiente (ciclo 61+)
 
 - **Habilitar compra en app**: poner `SHIFT_PURCHASE_ENABLED = true` en `config/shifts.ts` y completar `POST /driver/shifts/purchase` en `driverShifts.ts` (hoy solo lee, no compra)
-- **Barrido de expiración**: `services/shiftSweep.ts` que pase a `EXPIRED` las suscripciones cuyo `ends_at` ya pasó (el índice ya existe para eso)
 - **Culqi para turnos**: adaptar el flujo de checkout existente (Culqi → charge → webhook) para montos de S/20/S/30
+
+---
+
+## Ciclo 61 — Turnos PENDING (no cancelar lo pagado)
+
+**Problema:** al asignar un turno que no se superpone con el actual (ej: MORNING cuando ya tiene NIGHT activo), se cancelaba el activo — desperdiciando tiempo pagado.
+
+**Solución:** nuevo estado `PENDING`. La suscripción se排队 y se activa sola cuando el turno actual expira.
+
+### Estados de suscripción
+
+| Estado | Significado |
+|--------|-------------|
+| `ACTIVE` | Turno vigente, driver puede ponerse en línea |
+| `PENDING` | Programado para después, no bloquea ni desbloquea |
+| `EXPIRED` | Venció naturalmente (`ends_at` pasó) |
+| `CANCELLED` | Cancelado por admin |
+
+### Lógica de asignación (adminShifts.ts)
+
+```
+¿Hay un ACTIVE existente?
+  NO → nueva es ACTIVE
+  SÍ → ¿La nueva cubre el turno actual O se superpone con la ACTIVE?
+    SÍ → cancelar ACTIVE, nueva es ACTIVE (reemplazo)
+    NO → nueva es PENDING (se activa después)
+```
+
+`overlapsShift('BOTH', x)` = true siempre. `overlapsShift('MORNING', 'NIGHT')` = false.
+
+### Auto-activación (shiftSweep.ts)
+
+Corre cada 60s:
+1. `PENDING` con `starts_at <= now()` → `ACTIVE`
+2. `ACTIVE` con `ends_at <= now()` → `EXPIRED`
+
+Índice parcial `driver_shift_subscriptions_pending_idx` acelera la búsqueda.
+
+### Commits
+- `930b077`: fix(cycle-60): E2E tests + admin reassign fix
+- `d90bb80`: feat(cycle-61): PENDING shift — 22/22 checks
