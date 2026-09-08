@@ -23,7 +23,6 @@ import { useFocusEffect } from '@react-navigation/native'
 import { apiService } from '../../services'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
-import type { AdminTabParamList } from '../../types/navigation'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
 type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'

@@ -1,79 +1,151 @@
-import React from 'react'
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { Ionicons } from '@expo/vector-icons'
-import { ResumenScreen } from '../screens/admin/ResumenScreen'
-import { MandadosScreen } from '../screens/admin/MandadosScreen'
-import { PersonasScreen } from '../screens/admin/PersonasScreen'
-import { DocumentosScreen } from '../screens/admin/DocumentosScreen'
-import { DriverShiftsScreen } from '../screens/admin/DriverShiftsScreen'
-import { Colors } from '../theme/colors'
-import { clay } from '../theme/claymorphism'
-import type { AdminTabParamList } from '../types/navigation'
-
-const Tab = createBottomTabNavigator<AdminTabParamList>()
-
 /**
- * El panel de administración (ciclo 39).
+ * Panel de administración — Drawer sidebar + 5 tabs swipeables.
  *
- * Hasta acá, un `PLATFORM_ADMIN` que iniciaba sesión caía en el `else` de
- * `RootNavigator` y veía la app de CLIENTE: un mapa vacío pidiéndole que creara
- * un mandado, porque `/orders` filtra por `client_id` y él no tiene ninguno.
- *
- * Cuatro pestañas en el orden en que se usan: mirar cómo va, atender lo que
- * está atascado, decidir sobre personas, y revisar papeles.
+ * Sidebar: acceso rápido a cada tab + cerrar sesión.
+ * Tabs swipeables: Resumen, Mandados, Personas, Documentos, Turnos.
  */
-export const AdminTabs = () => (
-  <Tab.Navigator
-    screenOptions={{
-      headerShown: false,
-      tabBarActiveTintColor: Colors.primary,
-      tabBarInactiveTintColor: Colors.textSecondary,
-      tabBarStyle: clay.tabBar,
-    }}
-  >
-    <Tab.Screen
-      name="Resumen"
-      component={ResumenScreen}
-      options={{
-        tabBarLabel: 'Resumen',
-        tabBarIcon: ({ color, size }) => <Ionicons name="stats-chart-outline" size={size} color={color} />,
+
+import React from 'react'
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { createDrawerNavigator } from '@react-navigation/drawer'
+import { Ionicons } from '@expo/vector-icons'
+import { AdminMainTabs } from './AdminMainTabs'
+import { useAuthStore } from '../store/authStore'
+import { Colors } from '../theme/colors'
+import { typography } from '../theme/claymorphism'
+import type { AdminDrawerParamList } from '../types/navigation'
+
+const Drawer = createDrawerNavigator<AdminDrawerParamList>()
+
+function CustomDrawerContent(props: any) {
+  const { navigation } = props
+  const insets = useSafeAreaInsets()
+  const logout = useAuthStore((s) => s.logout)
+
+  const goToTab = (tabName: string) => {
+    navigation.navigate('Main', { screen: tabName })
+    navigation.closeDrawer()
+  }
+
+  const handleLogout = () => {
+    navigation.closeDrawer()
+    logout()
+  }
+
+  return (
+    <View style={styles.drawerContainer}>
+      <View style={[styles.drawerItems, { paddingTop: insets.top + 12 }]}>
+        <TouchableOpacity
+          style={[styles.drawerItem, styles.drawerItemActive]}
+          onPress={() => goToTab('Resumen')}
+        >
+          <Ionicons name="stats-chart-outline" size={22} color={Colors.primary} />
+          <Text style={[styles.drawerLabel, styles.drawerLabelActive]}>Resumen</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('Mandados')}
+        >
+          <Ionicons name="cube-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Mandados</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('Personas')}
+        >
+          <Ionicons name="people-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Personas</Text>
+        </TouchableOpacity>
+
+        <View style={styles.drawerDivider} />
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('Documentos')}
+        >
+          <Ionicons name="document-text-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Documentos</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('Turnos')}
+        >
+          <Ionicons name="time-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Turnos</Text>
+        </TouchableOpacity>
+
+        <View style={styles.drawerDivider} />
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={handleLogout}
+        >
+          <Ionicons name="log-out-outline" size={22} color={Colors.error} />
+          <Text style={[styles.drawerLabel, { color: Colors.error }]}>Cerrar sesión</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+}
+
+export const AdminTabs = () => {
+  return (
+    <Drawer.Navigator
+      drawerContent={(props) => <CustomDrawerContent {...props} />}
+      screenOptions={{
+        headerShown: false,
+        drawerActiveTintColor: Colors.primary,
+        drawerInactiveTintColor: Colors.textSecondary,
+        drawerActiveBackgroundColor: Colors.surface,
+        drawerLabelStyle: {
+          ...typography.bodyBold,
+        },
       }}
-    />
-    <Tab.Screen
-      name="Mandados"
-      component={MandadosScreen}
-      options={{
-        tabBarLabel: 'Mandados',
-        tabBarIcon: ({ color, size }) => <Ionicons name="cube-outline" size={size} color={color} />,
-      }}
-    />
-    <Tab.Screen
-      name="Personas"
-      component={PersonasScreen}
-      options={{
-        tabBarLabel: 'Personas',
-        tabBarIcon: ({ color, size }) => <Ionicons name="people-outline" size={size} color={color} />,
-      }}
-    />
-    <Tab.Screen
-      name="Documentos"
-      component={DocumentosScreen}
-      options={{
-        tabBarLabel: 'Documentos',
-        tabBarIcon: ({ color, size }) => (
-          <Ionicons name="document-text-outline" size={size} color={color} />
-        ),
-      }}
-    />
-    <Tab.Screen
-      name="Turnos"
-      component={DriverShiftsScreen}
-      options={{
-        tabBarLabel: 'Turnos',
-        tabBarIcon: ({ color, size }) => (
-          <Ionicons name="time-outline" size={size} color={color} />
-        ),
-      }}
-    />
-  </Tab.Navigator>
-)
+    >
+      <Drawer.Screen
+        name="Main"
+        component={AdminMainTabs}
+        options={{ drawerItemStyle: { display: 'none' } }}
+      />
+    </Drawer.Navigator>
+  )
+}
+
+const styles = StyleSheet.create({
+  drawerContainer: {
+    flex: 1,
+  },
+  drawerItems: {
+    flex: 1,
+    paddingHorizontal: 12,
+  },
+  drawerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  drawerItemActive: {
+    backgroundColor: Colors.surface,
+  },
+  drawerLabel: {
+    ...typography.bodyBold,
+    color: Colors.textSecondary,
+  },
+  drawerLabelActive: {
+    color: Colors.primary,
+  },
+  drawerDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: 12,
+    marginHorizontal: 16,
+  },
+})
