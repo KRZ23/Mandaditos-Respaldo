@@ -28,7 +28,7 @@ const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: num
 export const ShiftSubscriptionScreen = () => {
   const insets = useSafeAreaInsets()
   const navigation = useNavigation<Nav>()
-  const { activeSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
+  const { activeSubscription, pendingSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
 
   React.useEffect(() => {
     fetchActive()
@@ -74,6 +74,23 @@ export const ShiftSubscriptionScreen = () => {
           <Text style={styles.statusDetail}>No tienes una suscripción de turno activa</Text>
         )}
       </View>
+
+      {/* Turno pendiente (próximo a activarse) */}
+      {pendingSubscription && (
+        <View style={styles.pendingCard}>
+          <View style={styles.pendingHeader}>
+            <Ionicons name="hourglass-outline" size={24} color={Colors.warning} />
+            <Text style={styles.pendingTitle}>Turno Programado</Text>
+          </View>
+          <Text style={styles.pendingDetail}>
+            Turno {SHIFT_CONFIG[pendingSubscription.shiftType].label} — se activa{' '}
+            {new Date(pendingSubscription.startsAt).toLocaleString('es-PE')}
+          </Text>
+          <Text style={styles.pendingDetail}>
+            Vence {new Date(pendingSubscription.endsAt).toLocaleString('es-PE')}
+          </Text>
+        </View>
+      )}
 
       {/* Turnos disponibles */}
       <Text style={styles.sectionTitle}>Turnos Disponibles</Text>
@@ -146,6 +163,17 @@ const styles = StyleSheet.create({
   statusInactive: { backgroundColor: tint(Colors.warning, 0x10 / 255, Colors.background) },
   statusTitle: { ...typography.title, marginTop: 12 },
   statusDetail: { ...typography.caption, marginTop: 4, textAlign: 'center' },
+  // Turno pendiente
+  pendingCard: {
+    backgroundColor: tint(Colors.warning, 0x10 / 255, Colors.background),
+    borderRadius: radius.lg,
+    padding: 16,
+    marginBottom: 16,
+    ...clayShadow,
+  },
+  pendingHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  pendingTitle: { ...typography.bodyBold, color: Colors.warning },
+  pendingDetail: { ...typography.caption, marginBottom: 2 },
   sectionTitle: { ...typography.title, marginBottom: 12 },
   shiftCard: {
     backgroundColor: Colors.surface,

@@ -29,6 +29,7 @@ interface ShiftState {
   currentShift: ShiftType | null
   config: ShiftConfig[]
   activeSubscription: ActiveSubscription | null
+  pendingSubscription: ActiveSubscription | null
   hasActiveSubscription: boolean
   canGoOnline: boolean
   isLoading: boolean
@@ -41,6 +42,7 @@ export const useShiftStore = create<ShiftState>((set) => ({
   currentShift: null,
   config: [],
   activeSubscription: null,
+  pendingSubscription: null,
   hasActiveSubscription: false,
   canGoOnline: false,
   isLoading: false,
@@ -65,11 +67,13 @@ export const useShiftStore = create<ShiftState>((set) => ({
         canGoOnline: boolean
         currentShift: ShiftType
         subscription: ActiveSubscription | null
+        pendingSubscription: ActiveSubscription | null
       }>('/driver/shifts/active')
       set({
         hasActiveSubscription: res.hasActiveSubscription,
         canGoOnline: res.canGoOnline,
         activeSubscription: res.subscription,
+        pendingSubscription: res.pendingSubscription,
         currentShift: res.currentShift,
         isLoading: false,
       })
@@ -78,6 +82,7 @@ export const useShiftStore = create<ShiftState>((set) => ({
         hasActiveSubscription: false,
         canGoOnline: false,
         activeSubscription: null,
+        pendingSubscription: null,
         isLoading: false,
       })
     }
