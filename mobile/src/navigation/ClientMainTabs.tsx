@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -14,9 +14,14 @@ const Tab = createMaterialTopTabNavigator<ClientScreensParamList>()
  * Tres pantallas en un pager swipeable.
  * Vive DENTRO del DrawerNavigator — el drawer abre con hamburger o swipe
  * desde el borde izquierdo, el pager maneja el swipe horizontal en el centro.
+ *
+ * El swipe del tab se deshabilita en Home porque el mapa captura el gesture
+ * horizontal (pan) y conflicta con el pager. En las otras pantallas sí se
+ * puede swipear.
  */
 export const ClientMainTabs = () => {
   const insets = useSafeAreaInsets()
+  const [activeTab, setActiveTab] = useState<string>('Home')
 
   return (
     <View style={styles.container}>
@@ -28,24 +33,33 @@ export const ClientMainTabs = () => {
           tabBarInactiveTintColor: Colors.textSecondary,
           tabBarLabelStyle: styles.tabLabel,
           tabBarIndicatorStyle: styles.indicator,
-          // Solo 3 tabs visibles, sin scroll del tab bar
           tabBarScrollEnabled: false,
+          swipeEnabled: activeTab !== 'Home',
         }}
       >
         <Tab.Screen
           name="Home"
           component={HomeScreen}
           options={{ tabBarLabel: 'Pedir' }}
+          listeners={{
+            focus: () => setActiveTab('Home'),
+          }}
         />
         <Tab.Screen
           name="MyErrands"
           component={MyErrandsScreen}
           options={{ tabBarLabel: 'Mis Mandados' }}
+          listeners={{
+            focus: () => setActiveTab('MyErrands'),
+          }}
         />
         <Tab.Screen
           name="Profile"
           component={ProfileScreen}
           options={{ tabBarLabel: 'Perfil' }}
+          listeners={{
+            focus: () => setActiveTab('Profile'),
+          }}
         />
       </Tab.Navigator>
     </View>
