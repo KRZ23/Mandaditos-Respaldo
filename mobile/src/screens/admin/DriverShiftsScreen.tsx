@@ -1,7 +1,8 @@
 /**
- * Ciclo 60: Panel admin de turnos de repartidores.
+ * Ciclo 60–61: Panel admin de turnos de repartidores.
  *
- * Lista suscripciones activas, permite asignar turnos y ver historial.
+ * Lista suscripciones con filtro por estado, permite asignar turnos,
+ * cancelar activos/pendientes y ver historial.
  */
 
 import React from 'react'
@@ -14,6 +15,7 @@ import {
   Modal,
   Pressable,
   ActivityIndicator,
+  Alert,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
@@ -24,6 +26,7 @@ import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminTabParamList } from '../../types/navigation'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
+type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'
 
 interface Subscription {
   id: string
@@ -47,9 +50,17 @@ const SHIFT_LABELS: Record<ShiftType, { label: string; icon: string; color: stri
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   ACTIVE: { label: 'Activo', color: Colors.success },
+  PENDING: { label: 'Pendiente', color: Colors.warning },
   EXPIRED: { label: 'Vencido', color: Colors.textSecondary },
   CANCELLED: { label: 'Cancelado', color: Colors.error },
 }
+
+const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
+  { key: 'ALL', label: 'Todos' },
+  { key: 'ACTIVE', label: 'Activos' },
+  { key: 'PENDING', label: 'Pendientes' },
+  { key: 'CANCELLED', label: 'Cancelados' },
+]
 
 export const DriverShiftsScreen = () => {
   const insets = useSafeAreaInsets()
@@ -57,6 +68,7 @@ export const DriverShiftsScreen = () => {
   const [loading, setLoading] = React.useState(true)
   const [total, setTotal] = React.useState(0)
   const [page, setPage] = React.useState(1)
+  const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('ALL')
 
   // Modal de asignación
   const [assignModalVisible, setAssignModalVisible] = React.useState(false)
@@ -64,11 +76,13 @@ export const DriverShiftsScreen = () => {
   const [selectedShiftType, setSelectedShiftType] = React.useState<ShiftType>('MORNING')
   const [assigning, setAssigning] = React.useState(false)
 
-  const fetchSubscriptions = React.useCallback(async (p: number) => {
+  const fetchSubscriptions = React.useCallback(async (p: number, status?: StatusFilter) => {
     setLoading(true)
     try {
+      const params = new URLSearchParams({ page: String(p), limit: '20' })
+      if (status && status !== 'ALL') params.set('status', status)
       const res = await apiService.get<{ subscriptions: Subscription[]; total: number }>(
-        `/admin/driver-shifts?page=${p}&limit=20`,
+        `/admin/driver-shifts?${params}`,
       )
       setSubscriptions(res.subscriptions)
       setTotal(res.total)
@@ -81,9 +95,9 @@ export const DriverShiftsScreen = () => {
 
   useFocusEffect(
     React.useCallback(() => {
-      fetchSubscriptions(1)
+      fetchSubscriptions(1, statusFilter)
       setPage(1)
-    }, [fetchSubscriptions]),
+    }, [fetchSubscriptions, statusFilter]),
   )
 
   const handleAssign = async () => {
@@ -96,7 +110,7 @@ export const DriverShiftsScreen = () => {
       })
       setAssignModalVisible(false)
       setSelectedDriverId('')
-      fetchSubscriptions(page)
+      fetchSubscriptions(page, statusFilter)
     } catch {
       // Silenciar
     } finally {
@@ -104,9 +118,33 @@ export const DriverShiftsScreen = () => {
     }
   }
 
+  const handleCancel = (sub: Subscription) => {
+    const statusInfo = STATUS_LABELS[sub.status] ?? STATUS_LABELS.ACTIVE
+    Alert.alert(
+      'Cancelar suscripción',
+      `¿Cancelar el turno ${SHIFT_LABELS[sub.shiftType].label} de ${sub.driverName}?`,
+      [
+        { text: 'No', style: 'cancel' },
+        {
+          text: 'Sí, cancelar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiService.delete(`/admin/driver-shifts/${sub.id}`)
+              fetchSubscriptions(page, statusFilter)
+            } catch {
+              // Silenciar
+            }
+          },
+        },
+      ],
+    )
+  }
+
   const renderSubscription = ({ item }: { item: Subscription }) => {
     const shift = SHIFT_LABELS[item.shiftType]
     const status = STATUS_LABELS[item.status] ?? STATUS_LABELS.ACTIVE
+    const canCancel = item.status === 'ACTIVE' || item.status === 'PENDING'
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
@@ -125,9 +163,17 @@ export const DriverShiftsScreen = () => {
           </View>
           <Text style={styles.amount}>S/{item.paidAmount.toFixed(2)}</Text>
         </View>
-        <Text style={styles.dates}>
-          {new Date(item.startsAt).toLocaleDateString('es-PE')} – {new Date(item.endsAt).toLocaleDateString('es-PE')}
-        </Text>
+        <View style={styles.cardFooter}>
+          <Text style={styles.dates}>
+            {new Date(item.startsAt).toLocaleDateString('es-PE')} – {new Date(item.endsAt).toLocaleDateString('es-PE')}
+          </Text>
+          {canCancel && (
+            <TouchableOpacity style={styles.cancelBtn} onPress={() => handleCancel(item)}>
+              <Ionicons name="close-circle-outline" size={18} color={Colors.error} />
+              <Text style={styles.cancelBtnText}>Cancelar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
     )
   }
@@ -138,6 +184,22 @@ export const DriverShiftsScreen = () => {
       <View style={styles.header}>
         <Text style={styles.title}>Turnos</Text>
         <Text style={styles.subtitle}>{total} suscripciones</Text>
+      </View>
+
+      {/* Filtro de estado */}
+      <View style={styles.filterRow}>
+        {STATUS_FILTERS.map((f) => {
+          const active = statusFilter === f.key
+          return (
+            <TouchableOpacity
+              key={f.key}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => setStatusFilter(f.key)}
+            >
+              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{f.label}</Text>
+            </TouchableOpacity>
+          )
+        })}
       </View>
 
       {/* Botón asignar */}
@@ -196,8 +258,8 @@ export const DriverShiftsScreen = () => {
             </View>
 
             <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setAssignModalVisible(false)}>
-                <Text style={styles.cancelBtnText}>Cancelar</Text>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setAssignModalVisible(false)}>
+                <Text style={styles.modalCancelBtnText}>Cancelar</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.confirmBtn, (!selectedDriverId.trim() || assigning) && styles.confirmBtnDisabled]}
@@ -230,6 +292,28 @@ const styles = StyleSheet.create({
   },
   title: { ...typography.headline },
   subtitle: { ...typography.caption, marginTop: 2 },
+  // Filtros
+  filterRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  filterChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  filterChipText: { ...typography.small, color: Colors.textSecondary },
+  filterChipTextActive: { color: Colors.surface },
+  // Asignar
   assignButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -237,7 +321,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: Colors.primary,
     marginHorizontal: 16,
-    marginTop: 16,
+    marginTop: 12,
     marginBottom: 8,
     paddingVertical: 14,
     borderRadius: radius.lg,
@@ -246,6 +330,7 @@ const styles = StyleSheet.create({
   assignButtonText: { ...typography.bodyBold, color: Colors.surface },
   loader: { marginTop: 40 },
   list: { padding: 16, paddingBottom: 100 },
+  // Cards
   card: {
     backgroundColor: Colors.surface,
     borderRadius: radius.lg,
@@ -262,7 +347,11 @@ const styles = StyleSheet.create({
   shiftInfo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shiftLabel: { ...typography.bodyBold },
   amount: { ...typography.bodyBold, color: Colors.primary },
-  dates: { ...typography.caption },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  dates: { ...typography.caption, flex: 1 },
+  cancelBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  cancelBtnText: { ...typography.small, color: Colors.error },
+  // Empty
   empty: { alignItems: 'center', marginTop: 60 },
   emptyText: { ...typography.body, color: Colors.textSecondary, marginTop: 12 },
   // Modal
@@ -298,7 +387,7 @@ const styles = StyleSheet.create({
   },
   shiftOptionText: { ...typography.small, fontWeight: '600' },
   modalActions: { flexDirection: 'row', gap: 12 },
-  cancelBtn: {
+  modalCancelBtn: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: 14,
@@ -307,7 +396,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  cancelBtnText: { ...typography.bodyBold, color: Colors.textSecondary },
+  modalCancelBtnText: { ...typography.bodyBold, color: Colors.textSecondary },
   confirmBtn: {
     flex: 1,
     alignItems: 'center',
