@@ -18,6 +18,7 @@ cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
 
 jget() { python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('$1',''))" 2>/dev/null; }
+jget_nested() { python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('$1',{}).get('$2',''))" 2>/dev/null; }
 jcode() { python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('code',''))" 2>/dev/null; }
 sql()  { psql "$DATABASE_URL" -tAc "$1"; }
 ok()   { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
@@ -193,10 +194,61 @@ TOTAL=$(echo "$HIST2" | python3 -c "import sys,json;d=json.load(sys.stdin);print
 if [ "$TOTAL" -ge 3 ]; then HIST_OK="ok"; else HIST_OK="$TOTAL"; fi
 check "historial tiene 3 o mas suscripciones" "$HIST_OK" "ok"
 
+echo
+echo "════ 18. Asignar turno no solapado → PENDING ════"
+# Driver tiene ACTIVE BOTH. Asignar MORNING (no cubre si es NIGHT, o viceversa)
+# Si el turno asignado NO cubre el actual y NO se superpone → PENDING
+NON_CURRENT=$([ "$CURRENT_SHIFT" = "MORNING" ] && echo "NIGHT" || echo "MORNING")
+# BOTH se superpone con todo, así que si hay un BOTH activo hay que cancelarlo primero
+BOTH_ID=$(sql "SELECT id FROM driver_shift_subscriptions WHERE driver_id='$DID' AND status='ACTIVE' AND shift_type='BOTH' LIMIT 1")
+if [ -n "$BOTH_ID" ]; then
+  curl -s -o /dev/null -X DELETE "$API/admin/driver-shifts/$BOTH_ID" -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"reason":"Limpiar para test PENDING"}'
+fi
+# Ahora asignamos el turno correcto (ACTIVE)
+curl -s -o /dev/null -X POST $API/admin/driver-shifts -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d "{\"driverId\":\"$DID\",\"shiftType\":\"$CURRENT_SHIFT\",\"paidAmount\":20}"
+# Ahora asignamos el turno que NO cubre → debe ser PENDING
+PENDING_RESULT=$(curl -s -X POST $API/admin/driver-shifts -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d "{\"driverId\":\"$DID\",\"shiftType\":\"$NON_CURRENT\",\"paidAmount\":20}")
+PENDING_STATUS=$(echo "$PENDING_RESULT" | jget_nested subscription status)
+check "turno $NON_CURRENT asignado sobre $CURRENT_SHIFT activo → PENDING" "$PENDING_STATUS" "PENDING"
+
+echo
+echo "════ 19. Driver sigue en línea con turno PENDING ════"
+check "driver con turno $CURRENT_SHIFT sigue online" \
+  "$(curl -s -o /dev/null -w '%{http_code}' -X POST $API/gps/online -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"isOnline":true,"latitude":-5.089,"longitude":-81.114}')" "200"
+ACTIVE4=$(curl -s $API/driver/shifts/active -H "Authorization: Bearer $DRV")
+check "sigue teniendo suscripción activa" \
+  "$(echo "$ACTIVE4" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('hasActiveSubscription'))")" "True"
+check "tiene pendingSubscription" \
+  "$(echo "$ACTIVE4" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('pendingSubscription') is not None)")" "True"
+
+echo
+echo "════ 20. Cancelar ACTIVE, PENDING sigue ahí ════"
+ACTIVE_ID=$(sql "SELECT id FROM driver_shift_subscriptions WHERE driver_id='$DID' AND status='ACTIVE' LIMIT 1")
+curl -s -o /dev/null -X DELETE "$API/admin/driver-shifts/$ACTIVE_ID" -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d '{"reason":"Test: cancelar ACTIVE no borra PENDING"}'
+check "ACTIVE quedó CANCELLED" \
+  "$(sql "SELECT status FROM driver_shift_subscriptions WHERE id='$ACTIVE_ID'")" "CANCELLED"
+PENDING_COUNT=$(sql "SELECT count(*) FROM driver_shift_subscriptions WHERE driver_id='$DID' AND status='PENDING'")
+check "PENDING sigue existiendo" "$PENDING_COUNT" "1"
+
+echo
+echo "════ 21. PENDING no desbloquea online ════"
+check "driver con solo PENDING recibe 403" \
+  "$(curl -s -o /dev/null -w '%{http_code}' -X POST $API/gps/online -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"isOnline":true,"latitude":-5.089,"longitude":-81.114}')" "403"
+
+echo
+echo "════ 22. Asignar turno que solapa cancela ACTIVE y crea ACTIVE ════"
+# Asignar MORNING (ACTIVE, porque no hay otro ACTIVE) y luego BOTH (se superpone)
+curl -s -o /dev/null -X POST $API/admin/driver-shifts -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d "{\"driverId\":\"$DID\",\"shiftType\":\"$CURRENT_SHIFT\",\"paidAmount\":20}"
+BOTH_RESULT=$(curl -s -X POST $API/admin/driver-shifts -H "Authorization: Bearer $ADM" -H 'Content-Type: application/json' -d "{\"driverId\":\"$DID\",\"shiftType\":\"BOTH\",\"paidAmount\":30}")
+BOTH_STATUS=$(echo "$BOTH_RESULT" | jget_nested subscription status)
+check "BOTH sobre $CURRENT_SHIFT → ACTIVE (reemplazo)" "$BOTH_STATUS" "ACTIVE"
+check "solo 1 ACTIVE" \
+  "$(sql "SELECT count(*) FROM driver_shift_subscriptions WHERE driver_id='$DID' AND status='ACTIVE'")" "1"
+
 # ── Resumen ──
 echo
 if [ "$FALLOS" -eq 0 ]; then
-  printf '\033[32mCICLO 60 OK\033[0m — 17 checks pasaron\n'
+  printf '\033[32mCICLO 60 OK\033[0m — 22 checks pasaron\n'
 else
   printf '\033[31m%s FALLO(S)\033[0m en la verificación del ciclo 60\n' "$FALLOS"
 fi

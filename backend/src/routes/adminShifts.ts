@@ -10,7 +10,7 @@ import { Router, Request, Response } from 'express';
 import { query, queryOne, withTransaction } from '../db';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { SHIFT_CONFIG, type ShiftType } from '../config/shifts';
-import { getCurrentShift, shiftCoversCurrent } from '../utils/shifts';
+import { getCurrentShift, shiftCoversCurrent, overlapsShift } from '../utils/shifts';
 
 const router = Router();
 
@@ -154,17 +154,43 @@ router.post('/', async (req: Request, res: Response) => {
 
   try {
     await withTransaction(async (client) => {
-      // Cancelar TODAS las suscripciones activas del driver (no solo del mismo turno)
-      await client.query(
-        `UPDATE driver_shift_subscriptions
-            SET status = 'CANCELLED',
-                cancelled_at = now(),
-                cancelled_by = $1,
-                cancel_reason = 'Reemplazada por nueva suscripción'
-          WHERE driver_id = $2
-            AND status = 'ACTIVE'`,
-        [req.user!.userId, driverId],
+      // Verificar si hay una suscripción activa
+      const currentSubRes = await client.query<{ shift_type: string }>(
+        `SELECT shift_type FROM driver_shift_subscriptions
+          WHERE driver_id = $1 AND status = 'ACTIVE'`,
+        [driverId],
       );
+      const currentSub = currentSubRes.rows[0] ?? null;
+
+      // La nueva suscripción cubre el turno actual?
+      const coversNow = shiftCoversCurrent(shiftType);
+
+      // Lógica:
+      //   1. Sin ACTIVE existente → nueva es ACTIVE
+      //   2. La nueva cubre el turno actual → cancelar vieja, nueva es ACTIVE
+      //   3. La nueva NO cubre y NO se superpone → PENDING (se activa después)
+      //   4. La nueva NO cubre pero SÍ se superpone → cancelar vieja, nueva es ACTIVE
+      //      (caso raro: assign BOTH cuando el driver tiene MORNING activo)
+      let newStatus: 'ACTIVE' | 'PENDING' = 'ACTIVE';
+      if (currentSub) {
+        const overlaps = overlapsShift(currentSub.shift_type as ShiftType, shiftType);
+        if (coversNow || overlaps) {
+          // Reemplazo: cancelar la vieja
+          await client.query(
+            `UPDATE driver_shift_subscriptions
+                SET status = 'CANCELLED',
+                    cancelled_at = now(),
+                    cancelled_by = $1,
+                    cancel_reason = 'Reemplazada por nueva suscripción'
+              WHERE driver_id = $2
+                AND status = 'ACTIVE'`,
+            [req.user!.userId, driverId],
+          );
+        } else {
+          // No cubre ahora y no se superpone → PENDING
+          newStatus = 'PENDING';
+        }
+      }
 
       // Calcular periodo: desde ahora hasta el final del turno actual
       const now = new Date();
@@ -200,9 +226,9 @@ router.post('/', async (req: Request, res: Response) => {
         `INSERT INTO driver_shift_subscriptions
            (driver_id, shift_type, status, paid_amount, payment_method,
             starts_at, ends_at)
-         VALUES ($1, $2, 'ACTIVE', $3, $4, $5, $6)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id`,
-        [driverId, shiftType, amount, paymentMethod ?? 'EFECTIVO', startsAt, endsAt],
+        [driverId, shiftType, newStatus, amount, paymentMethod ?? 'EFECTIVO', startsAt, endsAt],
       );
 
       res.status(201).json({
@@ -210,7 +236,7 @@ router.post('/', async (req: Request, res: Response) => {
           id: row.rows[0].id,
           driverId,
           shiftType,
-          status: 'ACTIVE',
+          status: newStatus,
           paidAmount: amount,
           startsAt: startsAt.toISOString(),
           endsAt: endsAt.toISOString(),
@@ -243,8 +269,8 @@ router.delete('/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    if (sub.status !== 'ACTIVE') {
-      res.status(409).json({ error: 'La suscripción ya no está activa' });
+    if (sub.status !== 'ACTIVE' && sub.status !== 'PENDING') {
+      res.status(409).json({ error: 'La suscripción ya no está activa ni pendiente' });
       return;
     }
 

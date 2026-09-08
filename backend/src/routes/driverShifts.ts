@@ -46,6 +46,7 @@ router.get('/config', (_req: Request, res: Response) => {
  */
 router.get('/active', async (req: Request, res: Response) => {
   try {
+    // Buscar suscripción ACTIVA (que cubra el turno actual)
     const sub = await queryOne<{
       id: string
       shift_type: string
@@ -64,12 +65,39 @@ router.get('/active', async (req: Request, res: Response) => {
       [req.user!.userId],
     )
 
+    // Buscar suscripción PENDING (próxima a activarse)
+    const pending = await queryOne<{
+      id: string
+      shift_type: string
+      paid_amount: string
+      starts_at: string
+      ends_at: string
+    }>(
+      `SELECT id, shift_type, paid_amount::text, starts_at::text, ends_at::text
+         FROM driver_shift_subscriptions
+        WHERE driver_id = $1
+          AND status = 'PENDING'
+          AND starts_at >= now() - interval '1 minute'
+        ORDER BY starts_at ASC
+        LIMIT 1`,
+      [req.user!.userId],
+    )
+
     if (!sub) {
       res.json({
         hasActiveSubscription: false,
         canGoOnline: false,
         currentShift: getCurrentShift(),
         subscription: null,
+        pendingSubscription: pending
+          ? {
+              id: pending.id,
+              shiftType: pending.shift_type as ShiftType,
+              paidAmount: Number(pending.paid_amount),
+              startsAt: pending.starts_at,
+              endsAt: pending.ends_at,
+            }
+          : null,
       })
       return
     }
@@ -87,6 +115,15 @@ router.get('/active', async (req: Request, res: Response) => {
         endsAt: sub.ends_at,
         coversCurrentShift: covers,
       },
+      pendingSubscription: pending
+        ? {
+            id: pending.id,
+            shiftType: pending.shift_type as ShiftType,
+            paidAmount: Number(pending.paid_amount),
+            startsAt: pending.starts_at,
+            endsAt: pending.ends_at,
+          }
+        : null,
     })
   } catch (err) {
     console.error('[DriverShifts] active:', err)

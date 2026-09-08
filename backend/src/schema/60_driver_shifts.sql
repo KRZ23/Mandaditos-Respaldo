@@ -6,7 +6,7 @@ CREATE TABLE driver_shift_subscriptions (
     driver_id UUID NOT NULL REFERENCES users(id),
     shift_type VARCHAR(10) NOT NULL CHECK (shift_type IN ('MORNING','NIGHT','BOTH')),
     status VARCHAR(12) NOT NULL DEFAULT 'ACTIVE'
-        CHECK (status IN ('ACTIVE','EXPIRED','CANCELLED')),
+        CHECK (status IN ('ACTIVE','PENDING','EXPIRED','CANCELLED')),
     paid_amount DECIMAL(10,2) NOT NULL,
     payment_method VARCHAR(20),
     provider_payment_id VARCHAR(255),

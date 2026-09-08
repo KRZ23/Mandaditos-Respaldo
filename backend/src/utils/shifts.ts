@@ -25,6 +25,15 @@ export function shiftCoversCurrent(shiftType: ShiftType): boolean {
 }
 
 /**
+ * Verifica si dos tipos de turno se superponen.
+ * 'BOTH' se superpone con todo. Dos turnos del mismo tipo se superponen.
+ * MORNING y NIGHT NO se superponen (son turnos complementarios).
+ */
+export function overlapsShift(a: ShiftType, b: ShiftType): boolean {
+  return a === 'BOTH' || b === 'BOTH' || a === b;
+}
+
+/**
  * Calcula la hora de inicio del siguiente turno MORNING (06:00 PM Perú).
  */
 export function nextMorningStart(): Date {

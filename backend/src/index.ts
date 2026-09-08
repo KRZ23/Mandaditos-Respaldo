@@ -30,6 +30,7 @@ import { startOrderSweep } from './services/orderSweep'
 import { startDocumentSweep } from './services/documentSweep'
 import { startAttachmentSweep } from './services/attachmentSweep'
 import { startSanctionSweep } from './services/sanctionSweep'
+import { startShiftSweep } from './services/shiftSweep'
 import { writeLimiter } from './middleware/rateLimit'
 
 const app = express()
@@ -138,6 +139,8 @@ startAttachmentSweep()
 // Levanta las suspensiones cumplidas y avisa al equipo de lo que lleva días
 // esperando en la bandeja (ciclo 43).
 startSanctionSweep()
+// Activa turnos PENDING que ya deberían estar activos, y expira los vencidos (ciclo 61).
+startShiftSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)
