@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
 import { useBidStore } from '../../store/bidStore'
+import { useShiftStore } from '../../store/shiftStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { OnlineToggle } from '../../components/OnlineToggle'
@@ -119,6 +120,7 @@ export const HomeScreen = () => {
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
+  const { canGoOnline, fetchActive: fetchShiftActive } = useShiftStore()
 
   const [isOnline, setIsOnline] = React.useState(false)
   const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
@@ -154,7 +156,9 @@ export const HomeScreen = () => {
       // única forma de saber qué tengo puesto es preguntárselo al servidor.
       refreshBids()
       refreshCustody()
-    }, [refreshCustody])
+      // Ciclo 60: verificar si tengo turno activo
+      fetchShiftActive()
+    }, [refreshCustody, fetchShiftActive])
   )
 
   // La disponibilidad vive en el servidor, no acá: al abrir la app el
@@ -374,7 +378,13 @@ export const HomeScreen = () => {
         </TouchableOpacity>
       </View>
 
-      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} busy={isTogglingOnline} />
+      <OnlineToggle
+        isOnline={isOnline}
+        onToggle={handleToggleOnline}
+        busy={isTogglingOnline}
+        shiftRequired={!canGoOnline}
+        onPressShiftRequired={() => navigation.navigate('ShiftSubscription')}
+      />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 

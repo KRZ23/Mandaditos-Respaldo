@@ -1,0 +1,320 @@
+/**
+ * Ciclo 60: Panel admin de turnos de repartidores.
+ *
+ * Lista suscripciones activas, permite asignar turnos y ver historial.
+ */
+
+import React from 'react'
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  Modal,
+  Pressable,
+  ActivityIndicator,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Ionicons } from '@expo/vector-icons'
+import { useFocusEffect } from '@react-navigation/native'
+import { apiService } from '../../services'
+import { Colors, tint } from '../../theme/colors'
+import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import type { AdminTabParamList } from '../../types/navigation'
+
+type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
+
+interface Subscription {
+  id: string
+  driverId: string
+  driverName: string
+  driverEmail: string
+  shiftType: ShiftType
+  status: string
+  paidAmount: number
+  paymentMethod: string | null
+  startsAt: string
+  endsAt: string
+  createdAt: string
+}
+
+const SHIFT_LABELS: Record<ShiftType, { label: string; icon: string; color: string }> = {
+  MORNING: { label: 'Diurno', icon: 'sunny-outline', color: '#F7941D' },
+  NIGHT: { label: 'Nocturno', icon: 'moon-outline', color: '#6366F1' },
+  BOTH: { label: 'Ambos', icon: 'time-outline', color: '#10B981' },
+}
+
+const STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  ACTIVE: { label: 'Activo', color: Colors.success },
+  EXPIRED: { label: 'Vencido', color: Colors.textSecondary },
+  CANCELLED: { label: 'Cancelado', color: Colors.error },
+}
+
+export const DriverShiftsScreen = () => {
+  const insets = useSafeAreaInsets()
+  const [subscriptions, setSubscriptions] = React.useState<Subscription[]>([])
+  const [loading, setLoading] = React.useState(true)
+  const [total, setTotal] = React.useState(0)
+  const [page, setPage] = React.useState(1)
+
+  // Modal de asignación
+  const [assignModalVisible, setAssignModalVisible] = React.useState(false)
+  const [selectedDriverId, setSelectedDriverId] = React.useState('')
+  const [selectedShiftType, setSelectedShiftType] = React.useState<ShiftType>('MORNING')
+  const [assigning, setAssigning] = React.useState(false)
+
+  const fetchSubscriptions = React.useCallback(async (p: number) => {
+    setLoading(true)
+    try {
+      const res = await apiService.get<{ subscriptions: Subscription[]; total: number }>(
+        `/admin/driver-shifts?page=${p}&limit=20`,
+      )
+      setSubscriptions(res.subscriptions)
+      setTotal(res.total)
+    } catch {
+      // Silenciar
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchSubscriptions(1)
+      setPage(1)
+    }, [fetchSubscriptions]),
+  )
+
+  const handleAssign = async () => {
+    if (!selectedDriverId.trim()) return
+    setAssigning(true)
+    try {
+      await apiService.post('/admin/driver-shifts', {
+        driverId: selectedDriverId.trim(),
+        shiftType: selectedShiftType,
+      })
+      setAssignModalVisible(false)
+      setSelectedDriverId('')
+      fetchSubscriptions(page)
+    } catch {
+      // Silenciar
+    } finally {
+      setAssigning(false)
+    }
+  }
+
+  const renderSubscription = ({ item }: { item: Subscription }) => {
+    const shift = SHIFT_LABELS[item.shiftType]
+    const status = STATUS_LABELS[item.status] ?? STATUS_LABELS.ACTIVE
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View style={styles.cardDriver}>
+            <Ionicons name="person-outline" size={18} color={Colors.textPrimary} />
+            <Text style={styles.driverName}>{item.driverName}</Text>
+          </View>
+          <View style={[styles.statusBadge, { backgroundColor: tint(status.color, 0x15 / 255, Colors.background) }]}>
+            <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
+          </View>
+        </View>
+        <View style={styles.cardBody}>
+          <View style={styles.shiftInfo}>
+            <Ionicons name={shift.icon as any} size={16} color={shift.color} />
+            <Text style={[styles.shiftLabel, { color: shift.color }]}>{shift.label}</Text>
+          </View>
+          <Text style={styles.amount}>S/{item.paidAmount.toFixed(2)}</Text>
+        </View>
+        <Text style={styles.dates}>
+          {new Date(item.startsAt).toLocaleDateString('es-PE')} – {new Date(item.endsAt).toLocaleDateString('es-PE')}
+        </Text>
+      </View>
+    )
+  }
+
+  return (
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.title}>Turnos</Text>
+        <Text style={styles.subtitle}>{total} suscripciones</Text>
+      </View>
+
+      {/* Botón asignar */}
+      <TouchableOpacity style={styles.assignButton} onPress={() => setAssignModalVisible(true)}>
+        <Ionicons name="add-circle-outline" size={20} color={Colors.surface} />
+        <Text style={styles.assignButtonText}>Asignar Turno</Text>
+      </TouchableOpacity>
+
+      {/* Lista */}
+      {loading ? (
+        <ActivityIndicator size="large" color={Colors.primary} style={styles.loader} />
+      ) : (
+        <FlatList
+          data={subscriptions}
+          keyExtractor={(item) => item.id}
+          renderItem={renderSubscription}
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="time-outline" size={48} color={Colors.textSecondary} />
+              <Text style={styles.emptyText}>No hay suscripciones</Text>
+            </View>
+          }
+        />
+      )}
+
+      {/* Modal asignar */}
+      <Modal visible={assignModalVisible} transparent animationType="slide">
+        <Pressable style={styles.modalOverlay} onPress={() => setAssignModalVisible(false)}>
+          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>Asignar Turno</Text>
+
+            <Text style={styles.fieldLabel}>ID del Repartidor</Text>
+            <View style={styles.input}>
+              <Text style={styles.inputText}>
+                {selectedDriverId || 'Pega el ID del driver...'}
+              </Text>
+            </View>
+
+            <Text style={styles.fieldLabel}>Tipo de Turno</Text>
+            <View style={styles.shiftOptions}>
+              {(Object.keys(SHIFT_LABELS) as ShiftType[]).map((type) => {
+                const s = SHIFT_LABELS[type]
+                const selected = selectedShiftType === type
+                return (
+                  <TouchableOpacity
+                    key={type}
+                    style={[styles.shiftOption, selected && { borderColor: s.color, backgroundColor: tint(s.color, 0x10 / 255, Colors.background) }]}
+                    onPress={() => setSelectedShiftType(type)}
+                  >
+                    <Ionicons name={s.icon as any} size={20} color={selected ? s.color : Colors.textSecondary} />
+                    <Text style={[styles.shiftOptionText, { color: selected ? s.color : Colors.textSecondary }]}>{s.label}</Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setAssignModalVisible(false)}>
+                <Text style={styles.cancelBtnText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.confirmBtn, (!selectedDriverId.trim() || assigning) && styles.confirmBtnDisabled]}
+                onPress={handleAssign}
+                disabled={!selectedDriverId.trim() || assigning}
+              >
+                {assigning ? (
+                  <ActivityIndicator size="small" color={Colors.surface} />
+                ) : (
+                  <Text style={styles.confirmBtnText}>Asignar</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.background },
+  header: {
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+    backgroundColor: Colors.surface,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    ...clayShadow,
+  },
+  title: { ...typography.headline },
+  subtitle: { ...typography.caption, marginTop: 2 },
+  assignButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.primary,
+    marginHorizontal: 16,
+    marginTop: 16,
+    marginBottom: 8,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    ...clayShadow,
+  },
+  assignButtonText: { ...typography.bodyBold, color: Colors.surface },
+  loader: { marginTop: 40 },
+  list: { padding: 16, paddingBottom: 100 },
+  card: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: 16,
+    marginBottom: 12,
+    ...clayShadow,
+  },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  cardDriver: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  driverName: { ...typography.bodyBold, flex: 1 },
+  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.md },
+  statusText: { ...typography.small, fontWeight: '600' },
+  cardBody: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  shiftInfo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  shiftLabel: { ...typography.bodyBold },
+  amount: { ...typography.bodyBold, color: Colors.primary },
+  dates: { ...typography.caption },
+  empty: { alignItems: 'center', marginTop: 60 },
+  emptyText: { ...typography.body, color: Colors.textSecondary, marginTop: 12 },
+  // Modal
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  modalContent: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    paddingBottom: 40,
+  },
+  modalTitle: { ...typography.title, marginBottom: 20 },
+  fieldLabel: { ...typography.caption, marginBottom: 6, fontWeight: '600' },
+  input: {
+    backgroundColor: Colors.background,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  inputText: { ...typography.body, color: Colors.textSecondary },
+  shiftOptions: { flexDirection: 'row', gap: 10, marginBottom: 20 },
+  shiftOption: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: Colors.border,
+    gap: 4,
+  },
+  shiftOptionText: { ...typography.small, fontWeight: '600' },
+  modalActions: { flexDirection: 'row', gap: 12 },
+  cancelBtn: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  cancelBtnText: { ...typography.bodyBold, color: Colors.textSecondary },
+  confirmBtn: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.primary,
+  },
+  confirmBtnDisabled: { opacity: 0.5 },
+  confirmBtnText: { ...typography.bodyBold, color: Colors.surface },
+})

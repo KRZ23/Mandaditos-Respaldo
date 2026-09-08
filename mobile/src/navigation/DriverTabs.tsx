@@ -5,6 +5,7 @@ import { HomeScreen } from '../screens/driver/HomeScreen'
 import { ActiveDeliveryScreen } from '../screens/driver/ActiveDeliveryScreen'
 import { EarningsScreen } from '../screens/driver/EarningsScreen'
 import { ProfileScreen } from '../screens/driver/ProfileScreen'
+import { ShiftSubscriptionScreen } from '../screens/driver/ShiftSubscriptionScreen'
 import { useChatStore } from '../store/chatStore'
 import { Colors } from '../theme/colors'
 import { clay } from '../theme/claymorphism'
@@ -66,6 +67,12 @@ export const DriverTabs = () => {
             <Ionicons name="person-outline" size={size} color={color} />
           ),
         }}
+      />
+      {/* Ciclo 60: pantalla oculta — se navega desde Home */}
+      <Tab.Screen
+        name="ShiftSubscription"
+        component={ShiftSubscriptionScreen}
+        options={{ tabBarButton: () => null }}
       />
     </Tab.Navigator>
   )

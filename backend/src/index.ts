@@ -21,6 +21,8 @@ import menuRoutes from './routes/menu'
 import merchantOrderRoutes from './routes/merchantOrders'
 import claimsRoutes from './routes/claims'
 import paymentRoutes from './routes/payments'
+import adminShiftRoutes from './routes/adminShifts'
+import driverShiftRoutes from './routes/driverShifts'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
@@ -114,6 +116,9 @@ app.use(merchantOrderRoutes)
 app.use(claimsRoutes)
 // Pagos con Culqi (tarjeta, Yape, Plin QR).
 app.use(paymentRoutes)
+// Ciclo 60: suscripciones de turnos para repartidores.
+app.use('/admin/driver-shifts', adminShiftRoutes)
+app.use('/driver/shifts', driverShiftRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })

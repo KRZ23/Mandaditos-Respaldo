@@ -69,6 +69,8 @@ export type DriverTabParamList = {
   ActiveDelivery: undefined
   Earnings: undefined
   Profile: undefined
+  /** Ciclo 60: ver suscripción de turno */
+  ShiftSubscription: undefined
 }
 
 /** Ciclo 39: las cuatro pestañas del panel de administración. */
@@ -77,4 +79,6 @@ export type AdminTabParamList = {
   Mandados: undefined
   Personas: undefined
   Documentos: undefined
+  /** Ciclo 60: gestión de turnos de repartidores */
+  Turnos: undefined
 }

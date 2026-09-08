@@ -5,6 +5,7 @@ import { ResumenScreen } from '../screens/admin/ResumenScreen'
 import { MandadosScreen } from '../screens/admin/MandadosScreen'
 import { PersonasScreen } from '../screens/admin/PersonasScreen'
 import { DocumentosScreen } from '../screens/admin/DocumentosScreen'
+import { DriverShiftsScreen } from '../screens/admin/DriverShiftsScreen'
 import { Colors } from '../theme/colors'
 import { clay } from '../theme/claymorphism'
 import type { AdminTabParamList } from '../types/navigation'
@@ -61,6 +62,16 @@ export const AdminTabs = () => (
         tabBarLabel: 'Documentos',
         tabBarIcon: ({ color, size }) => (
           <Ionicons name="document-text-outline" size={size} color={color} />
+        ),
+      }}
+    />
+    <Tab.Screen
+      name="Turnos"
+      component={DriverShiftsScreen}
+      options={{
+        tabBarLabel: 'Turnos',
+        tabBarIcon: ({ color, size }) => (
+          <Ionicons name="time-outline" size={size} color={color} />
         ),
       }}
     />
