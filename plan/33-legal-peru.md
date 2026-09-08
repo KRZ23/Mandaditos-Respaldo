@@ -197,13 +197,14 @@ Lo que reduce ese riesgo, y que Mandaditos ya hace bien por diseño:
 - **El repartidor pone su propio precio** (ciclo 27). Esto es un argumento fuerte de independencia:
   quien fija su tarifa no es un subordinado.
 - **Decide qué mandados toma**, sin penalización por rechazar.
-- **Los turnos son opcionales y de pago** (ciclo 60). El repartidor compra un turno (MORNING, NIGHT
-  o BOTH) — S/ 20 el parcial, S/ 30 el completo — y solo puede ponerse en línea dentro de ese
-  turno. Pero no está obligado a comprarlo: si no tiene turno activo, simplemente no aparece
-  disponible. La compra es un acto voluntario que le da prioridad, no una obligación contractual.
-  La app cobra la suscripción por fuera (actualmente `SHIFT_PURCHASE_ENABLED = false`); el admin
-  puede asignar turnos manualmente sin cobro para pruebas. **La tarifa del turno es tarifa de
-  plataforma, no salario**: no hay relación laboral, no hay subordinación, no hay jornada fija.
+- **Los turnos son obligatorios para trabajar** (ciclo 60). Para ponerse en línea, el repartidor
+  necesita un turno activo — sin turno, no hay acceso a la plataforma. El costo es S/ 20 (MORNING
+  o NIGHT, 6 h) o S/ 30 (BOTH, 12 h). Es una **suscripción por tiempo limitado**: el repartidor
+  paga por acceder a la plataforma en un horario determinado, igual que un pase de estacionamiento o
+  una membresía de gimnasio. No es salario, no es jornada laboral, no hay subordinación. La empresa
+  cobra por dar acceso a la infraestructura (app, matching, pagos), no por dirigir el trabajo del
+  repartidor. La compra es acto voluntario de negocio: si no le conviene el precio, no compra y no
+  trabaja. Nadie lo obliga a entrar, pero para entrar hay que pagar.
 
 Lo que **sube** el riesgo y conviene mirar con un laboralista: cualquier sistema futuro de
 penalizaciones, bloqueos por rechazar mandados, o un ranking que en la práctica obligue a estar
@@ -218,12 +219,14 @@ regulación financiera. En cuanto la plataforma **reciba el dinero y luego lo re
 manejar fondos de terceros y entra en terreno de agregador de pagos / dinero electrónico, con la
 **SBS** de por medio. Eso es un salto grande.
 
-**Suscripciones de turnos (ciclo 60).** El repartidor paga una tarifa fija por turno (S/ 20
-parcial, S/ 30 completo) para acceder a la plataforma en un horario determinado. Este cobro es
-**tarifa de plataforma**, no salario: el repartidor es independiente contractor, no empleado. La
-empresa no recibe dinero del cliente ni del repartidor para repartirlo después — cobra una cuota
-de acceso, igual que una membership. Actualmente `SHIFT_PURCHASE_ENABLED = false` (pago externo);
-la compra real se habilita cuando Culqi esté verificado en producción.
+**Suscripciones de turnos (ciclo 60).** El modelo de negocio de la plataforma: el repartidor paga
+una suscripción por tiempo limitado para acceder a la plataforma. Sin turno activo, no puede ponerse
+en línea ni recibir mandados. La tarifa es S/ 20 (turno parcial, 6 h) o S/ 30 (turno completo, 12
+h). Esta es la principal fuente de ingresos de la app junto con las comisiones por entrega. La
+compra actualmente es externa (`SHIFT_PURCHASE_ENABLED = false`); se habilita con Culqi verificado
+en producción. El admin puede asignar turnos sin cobro para pruebas o excepciones. **La tarifa del
+turno es tarifa de plataforma, no salario**: no hay relación laboral, no hay subordinación, no hay
+jornada fija. El repartidor es independiente contractor que elige si comprar o no el acceso.
 
 **Cobros en Courier (ciclo 44-45).** En el módulo de comercios, Culqi cobra el total de la comida
 del cliente (`merchant_orders.total_amount`). La tarifa de reparto se paga en efectivo al
@@ -252,7 +255,7 @@ regulada. Es el camino natural cuando toque, y encaja con lo que el ciclo 21 dej
 | 7 | Marca en INDECOPI | S/ 401 – 535 | Media |
 | 8 | Vigilar los proyectos de ley laborales | — | Continua |
 | 9 | Habilitar `SHIFT_PURCHASE_ENABLED=true` con Culqi verificado | Desarrollo | Media — pago de turnos pendiente |
-| 10 | Revisar redacción de T&C del repartidor (addenda de turnos) | Abogado | Media — cubrir custodia, traspaso, suscripción |
+| 10 | Revisar redacción de T&C del repartidor (addenda de turnos y custodia) | Abogado | Media — cubrir suscripción obligatoria, custodia, traspaso |
 
 **Lo primero cuesta cero y es lo que más expuesto tiene el proyecto hoy.**
 
