@@ -14,6 +14,7 @@
 | Cobro externo: efectivo, Yape o Plin directo al repartidor | Mantiene a la empresa **fuera** de la regulación financiera. Es una ventaja, no un defecto |
 | Comisión acordada fuera de la app (`PLATFORM_COMMISSION_RATE = 0`) | Nada que declarar por ahora, pero en cuanto se cobre hay que facturarla |
 | Repartidores en moto | Caen en el **DS 006-2025-MTC**, y la app debería verificarlo antes de dejarlos trabajar |
+| Suscripciones de turnos (`driver_shift_subscriptions`) | Tarifa de plataforma por acceso a horario. No es salario: el repartidor es independiente contractor. Compra actualmente externa (`SHIFT_PURCHASE_ENABLED = false`) |
 
 ---
 
@@ -196,7 +197,13 @@ Lo que reduce ese riesgo, y que Mandaditos ya hace bien por diseño:
 - **El repartidor pone su propio precio** (ciclo 27). Esto es un argumento fuerte de independencia:
   quien fija su tarifa no es un subordinado.
 - **Decide qué mandados toma**, sin penalización por rechazar.
-- No hay turnos obligatorios ni exclusividad.
+- **Los turnos son opcionales y de pago** (ciclo 60). El repartidor compra un turno (MORNING, NIGHT
+  o BOTH) — S/ 20 el parcial, S/ 30 el completo — y solo puede ponerse en línea dentro de ese
+  turno. Pero no está obligado a comprarlo: si no tiene turno activo, simplemente no aparece
+  disponible. La compra es un acto voluntario que le da prioridad, no una obligación contractual.
+  La app cobra la suscripción por fuera (actualmente `SHIFT_PURCHASE_ENABLED = false`); el admin
+  puede asignar turnos manualmente sin cobro para pruebas. **La tarifa del turno es tarifa de
+  plataforma, no salario**: no hay relación laboral, no hay subordinación, no hay jornada fija.
 
 Lo que **sube** el riesgo y conviene mirar con un laboralista: cualquier sistema futuro de
 penalizaciones, bloqueos por rechazar mandados, o un ranking que en la práctica obligue a estar
@@ -210,6 +217,20 @@ Que el cobro sea **externo y directo al repartidor** es lo que mantiene a Mandad
 regulación financiera. En cuanto la plataforma **reciba el dinero y luego lo reparta**, pasa a
 manejar fondos de terceros y entra en terreno de agregador de pagos / dinero electrónico, con la
 **SBS** de por medio. Eso es un salto grande.
+
+**Suscripciones de turnos (ciclo 60).** El repartidor paga una tarifa fija por turno (S/ 20
+parcial, S/ 30 completo) para acceder a la plataforma en un horario determinado. Este cobro es
+**tarifa de plataforma**, no salario: el repartidor es independiente contractor, no empleado. La
+empresa no recibe dinero del cliente ni del repartidor para repartirlo después — cobra una cuota
+de acceso, igual que una membership. Actualmente `SHIFT_PURCHASE_ENABLED = false` (pago externo);
+la compra real se habilita cuando Culqi esté verificado en producción.
+
+**Cobros en Courier (ciclo 44-45).** En el módulo de comercios, Culqi cobra el total de la comida
+del cliente (`merchant_orders.total_amount`). La tarifa de reparto se paga en efectivo al
+repartidor en la puerta. El split con el comercio (`merchant_charges`) es el siguiente paso:
+la plataforma retiene su comisión y transfiere el resto al comercio. Para eso necesita estar
+dentro de un esquema regulado (BaaS o pasarela con split), y por eso hoy el dinero pasa por la
+cuenta de la plataforma sin splits automáticos.
 
 Novedad de **junio de 2026**: se habilitó el esquema **BaaS** en Perú para que apps de delivery y
 marketplaces puedan cobrar y pagar desde su propia billetera digital apoyándose en una entidad
@@ -230,6 +251,8 @@ regulada. Es el camino natural cuando toque, y encaja con lo que el ciclo 21 dej
 | 6 | Licencia de funcionamiento en Paita | Según municipio | Media |
 | 7 | Marca en INDECOPI | S/ 401 – 535 | Media |
 | 8 | Vigilar los proyectos de ley laborales | — | Continua |
+| 9 | Habilitar `SHIFT_PURCHASE_ENABLED=true` con Culqi verificado | Desarrollo | Media — pago de turnos pendiente |
+| 10 | Revisar redacción de T&C del repartidor (addenda de turnos) | Abogado | Media — cubrir custodia, traspaso, suscripción |
 
 **Lo primero cuesta cero y es lo que más expuesto tiene el proyecto hoy.**
 
