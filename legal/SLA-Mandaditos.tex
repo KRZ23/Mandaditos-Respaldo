@@ -1,0 +1,498 @@
+\documentclass[12pt,a4paper]{article}
+
+% Pacquetes
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+
+% Colores
+\definecolor{primary}{HTML}{F15A24}
+\definecolor{secondary}{HTML}{1A1853}
+\definecolor{tertiary}{HTML}{F7941D}
+\definecolor{gray}{HTML}{64748B}
+
+% Configuración de hipervínculos
+\hypersetup{
+    colorlinks=true,
+    linkcolor=secondary,
+    urlcolor=primary,
+    citecolor=secondary
+}
+
+% Encabezado y pie de página
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textcolor{secondary}{\textbf{Mandaditos SAC}}}
+\fancyhead[R]{\textcolor{gray}{SLA v1.0}}
+\fancyfoot[C]{\textcolor{gray}{Página \thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% Título
+\title{
+    \vspace{-2cm}
+    \textcolor{secondary}{\Huge\textbf{ACUERDO DE NIVEL DE SERVICIO}} \\
+    \vspace{0.5cm}
+    \textcolor{primary}{\Large\textbf{(SLA - Service Level Agreement)}} \\
+    \vspace{1cm}
+    \textcolor{gray}{\large Plataforma de Delivery Mandaditos} \\
+    \textcolor{gray}{\large Módulo de Mandaditos (Envíos/Encargos)}
+}
+\author{
+    \textbf{Proveedor:} Mandaditos SAC \\
+    RUC: [COMPLETAR] \\
+    Domicilio: Paita, Piura, Perú
+}
+\date{
+    \textbf{Fecha de Vigencia:} [COMPLETAR] \\
+    \textbf{Versión:} 1.0 \\
+    \textbf{Base Legal:} Art. 1764 del Código Civil Peruano
+}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\vspace{2cm}
+
+\begin{center}
+\textcolor{secondary}{\textbf{CONSTE EL PRESENTE ACUERDO DE NIVEL DE SERVICIO}}
+\end{center}
+
+\vspace{1cm}
+
+\textbf{PRIMERA. NATURALEZA Y OBJETO}
+
+El presente Acuerdo de Nivel de Servicio (SLA) complementa el contrato de servicios de locación celebrado entre las partes, conforme al Artículo 1764 del Código Civil Peruano, y establece los niveles de calidad, disponibilidad y soporte comprometidos por el Proveedor para la plataforma tecnológica \textbf{Mandaditos}, dedicada a la intermediación digital para servicios de mensajería y entrega de encargos en la ciudad de Paita, Piura.
+
+El servicio objeto de este SLA comprende:
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Aplicación móvil para clientes y repartidores (iOS/Android)
+    \item Backend Express con API REST y WebSocket para tracking en tiempo real
+    \item Base de datos Supabase Postgres
+    \item Sistema de chat cifrado de extremo a extremo (E2EE)
+    \item Panel de administración web
+\end{itemize}
+
+\textbf{Exclusiones:} Este SLA \textbf{no} cubre el módulo de Courier (comercios/restaurantes), integraciones de terceros (Culqi, Firebase, OSRM), ni el comportamiento de repartidores independientes.
+
+\vspace{0.5cm}
+
+\textbf{SEGUNDA. DISPONIBILIDAD DEL SERVICIO}
+
+El Proveedor garantiza una disponibilidad mensual mínima del \textbf{99.5\%}, medida sobre el tiempo total del mes calendario.
+
+La disponibilidad se calcula según la fórmula:
+\begin{center}
+\texttt{Disponibilidad (\%) = [(Tiempo Total - Tiempo de Indisponibilidad) / Tiempo Total] × 100}
+\end{center}
+
+\textbf{Ventana de mantenimiento programado:} Máximo 4 horas mensuales, programadas entre 02:00 y 06:00 horas (hora local, UTC-5), con notificación mínima de 48 horas de anticipación por correo electrónico y notificación in-app.
+
+\textbf{Exclusiones del cálculo:} No computan como indisponibilidad:
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Mantenimiento programado dentro de la ventana acordada
+    \item Eventos de fuerza mayor (Art. 1315 del Código Civil)
+    \item Fallos de proveedores externos (Supabase, Expo, Culqi, hosting)
+    \item Ataques cibernéticos que requieran respuesta inmediata
+    \item Actualizaciones de la aplicación móvil en tiendas de aplicaciones
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{TERCERA. NIVELES DE SOPORTE Y CLASIFICACIÓN DE INCIDENCIAS}
+
+Las incidencias se clasifican según su severidad:
+
+\begin{longtable}{|p{2cm}|p{3.5cm}|p{3cm}|p{3cm}|p{3cm}|}
+\hline
+\textbf{Prioridad} & \textbf{Descripción} & \textbf{Primer Contacto} & \textbf{Diagnóstico} & \textbf{Resolución} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Prioridad} & \textbf{Descripción} & \textbf{Primer Contacto} & \textbf{Diagnóstico} & \textbf{Resolución} \\
+\hline
+\endhead
+\hline
+\multicolumn{5}{|r|}{\textit{Continúa en la siguiente página}} \\
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+P1 - Crítica & Servicio completamente caído, datos en riesgo & ≤ 30 min (24/7) & ≤ 2 horas & ≤ 8 horas \\
+\hline
+P2 - Alto & Funcionalidad principal degradada & ≤ 2 horas (laboral) & ≤ 4 horas & ≤ 24 horas \\
+\hline
+P3 - Medio & Funcionalidad secundaria afectada & ≤ 8 horas (laboral) & ≤ 24 horas & ≤ 72 horas \\
+\hline
+P4 - Bajo & Cosmético, mejora no urgente & ≤ 24 horas (laboral) & ≤ 48 horas & Siguiente release \\
+\hline
+
+\end{longtable}
+
+\textbf{Criterios de clasificación:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item \textbf{P1 - Crítica:} API no responde, fuga de datos, autenticación rota, base de datos inaccesible
+    \item \textbf{P2 - Alto:} No se pueden crear pedidos, pagos fallan, chat E2EE no funciona, WebSocket caído
+    \item \textbf{P3 - Medio:} Notificaciones push no llegan, historial no carga, GPS con errores
+    \item \textbf{P4 - Bajo:} Error de UI, texto mal, función experimental rota
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{CUARTA. HORARIO DE ATENCIÓN Y CANALES DE SOPORTE}
+
+El soporte se brinda en los siguientes horarios y canales:
+
+\begin{longtable}{|p{4cm}|p{4cm}|p{6cm}|}
+\hline
+\textbf{Canal} & \textbf{Disponibilidad} & \textbf{Uso} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Canal} & \textbf{Disponibilidad} & \textbf{Uso} \\
+\hline
+\endhead
+\hline
+\multicolumn{3}{|r|}{\textit{Continúa en la siguiente página}} \\
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+Correo electrónico & 24/7 & Reportes de bug, incidencias no urgentes \\
+\hline
+WhatsApp/Telegram & Horario laboral (9:00-18:00) & Soporte a repartidores y clientes activos \\
+\hline
+Dashboard administrativo & 24/7 & Monitoreo, cancelación de pedidos, gestión \\
+\hline
+
+\end{longtable}
+
+\vspace{0.5cm}
+
+\textbf{QUINTA. MÉTRICAS DE RENDIMIENTO}
+
+\textbf{5.1 Tiempos de respuesta API:}
+
+\begin{longtable}{|p{5cm}|p{3cm}|p{3cm}|}
+\hline
+\textbf{Endpoint} & \textbf{Objetivo (p95)} & \textbf{Límite (p99)} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Endpoint} & \textbf{Objetivo (p95)} & \textbf{Límite (p99)} \\
+\hline
+\endhead
+\hline
+\multicolumn{3}{|r|}{\textit{Continúa en la siguiente página}} \\
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+POST /auth/login & ≤ 800ms & ≤ 1,500ms \\
+\hline
+POST /auth/register & ≤ 1,000ms & ≤ 2,000ms \\
+\hline
+GET /orders & ≤ 500ms & ≤ 1,000ms \\
+\hline
+POST /orders & ≤ 600ms & ≤ 1,200ms \\
+\hline
+PUT /orders/:id/status & ≤ 400ms & ≤ 800ms \\
+\hline
+POST /orders/:id/bids & ≤ 500ms & ≤ 1,000ms \\
+\hline
+GET /gps/drivers & ≤ 300ms & ≤ 600ms \\
+\hline
+
+\end{longtable}
+
+\textbf{5.2 WebSocket:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Latencia de mensajería: ≤ 200ms (local), ≤ 500ms (regional)
+    \item Reconexión automática: backoff exponencial 1s a 10s, intentos infinitos
+    \item Heartbeat: cada 25 segundos, timeout 10 segundos
+\end{itemize}
+
+\textbf{5.3 Base de datos:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Conexiones simultáneas: pool de 20 conexiones (Supabase session pooler)
+    \item Queries lentas: ≤ 5\% de queries superiores a 500ms
+    \item Espacio en disco: alerta al 80\%, escalación al 90\%
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{SEXTA. PENALIDADES POR INCUMPLIMIENTO}
+
+Conforme al Artículo 1341 del Código Civil Peruano, las penalidades por incumplimiento de los niveles de servicio comprometidos serán las siguientes:
+
+\begin{longtable}{|p{4cm}|p{4cm}|p{4cm}|}
+\hline
+\textbf{Nivel de Disponibilidad} & \textbf{Crédito Mensual} & \textbf{Tope Máximo} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Nivel de Disponibilidad} & \textbf{Crédito Mensual} & \textbf{Tope Máximo} \\
+\hline
+\endhead
+\hline
+\multicolumn{3}{|r|}{\textit{Continúa en la siguiente página}} \\
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+99.0\% - 99.4\% & 5\% del cargo mensual & 15\% del cargo mensual \\
+\hline
+95.0\% - 98.9\% & 10\% del cargo mensual & 25\% del cargo mensual \\
+\hline
+90.0\% - 94.9\% & 20\% del cargo mensual & 40\% del cargo mensual \\
+\hline
+Menos de 90.0\% & 30\% del cargo mensual & 50\% del cargo mensual \\
+\hline
+
+\end{longtable}
+
+Estas penalidades constituyen cláusula penal conforme al Artículo 1341 del Código Civil. El juez podrá reducirla si fuere manifiestamente excesiva (Artículo 1346 del Código Civil).
+
+\textbf{Mecanismo de reclamación:} El Cliente deberá presentar su reclamo por escrito dentro de los 5 días hábiles siguientes a la finalización del mes en que se produjo el incumplimiento, adjuntando evidencia del tiempo de indisponibilidad.
+
+\vspace{0.5cm}
+
+\textbf{SÉPTIMA. EXCLUSIONES}
+
+No se computan como indisponibilidad, conforme al Artículo 1315 del Código Civil Peruano:
+
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Eventos de fuerza mayor o caso fortuito (desastres naturales, cortes de energía generalizados)
+    \item Ataques cibernéticos de gran escala (DDoS) que requieran respuesta inmediata
+    \item Fallos de proveedores externos (Supabase, Firebase, Culqi, hosting, CDN)
+    \item Cambios regulatorios que requieran modificación del servicio
+    \item Mantenimiento programado dentro de la ventana acordada
+    \item Uso indebido por parte del Cliente o usuarios finales
+    \item Comportamiento de repartidores independientes (son terceros ajenos al Proveedor)
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{OCTAVA. SEGURIDAD Y PROTECCIÓN DE DATOS}
+
+\textbf{8.1 Autenticación y Autorización:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item JWT con HS256, issuer y audience explícitos
+    \item Tokens de refresh rotativos (30 días de vida)
+    \item Rate limiting: login 10/15 min por IP, registro 5/hora, escrituras 120/min
+\end{itemize}
+
+\textbf{8.2 Datos Personales:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Registro en RNPD conforme a Ley 29733 y D.S. 016-2024-JUS
+    \item Política de privacidad publicada en la app y tiendas de aplicaciones
+    \item Derechos ARCO: acceso, rectificación, cancelación y oposición
+    \item GPS histórico: purga a los 30 días
+    \item Chat E2EE: mensajes se purgan a las 24 horas del cierre del mandado
+\end{itemize}
+
+\textbf{8.3 Cifrado:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Tránsito: TLS 1.2+ (HTTPS/WSS)
+    \item Chat E2EE: X25519 + HKDF-SHA256 + XChaCha20-Poly1305
+    \item Contraseñas: bcrypt con salt
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{NOVENA. BACKUPS Y RECUPERACIÓN}
+
+\begin{longtable}{|p{3cm}|p{3cm}|p{3cm}|p{4cm}|}
+\hline
+\textbf{Tipo} & \textbf{Frecuencia} & \textbf{Retención} & \textbf{Almacenamiento} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Tipo} & \textbf{Frecuencia} & \textbf{Retención} & \textbf{Almacenamiento} \\
+\hline
+\endhead
+\hline
+\multicolumn{4}{|r|}{\textit{Continúa en la siguiente página}} \\
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+Backup automático Supabase & Diario & 7 días & Supabase (incluido) \\
+\hline
+Backup manual & Antes de migraciones & Indefinido & Externo (S3/local) \\
+\hline
+Snapshot de esquema & Cada migración & Indefinido & Repositorio Git \\
+\hline
+
+\end{longtable}
+
+\textbf{RPO y RTO:}
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Fallo de BD: RPO ≤ 24h, RTO ≤ 4 horas
+    \item Fallo de servidor backend: RPO 0 (sin estado local), RTO ≤ 1 hora
+    \item Fallo de Supabase: RPO ≤ 24h, RTO ≤ 4 horas
+\end{itemize}
+
+\vspace{0.5cm}
+
+\textbf{DÉCIMA. REPORTES Y SEGUIMIENTO}
+
+El Proveedor entregará al Cliente un reporte mensual de cumplimiento que incluirá:
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item Porcentaje de disponibilidad real vs. comprometido
+    \item Número de incidentes por prioridad y tiempos de resolución
+    \item Métricas de rendimiento (latencia API, errores HTTP)
+    \item Recomendaciones de mejora
+\end{itemize}
+
+Los reportes se entregarán por correo electrónico dentro de los primeros 5 días hábiles de cada mes.
+
+\vspace{0.5cm}
+
+\textbf{DÉCIMA PRIMERA. REVISIÓN Y ACTUALIZACIÓN}
+
+Las métricas y condiciones de este SLA se revisarán cada \textbf{6 meses} podrán ajustarse por acuerdo escrito entre las partes. Cualquier modificación será notificada con un mínimo de 14 días de anticipación.
+
+\vspace{0.5cm}
+
+\textbf{DÉCIMA SEGUNDA. VIGENCIA}
+
+El presente Acuerdo entrará en vigencia a partir de la fecha de su firma y tendrá una duración de \textbf{12 meses}, renovable automáticamente por períodos iguales salvo notificación en contrario con 30 días de anticipación.
+
+\vspace{0.5cm}
+
+\textbf{DÉCIMA TERCERA. LEY APLICABLE Y JURISDICCIÓN}
+
+El presente Acuerdo se rige por la legislación peruana. Para todo lo no previsto, se aplicarán las disposiciones del Código Civil Peruano. Cualquier controversia será sometida a la jurisdicción de los jueces competentes de \textbf{Paita, Piura, Perú}.
+
+\vspace{2cm}
+
+\begin{center}
+\textcolor{secondary}{\textbf{FIRMADO EN PAITA, PIURA, EL [FECHA]}}
+\end{center}
+
+\vspace{3cm}
+
+\begin{minipage}{0.45\textwidth}
+\begin{center}
+\rule{6cm}{0.5pt} \\
+\textbf{EL PROVEEDOR} \\
+Mandaditos SAC \\
+RUC: [COMPLETAR] \\
+Nombre: [COMPLETAR] \\
+DNI: [COMPLETAR]
+\end{center}
+\end{minipage}
+\hfill
+\begin{minipage}{0.45\textwidth}
+\begin{center}
+\rule{6cm}{0.5pt} \\
+\textbf{EL CLIENTE} \\
+Nombre: [COMPLETAR] \\
+DNI/RUC: [COMPLETAR] \\
+Domicilio: [COMPLETAR]
+\end{center}
+\end{minipage}
+
+\vspace{2cm}
+
+\begin{center}
+\textcolor{gray}{\small\textbf{ANEXO A - STACK TÉCNICO}}
+\end{center}
+
+\vspace{0.5cm}
+
+\begin{longtable}{|p{4cm}|p{5cm}|p{3cm}|}
+\hline
+\textbf{Capa} & \textbf{Tecnología} & \textbf{Versión} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Capa} & \textbf{Tecnología} & \textbf{Versión} \\
+\hline
+\endhead
+\hline
+\multicolumn{3}{|r|}{\textit{Continúa en la siguiente página}} \\
+\hline
+\endfoot
+\hline
+\endlastfoot
+
+Frontend móvil & React Native + Expo & SDK 56 \\
+\hline
+Backend & Express + TypeScript & 5.x \\
+\hline
+Base de datos & Supabase Postgres & -- \\
+\hline
+Real-time & Socket.IO & -- \\
+\hline
+Chat E2EE & @noble (X25519, XChaCha20) & -- \\
+\hline
+Mapas & MapLibre GL + OpenFreeMap & -- \\
+\hline
+Autenticación & JWT (HS256) + bcrypt & -- \\
+\hline
+Push notifications & Firebase Cloud Messaging & -- \\
+\hline
+
+\end{longtable}
+
+\vspace{1cm}
+
+\begin{center}
+\textcolor{gray}{\small\textbf{ANEXO B - ENDPOINTS INCLUIDOS}}
+\end{center}
+
+\vspace{0.5cm}
+
+\textbf{Autenticación:} POST /auth/login, POST /auth/register, GET /auth/me, PUT /auth/me, POST /auth/forgot-password, POST /auth/reset-password, POST /auth/refresh
+
+\textbf{Pedidos:} GET /orders, GET /orders/available, GET /orders/:id, POST /orders, PUT /orders/:id/delivery-status, PUT /orders/:id/status, PUT /orders/:id/fee, GET /orders/:id/nearby-drivers, GET /orders/:id/fee-suggestion, POST /orders/:id/bids, DELETE /orders/:id/bids/mine, GET /bids/mine, GET /orders/:id/bids, POST /orders/:id/bids/:bidId/accept, POST /orders/:id/release, GET /orders/custody, POST /orders/:id/review, POST /orders/:id/contact
+
+\textbf{GPS:} POST /gps/online, GET /gps/me, GET /gps/drivers, GET /gps/track/:driverId
+
+\textbf{WebSocket:} driver:gps, client:subscribe, driver:status, driver:location, order:status, order:fee, order:new, order:taken, bid:new, bid:gone, bid:accepted, bid:rejected, chat:send, chat:message, chat:read, chat:presence
+
+\vspace{1cm}
+
+\begin{center}
+\textcolor{gray}{\small\textbf{ANEXO C - SLA DE SUPABASE (REFERENCIA)}}
+\end{center}
+
+\vspace{0.5cm}
+
+Supabase plan Pro ofrece:
+\begin{itemize}[leftmargin=*,labelsep=5pt]
+    \item 99.9\% de uptime garantizado
+    \item Backup automático diario con 7 días de retención
+    \item Point-in-time recovery (PITR) en plan Team/Enterprise
+    \item Soporte por correo electrónico con respuesta en 24h (Pro) o 1h (Enterprise)
+\end{itemize}
+
+Para Mandaditos, el plan \textbf{Pro} es suficiente. Si el volumen crece, se recomienda migrar a Team para PITR.
+
+\vspace{2cm}
+
+\begin{center}
+\textcolor{secondary}{\small\textbf{Documento generado el [FECHA]}} \\
+\textcolor{gray}{\small\textbf{Mandaditos SAC - Paita, Piura, Perú}}
+\end{center}
+
+\end{document}
