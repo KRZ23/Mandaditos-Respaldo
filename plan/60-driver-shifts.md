@@ -17,7 +17,7 @@ El repartidor **paga una suscripción** para tener acceso a órdenes durante un 
 4. Si no tiene → se le bloquea el botón de "En línea" y ve banner para activar turno
 5. Si tiene → puede ponerse en línea normalmente
 
-**Protección legal:** El sistema no fuerza horarios — el driver **elige** comprar acceso a un turno. Es una tarifa de plataforma, no una jornada laboral.
+**Protección legal:** El sistema no fuerza horarios — el driver **elige** comprar acceso a un turno. Es una tarifa de plataforma (S/20-30), no una jornada laboral. Sin turno activo, no puede ponerse en línea. La empresa cobra por dar acceso a la infraestructura, no por dirigir el trabajo.
 
 **Estado de implementación:**
 - ✅ Backend completo (CRUD admin + verificación driver)
