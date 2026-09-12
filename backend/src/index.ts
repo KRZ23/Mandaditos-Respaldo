@@ -23,6 +23,7 @@ import claimsRoutes from './routes/claims'
 import paymentRoutes from './routes/payments'
 import adminShiftRoutes from './routes/adminShifts'
 import driverShiftRoutes from './routes/driverShifts'
+import adminMerchantRoutes from './routes/adminMerchants'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
@@ -120,6 +121,8 @@ app.use(paymentRoutes)
 // Ciclo 60: suscripciones de turnos para repartidores.
 app.use('/admin/driver-shifts', adminShiftRoutes)
 app.use('/driver/shifts', driverShiftRoutes)
+// Ciclo 44: administración de comercios/restaurantes.
+app.use('/admin', adminMerchantRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })

@@ -1,8 +1,8 @@
 /**
- * Panel de administración — Drawer sidebar + 5 tabs swipeables.
+ * Panel de administración — Drawer sidebar + 6 tabs swipeables.
  *
  * Sidebar: acceso rápido a cada tab + cerrar sesión.
- * Tabs swipeables: Resumen, Mandados, Personas, Documentos, Turnos.
+ * Tabs swipeables: Resumen, Mandados, Personas, Documentos, Turnos, Comercios.
  */
 
 import React from 'react'
@@ -76,6 +76,14 @@ function CustomDrawerContent(props: any) {
         >
           <Ionicons name="time-outline" size={22} color={Colors.textSecondary} />
           <Text style={styles.drawerLabel}>Turnos</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.drawerItem}
+          onPress={() => goToTab('Comercios')}
+        >
+          <Ionicons name="storefront-outline" size={22} color={Colors.textSecondary} />
+          <Text style={styles.drawerLabel}>Comercios</Text>
         </TouchableOpacity>
 
         <View style={styles.drawerDivider} />

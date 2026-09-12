@@ -158,3 +158,74 @@ export const ACCOUNT_STATUS_LABELS: Record<AdminUser['account_status'], string> 
   PENDING_REVIEW: 'En revisión',
   SUSPENDED: 'Suspendido',
 }
+
+// ── Comercios (ciclo 62) ──
+
+export interface AdminMerchant {
+  id: string
+  name: string
+  kind: 'RESTAURANTE' | 'BODEGA' | 'LICORERIA' | 'FARMACIA' | 'OTRO'
+  status: 'PENDING_REVIEW' | 'ACTIVE' | 'SUSPENDED'
+  address: string
+  phone: string | null
+  lat: number
+  lng: number
+  delivery_radius_km: number
+  default_prep_minutes: number
+  created_at: string
+  docs_aprobados: number
+  docs_pendientes: number
+  docs_rechazados: number
+  usuarios_asociados: number
+  // Detalle
+  documents?: AdminMerchantDocument[]
+  users?: AdminMerchantUser[]
+}
+
+export interface AdminMerchantDocument {
+  id: string
+  kind: 'RUC' | 'LICENCIA_FUNCIONAMIENTO' | 'CARNE_SANITARIO' | 'OTRO'
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  file_name: string
+  expires_at: string | null
+  reject_reason: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+}
+
+export interface AdminMerchantUser {
+  id: string
+  userId: string
+  role: 'OWNER' | 'STAFF'
+  firstName: string
+  lastName: string
+  email: string
+}
+
+export const MERCHANT_STATUS_LABELS: Record<AdminMerchant['status'], string> = {
+  ACTIVE: 'Activo',
+  PENDING_REVIEW: 'En revisión',
+  SUSPENDED: 'Suspendido',
+}
+
+export const MERCHANT_KIND_LABELS: Record<AdminMerchant['kind'], string> = {
+  RESTAURANTE: 'Restaurante',
+  BODEGA: 'Bodega',
+  LICORERIA: 'Licorería',
+  FARMACIA: 'Farmacia',
+  OTRO: 'Otro',
+}
+
+export const MERCHANT_DOC_KIND_LABELS: Record<AdminMerchantDocument['kind'], string> = {
+  RUC: 'RUC',
+  LICENCIA_FUNCIONAMIENTO: 'Licencia de funcionamiento',
+  CARNE_SANITARIO: 'Carné sanitario',
+  OTRO: 'Otro',
+}
+
+export const MERCHANT_DOC_STATUS_LABELS: Record<AdminMerchantDocument['status'], string> = {
+  PENDING: 'Pendiente',
+  APPROVED: 'Aprobado',
+  REJECTED: 'Rechazado',
+}

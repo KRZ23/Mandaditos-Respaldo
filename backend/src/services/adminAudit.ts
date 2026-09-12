@@ -18,8 +18,16 @@ export type AdminAction =
   | 'USER_RESTORED'
   | 'DOCUMENT_APPROVED'
   | 'DOCUMENT_REJECTED'
+  | 'MERCHANT_CREATED'
+  | 'MERCHANT_UPDATED'
+  | 'MERCHANT_APPROVED'
+  | 'MERCHANT_SUSPENDED'
+  | 'MERCHANT_RESTORED'
+  | 'MERCHANT_DOC_APPROVED'
+  | 'MERCHANT_DOC_REJECTED'
+  | 'MERCHANT_DOC_UPLOADED'
 
-export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT'
+export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
 
 /**
  * Deja constancia.

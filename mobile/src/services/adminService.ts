@@ -7,6 +7,8 @@ import type {
   ResumenDiario,
   DemandaPerdida,
   SuspensionDuration,
+  AdminMerchant,
+  AdminMerchantDocument,
 } from '../types/admin'
 
 /**
@@ -91,5 +93,61 @@ export class AdminService {
 
   async rejectDocument(id: string, reason: string): Promise<void> {
     return this.api.post(`/admin/documents/${id}/reject`, { reason })
+  }
+
+  // ── Comercios (ciclo 62) ──
+
+  async merchants(filtros?: { status?: string; kind?: string }): Promise<AdminMerchant[]> {
+    const params = new URLSearchParams()
+    if (filtros?.status) params.set('status', filtros.status)
+    if (filtros?.kind) params.set('kind', filtros.kind)
+    const qs = params.toString()
+    return this.api.get(`/admin/merchants${qs ? `?${qs}` : ''}`)
+  }
+
+  async merchantDetail(id: string): Promise<AdminMerchant> {
+    return this.api.get(`/admin/merchants/${id}`)
+  }
+
+  async createMerchant(data: {
+    name: string
+    kind: string
+    address: string
+    phone?: string
+    lat: number
+    lng: number
+    deliveryRadiusKm?: number
+    defaultPrepMinutes?: number
+    reason: string
+  }): Promise<{ id: string; status: string }> {
+    return this.api.post('/admin/merchants', data)
+  }
+
+  async updateMerchant(id: string, data: Record<string, unknown> & { reason: string }): Promise<void> {
+    return this.api.put(`/admin/merchants/${id}`, data)
+  }
+
+  async approveMerchant(id: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/merchants/${id}/approve`, { reason })
+  }
+
+  async suspendMerchant(id: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/merchants/${id}/suspend`, { reason })
+  }
+
+  async restoreMerchant(id: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/merchants/${id}/restore`, { reason })
+  }
+
+  async merchantDocuments(merchantId: string): Promise<AdminMerchantDocument[]> {
+    return this.api.get(`/admin/merchants/${merchantId}/documents`)
+  }
+
+  async approveMerchantDocument(merchantId: string, docId: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/merchants/${merchantId}/documents/${docId}/approve`, { reason })
+  }
+
+  async rejectMerchantDocument(merchantId: string, docId: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/merchants/${merchantId}/documents/${docId}/reject`, { reason })
   }
 }
