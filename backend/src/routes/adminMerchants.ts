@@ -1,8 +1,9 @@
 import { Router, Request, Response } from 'express'
 import multer from 'multer'
 import fs from 'fs/promises'
+import bcrypt from 'bcryptjs'
 import { z } from 'zod'
-import { query, queryOne } from '../db'
+import { query, queryOne, withTransaction } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { auditarAdmin } from '../services/adminAudit'
 import {
@@ -206,6 +207,117 @@ router.post('/merchants', async (req: Request, res: Response) => {
       return
     }
     console.error('[AdminMerchants] create error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Crear comercio + usuario en una sola transacción ──
+
+/**
+ * Alta completa: crea el usuario con rol MERCHANT, el comercio,
+ * los vínculos en merchant_users y los horarios por defecto.
+ *
+ * El admin define todo en un solo paso desde la pantalla de admin.
+ */
+router.post('/merchants/create-with-user', async (req: Request, res: Response) => {
+  try {
+    const data = z
+      .object({
+        // Datos del comercio
+        merchantName: z.string().trim().min(2).max(100),
+        kind: z.enum(['RESTAURANTE', 'BODEGA', 'LICORERIA', 'FARMACIA', 'OTRO']),
+        address: z.string().trim().min(5).max(200),
+        phone: z.string().trim().min(8).max(20).optional(),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+        deliveryRadiusKm: z.number().min(1).max(15).default(5),
+        defaultPrepMinutes: z.number().min(5).max(120).default(30),
+        // Datos del usuario
+        email: z.string().email().trim().toLowerCase(),
+        password: z.string().min(8).max(100),
+        firstName: z.string().trim().min(1).max(100),
+        lastName: z.string().trim().min(1).max(100),
+        userPhone: z.string().trim().min(8).max(20).optional(),
+        // Horarios (opcional, default 08:00-22:00 todos los días)
+        opensAt: z.string().regex(/^\d{2}:\d{2}$/).default('08:00'),
+        closesAt: z.string().regex(/^\d{2}:\d{2}$/).default('22:00'),
+        // Auditoría
+        reason: motivo,
+      })
+      .parse(req.body)
+
+    // Verificar email único
+    const existente = await queryOne<{ id: string }>(
+      `SELECT id FROM users WHERE lower(email) = $1`,
+      [data.email],
+    )
+    if (existente) {
+      res.status(409).json({ error: 'Ya existe un usuario con ese email' })
+      return
+    }
+
+    const result = await withTransaction(async (client) => {
+      // 1. Crear usuario con rol MERCHANT
+      const SALT_ROUNDS = 12
+      const passwordHash = await bcrypt.hash(data.password, SALT_ROUNDS)
+      const user = await client.query<{ id: string }>(
+        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, account_status)
+         VALUES ($1, $2, $3, $4, $5, 'MERCHANT', 'ACTIVE')
+         RETURNING id`,
+        [data.email, passwordHash, data.firstName, data.lastName, data.userPhone ?? null],
+      ).then((r) => r.rows[0])
+
+      // 2. Crear comercio
+      const merchant = await client.query<{ id: string }>(
+        `INSERT INTO merchants (
+          name, kind, address, phone, lat, lng,
+          delivery_radius_km, default_prep_minutes, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE')
+        RETURNING id`,
+        [
+          data.merchantName, data.kind, data.address, data.phone ?? null,
+          data.lat, data.lng, data.deliveryRadiusKm, data.defaultPrepMinutes,
+        ],
+      ).then((r) => r.rows[0])
+
+      // 3. Vincular usuario al comercio
+      await client.query(
+        `INSERT INTO merchant_users (merchant_id, user_id, merchant_role, is_on_call)
+         VALUES ($1, $2, 'OWNER', true)`,
+        [merchant.id, user.id],
+      )
+
+      // 4. Horarios por defecto (todos los días)
+      await client.query(
+        `INSERT INTO merchant_hours (merchant_id, weekday, opens_at, closes_at)
+         SELECT $1, d, $2::time, $3::time
+         FROM generate_series(0, 6) AS d`,
+        [merchant.id, data.opensAt, data.closesAt],
+      )
+
+      return { merchantId: merchant.id, userId: user.id }
+    })
+
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'MERCHANT_CREATED',
+      targetType: 'MERCHANT',
+      targetId: result.merchantId,
+      reason: data.reason,
+      snapshot: { ...data, password: '[REDACTED]', userId: result.userId },
+    })
+
+    res.status(201).json({
+      merchantId: result.merchantId,
+      userId: result.userId,
+      status: 'ACTIVE',
+    })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[AdminMerchants] create-with-user error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

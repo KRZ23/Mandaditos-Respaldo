@@ -123,6 +123,27 @@ export class AdminService {
     return this.api.post('/admin/merchants', data)
   }
 
+  async createMerchantWithUser(data: {
+    merchantName: string
+    kind: string
+    address: string
+    phone?: string
+    lat: number
+    lng: number
+    deliveryRadiusKm?: number
+    defaultPrepMinutes?: number
+    email: string
+    password: string
+    firstName: string
+    lastName: string
+    userPhone?: string
+    opensAt?: string
+    closesAt?: string
+    reason: string
+  }): Promise<{ merchantId: string; userId: string; status: string }> {
+    return this.api.post('/admin/merchants/create-with-user', data)
+  }
+
   async updateMerchant(id: string, data: Record<string, unknown> & { reason: string }): Promise<void> {
     return this.api.put(`/admin/merchants/${id}`, data)
   }

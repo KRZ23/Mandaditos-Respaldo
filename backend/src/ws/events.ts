@@ -34,6 +34,7 @@ export interface ClientToServerEvents {
   'driver:gps': (data: DriverGpsPayload) => void
   'client:subscribe': (data: SubscribePayload, ack?: (res: { ok: boolean; error?: string }) => void) => void
   'driver:status': (data: DriverStatusPayload) => void
+  'merchant:join': (data: MerchantJoinPayload, ack?: (res: { ok: boolean; error?: string }) => void) => void
   'chat:send': (data: ChatSendPayload, ack?: (res: ChatSendAck) => void) => void
   'chat:read': (data: { orderId: string }) => void
   'chat:presence': (data: { orderId: string | null }) => void
@@ -276,6 +277,10 @@ export interface SubscribePayload {
 export interface DriverStatusPayload {
   orderId: string
   status: string
+}
+
+export interface MerchantJoinPayload {
+  merchantId: string
 }
 
 export interface ChatMessage {

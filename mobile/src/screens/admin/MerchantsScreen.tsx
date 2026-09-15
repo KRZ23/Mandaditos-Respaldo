@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
@@ -62,6 +62,14 @@ export const MerchantsScreen = () => {
   const [accion, setAccion] = React.useState<{ tipo: 'approve' | 'suspend' | 'restore'; merchant: AdminMerchant } | null>(null)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  // ── Estado para crear comercio ──
+  const [showCreate, setShowCreate] = React.useState(false)
+  const [form, setForm] = React.useState({
+    merchantName: '', kind: 'RESTAURANTE' as string, address: '', phone: '',
+    lat: '', lng: '', email: '', password: '', firstName: '', lastName: '', userPhone: '',
+  })
+  const [formError, setFormError] = React.useState<string | null>(null)
+  const [formSending, setFormSending] = React.useState(false)
 
   const cargar = React.useCallback(async () => {
     setCargando(true)
@@ -115,6 +123,50 @@ export const MerchantsScreen = () => {
       setError(errorMessage(err))
     } finally {
       setEnviando(false)
+    }
+  }
+
+  const handleCreate = async () => {
+    if (!form.merchantName.trim() || !form.address.trim() || !form.email.trim() || !form.password.trim() || !form.firstName.trim() || !form.lastName.trim()) {
+      setFormError('Nombre comercio, dirección, email, contraseña, nombre y apellido son obligatorios')
+      return
+    }
+    if (form.password.length < 8) {
+      setFormError('La contraseña debe tener al menos 8 caracteres')
+      return
+    }
+    const lat = parseFloat(form.lat)
+    const lng = parseFloat(form.lng)
+    if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setFormError('Las coordenadas deben ser números válidos')
+      return
+    }
+
+    setFormSending(true)
+    setFormError(null)
+    try {
+      await adminService.createMerchantWithUser({
+        merchantName: form.merchantName.trim(),
+        kind: form.kind,
+        address: form.address.trim(),
+        phone: form.phone.trim() || undefined,
+        lat,
+        lng,
+        email: form.email.trim().toLowerCase(),
+        password: form.password,
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        userPhone: form.userPhone.trim() || undefined,
+        reason: `Admin creó comercio "${form.merchantName.trim()}" y usuario "${form.email.trim()}"`,
+      })
+      notify.success('Comercio y usuario creados correctamente')
+      setShowCreate(false)
+      setForm({ merchantName: '', kind: 'RESTAURANTE', address: '', phone: '', lat: '', lng: '', email: '', password: '', firstName: '', lastName: '', userPhone: '' })
+      cargar()
+    } catch (err) {
+      setFormError(errorMessage(err))
+    } finally {
+      setFormSending(false)
     }
   }
 
@@ -335,6 +387,189 @@ export const MerchantsScreen = () => {
           onClose={() => { setAccion(null); setError(null) }}
         />
       )}
+
+      {/* FAB para crear comercio */}
+      <TouchableOpacity
+        style={[styles.fab, { bottom: insets.bottom + 16 }]}
+        onPress={() => setShowCreate(true)}
+        activeOpacity={0.8}
+      >
+        <Ionicons name="add" size={28} color="#fff" />
+      </TouchableOpacity>
+
+      {/* Modal de creación */}
+      {showCreate && (
+        <Modal visible animationType="slide" presentationStyle="pageSheet">
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View style={[styles.createContainer, { paddingTop: insets.top }]}>
+              <View style={styles.createHeader}>
+                <TouchableOpacity onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
+                  <Ionicons name="close" size={24} color={Colors.textPrimary} />
+                </TouchableOpacity>
+                <Text style={styles.createTitle}>Nuevo Comercio</Text>
+                <View style={{ width: 32 }} />
+              </View>
+
+              <ScrollView style={styles.createScroll} keyboardShouldPersistTaps="handled">
+                {/* Sección: Comercio */}
+                <Text style={styles.createSectionTitle}>Datos del comercio</Text>
+
+                <Text style={styles.createLabel}>Nombre del comercio *</Text>
+                <TextInput
+                  style={styles.createInput}
+                  value={form.merchantName}
+                  onChangeText={(t) => setForm({ ...form, merchantName: t })}
+                  placeholder="Ej: Pollería El Buen Sabor"
+                  placeholderTextColor={Colors.textSecondary + '80'}
+                />
+
+                <Text style={styles.createLabel}>Tipo *</Text>
+                <View style={styles.createKindRow}>
+                  {(['RESTAURANTE', 'BODEGA', 'LICORERIA', 'FARMACIA', 'OTRO'] as const).map((k) => (
+                    <TouchableOpacity
+                      key={k}
+                      style={[styles.createKindChip, form.kind === k && styles.createKindChipActive]}
+                      onPress={() => setForm({ ...form, kind: k })}
+                    >
+                      <Text style={[styles.createKindText, form.kind === k && styles.createKindTextActive]}>
+                        {MERCHANT_KIND_LABELS[k as keyof typeof MERCHANT_KIND_LABELS]}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.createLabel}>Dirección *</Text>
+                <TextInput
+                  style={styles.createInput}
+                  value={form.address}
+                  onChangeText={(t) => setForm({ ...form, address: t })}
+                  placeholder="Av. Grau 100, Paita"
+                  placeholderTextColor={Colors.textSecondary + '80'}
+                />
+
+                <Text style={styles.createLabel}>Teléfono del comercio</Text>
+                <TextInput
+                  style={styles.createInput}
+                  value={form.phone}
+                  onChangeText={(t) => setForm({ ...form, phone: t })}
+                  placeholder="073555111"
+                  placeholderTextColor={Colors.textSecondary + '80'}
+                  keyboardType="phone-pad"
+                />
+
+                <View style={styles.createRow}>
+                  <View style={styles.createHalf}>
+                    <Text style={styles.createLabel}>Latitud *</Text>
+                    <TextInput
+                      style={styles.createInput}
+                      value={form.lat}
+                      onChangeText={(t) => setForm({ ...form, lat: t })}
+                      placeholder="-5.0892"
+                      placeholderTextColor={Colors.textSecondary + '80'}
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                  <View style={styles.createHalf}>
+                    <Text style={styles.createLabel}>Longitud *</Text>
+                    <TextInput
+                      style={styles.createInput}
+                      value={form.lng}
+                      onChangeText={(t) => setForm({ ...form, lng: t })}
+                      placeholder="-81.1144"
+                      placeholderTextColor={Colors.textSecondary + '80'}
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                </View>
+
+                {/* Sección: Usuario */}
+                <Text style={[styles.createSectionTitle, { marginTop: 20 }]}>Datos del usuario</Text>
+
+                <Text style={styles.createLabel}>Email *</Text>
+                <TextInput
+                  style={styles.createInput}
+                  value={form.email}
+                  onChangeText={(t) => setForm({ ...form, email: t })}
+                  placeholder="restaurante@mandaditos.pe"
+                  placeholderTextColor={Colors.textSecondary + '80'}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+
+                <Text style={styles.createLabel}>Contraseña *</Text>
+                <TextInput
+                  style={styles.createInput}
+                  value={form.password}
+                  onChangeText={(t) => setForm({ ...form, password: t })}
+                  placeholder="Mínimo 8 caracteres"
+                  placeholderTextColor={Colors.textSecondary + '80'}
+                  secureTextEntry
+                />
+
+                <View style={styles.createRow}>
+                  <View style={styles.createHalf}>
+                    <Text style={styles.createLabel}>Nombre *</Text>
+                    <TextInput
+                      style={styles.createInput}
+                      value={form.firstName}
+                      onChangeText={(t) => setForm({ ...form, firstName: t })}
+                      placeholder="Juan"
+                      placeholderTextColor={Colors.textSecondary + '80'}
+                    />
+                  </View>
+                  <View style={styles.createHalf}>
+                    <Text style={styles.createLabel}>Apellido *</Text>
+                    <TextInput
+                      style={styles.createInput}
+                      value={form.lastName}
+                      onChangeText={(t) => setForm({ ...form, lastName: t })}
+                      placeholder="Pérez"
+                      placeholderTextColor={Colors.textSecondary + '80'}
+                    />
+                  </View>
+                </View>
+
+                <Text style={styles.createLabel}>Teléfono del usuario</Text>
+                <TextInput
+                  style={styles.createInput}
+                  value={form.userPhone}
+                  onChangeText={(t) => setForm({ ...form, userPhone: t })}
+                  placeholder="999111222"
+                  placeholderTextColor={Colors.textSecondary + '80'}
+                  keyboardType="phone-pad"
+                />
+
+                {formError && (
+                  <View style={styles.createErrorBox}>
+                    <Text style={styles.createErrorText}>{formError}</Text>
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  style={[styles.createSubmitBtn, formSending && { opacity: 0.6 }]}
+                  onPress={handleCreate}
+                  disabled={formSending}
+                  activeOpacity={0.8}
+                >
+                  {formSending ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <>
+                      <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                      <Text style={styles.createSubmitText}>Crear Comercio</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <View style={{ height: 40 }} />
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+      )}
     </View>
   )
 }
@@ -548,6 +783,120 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   accionBotonText: {
+    ...typography.bodyBold,
+    color: '#fff',
+  },
+  // ── FAB ──
+  fab: {
+    position: 'absolute',
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
+  // ── Create form ──
+  createContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  createHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  createTitle: {
+    ...typography.title,
+    color: Colors.textPrimary,
+    flex: 1,
+    textAlign: 'center',
+  },
+  createScroll: {
+    flex: 1,
+    padding: 16,
+  },
+  createSectionTitle: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+    marginBottom: 12,
+    marginTop: 4,
+  },
+  createLabel: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginBottom: 4,
+    marginTop: 8,
+  },
+  createInput: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    ...typography.body,
+    color: Colors.textPrimary,
+  },
+  createRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  createHalf: {
+    flex: 1,
+  },
+  createKindRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  createKindChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  createKindChipActive: {
+    backgroundColor: Colors.primary + '15',
+    borderColor: Colors.primary,
+  },
+  createKindText: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  createKindTextActive: {
+    color: Colors.primary,
+  },
+  createErrorBox: {
+    backgroundColor: Colors.error + '10',
+    borderRadius: radius.md,
+    padding: 12,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: Colors.error + '30',
+  },
+  createErrorText: {
+    ...typography.small,
+    color: Colors.error,
+  },
+  createSubmitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    padding: 14,
+    marginTop: 20,
+    gap: 8,
+  },
+  createSubmitText: {
     ...typography.bodyBold,
     color: '#fff',
   },
