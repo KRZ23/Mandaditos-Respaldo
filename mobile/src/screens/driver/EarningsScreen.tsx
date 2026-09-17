@@ -1,3 +1,4 @@
+import { useFocusEffect } from '@react-navigation/native'
 import React, { useEffect, useState, useCallback } from 'react'
 import { View, Text, ScrollView, StyleSheet, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -25,9 +26,13 @@ export const EarningsScreen = () => {
     }
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  // Al entrar se relee: el estado lo mueven otros desde afuera y llegar con
+  // datos de la visita anterior es engañoso.
+  useFocusEffect(
+    useCallback(() => {
+      load()
+    }, [load]),
+  )
 
   const onRefresh = async () => {
     setIsRefreshing(true)

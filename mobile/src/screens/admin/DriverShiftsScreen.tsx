@@ -16,6 +16,7 @@ import {
   Pressable,
   ActivityIndicator,
   Alert,
+  RefreshControl,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native'
@@ -261,6 +262,9 @@ export const DriverShiftsScreen = () => {
         <ActivityIndicator size="large" color={Colors.primary} style={styles.loader} />
       ) : (
         <FlatList
+          refreshControl={
+            <RefreshControl refreshing={loading} onRefresh={refrescarSubs} tintColor={Colors.primary} />
+          }
           data={subscriptions}
           keyExtractor={(item) => item.id}
           renderItem={renderSubscription}

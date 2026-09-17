@@ -1,3 +1,4 @@
+import { useFocusEffect } from '@react-navigation/native'
 import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -57,9 +58,13 @@ export const MerchantDashboardScreen = () => {
     }
   }, [])
 
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
+  // Al entrar se relee: el estado lo mueven otros desde afuera y llegar con
+  // datos de la visita anterior es engañoso.
+  useFocusEffect(
+    useCallback(() => {
+      fetchData()
+    }, [fetchData]),
+  )
 
   const onRefresh = useCallback(() => {
     setRefreshing(true)

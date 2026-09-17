@@ -8,7 +8,7 @@ import {
   TextInput,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
+import { useNavigation, useRoute, type RouteProp, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -94,9 +94,13 @@ export const ProductScreen = () => {
     }
   }, [merchantId, productId])
 
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
+  // El precio y las opciones los cambia el comercio: entrar al producto
+  // relee, para no armar el pedido sobre una carta vieja.
+  useFocusEffect(
+    useCallback(() => {
+      fetchData()
+    }, [fetchData]),
+  )
 
   const toggleOption = useCallback(
     (group: MenuOptionGroup, optionId: string) => {

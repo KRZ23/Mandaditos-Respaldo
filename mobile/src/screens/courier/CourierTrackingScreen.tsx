@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useRoute, type RouteProp } from '@react-navigation/native'
+import { useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import { ScreenState } from '../../components/ScreenState'
 import { BidRow } from '../../components/BidRow'
 import { useOrderBids } from '../../hooks/useOrderBids'
@@ -57,9 +57,21 @@ export const CourierTrackingScreen = () => {
     }
   }, [orderId])
 
-  useEffect(() => {
-    fetchOrder()
+  const [refreshing, setRefreshing] = useState(false)
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    await fetchOrder()
+    setRefreshing(false)
   }, [fetchOrder])
+
+  // El estado lo mueven el comercio y el repartidor desde afuera. Entrar a la
+  // pantalla tiene que traer lo último, no lo que se cargó la vez pasada.
+  useFocusEffect(
+    useCallback(() => {
+      fetchOrder()
+    }, [fetchOrder]),
+  )
 
   // Socket: listen for status changes and driver location
   useEffect(() => {
@@ -129,7 +141,13 @@ export const CourierTrackingScreen = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
+      >
         {/* Map */}
         {showMap && (
           <View style={[styles.mapCard, clayShadow]}>

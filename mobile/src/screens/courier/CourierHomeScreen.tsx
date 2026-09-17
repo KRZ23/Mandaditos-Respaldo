@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, DrawerActions } from '@react-navigation/native'
+import { useNavigation, useFocusEffect, DrawerActions } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -109,6 +109,19 @@ export const CourierHomeScreen = () => {
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [location, fetchMerchants])
+
+  // El catálogo cambia desde afuera: comercios que abren, cierran o publican
+  // promociones. Al entrar se relee ignorando la caché, igual que el gesto de
+  // arrastre; el efecto de montaje sigue pintando lo cacheado para no dejar la
+  // pantalla en blanco mientras tanto.
+  useFocusEffect(
+    useCallback(() => {
+      if (!location) return
+      refreshMerchants(location.latitude, location.longitude)
+        .then(setMerchants)
+        .catch(() => {})
+    }, [location, refreshMerchants]),
+  )
 
   const isSearching = query.trim().length >= 2
 

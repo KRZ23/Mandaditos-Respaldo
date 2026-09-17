@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
+import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -23,15 +23,20 @@ export const MerchantScreen = () => {
   const [merchant, setMerchant] = useState<Merchant | null>(null)
   const [menu, setMenu] = useState<MerchantMenu | null>(null)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
+  /**
+   * @param forzar ignora la caché. Si el comercio cerró o cambió su carta, con
+   *   la caché servida el cliente arma un pedido que ya no existe.
+   */
+  const fetchData = useCallback(async (forzar = false) => {
+    if (!forzar) setLoading(true)
     setError(null)
     try {
       const [merchantData, menuData] = await Promise.all([
-        fetchMerchantDetail(id),
-        fetchMenu(id),
+        fetchMerchantDetail(id, forzar),
+        fetchMenu(id, forzar),
       ])
       setMerchant(merchantData)
       setMenu(menuData)
@@ -39,8 +44,20 @@ export const MerchantScreen = () => {
       setError(err?.message || 'No pudimos cargar el comercio')
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
   }, [id, fetchMerchantDetail, fetchMenu])
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    await fetchData(true)
+  }, [fetchData])
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchData(true)
+    }, [fetchData]),
+  )
 
   useEffect(() => {
     fetchData()
@@ -87,7 +104,13 @@ export const MerchantScreen = () => {
         </View>
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
+      >
         {categories.map((category) => (
           <View key={category.id} style={styles.categorySection}>
             <Text style={styles.categoryTitle}>{category.name}</Text>

@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
-import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet } from 'react-native'
+import React, { useCallback, useState } from 'react'
+import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet, RefreshControl } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
+import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -53,9 +53,28 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
   const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
+  const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navRoute = useRoute<TrackingRouteProp>()
   const navigation = useNavigation<any>()
   const requestedOrderId = navRoute.params?.orderId
+  const [refreshing, setRefreshing] = useState(false)
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await fetchOrders()
+    } finally {
+      setRefreshing(false)
+    }
+  }, [fetchOrders])
+
+  // El repartidor mueve el estado desde afuera: entrar tiene que traer lo
+  // último, no lo que quedó en el store de la visita anterior.
+  useFocusEffect(
+    useCallback(() => {
+      void fetchOrders()
+    }, [fetchOrders]),
+  )
   // Solo pedidos con repartidor asignado: seguir uno que nadie tomó no muestra
   // nada —no hay posición ni avance— y el mapa del inicio ya cubre la espera.
   // Sin este filtro, entrar acá durante la espera agarraba `orders[último]`, que
@@ -201,7 +220,14 @@ export const TrackingScreen = () => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+      }
+    >
       {/* Barra de navegación */}
       <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.navButton}>

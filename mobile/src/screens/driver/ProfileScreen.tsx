@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import {
   getPreferredNavApp,
@@ -36,7 +36,10 @@ export const ProfileScreen = () => {
   const [plate, setPlate] = useState(user?.vehiclePlate ?? '')
   const [savingPlate, setSavingPlate] = useState(false)
 
-  useEffect(() => {
+  // Entregas y calificación cambian con cada viaje: se releen al entrar, no
+  // una sola vez en la vida de la pantalla.
+  useFocusEffect(
+    useCallback(() => {
     let cancelled = false
     driverService
       .getMyStats()
@@ -49,10 +52,11 @@ export const ProfileScreen = () => {
       .catch((err) => {
         if (!cancelled) notifyError(err, 'No se pudieron cargar las estadísticas')
       })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+      return () => {
+        cancelled = true
+      }
+    }, []),
+  )
 
   if (!user) return null
 

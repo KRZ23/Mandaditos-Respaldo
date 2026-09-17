@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -45,21 +45,40 @@ export const PromotionsScreen = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const fetchMerchantsStore = useCourierStore((s) => s.fetchMerchants)
+  const refreshMerchantsStore = useCourierStore((s) => s.refreshMerchants)
+  const [refreshing, setRefreshing] = useState(false)
 
-  const fetchMerchants = useCallback(async () => {
+  /**
+   * @param forzar ignora la caché del store. El catálogo cambia desde afuera,
+   *   así que al entrar y al arrastrar se relee de verdad.
+   */
+  const fetchMerchants = useCallback(async (forzar = false) => {
     if (!location) return
-    setLoading(true)
+    if (!forzar) setLoading(true)
     setError(null)
     try {
       const kind = filterToKind(filter)
-      const data = await fetchMerchantsStore(location.latitude, location.longitude, kind)
+      const leer = forzar ? refreshMerchantsStore : fetchMerchantsStore
+      const data = await leer(location.latitude, location.longitude, kind)
       setMerchants(data.filter((m) => m.promoCount > 0))
     } catch (err: any) {
       setError(err?.message || 'No pudimos cargar las promociones')
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
-  }, [location, filter, fetchMerchantsStore])
+  }, [location, filter, fetchMerchantsStore, refreshMerchantsStore])
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    await fetchMerchants(true)
+  }, [fetchMerchants])
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchMerchants(true)
+    }, [fetchMerchants]),
+  )
 
   useEffect(() => {
     fetchMerchants()
@@ -73,7 +92,13 @@ export const PromotionsScreen = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
+      >
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}

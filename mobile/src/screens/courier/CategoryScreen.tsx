@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image } from 'react-native'
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
+import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -38,21 +38,40 @@ export const CategoryScreen = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const fetchMerchantsStore = useCourierStore((s) => s.fetchMerchants)
+  const refreshMerchantsStore = useCourierStore((s) => s.refreshMerchants)
+  const [refreshing, setRefreshing] = useState(false)
 
-  const fetchMerchants = useCallback(async () => {
+  /**
+   * @param forzar ignora la caché del store. El catálogo cambia desde afuera,
+   *   así que al entrar y al arrastrar se relee de verdad.
+   */
+  const fetchMerchants = useCallback(async (forzar = false) => {
     if (!location) return
-    setIsLoading(true)
+    if (!forzar) setIsLoading(true)
     setError(null)
     try {
       const kind = kindByCategory[type]
-      const data = await fetchMerchantsStore(location.latitude, location.longitude, kind)
+      const leer = forzar ? refreshMerchantsStore : fetchMerchantsStore
+      const data = await leer(location.latitude, location.longitude, kind)
       setMerchants(data)
     } catch (err) {
       setError('No pudimos cargar los comercios. Intenta de nuevo.')
     } finally {
       setIsLoading(false)
+      setRefreshing(false)
     }
-  }, [location, type, fetchMerchantsStore])
+  }, [location, type, fetchMerchantsStore, refreshMerchantsStore])
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    await fetchMerchants(true)
+  }, [fetchMerchants])
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchMerchants(true)
+    }, [fetchMerchants]),
+  )
 
   useEffect(() => {
     fetchMerchants()
@@ -95,6 +114,9 @@ export const CategoryScreen = () => {
   return (
     <View style={styles.container}>
       <FlatList
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
         data={merchants}
         renderItem={renderMerchant}
         keyExtractor={(item) => item.id}

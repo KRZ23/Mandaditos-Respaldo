@@ -6,9 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  RefreshControl,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -61,15 +62,24 @@ export const ComerciosScreen = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const fetchMerchantsStore = useCourierStore((s) => s.fetchMerchants)
+  const refreshMerchantsStore = useCourierStore((s) => s.refreshMerchants)
+  const [refreshing, setRefreshing] = useState(false)
 
-  const fetchMerchants = useCallback(async () => {
+  /**
+   * @param forzar ignora la caché del store. Lo usan el gesto de arrastre y la
+   *   relectura al entrar: el catálogo cambia desde afuera —el comercio abre,
+   *   cierra o cambia su carta— y servir hasta cinco minutos de caché mostraba
+   *   comercios que ya no estaban disponibles.
+   */
+  const fetchMerchants = useCallback(async (forzar = false) => {
     if (!location) return
-    setLoading(true)
+    if (!forzar) setLoading(true)
     setError(null)
     try {
       const kind = filterToKind(filter)
       const q = debouncedQuery.length >= 2 ? debouncedQuery : undefined
-      const data = await fetchMerchantsStore(
+      const leer = forzar ? refreshMerchantsStore : fetchMerchantsStore
+      const data = await leer(
         location.latitude,
         location.longitude,
         kind,
@@ -85,8 +95,20 @@ export const ComerciosScreen = () => {
       setError(err?.message || 'No se pudieron cargar los comercios')
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
-  }, [location, filter, debouncedQuery, fetchMerchantsStore])
+  }, [location, filter, debouncedQuery, fetchMerchantsStore, refreshMerchantsStore])
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    await fetchMerchants(true)
+  }, [fetchMerchants])
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchMerchants(true)
+    }, [fetchMerchants]),
+  )
 
   useEffect(() => {
     fetchMerchants()
@@ -100,7 +122,13 @@ export const ComerciosScreen = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
+      >
         <View style={styles.searchContainer}>
           <View style={[styles.searchBar, clayShadow]}>
             <Ionicons name="search-outline" size={20} color={Colors.textDisabled} />

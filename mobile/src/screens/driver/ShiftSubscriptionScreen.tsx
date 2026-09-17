@@ -8,7 +8,7 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
 import { AppHeader } from '../../components/AppHeader'
 import { ScreenState } from '../../components/ScreenState'
@@ -30,9 +30,13 @@ export const ShiftSubscriptionScreen = () => {
   const navigation = useNavigation<Nav>()
   const { activeSubscription, pendingSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
 
-  React.useEffect(() => {
-    fetchActive()
-  }, [fetchActive])
+  // Al entrar se relee: el estado lo mueven otros desde afuera y llegar con
+  // datos de la visita anterior es engañoso.
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchActive()
+    }, [fetchActive]),
+  )
 
   // La cabecera va también mientras carga: si no, la pantalla arranca sin
   // título y sin hamburguesa.

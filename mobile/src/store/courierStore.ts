@@ -25,10 +25,10 @@ interface CourierState {
   fetchMerchants: (lat: number, lng: number, kind?: string) => Promise<MerchantListItem[]>
   /** Fuerza refetch ignorando caché. */
   refreshMerchants: (lat: number, lng: number, kind?: string) => Promise<MerchantListItem[]>
-  /** Carga detalle de comercio (cacheado). */
-  fetchMerchantDetail: (id: string) => Promise<Merchant>
-  /** Carga menú (cacheado). */
-  fetchMenu: (id: string) => Promise<MerchantMenu>
+  /** Carga detalle de comercio. `forzar` ignora la caché. */
+  fetchMerchantDetail: (id: string, forzar?: boolean) => Promise<Merchant>
+  /** Carga menú. `forzar` ignora la caché. */
+  fetchMenu: (id: string, forzar?: boolean) => Promise<MerchantMenu>
   /** Carga pedidos Courier (o sirve de caché si tiene <5 min). */
   fetchOrders: () => Promise<Order[]>
   /** Relee los pedidos ignorando la caché. */
@@ -115,10 +115,12 @@ export const useCourierStore = create<CourierState>((set, get) => ({
     }
   },
 
-  fetchMerchantDetail: async (id) => {
+  // Sin `forzar`, estas dos cachés no vencen nunca: un comercio que cierra o
+  // cambia su carta seguiría viéndose igual el resto de la sesión.
+  fetchMerchantDetail: async (id, forzar = false) => {
     const state = get()
     const cached = state.merchantDetailCache.get(id)
-    if (cached) return cached
+    if (cached && !forzar) return cached
 
     const data = await merchantService.getMerchant(id)
     const next = new Map(state.merchantDetailCache)
@@ -127,10 +129,10 @@ export const useCourierStore = create<CourierState>((set, get) => ({
     return data
   },
 
-  fetchMenu: async (id) => {
+  fetchMenu: async (id, forzar = false) => {
     const state = get()
     const cached = state.menuCache.get(id)
-    if (cached) return cached
+    if (cached && !forzar) return cached
 
     const data = await merchantService.getMerchantMenu(id)
     const next = new Map(state.menuCache)

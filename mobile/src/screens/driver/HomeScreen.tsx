@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
@@ -105,6 +105,16 @@ export const HomeScreen = () => {
   const availableOrders = useOrderStore(useShallow(selectAvailableOrders))
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
+  const [refreshing, setRefreshing] = React.useState(false)
+
+  const refrescar = React.useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await fetchAvailableOrders()
+    } finally {
+      setRefreshing(false)
+    }
+  }, [fetchAvailableOrders])
   const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
   const addAvailableOrder = useOrderStore((s) => s.addAvailableOrder)
   const removeAvailableOrder = useOrderStore((s) => s.removeAvailableOrder)
@@ -387,6 +397,9 @@ export const HomeScreen = () => {
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 
       <FlatList
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
         data={ordersWithDistance}
         keyExtractor={(item) => item.order.id}
         renderItem={renderOrder}
