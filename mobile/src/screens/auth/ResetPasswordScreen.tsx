@@ -1,18 +1,14 @@
 import React, { useState } from 'react'
-import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { Colors } from '../../theme/colors'
-import { clay, typography } from '../../theme/claymorphism'
+import {
+  AuthScreen,
+  AuthField,
+  AuthButton,
+  AuthLink,
+  FormMessage,
+  MIN_PASSWORD,
+} from './authUi'
 import { authService } from '../../services'
 import type { AuthStackParamList } from '../../types/navigation'
 
@@ -35,15 +31,19 @@ export const ResetPasswordScreen = () => {
   const handleReset = async () => {
     setError('')
     if (!token.trim()) {
-      setError('Ingresa el código que recibiste por correo')
+      setError('Ingresa el código que recibiste por correo.')
       return
     }
-    if (newPassword.length < 6) {
-      setError('La contraseña debe tener al menos 6 caracteres')
+    // El servidor exige `MIN_PASSWORD`. Acá se pedían 6: con 6 o 7 la
+    // validación local pasaba, el servidor devolvía 400 y la pantalla lo
+    // traducía a "el enlace no es válido o ya expiró" —un diagnóstico falso
+    // que mandaba a pedir otro enlace que tampoco iba a funcionar.
+    if (newPassword.length < MIN_PASSWORD) {
+      setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`)
       return
     }
     if (newPassword !== confirm) {
-      setError('Las contraseñas no coinciden')
+      setError('Las contraseñas no coinciden.')
       return
     }
     setIsSubmitting(true)
@@ -68,127 +68,50 @@ export const ResetPasswordScreen = () => {
 
   if (done) {
     return (
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <AuthScreen
+        showLogo={false}
+        title="Contraseña actualizada"
+        subtitle="Ya puedes iniciar sesión con tu contraseña nueva."
       >
-        <Text style={styles.title}>Contraseña actualizada</Text>
-        <Text style={styles.description}>
-          Ya puedes iniciar sesión con tu contraseña nueva.
-        </Text>
-        <TouchableOpacity style={styles.button} onPress={() => navigate('Login')}>
-          <Text style={styles.buttonText}>Iniciar sesión</Text>
-        </TouchableOpacity>
-      </KeyboardAvoidingView>
+        <AuthButton label="Iniciar sesión" onPress={() => navigate('Login')} />
+      </AuthScreen>
     )
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <AuthScreen
+      title="Nueva contraseña"
+      subtitle="Ingresa el código del correo y tu contraseña nueva."
+      footer={<AuthLink back label="Volver al inicio de sesión" onPress={() => navigate('Login')} />}
     >
-      <Text style={styles.title}>Nueva contraseña</Text>
-      <Text style={styles.description}>
-        Ingresa el código del correo y tu contraseña nueva.
-      </Text>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Código de recuperación"
-        placeholderTextColor={Colors.textDisabled}
+      <AuthField
+        label="Código de recuperación"
         value={token}
         onChangeText={setToken}
-        autoCapitalize="none"
-        autoCorrect={false}
+        placeholder="Pégalo desde el correo"
       />
-      <TextInput
-        style={styles.input}
-        placeholder="Contraseña nueva (mín. 6 caracteres)"
-        placeholderTextColor={Colors.textDisabled}
+      <AuthField
+        label="Contraseña nueva"
         value={newPassword}
         onChangeText={setNewPassword}
-        secureTextEntry
+        placeholder="Crea una contraseña"
+        hint={`Mínimo ${MIN_PASSWORD} caracteres.`}
+        secure
+        autoComplete="new-password"
+        textContentType="newPassword"
       />
-      <TextInput
-        style={styles.input}
-        placeholder="Repite la contraseña"
-        placeholderTextColor={Colors.textDisabled}
+      <AuthField
+        label="Repite la contraseña"
         value={confirm}
         onChangeText={setConfirm}
-        secureTextEntry
+        placeholder="Vuelve a escribirla"
+        secure
+        autoComplete="new-password"
       />
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <FormMessage kind="error">{error}</FormMessage> : null}
 
-      <TouchableOpacity
-        style={[styles.button, isSubmitting && styles.buttonDisabled]}
-        onPress={handleReset}
-        disabled={isSubmitting}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <Text style={styles.buttonText}>Restablecer contraseña</Text>
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.linkButton} onPress={() => navigate('Login')}>
-        <Text style={styles.linkText}>Volver al inicio de sesión</Text>
-      </TouchableOpacity>
-    </KeyboardAvoidingView>
+      <AuthButton label="Restablecer contraseña" onPress={handleReset} loading={isSubmitting} />
+    </AuthScreen>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  title: {
-    ...typography.headline,
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  description: {
-    ...typography.caption,
-    marginBottom: 24,
-    textAlign: 'center',
-    color: Colors.textSecondary,
-  },
-  input: {
-    ...clay.input,
-    width: '100%',
-    marginBottom: 12,
-  },
-  button: {
-    ...clay.buttonPrimary,
-    width: '100%',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
-  },
-  errorText: {
-    fontSize: 14,
-    color: Colors.error,
-    marginBottom: 8,
-    alignSelf: 'flex-start',
-  },
-  linkButton: {
-    marginTop: 20,
-    padding: 12,
-  },
-  linkText: {
-    fontSize: 14,
-    color: Colors.primary,
-    fontWeight: '600',
-  },
-})

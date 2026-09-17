@@ -1,19 +1,7 @@
 import React, { useState } from 'react'
-import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { Colors } from '../../theme/colors'
-import { clay, typography } from '../../theme/claymorphism'
+import { AuthScreen, AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
 
@@ -29,7 +17,7 @@ export const LoginScreen = () => {
   const handleLogin = async () => {
     setError('')
     if (!email.trim() || !password.trim()) {
-      setError('Por favor completa todos los campos')
+      setError('Completa tu email y tu contraseña.')
       return
     }
     setIsSubmitting(true)
@@ -55,128 +43,38 @@ export const LoginScreen = () => {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <AuthScreen
+      title="Mandaditos"
+      subtitle="Tu mandado, en minutos"
+      footer={
+        <>
+          <AuthLink label="¿Olvidaste tu contraseña?" onPress={() => navigate('ForgotPassword')} />
+          <AuthLink label="¿No tienes cuenta? Regístrate" onPress={() => navigate('Register')} />
+        </>
+      }
     >
-      <View style={styles.logoContainer}>
-        <Image source={require('../../../assets/logo-mark.png')} style={styles.logoMark} />
-      </View>
-
-      <Text style={styles.title}>Mandaditos</Text>
-      <Text style={styles.subtitle}>Tu mandado, en minutos</Text>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        placeholderTextColor={Colors.textDisabled}
+      <AuthField
+        label="Email"
         value={email}
         onChangeText={setEmail}
+        placeholder="tucorreo@ejemplo.com"
         keyboardType="email-address"
-        autoCapitalize="none"
-        autoCorrect={false}
+        autoComplete="email"
+        textContentType="emailAddress"
       />
-
-      <TextInput
-        style={styles.input}
-        placeholder="Contraseña"
-        placeholderTextColor={Colors.textDisabled}
+      <AuthField
+        label="Contraseña"
         value={password}
         onChangeText={setPassword}
-        secureTextEntry
+        placeholder="Tu contraseña"
+        secure
+        autoComplete="current-password"
+        textContentType="password"
       />
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <FormMessage kind="error">{error}</FormMessage> : null}
 
-      <TouchableOpacity
-        style={[styles.button, isSubmitting && styles.buttonDisabled]}
-        onPress={handleLogin}
-        disabled={isSubmitting}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <Text style={styles.buttonText}>Iniciar Sesión</Text>
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.linkButton}
-        onPress={() => navigate('ForgotPassword')}
-      >
-        <Text style={styles.linkText}>¿Olvidaste tu contraseña?</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.linkButton}
-        onPress={() => navigate('Register')}
-      >
-        <Text style={styles.linkText}>¿No tienes cuenta? Regístrate</Text>
-      </TouchableOpacity>
-    </KeyboardAvoidingView>
+      <AuthButton label="Iniciar sesión" onPress={handleLogin} loading={isSubmitting} />
+    </AuthScreen>
   )
 }
-
-const styles = StyleSheet.create({
-  logoMark: {
-    // La marca es apaisada (1024x898). Antes iba dentro de un marco cuadrado
-    // de 100x100 con `overflow: 'hidden'`, pensado para el logotipo anterior
-    // —un cuadrado con su propio fondo oscuro—, y le recortaba 14 px: se
-    // perdían las líneas de velocidad. Ahora va suelta, sin marco.
-    width: 160,
-    height: 140,
-    resizeMode: 'contain',
-  },
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  logoContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 24,
-  },
-  title: {
-    ...typography.display,
-    marginBottom: 8,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginBottom: 40,
-  },
-  input: {
-    ...clay.input,
-    width: '100%',
-    marginBottom: 12,
-  },
-  button: {
-    ...clay.buttonPrimary,
-    width: '100%',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
-  },
-  errorText: {
-    fontSize: 14,
-    color: Colors.error,
-    marginBottom: 8,
-    alignSelf: 'flex-start',
-  },
-  linkButton: {
-    marginTop: 24,
-    padding: 12,
-  },
-  linkText: {
-    fontSize: 14,
-    color: Colors.primary,
-    fontWeight: '600',
-  },
-})
