@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useCallback, useState } from 'react'
-import { View, Animated, StyleSheet, type NativeSyntheticEvent } from 'react-native'
+import { View, Text, Animated, StyleSheet, TouchableOpacity, type NativeSyntheticEvent } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native'
 import {
   MAPS_ENABLED,
@@ -19,6 +20,7 @@ import {
 } from './MapViewSafe'
 import { PulseRings } from './PulseRings'
 import { Colors } from '../theme/colors'
+import { typography, radius, spacing, clayShadow } from '../theme/claymorphism'
 import type { Coordinates } from '../types'
 
 /** Alto total del pin: cabeza + tallo + sombra. El vértice queda en el centro del mapa. */
@@ -130,6 +132,11 @@ export const CenterPinMap = ({
   const bottomInsetRef = useRef(bottomInset)
   bottomInsetRef.current = bottomInset
   const [pulseInset, setPulseInset] = useState(bottomInset)
+  // El estilo se baja de la red. Sin esto, un fallo de DNS o el servidor de
+  // teselas caído dejaban el mapa en blanco: el único rastro era un log en
+  // consola que el usuario nunca ve, y quedaba trabado sin saber por qué.
+  const [estiloFallo, setEstiloFallo] = useState(false)
+  const [intento, setIntento] = useState(0)
 
   const animateLift = useCallback(
     (moving: boolean) => {
@@ -201,11 +208,22 @@ export const CenterPinMap = ({
     return <MapFallback style={[styles.map, style]} />
   }
 
+  const reintentar = () => {
+    setEstiloFallo(false)
+    setIntento((n) => n + 1)
+  }
+
   return (
     <View style={[styles.map, style]}>
       <MapView
+        // `intento` fuerza a MapLibre a montar un mapa nuevo al reintentar:
+        // sin cambiar la clave reusa el que ya falló y no vuelve a pedir el
+        // estilo.
+        key={intento}
         style={StyleSheet.absoluteFill}
         mapStyle={MAP_STYLE_URL}
+        onDidFailLoadingMap={() => setEstiloFallo(true)}
+        onDidFinishLoadingStyle={() => setEstiloFallo(false)}
         // Con la hoja tapando la parte de abajo, el centro de la ventana no es
         // el centro de la pantalla: este padding alinea lo que MapLibre llama
         // "centro" con el punto donde dibujamos el pin.
@@ -295,11 +313,59 @@ export const CenterPinMap = ({
           <View style={styles.pinAnchor} />
         </View>
       )}
+
+      {estiloFallo && (
+        <View style={styles.fallo}>
+          <Ionicons name="cloud-offline-outline" size={32} color={Colors.textSecondary} />
+          <Text style={styles.falloTitulo}>No pudimos cargar el mapa</Text>
+          <Text style={styles.falloTexto}>
+            Revisá tu conexión. El mapa se baja de internet la primera vez.
+          </Text>
+          <TouchableOpacity
+            style={styles.falloBoton}
+            onPress={reintentar}
+            accessibilityRole="button"
+            accessibilityLabel="Reintentar cargar el mapa"
+          >
+            <Text style={styles.falloBotonTexto}>Reintentar</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
+  fallo: {
+    // En RN 0.85 es `absoluteFill`: `absoluteFillObject` no existe.
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    backgroundColor: Colors.background,
+  },
+  falloTitulo: {
+    ...typography.bodyBold,
+    textAlign: 'center',
+  },
+  falloTexto: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  falloBoton: {
+    marginTop: spacing.sm,
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm + 4,
+    ...clayShadow,
+  },
+  falloBotonTexto: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
   map: {
     flex: 1,
   },
