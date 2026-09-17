@@ -6,6 +6,7 @@ import { useFocusEffect } from '@react-navigation/native'
 import { adminService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
+import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
@@ -51,29 +52,34 @@ const COLOR_ESTADO: Record<AdminUser['account_status'], string> = {
 
 export const PersonasScreen = () => {
   const insets = useSafeAreaInsets()
-  const [users, setUsers] = React.useState<AdminUser[]>([])
   const [rol, setRol] = React.useState<string | undefined>('DRIVER')
-  const [cargando, setCargando] = React.useState(false)
   const [accion, setAccion] = React.useState<{ tipo: 'suspend' | 'restore'; user: AdminUser } | null>(null)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [detalle, setDetalle] = React.useState<{ user: AdminUser; datos: DriverIncidents } | null>(null)
 
-  const cargar = React.useCallback(async () => {
-    setCargando(true)
-    try {
-      setUsers(await adminService.users({ role: rol }))
-    } catch (err) {
-      notifyError(err, 'No se pudieron cargar las personas')
-    } finally {
-      setCargando(false)
-    }
-  }, [rol])
+  // Cambiar de rol ya no vacía la lista: lo visto se recuerda y se vuelve a
+  // pintar al instante.
+  const {
+    dato: users = [],
+    cargando,
+    fallo,
+    refrescar,
+    revalidar,
+  } = useCachedQuery(`admin:users:${rol ?? 'todos'}`, () => adminService.users({ role: rol }))
 
+  /** Tras suspender o restaurar, lo guardado deja de ser cierto. */
+  const cargar = React.useCallback(() => {
+    invalidarCache('admin:users:')
+    refrescar()
+  }, [refrescar])
+
+  // Al volver a la pantalla se revalida, pero solo si lo guardado venció:
+  // sin esto la lista quedaría congelada mientras la pantalla siga montada.
   useFocusEffect(
     React.useCallback(() => {
-      cargar()
-    }, [cargar]),
+      revalidar()
+    }, [revalidar]),
   )
 
   const abrirIncidentes = async (user: AdminUser) => {
@@ -258,7 +264,19 @@ export const PersonasScreen = () => {
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
-        ListEmptyComponent={<EmptyState icon="people-outline" title="Sin personas" subtitle="No hay nadie con este filtro" />}
+        ListEmptyComponent={
+          fallo ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title="No pudimos cargar las personas"
+              subtitle="Revisá tu conexión e intentá de nuevo"
+              buttonLabel="Reintentar"
+              onButtonPress={refrescar}
+            />
+          ) : (
+            <EmptyState icon="people-outline" title="Sin personas" subtitle="No hay nadie con este filtro" />
+          )
+        }
       />
 
       <ReasonSheet

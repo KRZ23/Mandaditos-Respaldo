@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { adminService } from '../../services'
 import { notify } from '../../store/feedbackStore'
-import { notifyError, errorMessage } from '../../utils/errorMessage'
+import { errorMessage } from '../../utils/errorMessage'
+import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
@@ -35,28 +36,33 @@ const FILTROS = [
 const MINUTOS_SOSPECHOSO = 45
 
 export const MandadosScreen = () => {
-  const [orders, setOrders] = React.useState<AdminOrder[]>([])
   const [filtro, setFiltro] = React.useState<string | undefined>(undefined)
-  const [cargando, setCargando] = React.useState(false)
   const [accion, setAccion] = React.useState<{ tipo: 'cancel' | 'release'; order: AdminOrder } | null>(null)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
-  const cargar = React.useCallback(async () => {
-    setCargando(true)
-    try {
-      setOrders(await adminService.orders(filtro))
-    } catch (err) {
-      notifyError(err, 'No se pudieron cargar los mandados')
-    } finally {
-      setCargando(false)
-    }
-  }, [filtro])
+  // Cambiar de filtro ya no vacía la lista: lo visto se recuerda y se vuelve
+  // a pintar al instante.
+  const {
+    dato: orders = [],
+    cargando,
+    fallo,
+    refrescar,
+    revalidar,
+  } = useCachedQuery(`admin:orders:${filtro ?? 'todos'}`, () => adminService.orders(filtro))
 
+  /** Tras cancelar o liberar, lo guardado deja de ser cierto. */
+  const cargar = React.useCallback(() => {
+    invalidarCache('admin:orders:')
+    refrescar()
+  }, [refrescar])
+
+  // Al volver a la pantalla se revalida, pero solo si lo guardado venció:
+  // sin esto la lista quedaría congelada mientras la pantalla siga montada.
   useFocusEffect(
     React.useCallback(() => {
-      cargar()
-    }, [cargar]),
+      revalidar()
+    }, [revalidar]),
   )
 
   const confirmar = async (reason: string) => {
@@ -177,11 +183,21 @@ export const MandadosScreen = () => {
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
         ListEmptyComponent={
-          <EmptyState
-            icon="checkmark-done-outline"
-            title="Nada que atender"
-            subtitle="No hay mandados con este filtro"
-          />
+          fallo ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title="No pudimos cargar los mandados"
+              subtitle="Revisá tu conexión e intentá de nuevo"
+              buttonLabel="Reintentar"
+              onButtonPress={refrescar}
+            />
+          ) : (
+            <EmptyState
+              icon="checkmark-done-outline"
+              title="Nada que atender"
+              subtitle="No hay mandados con este filtro"
+            />
+          )
         }
       />
 

@@ -25,6 +25,7 @@ import { apiService, adminService } from '../../services'
 import { AppHeader } from '../../components/AppHeader'
 import { DriverPicker } from '../../components/admin/DriverPicker'
 import type { AdminUser } from '../../types/admin'
+import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -66,9 +67,6 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 ]
 
 export const DriverShiftsScreen = () => {
-  const [subscriptions, setSubscriptions] = React.useState<Subscription[]>([])
-  const [loading, setLoading] = React.useState(true)
-  const [total, setTotal] = React.useState(0)
   const [page, setPage] = React.useState(1)
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('ALL')
 
@@ -104,33 +102,45 @@ export const DriverShiftsScreen = () => {
     }
   }, [])
 
-  const fetchSubscriptions = React.useCallback(async (p: number, status?: StatusFilter) => {
-    setLoading(true)
-    try {
-      const params = new URLSearchParams({ page: String(p), limit: '20' })
-      if (status && status !== 'ALL') params.set('status', status)
-      const res = await apiService.get<{ subscriptions: Subscription[]; total: number }>(
-        `/admin/driver-shifts?${params}`,
-      )
-      setSubscriptions(res.subscriptions)
-      setTotal(res.total)
-    } catch {
-      // Silenciar
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  // Cada combinación de filtro y página se recuerda. Cambiar de filtro y
+  // volver ya no vacía la lista ni vuelve a pedirla: antes cualquier cambio
+  // dejaba la pantalla en blanco con un spinner encima, aun para un filtro
+  // recién visto.
+  const claveSubs = `shifts:${statusFilter}:${page}`
+
+  const {
+    dato: datosSubs,
+    cargando: loading,
+    fallo: falloSubs,
+    refrescar: refrescarSubs,
+    revalidar: revalidarSubs,
+  } = useCachedQuery(claveSubs, async () => {
+    const params = new URLSearchParams({ page: String(page), limit: '20' })
+    if (statusFilter !== 'ALL') params.set('status', statusFilter)
+    return apiService.get<{ subscriptions: Subscription[]; total: number }>(
+      `/admin/driver-shifts?${params}`,
+    )
+  })
+
+  const subscriptions = datosSubs?.subscriptions ?? []
+  const total = datosSubs?.total ?? 0
+
+  /** Tras escribir, lo guardado ya no refleja la realidad. */
+  const recargarSubs = React.useCallback(() => {
+    invalidarCache('shifts:')
+    refrescarSubs()
+  }, [refrescarSubs])
 
   useFocusEffect(
     React.useCallback(() => {
-      fetchSubscriptions(1, statusFilter)
-      setPage(1)
+      // Solo vuelve a pedir si lo guardado venció.
+      revalidarSubs()
       // En segundo plano, mientras se lee la lista de suscripciones.
       if (!driversPedidos.current) {
         driversPedidos.current = true
         fetchDrivers()
       }
-    }, [fetchSubscriptions, statusFilter, fetchDrivers]),
+    }, [revalidarSubs, fetchDrivers]),
   )
 
   const abrirAsignacion = () => {
@@ -150,7 +160,7 @@ export const DriverShiftsScreen = () => {
       })
       setAssignModalVisible(false)
       setSelectedDriverId('')
-      fetchSubscriptions(page, statusFilter)
+      recargarSubs()
     } catch (err: any) {
       // Antes se silenciaba: el modal quedaba abierto, sin turno asignado y
       // sin decir por qué.
@@ -180,7 +190,7 @@ export const DriverShiftsScreen = () => {
           onPress: async () => {
             try {
               await apiService.delete(`/admin/driver-shifts/${sub.id}`)
-              fetchSubscriptions(page, statusFilter)
+              recargarSubs()
             } catch {
               // Silenciar
             }
@@ -263,10 +273,19 @@ export const DriverShiftsScreen = () => {
           renderItem={renderSubscription}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Ionicons name="time-outline" size={48} color={Colors.textSecondary} />
-              <Text style={styles.emptyText}>No hay suscripciones</Text>
-            </View>
+            falloSubs ? (
+              <TouchableOpacity style={styles.empty} onPress={refrescarSubs}>
+                <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
+                <Text style={styles.emptyText}>
+                  No pudimos cargar las suscripciones. Tocá para reintentar.
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.empty}>
+                <Ionicons name="time-outline" size={48} color={Colors.textSecondary} />
+                <Text style={styles.emptyText}>No hay suscripciones</Text>
+              </View>
+            )
           }
         />
       )}
