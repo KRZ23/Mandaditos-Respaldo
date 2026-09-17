@@ -202,8 +202,18 @@ export const TrackingScreen = () => {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <Text style={styles.title}>Seguimiento</Text>
+      {/* Barra de navegación */}
+      <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.navButton}>
+          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={styles.navTitle}>Seguimiento</Text>
+        <TouchableOpacity onPress={() => navigation.openDrawer()} style={styles.navButton}>
+          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.header}>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
         {/* Ciclo 23: lo que se detalló al pedirlo, para poder comprobarlo sin
             volver a abrir el mandado. */}
@@ -557,6 +567,22 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: 48,
+  },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: Colors.surface,
+  },
+  navButton: {
+    padding: 8,
+  },
+  navTitle: {
+    ...typography.title,
+    flex: 1,
+    textAlign: 'center',
   },
   header: {
     paddingHorizontal: 20,

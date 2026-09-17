@@ -6,7 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { merchantService } from '../../services'
+import { useCourierStore } from '../../store/courierStore'
 import type { Merchant, MerchantMenu } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
@@ -17,6 +17,8 @@ export const MerchantScreen = () => {
   const route = useRoute<MerchantRouteProp>()
   const { id } = route.params
 
+  const fetchMerchantDetail = useCourierStore((s) => s.fetchMerchantDetail)
+  const fetchMenu = useCourierStore((s) => s.fetchMenu)
   const [merchant, setMerchant] = useState<Merchant | null>(null)
   const [menu, setMenu] = useState<MerchantMenu | null>(null)
   const [loading, setLoading] = useState(true)
@@ -27,8 +29,8 @@ export const MerchantScreen = () => {
     setError(null)
     try {
       const [merchantData, menuData] = await Promise.all([
-        merchantService.getMerchant(id),
-        merchantService.getMerchantMenu(id),
+        fetchMerchantDetail(id),
+        fetchMenu(id),
       ])
       setMerchant(merchantData)
       setMenu(menuData)
@@ -37,7 +39,7 @@ export const MerchantScreen = () => {
     } finally {
       setLoading(false)
     }
-  }, [id])
+  }, [id, fetchMerchantDetail, fetchMenu])
 
   useEffect(() => {
     fetchData()

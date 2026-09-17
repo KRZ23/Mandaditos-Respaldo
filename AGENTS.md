@@ -1383,6 +1383,10 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |
 | Panel admin **web** (el de la app ya existe — ciclo 39) | Baja — cuando las tablas no quepan en un teléfono |
+| **Revertir `PIURA_CENTER`** en `MapViewSafe.tsx`: está en `-5.0892, -81.1144` (Paita) para testing — restaurar a `-5.1941, -80.6327` (Piura) | **Alta** — al deployar |
+| **Revertir datos demo courier** en DB: `close_margin_minutes = 0`, `default_prep_minutes = 5`, `delivery_radius_km = 15` y horarios `00:00-23:59` en Pollería El Buen Sabor — restaurar valores reales (margin 10, prep 25, radius 5, horarios 08:00-22:00) | **Alta** — al deployar |
+| **Quitar debug logs** en `useDeviceLocation.ts` y `CourierHomeScreen.tsx` (`[Location]`, `[Courier]`) — son útiles en dev pero generan ruido en producción | Media — al deployar |
+| **Restaurar `close_margin_minutes`** a 10 en todos los comercios — el filtro `SQL_COMERCIO_PEDIBLE` descarta comercios que ya no dan tiempo de cocinar, y con margin=0 acepta pedidos hasta el último minuto | **Alta** — al deployar |
 
 ---
 

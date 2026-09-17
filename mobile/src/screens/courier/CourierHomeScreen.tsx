@@ -8,6 +8,7 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
+  RefreshControl,
   useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -59,16 +60,51 @@ export const CourierHomeScreen = () => {
 
   const { location } = useDeviceLocation()
   const fetchMerchants = useCourierStore((s) => s.fetchMerchants)
+  const refreshMerchants = useCourierStore((s) => s.refreshMerchants)
+  const preload = useCourierStore((s) => s.preload)
+  const merchantsLoading = useCourierStore((s) => s.merchantsLoading)
+  const merchantsCache = useCourierStore((s) => s.merchantsCache)
   const [merchants, setMerchants] = useState<MerchantListItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const onRefresh = useCallback(async () => {
+    if (!location) return
+    setRefreshing(true)
+    try {
+      const data = await refreshMerchants(location.latitude, location.longitude)
+      setMerchants(data)
+      setError(null)
+    } catch (err: any) {
+      setError(err?.message || 'Error al actualizar')
+    } finally {
+      setRefreshing(false)
+    }
+  }, [location, refreshMerchants])
+
+  // Preload en background tan pronto como location esté disponible
+  useEffect(() => {
+    if (!location) return
+    preload(location.latitude, location.longitude)
+  }, [location, preload])
 
   useEffect(() => {
     if (!location) return
     let cancelled = false
-    setLoading(true)
+    console.log('[Courier] Fetching merchants for:', location)
+    // Si hay cache, mostrarlo ya sin spinner
+    const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`
+    const cached = merchantsCache.get(key)
+    if (cached && cached.length > 0) {
+      console.log('[Courier] Cache hit:', cached.length, 'merchants')
+      setMerchants(cached)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     fetchMerchants(location.latitude, location.longitude)
-      .then((data) => { if (!cancelled) setMerchants(data) })
+      .then((data) => { if (!cancelled) { console.log('[Courier] API returned:', data.length, 'merchants'); setMerchants(data) } })
       .catch((err) => { if (!cancelled) setError(err?.message || 'No pudimos cargar los comercios') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -158,7 +194,18 @@ export const CourierHomeScreen = () => {
         </View>
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[Colors.primary]}
+            tintColor={Colors.primary}
+          />
+        }
+      >
         {isSearching ? (
           <View style={styles.searchResults}>
             <Text style={styles.searchResultsTitle}>
