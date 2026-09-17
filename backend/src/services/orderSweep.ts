@@ -14,6 +14,7 @@ import {
 import { releaseDelivery, expireOrder } from './orderRelease'
 import { mapOrder } from './orderMapper'
 import type { DbOrder } from '../types/db'
+import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
 
 // ============================================================
 // MANDADITOS SAC - Barrido del ciclo de vida del mandado (ciclo 38)
@@ -245,7 +246,7 @@ async function anunciarQueMurio(orderId: string, reason: CancelReason): Promise<
   getIo().to(`order:${orderId}`).emit('order:cancelled', { orderId, reason })
   getIo().to(`order:${orderId}`).emit('order:deleted', { orderId })
   getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId })
-  await query('DELETE FROM orders WHERE id = $1', [orderId])
+  await borrarPedidoSiNoTieneDinero(orderId)
 }
 
 /** El mandado volvió a la bolsa: hay que decírselo a los dos lados. */

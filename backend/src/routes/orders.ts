@@ -54,6 +54,7 @@ import {
   resolveReceiptPath,
   verificarArchivoSubido,
 } from '../config/uploads'
+import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
 
 const router = Router()
 
@@ -832,7 +833,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId: String(req.params.id) })
       // Historial solo con pedidos completados: la cancelada se borra de la BD
       // (payments y deliveries caen por CASCADE).
-      await query('DELETE FROM orders WHERE id = $1', [req.params.id])
+      await borrarPedidoSiNoTieneDinero(String(req.params.id))
     }
 
     res.json({ success: true })

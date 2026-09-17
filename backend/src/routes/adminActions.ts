@@ -13,6 +13,7 @@ import {
   vencimientoSuspension,
   type SuspensionPreset,
 } from '../config/sanctions'
+import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
 
 // ============================================================
 // MANDADITOS SAC - Lo que el admin puede HACER (ciclo 39)
@@ -132,7 +133,7 @@ router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
     getIo().to(`order:${orderId}`).emit('order:cancelled', { orderId, reason: 'ADMIN' })
     getIo().to(`order:${orderId}`).emit('order:deleted', { orderId })
     getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId })
-    await query('DELETE FROM orders WHERE id = $1', [orderId])
+    await borrarPedidoSiNoTieneDinero(orderId)
 
     res.json({ success: true })
   } catch (err) {

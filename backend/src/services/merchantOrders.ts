@@ -9,6 +9,7 @@ import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
+import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
 
 // ============================================================
 // MANDADITOS SAC - El tramo del comercio: checkout y cocina (ciclo 44)
@@ -929,7 +930,7 @@ export async function reportarIncidente(
 }
 
 async function borrarPedido(orderId: string): Promise<void> {
-  await query('DELETE FROM orders WHERE id = $1', [orderId])
+  await borrarPedidoSiNoTieneDinero(orderId)
 }
 
 /**
