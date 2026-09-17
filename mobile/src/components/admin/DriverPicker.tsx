@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   View,
   Text,
@@ -9,7 +9,6 @@ import {
   ScrollView,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { adminService } from '../../services'
 import { Colors, tint } from '../../theme/colors'
 import { typography, radius, spacing, clayShadow } from '../../theme/claymorphism'
 import type { AdminUser } from '../../types/admin'
@@ -18,6 +17,11 @@ interface DriverPickerProps {
   /** Id elegido, o el texto crudo si se pegó un id que no está en la lista. */
   value: string
   onChange: (driverId: string) => void
+  /** Los repartidores los carga la pantalla, que los precarga al enfocarse. */
+  drivers: AdminUser[]
+  cargando: boolean
+  fallo: boolean
+  recargar: () => void
 }
 
 /** Cuántas sugerencias se pintan. Más que esto ya no se leen, se barren. */
@@ -46,28 +50,16 @@ function nombreCompleto(u: AdminUser): string {
  * caracteres, así que la búsqueda va por nombre; pegar el id sigue
  * funcionando, para quien lo tenga a mano desde otra pantalla.
  */
-export const DriverPicker = ({ value, onChange }: DriverPickerProps) => {
-  const [drivers, setDrivers] = useState<AdminUser[]>([])
-  const [cargando, setCargando] = useState(true)
-  const [fallo, setFallo] = useState(false)
+export const DriverPicker = ({
+  value,
+  onChange,
+  drivers,
+  cargando,
+  fallo,
+  recargar,
+}: DriverPickerProps) => {
   const [texto, setTexto] = useState('')
   const [elegido, setElegido] = useState<AdminUser | null>(null)
-
-  const cargar = React.useCallback(async () => {
-    setCargando(true)
-    setFallo(false)
-    try {
-      setDrivers(await adminService.users({ role: 'DRIVER' }))
-    } catch {
-      setFallo(true)
-    } finally {
-      setCargando(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    cargar()
-  }, [cargar])
 
   // Se filtra en memoria: la lista viene acotada del servidor y así la
   // sugerencia aparece con la tecla, sin una petición por pulsación.
@@ -116,11 +108,10 @@ export const DriverPicker = ({ value, onChange }: DriverPickerProps) => {
           placeholderTextColor={Colors.textDisabled}
           autoCapitalize="words"
           autoCorrect={false}
-          editable={!cargando}
           accessibilityLabel="Buscar repartidor por nombre o id"
         />
         {cargando && <ActivityIndicator size="small" color={Colors.primary} />}
-        {!cargando && texto.length > 0 && (
+        {texto.length > 0 && (
           <TouchableOpacity
             onPress={limpiar}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -133,7 +124,7 @@ export const DriverPicker = ({ value, onChange }: DriverPickerProps) => {
       </View>
 
       {fallo && (
-        <TouchableOpacity style={styles.aviso} onPress={cargar}>
+        <TouchableOpacity style={styles.aviso} onPress={recargar}>
           <Ionicons name="refresh-outline" size={16} color={Colors.error} />
           <Text style={[styles.avisoTexto, { color: Colors.error }]}>
             No pudimos cargar los repartidores. Tocá para reintentar.
@@ -164,6 +155,10 @@ export const DriverPicker = ({ value, onChange }: DriverPickerProps) => {
           <Ionicons name="key-outline" size={20} color={Colors.textSecondary} />
           <Text style={styles.elegidoDato}>Se usará el id pegado.</Text>
         </View>
+      )}
+
+      {cargando && texto.trim().length >= 2 && (
+        <Text style={styles.vacio}>Buscando entre los repartidores…</Text>
       )}
 
       {sugerencias.length > 0 && (

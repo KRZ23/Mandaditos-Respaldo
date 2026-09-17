@@ -21,9 +21,10 @@ import {
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
-import { apiService } from '../../services'
+import { apiService, adminService } from '../../services'
 import { AppHeader } from '../../components/AppHeader'
 import { DriverPicker } from '../../components/admin/DriverPicker'
+import type { AdminUser } from '../../types/admin'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -78,6 +79,31 @@ export const DriverShiftsScreen = () => {
   const [assigning, setAssigning] = React.useState(false)
   const [assignError, setAssignError] = React.useState('')
 
+  // Los repartidores se precargan al enfocar la pantalla, no al abrir el
+  // modal. `/admin/users` corre cuatro subconsultas correlacionadas por fila
+  // —abandonos, entregas, reincidencias y calificación— sobre hasta 200
+  // filas, y ninguno de esos datos hace falta acá. Pedirla recién al abrir
+  // dejaba el modal con el spinner girando encima del buscador.
+  const [drivers, setDrivers] = React.useState<AdminUser[]>([])
+  const [driversLoading, setDriversLoading] = React.useState(false)
+  const [driversFailed, setDriversFailed] = React.useState(false)
+  // Una referencia y no `drivers.length`: como dato del efecto de foco haría
+  // que al llegar la lista el efecto se repita y vuelva a pedir las
+  // suscripciones sin motivo.
+  const driversPedidos = React.useRef(false)
+
+  const fetchDrivers = React.useCallback(async () => {
+    setDriversLoading(true)
+    setDriversFailed(false)
+    try {
+      setDrivers(await adminService.users({ role: 'DRIVER' }))
+    } catch {
+      setDriversFailed(true)
+    } finally {
+      setDriversLoading(false)
+    }
+  }, [])
+
   const fetchSubscriptions = React.useCallback(async (p: number, status?: StatusFilter) => {
     setLoading(true)
     try {
@@ -99,7 +125,12 @@ export const DriverShiftsScreen = () => {
     React.useCallback(() => {
       fetchSubscriptions(1, statusFilter)
       setPage(1)
-    }, [fetchSubscriptions, statusFilter]),
+      // En segundo plano, mientras se lee la lista de suscripciones.
+      if (!driversPedidos.current) {
+        driversPedidos.current = true
+        fetchDrivers()
+      }
+    }, [fetchSubscriptions, statusFilter, fetchDrivers]),
   )
 
   const abrirAsignacion = () => {
@@ -251,7 +282,14 @@ export const DriverShiftsScreen = () => {
               <Text style={styles.modalTitle}>Asignar Turno</Text>
 
               <Text style={styles.fieldLabel}>Repartidor</Text>
-              <DriverPicker value={selectedDriverId} onChange={setSelectedDriverId} />
+              <DriverPicker
+                value={selectedDriverId}
+                onChange={setSelectedDriverId}
+                drivers={drivers}
+                cargando={driversLoading}
+                fallo={driversFailed}
+                recargar={fetchDrivers}
+              />
 
               <Text style={styles.fieldLabel}>Tipo de Turno</Text>
               <View style={styles.shiftOptions}>
