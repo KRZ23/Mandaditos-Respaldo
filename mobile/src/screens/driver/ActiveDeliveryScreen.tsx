@@ -186,9 +186,13 @@ export const ActiveDeliveryScreen = () => {
     routeToDelivery,
   }
 
+  // La cabecera va también en esta rama. Sin pedido activo la pantalla se
+  // quedaba sin hamburguesa, y como el pager tenía el swipe desactivado acá,
+  // el repartidor no tenía ninguna forma de salir.
   if (!order) {
     return (
       <View style={styles.container}>
+        <AppHeader title="Entrega Activa" />
         <EmptyState
           icon="bicycle-outline"
           title="Sin entrega activa"

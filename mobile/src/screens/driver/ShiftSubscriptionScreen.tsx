@@ -6,12 +6,12 @@
  */
 
 import React from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
 import { AppHeader } from '../../components/AppHeader'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 import type { ShiftType } from '../../store/shiftStore'
@@ -27,7 +27,6 @@ const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: num
 }
 
 export const ShiftSubscriptionScreen = () => {
-  const insets = useSafeAreaInsets()
   const navigation = useNavigation<Nav>()
   const { activeSubscription, pendingSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
 
@@ -35,10 +34,13 @@ export const ShiftSubscriptionScreen = () => {
     fetchActive()
   }, [fetchActive])
 
+  // La cabecera va también mientras carga: si no, la pantalla arranca sin
+  // título y sin hamburguesa.
   if (isLoading) {
     return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
-        <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 60 }} />
+      <View style={styles.pantalla}>
+        <AppHeader title="Mi Turno" />
+        <ScreenState loading />
       </View>
     )
   }
