@@ -13,7 +13,7 @@ import {
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
-import { clay, typography, clayShadow } from '../../theme/claymorphism'
+import { clay, typography } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
 
@@ -119,9 +119,12 @@ export const LoginScreen = () => {
 
 const styles = StyleSheet.create({
   logoMark: {
-    // Relación de la marca: 739x647.
-    width: 114,
-    height: 100,
+    // La marca es apaisada (1024x898). Antes iba dentro de un marco cuadrado
+    // de 100x100 con `overflow: 'hidden'`, pensado para el logotipo anterior
+    // —un cuadrado con su propio fondo oscuro—, y le recortaba 14 px: se
+    // perdían las líneas de velocidad. Ahora va suelta, sin marco.
+    width: 160,
+    height: 140,
     resizeMode: 'contain',
   },
   container: {
@@ -132,14 +135,9 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   logoContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 22,
-    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 24,
-    ...clayShadow,
   },
   title: {
     ...typography.display,

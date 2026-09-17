@@ -25,7 +25,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logo: {
-    // Relación del lockup: 314x398.
+    // Relación del lockup: 806x1024.
     width: 200,
     height: 254,
     resizeMode: 'contain',
