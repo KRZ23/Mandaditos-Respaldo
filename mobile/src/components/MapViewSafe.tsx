@@ -13,12 +13,10 @@ export const MAPS_ENABLED = Platform.OS !== 'web'
 export const MAP_STYLE_URL =
   process.env.EXPO_PUBLIC_MAP_STYLE_URL ?? 'https://tiles.openfreemap.org/styles/liberty'
 
-/**
- * Centro por defecto de la app: Plaza de Armas de Piura. Se usa cuando todavía
- * no hay ninguna coordenada real (mapa recién montado, permiso de ubicación
- * denegado, GPS del dispositivo caído).
- */
-export const PIURA_CENTER: Coordinates = { latitude: -5.1941, longitude: -80.6327 }
+// `PIURA_CENTER` vive en `config/geo` para que quien solo quiera el fallback no
+// arrastre MapLibre. Se reexporta acá porque medio código ya lo importa de este
+// módulo.
+export { PIURA_CENTER } from '../config/geo'
 
 export { Map as MapView, Camera, Marker }
 export type { CameraRef, MapRef }
