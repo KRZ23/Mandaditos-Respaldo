@@ -7,6 +7,7 @@ import { adminService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
+import { FilterChips } from '../../components/admin/FilterChips'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
@@ -242,19 +243,12 @@ export const PersonasScreen = () => {
     <View style={styles.container}>
       <AppHeader title="Personas" />
 
-      <View style={styles.filtros}>
-        {FILTROS.map((f) => (
-          <TouchableOpacity
-            key={f.etiqueta}
-            style={[styles.filtro, rol === f.valor && styles.filtroActivo]}
-            onPress={() => setRol(f.valor)}
-          >
-            <Text style={[styles.filtroTexto, rol === f.valor && styles.filtroTextoActivo]}>
-              {f.etiqueta}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <FilterChips
+        opciones={FILTROS}
+        valor={rol}
+        onChange={setRol}
+        accessibilityLabel="Filtrar personas por rol"
+      />
 
       <FlatList
         data={users}
@@ -360,14 +354,13 @@ export const PersonasScreen = () => {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 20 },
+  // Sin `paddingHorizontal`: el `AppHeader` ya trae el suyo y debe llegar a los
+  // bordes como en el resto de las vistas. Con el padding acá quedaba hundido,
+  // con las esquinas redondeadas flotando, y los filtros no podían desplazarse
+  // de lado a lado. El margen vive ahora en el contenido de la lista.
+  container: { flex: 1, backgroundColor: Colors.background },
   titulo: { ...typography.headline, color: Colors.textPrimary, marginBottom: 12 },
-  filtros: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  filtro: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, backgroundColor: Colors.surface },
-  filtroActivo: { backgroundColor: Colors.primary },
-  filtroTexto: { ...typography.small, color: Colors.textSecondary },
-  filtroTextoActivo: { color: '#FFFFFF', fontWeight: '700' },
-  lista: { paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   nombre: { ...typography.bodyBold, color: Colors.textPrimary, flex: 1 },

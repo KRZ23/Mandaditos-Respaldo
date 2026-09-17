@@ -24,6 +24,7 @@ import { useFocusEffect } from '@react-navigation/native'
 import { apiService, adminService } from '../../services'
 import { AppHeader } from '../../components/AppHeader'
 import { DriverPicker } from '../../components/admin/DriverPicker'
+import { FilterChips } from '../../components/admin/FilterChips'
 import type { AdminUser } from '../../types/admin'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { Colors, tint } from '../../theme/colors'
@@ -59,12 +60,12 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   CANCELLED: { label: 'Cancelado', color: Colors.error },
 }
 
-const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
-  { key: 'ALL', label: 'Todos' },
-  { key: 'ACTIVE', label: 'Activos' },
-  { key: 'PENDING', label: 'Pendientes' },
-  { key: 'CANCELLED', label: 'Cancelados' },
-]
+const STATUS_FILTERS = [
+  { valor: 'ALL', etiqueta: 'Todos' },
+  { valor: 'ACTIVE', etiqueta: 'Activos' },
+  { valor: 'PENDING', etiqueta: 'Pendientes' },
+  { valor: 'CANCELLED', etiqueta: 'Cancelados' },
+] as const satisfies readonly { valor: StatusFilter; etiqueta: string }[]
 
 export const DriverShiftsScreen = () => {
   const [page, setPage] = React.useState(1)
@@ -242,20 +243,12 @@ export const DriverShiftsScreen = () => {
       <AppHeader title="Turnos" subtitle={`${total} suscripciones`} />
 
       {/* Filtro de estado */}
-      <View style={styles.filterRow}>
-        {STATUS_FILTERS.map((f) => {
-          const active = statusFilter === f.key
-          return (
-            <TouchableOpacity
-              key={f.key}
-              style={[styles.filterChip, active && styles.filterChipActive]}
-              onPress={() => setStatusFilter(f.key)}
-            >
-              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{f.label}</Text>
-            </TouchableOpacity>
-          )
-        })}
-      </View>
+      <FilterChips
+        opciones={STATUS_FILTERS}
+        valor={statusFilter}
+        onChange={setStatusFilter}
+        accessibilityLabel="Filtrar turnos por estado"
+      />
 
       {/* Botón asignar */}
       <TouchableOpacity style={styles.assignButton} onPress={abrirAsignacion}>
@@ -362,26 +355,6 @@ export const DriverShiftsScreen = () => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   // Filtros
-  filterRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    gap: 8,
-  },
-  filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  filterChipText: { ...typography.small, color: Colors.textSecondary },
-  filterChipTextActive: { color: Colors.surface },
   // Asignar
   assignButton: {
     flexDirection: 'row',

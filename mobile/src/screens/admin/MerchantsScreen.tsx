@@ -10,6 +10,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { LocationPickerField } from '../../components/LocationPickerField'
+import { FilterChips } from '../../components/admin/FilterChips'
 import type { Coordinates } from '../../types'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
@@ -176,32 +177,18 @@ export const MerchantsScreen = () => {
 
   const renderFiltros = () => (
     <View style={styles.filtrosContainer}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtrosScroll}>
-        {FILTROS_STATUS.map((f) => (
-          <TouchableOpacity
-            key={f.valor ?? 'all'}
-            style={[styles.filtroChip, filtroStatus === f.valor && styles.filtroChipActivo]}
-            onPress={() => setFiltroStatus(f.valor)}
-          >
-            <Text style={[styles.filtroChipText, filtroStatus === f.valor && styles.filtroChipTextActivo]}>
-              {f.etiqueta}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filtrosScroll}>
-        {FILTROS_KIND.map((f) => (
-          <TouchableOpacity
-            key={f.valor ?? 'all'}
-            style={[styles.filtroChip, filtroKind === f.valor && styles.filtroChipActivo]}
-            onPress={() => setFiltroKind(f.valor)}
-          >
-            <Text style={[styles.filtroChipText, filtroKind === f.valor && styles.filtroChipTextActivo]}>
-              {f.etiqueta}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <FilterChips
+        opciones={FILTROS_STATUS}
+        valor={filtroStatus}
+        onChange={setFiltroStatus}
+        accessibilityLabel="Filtrar comercios por estado"
+      />
+      <FilterChips
+        opciones={FILTROS_KIND}
+        valor={filtroKind}
+        onChange={setFiltroKind}
+        accessibilityLabel="Filtrar comercios por rubro"
+      />
     </View>
   )
 
@@ -574,30 +561,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     gap: 8,
-  },
-  filtrosScroll: {
-    flexGrow: 0,
-  },
-  filtroChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radius.md,
-    backgroundColor: Colors.surface,
-    marginRight: 8,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  filtroChipActivo: {
-    backgroundColor: Colors.primary + '15',
-    borderColor: Colors.primary,
-  },
-  filtroChipText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: Colors.textSecondary,
-  },
-  filtroChipTextActivo: {
-    color: Colors.primary,
   },
   listContent: {
     padding: 16,
