@@ -656,4 +656,323 @@ router.delete('/merchant/:merchantId/options/:optionId', async (req: Request, re
   }
 })
 
+// ============================================================
+// PROMOCIONES — CRUD del comercio (ciclo 62)
+// ============================================================
+// Las promos las pone y las cubre el comercio. La plataforma solo informa.
+// El motor de precios (menuPricing.ts) ya las aplica al menú y al checkout.
+
+const promoCreateSchema = z.object({
+  name: z.string().min(2).max(80),
+  kind: z.enum(['PORCENTAJE', 'MONTO', 'PRECIO_FIJO', 'CANTIDAD']),
+  value: z.number().positive().optional(),
+  buyQty: z.number().int().positive().optional(),
+  payQty: z.number().int().positive().optional(),
+  scope: z.enum(['ITEM', 'CATEGORIA', 'PEDIDO']),
+  targetId: z.string().uuid().optional(),
+  minOrder: z.number().min(0).optional(),
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
+  startsAt: z.string().optional(),
+  endsAt: z.string().optional(),
+  maxRedemptions: z.number().int().positive().optional(),
+  conditionsText: z.string().min(10).max(200),
+  bannerUrl: z.string().url().optional(),
+})
+
+const promoUpdateSchema = promoCreateSchema.partial()
+
+/** DB row → API response. Reusable en GET, POST y PUT. */
+function mapPromoRow(f: any, redemptionsUsed = 0) {
+  return {
+    id: f.id,
+    merchantId: f.merchant_id,
+    name: f.name,
+    kind: f.kind,
+    value: f.value === null ? null : Number(f.value),
+    buyQty: f.buy_qty,
+    payQty: f.pay_qty,
+    scope: f.scope,
+    targetId: f.target_id,
+    minOrder: f.min_order === null ? null : Number(f.min_order),
+    weekdays: f.weekdays,
+    startsAt: f.starts_at,
+    endsAt: f.ends_at,
+    maxRedemptions: f.max_redemptions === null ? null : Number(f.max_redemptions),
+    conditionsText: f.conditions_text,
+    isActive: f.is_active,
+    bannerUrl: f.banner_url,
+    createdAt: f.created_at,
+    redemptionsUsed,
+  }
+}
+
+/** Valida coherencia entre tipo, valor y alcance. */
+function validarPromo(body: Record<string, any>, isNew: boolean): string | null {
+  const kind = body.kind
+  const scope = body.scope
+
+  if (kind === 'CANTIDAD') {
+    if (!body.buyQty || !body.payQty) return 'CANTIDAD requiere buyQty y payQty'
+    if (body.buyQty <= body.payQty) return 'buyQty debe ser mayor que payQty'
+  } else {
+    if (isNew && body.value == null) return `${kind} requiere un valor`
+    if (body.value != null && body.value <= 0) return 'El valor debe ser mayor a 0'
+    if (kind === 'PORCENTAJE' && body.value != null && body.value > 100)
+      return 'El porcentaje no puede superar 100'
+  }
+
+  if ((scope === 'ITEM' || scope === 'CATEGORIA') && !body.targetId)
+    return `${scope} requiere un targetId`
+
+  if (scope === 'PEDIDO' && body.targetId)
+    return 'PEDIDO no debe tener targetId'
+
+  if (body.conditionsText && body.conditionsText.length < 10)
+    return 'El texto de condiciones debe tener al menos 10 caracteres'
+
+  return null
+}
+
+/**
+ * GET /merchant/:merchantId/promotions
+ * Lista todas las promos del comercio (activas e inactivas).
+ */
+router.get('/merchant/:merchantId/promotions', async (req: Request, res: Response) => {
+  try {
+    const filas = await query<any>(
+      `SELECT p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty,
+              p.scope, p.target_id, p.min_order, p.weekdays,
+              p.starts_at, p.ends_at, p.max_redemptions,
+              p.conditions_text, p.is_active, p.banner_url, p.created_at
+         FROM menu_promotions p
+        WHERE p.merchant_id = $1
+        ORDER BY p.created_at DESC`,
+      [req.merchant!.id],
+    )
+
+    // Consumo de cupo por promo
+    const ids = filas.map((f: any) => f.id)
+    const cupos = ids.length
+      ? await query<any>(
+          `SELECT r.promotion_id, count(*)::int AS used
+             FROM promo_redemptions r
+             JOIN orders o ON o.id = r.order_id
+            WHERE r.promotion_id = ANY($1) AND o.status <> 'CANCELLED'
+            GROUP BY r.promotion_id`,
+          [ids],
+        )
+      : []
+    const cupoMap = new Map(cupos.map((c: any) => [c.promotion_id, c.used]))
+
+    res.json({
+      promotions: filas.map((f: any) => mapPromoRow(f, cupoMap.get(f.id) ?? 0)),
+    })
+  } catch (err) {
+    console.error('[Promos] listar:', err)
+    res.status(500).json({ error: 'No pudimos cargar las promociones' })
+  }
+})
+
+/**
+ * POST /merchant/:merchantId/promotions
+ * Crea una promo.
+ */
+router.post('/merchant/:merchantId/promotions', async (req: Request, res: Response) => {
+  try {
+    const parsed = promoCreateSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() })
+      return
+    }
+
+    const err = validarPromo(parsed.data, true)
+    if (err) {
+      res.status(400).json({ error: err })
+      return
+    }
+
+    const d = parsed.data
+    const fila = await queryOne<any>(
+      `INSERT INTO menu_promotions
+         (merchant_id, name, kind, value, buy_qty, pay_qty,
+          scope, target_id, min_order, weekdays, starts_at, ends_at,
+          max_redemptions, conditions_text, banner_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+       RETURNING id, name, kind, value, buy_qty, pay_qty,
+                 scope, target_id, min_order, weekdays,
+                 starts_at, ends_at, max_redemptions,
+                 conditions_text, is_active, banner_url, created_at`,
+      [
+        req.merchant!.id, d.name, d.kind,
+        d.kind === 'CANTIDAD' ? null : d.value,
+        d.kind === 'CANTIDAD' ? d.buyQty ?? null : null,
+        d.kind === 'CANTIDAD' ? d.payQty ?? null : null,
+        d.scope, d.targetId ?? null, d.minOrder ?? null,
+        d.weekdays ?? null, d.startsAt ?? null, d.endsAt ?? null,
+        d.maxRedemptions ?? null, d.conditionsText, d.bannerUrl ?? null,
+      ],
+    )
+
+    res.status(201).json(mapPromoRow(fila!))
+    emitMenuUpdated(req.merchant!.id)
+  } catch (err) {
+    console.error('[Promos] crear:', err)
+    res.status(500).json({ error: 'No pudimos crear la promoción' })
+  }
+})
+
+/**
+ * PUT /merchant/:merchantId/promotions/:promoId
+ * Edita una promo (parcial).
+ */
+router.put('/merchant/:merchantId/promotions/:promoId', async (req: Request, res: Response) => {
+  try {
+    const parsed = promoUpdateSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() })
+      return
+    }
+
+    // Verificar que la promo pertenece al comercio
+    const existente = await queryOne<{ id: string }>(
+      `SELECT id FROM menu_promotions WHERE id = $1 AND merchant_id = $2`,
+      [req.params.promoId, req.merchant!.id],
+    )
+    if (!existente) {
+      res.status(404).json({ error: 'Promoción no encontrada' })
+      return
+    }
+
+    const err = validarPromo(parsed.data, false)
+    if (err) {
+      res.status(400).json({ error: err })
+      return
+    }
+
+    const d = parsed.data
+    const sets: string[] = []
+    const vals: any[] = []
+    let idx = 1
+
+    const add = (col: string, val: any) => {
+      sets.push(`${col} = $${idx++}`)
+      vals.push(val)
+    }
+
+    // Mapa: DB column → valor del body (camelCase). Solo campos que existen en el body.
+    const fieldMap: [string, any][] = [
+      ['name', d.name],
+      ['kind', d.kind],
+      ['value', d.value],
+      ['buy_qty', d.buyQty],
+      ['pay_qty', d.payQty],
+      ['scope', d.scope],
+      ['target_id', d.targetId],
+      ['min_order', d.minOrder],
+      ['weekdays', d.weekdays],
+      ['starts_at', d.startsAt],
+      ['ends_at', d.endsAt],
+      ['max_redemptions', d.maxRedemptions],
+      ['conditions_text', d.conditionsText],
+      ['banner_url', d.bannerUrl],
+    ]
+
+    for (const [col, val] of fieldMap) {
+      if (val !== undefined) add(col, val ?? null)
+    }
+
+    if (sets.length === 0) {
+      res.status(400).json({ error: 'Nada que actualizar' })
+      return
+    }
+
+    vals.push(req.params.promoId, req.merchant!.id)
+    const fila = await queryOne<any>(
+      `UPDATE menu_promotions SET ${sets.join(', ')}
+        WHERE id = $${idx++} AND merchant_id = $${idx}
+        RETURNING id, name, kind, value, buy_qty, pay_qty,
+                  scope, target_id, min_order, weekdays,
+                  starts_at, ends_at, max_redemptions,
+                  conditions_text, is_active, banner_url, created_at`,
+      vals,
+    )
+
+    res.json(mapPromoRow(fila!))
+    emitMenuUpdated(req.merchant!.id)
+  } catch (err) {
+    console.error('[Promos] editar:', err)
+    res.status(500).json({ error: 'No pudimos actualizar la promoción' })
+  }
+})
+
+/**
+ * PATCH /merchant/:merchantId/promotions/:promoId/toggle
+ * Activa o desactiva una promo.
+ */
+router.patch(
+  '/merchant/:merchantId/promotions/:promoId/toggle',
+  async (req: Request, res: Response) => {
+    try {
+      const fila = await queryOne<{ is_active: boolean }>(
+        `UPDATE menu_promotions
+           SET is_active = NOT is_active
+         WHERE id = $1 AND merchant_id = $2
+         RETURNING is_active`,
+        [req.params.promoId, req.merchant!.id],
+      )
+      if (!fila) {
+        res.status(404).json({ error: 'Promoción no encontrada' })
+        return
+      }
+      res.json({ isActive: fila.is_active })
+      emitMenuUpdated(req.merchant!.id)
+    } catch (err) {
+      console.error('[Promos] toggle:', err)
+      res.status(500).json({ error: 'No pudimos cambiar el estado' })
+    }
+  },
+)
+
+/**
+ * DELETE /merchant/:merchantId/promotions/:promoId
+ * Borra una promo. No se puede borrar si tiene canjes.
+ */
+router.delete(
+  '/merchant/:merchantId/promotions/:promoId',
+  async (req: Request, res: Response) => {
+    try {
+      // Verificar canjes existentes
+      const canjes = await queryOne<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM promo_redemptions r
+           JOIN orders o ON o.id = r.order_id
+          WHERE r.promotion_id = $1 AND o.status <> 'CANCELLED'`,
+        [req.params.promoId],
+      )
+      if (canjes && canjes.count > 0) {
+        res.status(409).json({
+          error: 'No se puede borrar una promoción con canjes activos. Desactívala en su lugar.',
+        })
+        return
+      }
+
+      const fila = await queryOne<{ id: string }>(
+        `DELETE FROM menu_promotions
+          WHERE id = $1 AND merchant_id = $2
+          RETURNING id`,
+        [req.params.promoId, req.merchant!.id],
+      )
+      if (!fila) {
+        res.status(404).json({ error: 'Promoción no encontrada' })
+        return
+      }
+      res.json({ ok: true })
+      emitMenuUpdated(req.merchant!.id)
+    } catch (err) {
+      console.error('[Promos] borrar:', err)
+      res.status(500).json({ error: 'No pudimos borrar la promoción' })
+    }
+  },
+)
+
 export default router
