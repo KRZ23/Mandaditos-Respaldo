@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, TextInput } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
@@ -82,15 +82,35 @@ export const ActiveDeliveryScreen = () => {
   // Fase 8 (R1): tras reiniciar la app el activeOrder del store está vacío —
   // recuperar la entrega en curso del backend para que el chat/teléfono sigan
   // disponibles. Sin esto el repartidor se quedaba sin acceso a la conversación.
-  useEffect(() => {
-    const state = useOrderStore.getState()
-    if (state.activeOrder || state.isLoading) return
-    orderService.getDriverActive()
-      .then((active) => {
-        if (active) useOrderStore.getState().setActiveOrder(active)
-      })
-      .catch(() => {})
-  }, [])
+  //
+  // Se consulta al ENTRAR a la pantalla, no solo al montarla. Quien adopta el
+  // pedido ganado es el evento `bid:accepted`, y un evento que no llega —app
+  // en segundo plano, cambio de red, socket reconectando— dejaba al repartidor
+  // con una entrega asignada en el servidor y "no hay entregas activas" en
+  // pantalla. Como las pantallas del pager quedan montadas, el efecto de
+  // montaje ya había corrido y no volvía a mirar: la única salida era
+  // reiniciar la app. El servidor es la fuente de verdad de en qué entrega
+  // estoy, así que se aplica lo que responda.
+  useFocusEffect(
+    useCallback(() => {
+      let vivo = true
+      orderService
+        .getDriverActive()
+        .then((active) => {
+          if (!vivo) return
+          const enStore = useOrderStore.getState().activeOrder
+          if (active && active.id !== enStore?.id) {
+            useOrderStore.getState().setActiveOrder(active)
+          } else if (!active && enStore) {
+            useOrderStore.getState().setActiveOrder(null)
+          }
+        })
+        .catch(() => {})
+      return () => {
+        vivo = false
+      }
+    }, []),
+  )
 
   const { reportLocation, reportStatus } = useTrackingSocket({
     orderId: order?.id,
