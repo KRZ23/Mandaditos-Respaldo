@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -86,6 +86,8 @@ export const CourierOrdersScreen = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const fetchOrdersStore = useCourierStore((s) => s.fetchOrders)
+  const refreshOrdersStore = useCourierStore((s) => s.refreshOrders)
+  const [refreshing, setRefreshing] = useState(false)
 
   const fetchOrders = useCallback(async () => {
     setLoading(true)
@@ -100,9 +102,28 @@ export const CourierOrdersScreen = () => {
     }
   }, [fetchOrdersStore])
 
-  useEffect(() => {
-    fetchOrders()
-  }, [fetchOrders])
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    setError(null)
+    try {
+      setOrders(await refreshOrdersStore())
+    } catch (err: any) {
+      setError(err?.message || 'No se pudieron cargar los pedidos')
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refreshOrdersStore])
+
+  // Al volver a la pantalla se relee de verdad. El estado lo cambia el
+  // comercio desde afuera: la caché de 5 minutos del store dejaba el pedido
+  // en "En preparación" aunque ya estuviera listo, y con él escondido el
+  // botón para elegir repartidor —justo lo único que había que hacer—.
+  // El socket solo cubre el caso de tener la pantalla abierta.
+  useFocusEffect(
+    useCallback(() => {
+      refrescar()
+    }, [refrescar]),
+  )
 
   useEffect(() => {
     const socket = getTrackingSocket()
@@ -126,7 +147,13 @@ export const CourierOrdersScreen = () => {
 
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
+      >
         <View style={styles.tabsContainer}>
           {(['activos', 'historial'] as Tab[]).map((t) => (
             <TouchableOpacity

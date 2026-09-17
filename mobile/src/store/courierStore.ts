@@ -31,6 +31,8 @@ interface CourierState {
   fetchMenu: (id: string) => Promise<MerchantMenu>
   /** Carga pedidos Courier (o sirve de caché si tiene <5 min). */
   fetchOrders: () => Promise<Order[]>
+  /** Relee los pedidos ignorando la caché. */
+  refreshOrders: () => Promise<Order[]>
   /** Precarga todo al entrar a Courier. */
   preload: (lat: number, lng: number) => Promise<void>
 }
@@ -98,6 +100,18 @@ export const useCourierStore = create<CourierState>((set, get) => ({
       return data
     } finally {
       set({ merchantsLoading: false })
+    }
+  },
+
+  refreshOrders: async () => {
+    set({ ordersLoading: true })
+    try {
+      const all = await orderService.list()
+      const merchantOrders = all.filter((o) => o.orderKind === 'MERCHANT')
+      set({ orders: merchantOrders, ordersFetchedAt: Date.now() })
+      return merchantOrders
+    } finally {
+      set({ ordersLoading: false })
     }
   },
 
