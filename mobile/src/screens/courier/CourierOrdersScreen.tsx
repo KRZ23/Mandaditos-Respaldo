@@ -201,13 +201,31 @@ export const CourierOrdersScreen = () => {
                     ))}
                   </View>
 
-                  {(order.status === 'ASSIGNED' || order.status === 'IN_TRANSIT') && (
+                  {/* En PENDING_ASSIGNMENT hay algo que hacer —elegir entre las
+                      ofertas—, así que el botón lo dice. Antes no aparecía
+                      ninguno justo en ese estado: el pedido quedaba listo y la
+                      tarjeta solo informaba "Buscando repartidor". */}
+                  {(order.status === 'PENDING_ASSIGNMENT' ||
+                    order.status === 'ASSIGNED' ||
+                    order.status === 'IN_TRANSIT') && (
                     <TouchableOpacity
                       style={[styles.trackButton, clayShadow]}
                       onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
                     >
-                      <Ionicons name="location-outline" size={16} color="#FFFFFF" />
-                      <Text style={styles.trackButtonText}>Ver seguimiento</Text>
+                      <Ionicons
+                        name={
+                          order.status === 'PENDING_ASSIGNMENT'
+                            ? 'bicycle-outline'
+                            : 'location-outline'
+                        }
+                        size={16}
+                        color="#FFFFFF"
+                      />
+                      <Text style={styles.trackButtonText}>
+                        {order.status === 'PENDING_ASSIGNMENT'
+                          ? 'Elegir repartidor'
+                          : 'Ver seguimiento'}
+                      </Text>
                     </TouchableOpacity>
                   )}
                 </View>

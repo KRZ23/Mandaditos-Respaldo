@@ -108,8 +108,13 @@ export function useNotificationNavigator() {
           }
           break
         case 'courier_ready':
+          // Al seguimiento del pedido, no a la lista: el aviso dice "busca un
+          // repartidor" y es ahí donde están las ofertas para elegir.
           if (data.orderId) {
-            navigation.navigate('CourierModule', { screen: 'CourierOrders' })
+            navigation.navigate('CourierModule', {
+              screen: 'CourierTracking',
+              params: { orderId: data.orderId },
+            })
           }
           break
       }

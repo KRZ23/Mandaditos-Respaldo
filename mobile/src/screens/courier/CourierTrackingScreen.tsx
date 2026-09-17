@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useRoute, type RouteProp } from '@react-navigation/native'
 import { ScreenState } from '../../components/ScreenState'
+import { BidRow } from '../../components/BidRow'
+import { useOrderBids } from '../../hooks/useOrderBids'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { orderService } from '../../services'
@@ -91,6 +93,26 @@ export const CourierTrackingScreen = () => {
     }
   }, [orderId, fetchOrder])
 
+  // El pedido sale a la bolsa recién cuando el comercio lo marca listo: hasta
+  // ahí no hay a quién elegir. `useOrderBids` escucha por el mismo socket al
+  // que esta pantalla ya se suscribió con `client:subscribe`.
+  const buscandoRepartidor = order?.status === 'PENDING_ASSIGNMENT'
+  const { bids, choose } = useOrderBids(orderId, buscandoRepartidor)
+  const [eligiendo, setEligiendo] = useState(false)
+  const [errorElegir, setErrorElegir] = useState<string | null>(null)
+
+  const elegirOferta = useCallback(
+    async (bidId: string) => {
+      setEligiendo(true)
+      setErrorElegir(null)
+      const res = await choose(bidId)
+      if (!res.ok) setErrorElegir(res.message)
+      else fetchOrder()
+      setEligiendo(false)
+    },
+    [choose, fetchOrder],
+  )
+
   if (loading || error || !order) {
     return (
       <ScreenState
@@ -141,6 +163,54 @@ export const CourierTrackingScreen = () => {
             </View>
           </View>
         </View>
+
+        {/* Elegir repartidor: la acción principal en cuanto el pedido está
+            listo. Va acá arriba y no escondida en una hoja porque es lo único
+            que hay que hacer en este paso. */}
+        {buscandoRepartidor && (
+          <View style={[styles.card, clayShadow]}>
+            <Text style={styles.sectionTitle}>
+              {bids.length > 0
+                ? `${bids.length} ${bids.length === 1 ? 'oferta' : 'ofertas'}`
+                : 'Buscando repartidor'}
+            </Text>
+
+            {bids.length > 0 ? (
+              <>
+                <Text style={styles.bidsHint}>
+                  Elegí quién recoge tu pedido. El precio que aceptes es el del reparto,
+                  y se paga en la puerta.
+                </Text>
+
+                {errorElegir ? (
+                  <TouchableOpacity
+                    style={styles.bidsError}
+                    onPress={() => setErrorElegir(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Descartar aviso"
+                  >
+                    <Ionicons name="alert-circle" size={16} color={Colors.error} />
+                    <Text style={styles.bidsErrorText}>{errorElegir}</Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <View style={styles.bidsList}>
+                  {bids.map((bid) => (
+                    <BidRow key={bid.id} bid={bid} onChoose={elegirOferta} busy={eligiendo} />
+                  ))}
+                </View>
+              </>
+            ) : (
+              <View style={styles.bidsWaiting}>
+                <ActivityIndicator size="small" color={Colors.primary} />
+                <Text style={styles.bidsHint}>
+                  Tu comida está lista. Avisamos a los repartidores cerca del comercio;
+                  sus ofertas aparecen acá.
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Timeline */}
         <View style={[styles.card, clayShadow]}>
@@ -267,6 +337,35 @@ const styles = StyleSheet.create({
     fontSize: 10,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
+  },
+  bidsHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginBottom: 10,
+    flex: 1,
+  },
+  bidsList: {
+    gap: 8,
+  },
+  bidsWaiting: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  bidsError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.errorBg,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  bidsErrorText: {
+    ...typography.small,
+    color: Colors.error,
+    flex: 1,
   },
   sectionTitle: {
     ...typography.title,
