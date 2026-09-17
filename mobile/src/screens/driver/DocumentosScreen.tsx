@@ -131,7 +131,9 @@ export const DriverDocumentosScreen = () => {
 
   return (
     <View style={styles.pantalla}>
-      <AppHeader title="Mis documentos" />
+      {/* Se llega con un push desde Perfil y se monta en el stack raíz, fuera
+          del drawer: corresponde volver, no abrir menú. */}
+      <AppHeader title="Mis documentos" leading="back" />
       <ScrollView style={styles.container} contentContainerStyle={styles.contenido}>
 
       {estado === 'PENDING_REVIEW' && (

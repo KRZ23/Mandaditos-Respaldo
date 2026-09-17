@@ -22,6 +22,24 @@ interface AppHeaderProps {
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 }
 
 /**
+ * Sube por la cadena de navegadores hasta encontrar uno que sepa abrir un
+ * drawer. Devuelve `undefined` si la pantalla no cuelga de ninguno.
+ *
+ * Hace falta porque `DrawerActions.openDrawer()` no avisa de otra forma: si
+ * ningún ancestro la maneja, React Navigation tira en pantalla "The action
+ * 'OPEN_DRAWER' was not handled by any navigator". Pasaba en Mis Documentos
+ * del repartidor, que se monta en el stack raíz, fuera del drawer.
+ */
+function buscarDrawer(nav: any): any | undefined {
+  let actual = nav
+  while (actual) {
+    if (typeof actual.openDrawer === 'function') return actual
+    actual = actual.getParent?.()
+  }
+  return undefined
+}
+
+/**
  * Header único de los tres módulos — cliente, repartidor y admin.
  *
  * Existe porque la barra de tabs superior se eliminó: sin ella, el título es
@@ -34,12 +52,22 @@ export const AppHeader = ({ title, subtitle, actions, leading = 'menu' }: AppHea
   const navigation = useNavigation<any>()
   const insets = useSafeAreaInsets()
 
-  // `DrawerActions` sube por la jerarquía sola, así que funciona igual desde
-  // una pantalla del pager que desde una anidada en un stack.
-  const handleLeading = () => {
-    if (leading === 'menu') navigation.dispatch(DrawerActions.openDrawer())
-    else if (leading === 'back' && navigation.canGoBack()) navigation.goBack()
+  const irAtras = () => {
+    if (navigation.canGoBack()) navigation.goBack()
   }
+
+  const handleLeading = () => {
+    if (leading === 'back') return irAtras()
+    // Si la pantalla no cuelga de un drawer, volver es la salida sensata;
+    // dejar el botón muerto o reventando sería peor.
+    const drawer = buscarDrawer(navigation)
+    if (drawer) drawer.dispatch(DrawerActions.openDrawer())
+    else irAtras()
+  }
+
+  // Un icono de menú que no abre menú es una promesa incumplida: si no hay
+  // drawer, el botón se dibuja como "volver", que es lo que realmente hace.
+  const mostrarMenu = leading === 'menu' && buscarDrawer(navigation) !== undefined
 
   return (
     <View style={[styles.header, { paddingTop: insets.top + spacing.sm + 4 }]}>
@@ -50,10 +78,10 @@ export const AppHeader = ({ title, subtitle, actions, leading = 'menu' }: AppHea
             onPress={handleLeading}
             hitSlop={HIT_SLOP}
             accessibilityRole="button"
-            accessibilityLabel={leading === 'menu' ? 'Abrir menú' : 'Volver'}
+            accessibilityLabel={mostrarMenu ? 'Abrir menú' : 'Volver'}
           >
             <Ionicons
-              name={leading === 'menu' ? 'menu' : 'arrow-back'}
+              name={mostrarMenu ? 'menu' : 'arrow-back'}
               size={24}
               color={Colors.textPrimary}
             />
