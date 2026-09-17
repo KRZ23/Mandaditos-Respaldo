@@ -18,7 +18,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#1B2430",
+        "backgroundColor": "#1A1853",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -74,14 +74,14 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1B2430"
+          "backgroundColor": "#1A1853"
         }
       ],
       [
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#FF6B40",
+          "color": "#F15A24",
           "defaultChannel": "default"
         }
       ],
@@ -105,7 +105,7 @@
     ],
     "notification": {
       "icon": "./assets/android-icon-monochrome.png",
-      "color": "#FF6B40",
+      "color": "#F15A24",
       "androidMode": "default",
       "androidCollapsedTitle": "Tu Encargo Ya!"
     },

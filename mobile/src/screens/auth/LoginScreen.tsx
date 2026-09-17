@@ -5,17 +5,16 @@ import {
   TextInput,
   StyleSheet,
   TouchableOpacity,
+  Image,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { SvgXml } from 'react-native-svg'
 import { Colors } from '../../theme/colors'
 import { clay, typography, clayShadow } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
-import { LOGO_ICON_XML } from '../../assets/brandSvg'
 import type { AuthStackParamList } from '../../types/navigation'
 
 export const LoginScreen = () => {
@@ -61,7 +60,7 @@ export const LoginScreen = () => {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.logoContainer}>
-        <SvgXml xml={LOGO_ICON_XML} width={100} height={100} />
+        <Image source={require('../../../assets/logo-mark.png')} style={styles.logoMark} />
       </View>
 
       <Text style={styles.title}>Mandaditos</Text>
@@ -119,6 +118,12 @@ export const LoginScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  logoMark: {
+    // Relación de la marca: 739x647.
+    width: 114,
+    height: 100,
+    resizeMode: 'contain',
+  },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
