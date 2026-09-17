@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, CommonActions } from '@react-navigation/native'
+import { useNavigation, DrawerActions } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
@@ -151,9 +151,14 @@ export const CourierHomeScreen = () => {
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <View style={styles.headerTop}>
+          {/* Abre el menú del módulo. Antes saltaba directo a Mandados: el
+              mismo icono que en el resto de la app, con otro comportamiento.
+              Volver a Mandados es ahora un ítem del propio menú. */}
           <TouchableOpacity
             style={styles.menuButton}
-            onPress={() => navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))}
+            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+            accessibilityRole="button"
+            accessibilityLabel="Abrir menú"
           >
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>

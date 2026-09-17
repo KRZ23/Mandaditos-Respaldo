@@ -5,12 +5,12 @@ import { NavigationTheme } from '../theme/colors'
 import { Colors } from '../theme/colors'
 import { SplashScreen } from '../screens/SplashScreen'
 import { AuthStack } from './AuthStack'
-import { CourierStack } from './CourierStack'
+import { CourierDrawer } from './CourierDrawer'
 import { ClientDrawer } from './ClientDrawer'
 import { DriverTabs } from './DriverTabs'
 import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
 import { AdminTabs } from './AdminTabs'
-import { MerchantDashboardScreen } from '../screens/merchant/MerchantDashboardScreen'
+import { MerchantDrawer } from './MerchantDrawer'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
 import { useAuthStore } from '../store/authStore'
@@ -61,7 +61,7 @@ export const RootNavigator = () => {
         ) : user.role === 'CLIENT' ? (
           <>
             <Stack.Screen name="ClientTabs" component={ClientDrawer} />
-            <Stack.Screen name="CourierModule" component={CourierStack} />
+            <Stack.Screen name="CourierModule" component={CourierDrawer} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"
@@ -85,7 +85,7 @@ export const RootNavigator = () => {
           <>
             <Stack.Screen
               name="MerchantDashboard"
-              component={MerchantDashboardScreen}
+              component={MerchantDrawer}
               options={{ headerShown: false }}
             />
           </>

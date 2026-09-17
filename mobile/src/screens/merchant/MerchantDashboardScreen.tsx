@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { ScreenState } from '../../components/ScreenState'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
@@ -95,10 +96,12 @@ export const MerchantDashboardScreen = () => {
   const readyOrders = orders.filter((o) => o.status === 'READY')
 
   return (
-    <ScrollView
-      style={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
-    >
+    <View style={styles.pantalla}>
+      <AppHeader title="Mi comercio" />
+      <ScrollView
+        style={styles.container}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+      >
       {merchant && (
         <View style={[styles.headerCard, clayShadow]}>
           <View style={styles.headerInfo}>
@@ -157,11 +160,13 @@ export const MerchantDashboardScreen = () => {
       )}
 
       <View style={styles.bottomSpacer} />
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,
     backgroundColor: Colors.background,

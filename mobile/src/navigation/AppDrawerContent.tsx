@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '../theme/colors'
 import { typography, radius, spacing } from '../theme/claymorphism'
 import { useAuthStore } from '../store/authStore'
+import type { UserRole } from '../types'
 
 export interface DrawerItem {
   /** Nombre de la ruta dentro del pager. Omitir si el ítem solo ejecuta `onPress`. */
@@ -46,10 +47,12 @@ function useActiveRoute(state: any, fallback?: string): string | undefined {
   return nested.routeNames?.[index] ?? nested.routes?.[index]?.name ?? fallback
 }
 
-const ROLE_LABEL: Record<string, string> = {
+/** Tipado contra `UserRole`: si se agrega un rol, el compilador exige su etiqueta. */
+const ROLE_LABEL: Record<UserRole, string> = {
   CLIENT: 'Cliente',
   DRIVER: 'Repartidor',
-  ADMIN: 'Administrador',
+  PLATFORM_ADMIN: 'Administrador',
+  MERCHANT: 'Comercio',
 }
 
 /**
