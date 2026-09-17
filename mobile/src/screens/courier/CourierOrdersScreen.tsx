@@ -85,34 +85,34 @@ export const CourierOrdersScreen = () => {
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const fetchOrdersStore = useCourierStore((s) => s.fetchOrders)
   const refreshOrdersStore = useCourierStore((s) => s.refreshOrders)
   const [refreshing, setRefreshing] = useState(false)
 
-  const fetchOrders = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await fetchOrdersStore()
-      setOrders(data)
-    } catch (err: any) {
-      setError(err?.message || 'No se pudieron cargar los pedidos')
-    } finally {
-      setLoading(false)
-    }
-  }, [fetchOrdersStore])
+  /**
+   * Única vía de carga. `conIndicador` distingue el gesto de arrastre —que
+   * pinta su propio spinner— de la lectura al enfocar.
+   *
+   * `loading` se apaga siempre en el `finally`: es el estado con el que nace
+   * la pantalla, y si una rama no lo apagaba el spinner quedaba girando para
+   * siempre y la lista no aparecía nunca.
+   */
+  const cargar = useCallback(
+    async (conIndicador = false) => {
+      if (conIndicador) setRefreshing(true)
+      setError(null)
+      try {
+        setOrders(await refreshOrdersStore())
+      } catch (err: any) {
+        setError(err?.message || 'No se pudieron cargar los pedidos')
+      } finally {
+        setRefreshing(false)
+        setLoading(false)
+      }
+    },
+    [refreshOrdersStore],
+  )
 
-  const refrescar = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      setOrders(await refreshOrdersStore())
-    } catch (err: any) {
-      setError(err?.message || 'No se pudieron cargar los pedidos')
-    } finally {
-      setRefreshing(false)
-    }
-  }, [refreshOrdersStore])
+  const refrescar = useCallback(() => cargar(true), [cargar])
 
   // Al volver a la pantalla se relee de verdad. El estado lo cambia el
   // comercio desde afuera: la caché de 5 minutos del store dejaba el pedido
@@ -121,8 +121,8 @@ export const CourierOrdersScreen = () => {
   // El socket solo cubre el caso de tener la pantalla abierta.
   useFocusEffect(
     useCallback(() => {
-      refrescar()
-    }, [refrescar]),
+      cargar()
+    }, [cargar]),
   )
 
   useEffect(() => {
@@ -173,7 +173,7 @@ export const CourierOrdersScreen = () => {
             variant="inline"
             loading={loading}
             error={error}
-            onRetry={fetchOrders}
+            onRetry={() => cargar()}
           />
         ) : tab === 'activos' ? (
           <View style={styles.section}>
