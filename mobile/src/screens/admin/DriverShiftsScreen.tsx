@@ -16,11 +16,14 @@ import {
   Pressable,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { apiService } from '../../services'
 import { AppHeader } from '../../components/AppHeader'
+import { DriverPicker } from '../../components/admin/DriverPicker'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -73,6 +76,7 @@ export const DriverShiftsScreen = () => {
   const [selectedDriverId, setSelectedDriverId] = React.useState('')
   const [selectedShiftType, setSelectedShiftType] = React.useState<ShiftType>('MORNING')
   const [assigning, setAssigning] = React.useState(false)
+  const [assignError, setAssignError] = React.useState('')
 
   const fetchSubscriptions = React.useCallback(async (p: number, status?: StatusFilter) => {
     setLoading(true)
@@ -98,9 +102,16 @@ export const DriverShiftsScreen = () => {
     }, [fetchSubscriptions, statusFilter]),
   )
 
+  const abrirAsignacion = () => {
+    setSelectedDriverId('')
+    setAssignError('')
+    setAssignModalVisible(true)
+  }
+
   const handleAssign = async () => {
     if (!selectedDriverId.trim()) return
     setAssigning(true)
+    setAssignError('')
     try {
       await apiService.post('/admin/driver-shifts', {
         driverId: selectedDriverId.trim(),
@@ -109,8 +120,17 @@ export const DriverShiftsScreen = () => {
       setAssignModalVisible(false)
       setSelectedDriverId('')
       fetchSubscriptions(page, statusFilter)
-    } catch {
-      // Silenciar
+    } catch (err: any) {
+      // Antes se silenciaba: el modal quedaba abierto, sin turno asignado y
+      // sin decir por qué.
+      const status = err?.status
+      if (status === 404) {
+        setAssignError('Ese repartidor no existe o la cuenta no es de repartidor.')
+      } else if (status === 0) {
+        setAssignError('Sin conexión. Verificá la red e intentá de nuevo.')
+      } else {
+        setAssignError(err?.message || 'No pudimos asignar el turno. Intentá de nuevo.')
+      }
     } finally {
       setAssigning(false)
     }
@@ -197,7 +217,7 @@ export const DriverShiftsScreen = () => {
       </View>
 
       {/* Botón asignar */}
-      <TouchableOpacity style={styles.assignButton} onPress={() => setAssignModalVisible(true)}>
+      <TouchableOpacity style={styles.assignButton} onPress={abrirAsignacion}>
         <Ionicons name="add-circle-outline" size={20} color={Colors.surface} />
         <Text style={styles.assignButtonText}>Asignar Turno</Text>
       </TouchableOpacity>
@@ -222,53 +242,61 @@ export const DriverShiftsScreen = () => {
 
       {/* Modal asignar */}
       <Modal visible={assignModalVisible} transparent animationType="slide">
-        <Pressable style={styles.modalOverlay} onPress={() => setAssignModalVisible(false)}>
-          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>Asignar Turno</Text>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable style={styles.modalOverlay} onPress={() => setAssignModalVisible(false)}>
+            <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+              <Text style={styles.modalTitle}>Asignar Turno</Text>
 
-            <Text style={styles.fieldLabel}>ID del Repartidor</Text>
-            <View style={styles.input}>
-              <Text style={styles.inputText}>
-                {selectedDriverId || 'Pega el ID del driver...'}
-              </Text>
-            </View>
+              <Text style={styles.fieldLabel}>Repartidor</Text>
+              <DriverPicker value={selectedDriverId} onChange={setSelectedDriverId} />
 
-            <Text style={styles.fieldLabel}>Tipo de Turno</Text>
-            <View style={styles.shiftOptions}>
-              {(Object.keys(SHIFT_LABELS) as ShiftType[]).map((type) => {
-                const s = SHIFT_LABELS[type]
-                const selected = selectedShiftType === type
-                return (
-                  <TouchableOpacity
-                    key={type}
-                    style={[styles.shiftOption, selected && { borderColor: s.color, backgroundColor: tint(s.color, 0x10 / 255, Colors.background) }]}
-                    onPress={() => setSelectedShiftType(type)}
-                  >
-                    <Ionicons name={s.icon as any} size={20} color={selected ? s.color : Colors.textSecondary} />
-                    <Text style={[styles.shiftOptionText, { color: selected ? s.color : Colors.textSecondary }]}>{s.label}</Text>
-                  </TouchableOpacity>
-                )
-              })}
-            </View>
+              <Text style={styles.fieldLabel}>Tipo de Turno</Text>
+              <View style={styles.shiftOptions}>
+                {(Object.keys(SHIFT_LABELS) as ShiftType[]).map((type) => {
+                  const s = SHIFT_LABELS[type]
+                  const selected = selectedShiftType === type
+                  return (
+                    <TouchableOpacity
+                      key={type}
+                      style={[styles.shiftOption, selected && { borderColor: s.color, backgroundColor: tint(s.color, 0x10 / 255, Colors.background) }]}
+                      onPress={() => setSelectedShiftType(type)}
+                    >
+                      <Ionicons name={s.icon as any} size={20} color={selected ? s.color : Colors.textSecondary} />
+                      <Text style={[styles.shiftOptionText, { color: selected ? s.color : Colors.textSecondary }]}>{s.label}</Text>
+                    </TouchableOpacity>
+                  )
+                })}
+              </View>
 
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setAssignModalVisible(false)}>
-                <Text style={styles.modalCancelBtnText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.confirmBtn, (!selectedDriverId.trim() || assigning) && styles.confirmBtnDisabled]}
-                onPress={handleAssign}
-                disabled={!selectedDriverId.trim() || assigning}
-              >
-                {assigning ? (
-                  <ActivityIndicator size="small" color={Colors.surface} />
-                ) : (
-                  <Text style={styles.confirmBtnText}>Asignar</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+              {assignError ? (
+                <View style={styles.assignError}>
+                  <Ionicons name="alert-circle-outline" size={16} color={Colors.error} />
+                  <Text style={styles.assignErrorText}>{assignError}</Text>
+                </View>
+              ) : null}
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setAssignModalVisible(false)}>
+                  <Text style={styles.modalCancelBtnText}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.confirmBtn, (!selectedDriverId.trim() || assigning) && styles.confirmBtnDisabled]}
+                  onPress={handleAssign}
+                  disabled={!selectedDriverId.trim() || assigning}
+                >
+                  {assigning ? (
+                    <ActivityIndicator size="small" color={Colors.surface} />
+                  ) : (
+                    <Text style={styles.confirmBtnText}>Asignar</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   )
@@ -339,6 +367,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', marginTop: 60 },
   emptyText: { ...typography.body, color: Colors.textSecondary, marginTop: 12 },
   // Modal
+  flex: { flex: 1 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   modalContent: {
     backgroundColor: Colors.surface,
@@ -348,17 +377,7 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   modalTitle: { ...typography.title, marginBottom: 20 },
-  fieldLabel: { ...typography.caption, marginBottom: 6, fontWeight: '600' },
-  input: {
-    backgroundColor: Colors.background,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 16,
-  },
-  inputText: { ...typography.body, color: Colors.textSecondary },
+  fieldLabel: { ...typography.caption, marginBottom: 6, marginTop: 16, fontWeight: '600' },
   shiftOptions: { flexDirection: 'row', gap: 10, marginBottom: 20 },
   shiftOption: {
     flex: 1,
@@ -370,6 +389,21 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   shiftOptionText: { ...typography.small, fontWeight: '600' },
+  assignError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: Colors.errorBg,
+  },
+  assignErrorText: {
+    ...typography.small,
+    color: Colors.error,
+    flex: 1,
+  },
   modalActions: { flexDirection: 'row', gap: 12 },
   modalCancelBtn: {
     flex: 1,
