@@ -92,11 +92,14 @@ export const CheckoutScreen = () => {
   const menuVersion = useCartStore((s) => s.menuVersion)
   const subtotal = useCartStore((s) => s.getSubtotal())
 
-  // La tarifa la estima el servidor con lo que la zona pagó en los últimos 14
-  // días. Antes se pintaba `ESTIMATED_DELIVERY_FEE`, una constante fija de 5
-  // copiada del `DEFAULT_FEE` del backend: era el valor de respaldo para
-  // cuando no hay muestra, no la tarifa real, y no se movía aunque la del
-  // comercio fuera otra.
+  // Tarifa de referencia: la estima el servidor con lo que la zona pagó en los
+  // últimos 14 días, y es la que se publica cuando el pedido sale a la bolsa.
+  // No es la final —la fija la oferta que el cliente acepte, que sobrescribe
+  // `delivery_fee`—, pero es el número honesto para anticipar acá.
+  //
+  // Antes se pintaba `ESTIMATED_DELIVERY_FEE`, una constante fija de 5 copiada
+  // del `DEFAULT_FEE` del backend: era el respaldo para cuando no hay muestra,
+  // no la tarifa del comercio.
   const [deliveryFee, setDeliveryFee] = useState<number | null>(null)
 
   useEffect(() => {
@@ -358,12 +361,14 @@ export const CheckoutScreen = () => {
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
             <Text style={styles.summaryValue}>
-              {deliveryFee === null ? 'Se calcula' : `S/ ${deliveryFee.toFixed(2)}`}
+              {deliveryFee === null ? 'Se calcula' : `~ S/ ${deliveryFee.toFixed(2)}`}
             </Text>
           </View>
           <Text style={styles.summaryFootnote}>
             La comida se paga ahora: el comercio empieza a prepararla en cuanto se confirma
-            el pago. El reparto se paga aparte, en la puerta y al repartidor.
+            el pago. El reparto se paga aparte, en la puerta y al repartidor. La cifra de
+            arriba es la referencia con la que se publica el pedido; cuando esté listo
+            eliges entre las ofertas que lleguen, y la que aceptes es el precio final.
           </Text>
         </View>
 
