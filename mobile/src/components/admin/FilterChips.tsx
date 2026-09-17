@@ -63,9 +63,13 @@ export function FilterChips<T extends string | undefined>({
 
 const styles = StyleSheet.create({
   fila: {
-    // `flexGrow: 0` es obligatorio: sin él un ScrollView horizontal dentro de
-    // una columna se estira y se come el alto de la lista.
+    // `flexShrink: 0` es lo que importa acá. En una columna, la lista hermana
+    // lleva `flex: 1` y se queda con todo el alto; un ScrollView trae
+    // `flexShrink: 1` por defecto, así que lo aplastaba y los chips salían
+    // cortados por abajo. `flexGrow: 0` evita lo contrario —que se estire y
+    // se coma el alto de la lista—, pero por sí solo no impedía el aplaste.
     flexGrow: 0,
+    flexShrink: 0,
   },
   contenido: {
     paddingHorizontal: spacing.md,
