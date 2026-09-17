@@ -158,6 +158,20 @@ export class MerchantService {
   }
 
   /**
+   * Tarifa de reparto estimada para este comercio.
+   *
+   * La calcula el servidor con el promedio de lo que la zona pagó en los
+   * últimos 14 días, con piso `MIN_FEE`. En Courier la tarifa NO se negocia:
+   * esta es la que se le cobra al cliente en la puerta.
+   */
+  async getFeeSuggestion(id: string): Promise<number> {
+    const res = await this.api.get<{ suggestedFee: number }>(
+      `/merchants/${id}/fee-suggestion`,
+    )
+    return Number(res.suggestedFee)
+  }
+
+  /**
    * Las opciones de un producto. Se piden al abrirlo, no con la carta entera:
    * la carta trae `hasOptions` y esto es el detalle.
    */

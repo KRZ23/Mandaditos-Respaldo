@@ -50,15 +50,6 @@ interface CartState {
   getSubtotal: () => number
 }
 
-/**
- * Tarifa de reparto de referencia, solo para pintarla en el carrito.
- *
- * NO se cobra en la app: el pago va partido en dos (ciclo 44). La comida se
- * prepaga acá y la tarifa se paga en la puerta, al repartidor. El importe real
- * lo estima el servidor al crear el pedido y puede cambiar con la oferta que el
- * cliente acepte cuando la comida esté lista.
- */
-const ESTIMATED_DELIVERY_FEE = 5.00
 const STORAGE_KEY = 'mandaditos-cart'
 const STORAGE_VERSION = 1
 
@@ -170,4 +161,3 @@ export const useCartStore = create<CartState>()(
   ),
 )
 
-export { ESTIMATED_DELIVERY_FEE }

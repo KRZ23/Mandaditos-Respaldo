@@ -14,7 +14,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { useCartStore, ESTIMATED_DELIVERY_FEE } from '../../store/cartStore'
+import { useCartStore } from '../../store/cartStore'
 import { merchantService } from '../../services'
 import type { MerchantPaymentMethod } from '../../services'
 import type { ApiError } from '../../services/api'
@@ -91,6 +91,23 @@ export const CheckoutScreen = () => {
   const merchantId = useCartStore((s) => s.merchantId)
   const menuVersion = useCartStore((s) => s.menuVersion)
   const subtotal = useCartStore((s) => s.getSubtotal())
+
+  // La tarifa la estima el servidor con lo que la zona pagó en los últimos 14
+  // días. Antes se pintaba `ESTIMATED_DELIVERY_FEE`, una constante fija de 5
+  // copiada del `DEFAULT_FEE` del backend: era el valor de respaldo para
+  // cuando no hay muestra, no la tarifa real, y no se movía aunque la del
+  // comercio fuera otra.
+  const [deliveryFee, setDeliveryFee] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!merchantId) return
+    let vivo = true
+    merchantService
+      .getFeeSuggestion(merchantId)
+      .then((fee) => { if (vivo) setDeliveryFee(fee) })
+      .catch(() => { if (vivo) setDeliveryFee(null) })
+    return () => { vivo = false }
+  }, [merchantId])
   const clearCart = useCartStore((s) => s.clearCart)
 
   const { location, isReal, refresh } = useDeviceLocation()
@@ -340,12 +357,13 @@ export const CheckoutScreen = () => {
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
-            <Text style={styles.summaryValue}>~ S/ {ESTIMATED_DELIVERY_FEE.toFixed(2)}</Text>
+            <Text style={styles.summaryValue}>
+              {deliveryFee === null ? 'Se calcula' : `S/ ${deliveryFee.toFixed(2)}`}
+            </Text>
           </View>
           <Text style={styles.summaryFootnote}>
             La comida se paga ahora: el comercio empieza a prepararla en cuanto se confirma
-            el pago. La tarifa del repartidor se paga en la puerta — cuando tu pedido esté
-            listo eliges entre las ofertas que lleguen, y ese es el precio final del reparto.
+            el pago. El reparto se paga aparte, en la puerta y al repartidor.
           </Text>
         </View>
 

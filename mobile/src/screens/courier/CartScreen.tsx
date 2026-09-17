@@ -6,7 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { useCartStore, cartItemKey, ESTIMATED_DELIVERY_FEE } from '../../store/cartStore'
+import { useCartStore, cartItemKey } from '../../store/cartStore'
 import type { CartItem } from '../../store/cartStore'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
@@ -99,11 +99,13 @@ export const CartScreen = () => {
           <Text style={styles.totalLabel}>Pagas ahora</Text>
           <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
         </View>
-        {/* El pago va partido en dos: la comida se prepaga y la tarifa se paga
-            en la puerta, al repartidor que el cliente elija cuando esté lista. */}
+        {/* El pago va partido en dos: la comida se prepaga y el reparto se paga
+            en la puerta. El importe lo calcula el servidor por comercio, así que
+            acá —donde todavía se está armando el pedido— solo se anuncia que va
+            aparte; la cifra se muestra en el checkout. */}
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
-          <Text style={styles.summaryValue}>~ S/ {ESTIMATED_DELIVERY_FEE.toFixed(2)}</Text>
+          <Text style={styles.summaryValue}>Aparte</Text>
         </View>
 
         <TouchableOpacity
