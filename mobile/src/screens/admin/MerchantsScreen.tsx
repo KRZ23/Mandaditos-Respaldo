@@ -9,6 +9,8 @@ import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
+import { LocationPickerField } from '../../components/LocationPickerField'
+import type { Coordinates } from '../../types'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
@@ -67,8 +69,10 @@ export const MerchantsScreen = () => {
   const [showCreate, setShowCreate] = React.useState(false)
   const [form, setForm] = React.useState({
     merchantName: '', kind: 'RESTAURANTE' as string, address: '', phone: '',
-    lat: '', lng: '', email: '', password: '', firstName: '', lastName: '', userPhone: '',
+    email: '', password: '', firstName: '', lastName: '', userPhone: '',
   })
+  /** Punto elegido en el mapa. Reemplaza los campos de latitud y longitud. */
+  const [ubicacion, setUbicacion] = React.useState<Coordinates | null>(null)
   const [formError, setFormError] = React.useState<string | null>(null)
   const [formSending, setFormSending] = React.useState(false)
 
@@ -136,10 +140,8 @@ export const MerchantsScreen = () => {
       setFormError('La contraseña debe tener al menos 8 caracteres')
       return
     }
-    const lat = parseFloat(form.lat)
-    const lng = parseFloat(form.lng)
-    if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      setFormError('Las coordenadas deben ser números válidos')
+    if (!ubicacion) {
+      setFormError('Elegí la ubicación del comercio en el mapa')
       return
     }
 
@@ -151,8 +153,8 @@ export const MerchantsScreen = () => {
         kind: form.kind,
         address: form.address.trim(),
         phone: form.phone.trim() || undefined,
-        lat,
-        lng,
+        lat: ubicacion.latitude,
+        lng: ubicacion.longitude,
         email: form.email.trim().toLowerCase(),
         password: form.password,
         firstName: form.firstName.trim(),
@@ -162,7 +164,8 @@ export const MerchantsScreen = () => {
       })
       notify.success('Comercio y usuario creados correctamente')
       setShowCreate(false)
-      setForm({ merchantName: '', kind: 'RESTAURANTE', address: '', phone: '', lat: '', lng: '', email: '', password: '', firstName: '', lastName: '', userPhone: '' })
+      setForm({ merchantName: '', kind: 'RESTAURANTE', address: '', phone: '', email: '', password: '', firstName: '', lastName: '', userPhone: '' })
+      setUbicacion(null)
       cargar()
     } catch (err) {
       setFormError(errorMessage(err))
@@ -462,30 +465,16 @@ export const MerchantsScreen = () => {
                   keyboardType="phone-pad"
                 />
 
-                <View style={styles.createRow}>
-                  <View style={styles.createHalf}>
-                    <Text style={styles.createLabel}>Latitud *</Text>
-                    <TextInput
-                      style={styles.createInput}
-                      value={form.lat}
-                      onChangeText={(t) => setForm({ ...form, lat: t })}
-                      placeholder="-5.0892"
-                      placeholderTextColor={Colors.textSecondary + '80'}
-                      keyboardType="decimal-pad"
-                    />
-                  </View>
-                  <View style={styles.createHalf}>
-                    <Text style={styles.createLabel}>Longitud *</Text>
-                    <TextInput
-                      style={styles.createInput}
-                      value={form.lng}
-                      onChangeText={(t) => setForm({ ...form, lng: t })}
-                      placeholder="-81.1144"
-                      placeholderTextColor={Colors.textSecondary + '80'}
-                      keyboardType="decimal-pad"
-                    />
-                  </View>
-                </View>
+                <LocationPickerField
+                  value={ubicacion}
+                  onChange={(coords, direccion) => {
+                    setUbicacion(coords)
+                    // La dirección del punto elegido rellena el campo si está
+                    // vacío: el admin escribe menos y los dos datos concuerdan.
+                    setForm((f) => (f.address.trim() ? f : { ...f, address: direccion }))
+                  }}
+                  label="Ubicación en el mapa"
+                />
 
                 {/* Sección: Usuario */}
                 <Text style={[styles.createSectionTitle, { marginTop: 20 }]}>Datos del usuario</Text>

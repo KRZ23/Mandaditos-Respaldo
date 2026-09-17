@@ -1,0 +1,300 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { CenterPinMap } from './CenterPinMap'
+import { AutocompleteInput } from './AutocompleteInput'
+import { mapsService } from '../services/maps'
+import { PIURA_CENTER } from '../config/geo'
+import { Colors } from '../theme/colors'
+import { typography, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
+import type { Coordinates } from '../types'
+
+interface LocationPickerFieldProps {
+  /** Punto elegido, o `null` si todavía no se eligió ninguno. */
+  value: Coordinates | null
+  onChange: (coords: Coordinates, address: string) => void
+  label?: string
+  /** Dónde abre el mapa la primera vez. */
+  initialCenter?: Coordinates | null
+}
+
+/**
+ * Elige un punto en el mapa en lugar de teclear coordenadas.
+ *
+ * El formulario pedía latitud y longitud en dos campos de texto. Nadie sabe
+ * las coordenadas de un local, y un dígito de más en la latitud lo manda a
+ * cientos de kilómetros sin que nada lo delate: los dos números son válidos
+ * y el formulario los acepta igual.
+ *
+ * Se apoya en lo que ya existe: `CenterPinMap` para el pin central,
+ * `AutocompleteInput` para buscar por dirección y `mapsService.reverseGeocode`
+ * para decir en palabras qué punto quedó elegido.
+ */
+export const LocationPickerField = ({
+  value,
+  onChange,
+  label = 'Ubicación',
+  initialCenter,
+}: LocationPickerFieldProps) => {
+  const insets = useSafeAreaInsets()
+  const [abierto, setAbierto] = useState(false)
+  const [punto, setPunto] = useState<Coordinates | null>(value)
+  const [direccion, setDireccion] = useState('')
+  const [busqueda, setBusqueda] = useState('')
+  const [resolviendo, setResolviendo] = useState(false)
+  /** La dirección que acompaña al punto ya confirmado. */
+  const [confirmada, setConfirmada] = useState('')
+
+  // Cada resolución que llega tarde se descarta: si el admin arrastra el mapa
+  // dos veces seguidas, la respuesta de la primera no debe pisar a la segunda.
+  const pedido = useRef(0)
+
+  const resolverDireccion = useCallback(async (coords: Coordinates) => {
+    const mio = ++pedido.current
+    setResolviendo(true)
+    try {
+      const texto = await mapsService.reverseGeocode(coords)
+      if (mio === pedido.current) setDireccion(texto)
+    } catch {
+      if (mio === pedido.current) setDireccion('')
+    } finally {
+      if (mio === pedido.current) setResolviendo(false)
+    }
+  }, [])
+
+  // Al abrir, si ya había un punto se describe; si no, se espera al primer gesto.
+  useEffect(() => {
+    if (!abierto) return
+    setPunto(value)
+    setDireccion('')
+    setBusqueda('')
+    if (value) resolverDireccion(value)
+  }, [abierto, value, resolverDireccion])
+
+  const confirmar = () => {
+    if (!punto) return
+    setConfirmada(direccion)
+    onChange(punto, direccion)
+    setAbierto(false)
+  }
+
+  const centro = value ?? initialCenter ?? PIURA_CENTER
+
+  return (
+    <View>
+      <Text style={styles.label}>{label} *</Text>
+
+      <TouchableOpacity
+        style={styles.campo}
+        onPress={() => setAbierto(true)}
+        accessibilityRole="button"
+        accessibilityLabel={value ? 'Cambiar ubicación en el mapa' : 'Elegir ubicación en el mapa'}
+      >
+        <Ionicons
+          name={value ? 'location' : 'location-outline'}
+          size={20}
+          color={value ? Colors.primary : Colors.textSecondary}
+        />
+        <View style={styles.campoTexto}>
+          {value ? (
+            <>
+              <Text style={styles.campoTitulo} numberOfLines={2}>
+                {confirmada || 'Ubicación elegida'}
+              </Text>
+              <Text style={styles.campoCoords}>
+                {value.latitude.toFixed(5)}, {value.longitude.toFixed(5)}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.campoVacio}>Tocá para elegir en el mapa</Text>
+          )}
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
+      </TouchableOpacity>
+
+      <Modal visible={abierto} animationType="slide" onRequestClose={() => setAbierto(false)}>
+        <View style={styles.modal}>
+          <View style={[styles.barra, { paddingTop: insets.top + spacing.sm }]}>
+            <TouchableOpacity
+              onPress={() => setAbierto(false)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Cancelar"
+            >
+              <Ionicons name="close" size={24} color={Colors.textPrimary} />
+            </TouchableOpacity>
+            <Text style={styles.barraTitulo}>Ubicación del comercio</Text>
+            <View style={styles.barraHueco} />
+          </View>
+
+          <View style={styles.buscador}>
+            <AutocompleteInput
+              value={busqueda}
+              onChangeText={setBusqueda}
+              onSelectAddress={(texto, coords) => {
+                setBusqueda(texto)
+                setDireccion(texto)
+                setPunto(coords)
+              }}
+              placeholder="Buscar dirección…"
+              icon="search-outline"
+            />
+          </View>
+
+          <View style={styles.mapa}>
+            <CenterPinMap
+              initialCenter={centro}
+              onCenterSettled={(coords) => {
+                setPunto(coords)
+                resolverDireccion(coords)
+              }}
+              bottomInset={140}
+            />
+          </View>
+
+          <View style={[styles.pie, { paddingBottom: insets.bottom + spacing.md }]}>
+            <View style={styles.resumen}>
+              <Ionicons name="location" size={18} color={Colors.primary} />
+              <View style={styles.resumenTexto}>
+                {resolviendo ? (
+                  <Text style={styles.resumenDireccion}>Buscando la dirección…</Text>
+                ) : (
+                  <Text style={styles.resumenDireccion} numberOfLines={2}>
+                    {direccion || 'Movés el mapa para ubicar el local.'}
+                  </Text>
+                )}
+                {punto && (
+                  <Text style={styles.resumenCoords}>
+                    {punto.latitude.toFixed(5)}, {punto.longitude.toFixed(5)}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.confirmar, !punto && styles.confirmarInactivo]}
+              onPress={confirmar}
+              disabled={!punto}
+              accessibilityRole="button"
+              accessibilityLabel="Confirmar ubicación"
+              accessibilityState={{ disabled: !punto }}
+            >
+              {resolviendo ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.confirmarTexto}>Confirmar ubicación</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  label: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginBottom: 6,
+    fontWeight: '600',
+  },
+  campo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 4,
+  },
+  campoTexto: {
+    flex: 1,
+  },
+  campoTitulo: {
+    ...typography.body,
+    fontSize: 14,
+    color: Colors.textPrimary,
+  },
+  campoCoords: {
+    ...typography.small,
+    color: Colors.textDisabled,
+  },
+  campoVacio: {
+    ...typography.body,
+    fontSize: 14,
+    color: Colors.textDisabled,
+  },
+  modal: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  barra: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    backgroundColor: Colors.surface,
+  },
+  barraTitulo: {
+    ...typography.bodyBold,
+    flex: 1,
+    textAlign: 'center',
+  },
+  barraHueco: {
+    width: 24,
+  },
+  buscador: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    backgroundColor: Colors.surface,
+    zIndex: 10,
+    ...clayShadow,
+  },
+  mapa: {
+    flex: 1,
+  },
+  pie: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    gap: spacing.md,
+    ...clayShadow,
+  },
+  resumen: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  resumenTexto: {
+    flex: 1,
+  },
+  resumenDireccion: {
+    ...typography.body,
+    fontSize: 14,
+  },
+  resumenCoords: {
+    ...typography.small,
+    color: Colors.textDisabled,
+  },
+  confirmar: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayPrimaryShadow,
+  },
+  confirmarInactivo: {
+    opacity: 0.5,
+  },
+  confirmarTexto: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+})
