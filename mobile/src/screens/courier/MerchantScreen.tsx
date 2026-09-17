@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -45,23 +46,13 @@ export const MerchantScreen = () => {
     fetchData()
   }, [fetchData])
 
-  if (loading) {
+  if (loading || error || !merchant || !menu) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-      </View>
-    )
-  }
-
-  if (error || !merchant || !menu) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
-        <Text style={styles.errorText}>{error || 'Comercio no encontrado'}</Text>
-        <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchData}>
-          <Text style={styles.retryText}>Reintentar</Text>
-        </TouchableOpacity>
-      </View>
+      <ScreenState
+        loading={loading}
+        error={error ?? (merchant && menu ? null : 'Comercio no encontrado')}
+        onRetry={fetchData}
+      />
     )
   }
 
@@ -175,30 +166,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  centered: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  errorText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.xl,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: Colors.surface,
   },
   headerCard: {
     backgroundColor: Colors.surface,

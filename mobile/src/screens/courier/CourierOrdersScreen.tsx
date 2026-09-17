@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -140,19 +141,13 @@ export const CourierOrdersScreen = () => {
           ))}
         </View>
 
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={styles.loadingText}>Cargando pedidos...</Text>
-          </View>
-        ) : error ? (
-          <View style={styles.errorContainer}>
-            <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
-            <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchOrders}>
-              <Text style={styles.retryText}>Reintentar</Text>
-            </TouchableOpacity>
-          </View>
+        {loading || error ? (
+          <ScreenState
+            variant="inline"
+            loading={loading}
+            error={error}
+            onRetry={fetchOrders}
+          />
         ) : tab === 'activos' ? (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Pedidos en Curso</Text>
@@ -307,36 +302,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...typography.title,
     marginBottom: spacing.md,
-  },
-  loadingContainer: {
-    alignItems: 'center',
-    paddingVertical: spacing.xxl * 2,
-    gap: spacing.md,
-  },
-  loadingText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-  },
-  errorContainer: {
-    alignItems: 'center',
-    paddingVertical: spacing.xxl * 2,
-    gap: spacing.md,
-  },
-  errorText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: spacing.xxl,
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.sm,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
   },
   emptyContainer: {
     alignItems: 'center',

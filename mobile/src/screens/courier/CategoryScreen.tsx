@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -87,26 +88,8 @@ export const CategoryScreen = () => {
     </TouchableOpacity>
   )
 
-  if (isLoading) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.loadingText}>Cargando comercios...</Text>
-      </View>
-    )
-  }
-
-  if (error) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={64} color={Colors.textDisabled} />
-        <Text style={styles.errorTitle}>Algo salió mal</Text>
-        <Text style={styles.errorSubtitle}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={fetchMerchants} activeOpacity={0.7}>
-          <Text style={styles.retryText}>Reintentar</Text>
-        </TouchableOpacity>
-      </View>
-    )
+  if (isLoading || error) {
+    return <ScreenState loading={isLoading} error={error} onRetry={fetchMerchants} />
   }
 
   return (
@@ -132,39 +115,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  centered: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.margin,
-  },
-  loadingText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    marginTop: spacing.md,
-  },
-  errorTitle: {
-    ...typography.title,
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  errorSubtitle: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: spacing.lg,
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: '#fff',
   },
   list: {
     padding: spacing.margin,

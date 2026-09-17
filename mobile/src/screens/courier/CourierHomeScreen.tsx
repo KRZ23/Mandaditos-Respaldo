@@ -7,13 +7,13 @@ import {
   TouchableOpacity,
   TextInput,
   FlatList,
-  ActivityIndicator,
   RefreshControl,
   useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, CommonActions } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
@@ -251,31 +251,20 @@ export const CourierHomeScreen = () => {
               />
             </View>
 
-            {loading && (
-              <View style={styles.stateBox}>
-                <ActivityIndicator size="large" color={Colors.primary} />
-              </View>
-            )}
-
-            {!loading && error && (
-              <View style={styles.stateBox}>
-                <Ionicons name="cloud-offline-outline" size={40} color={Colors.textDisabled} />
-                <Text style={styles.emptyText}>{error}</Text>
-                <TouchableOpacity
-                  style={[styles.retryButton, clayShadow]}
-                  onPress={() => { if (location) fetchMerchants(location.latitude, location.longitude) }}
-                >
-                  <Text style={styles.retryText}>Reintentar</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {!loading && !error && merchants.length === 0 && (
-              <View style={styles.stateBox}>
-                <Ionicons name="storefront-outline" size={40} color={Colors.textDisabled} />
-                <Text style={styles.emptyText}>Todavía no hay comercios que repartan hasta acá.</Text>
-              </View>
-            )}
+            <ScreenState
+              variant="inline"
+              loading={loading}
+              error={error}
+              onRetry={() => {
+                if (location) fetchMerchants(location.latitude, location.longitude)
+              }}
+              isEmpty={merchants.length === 0}
+              empty={{
+                icon: 'storefront-outline',
+                title: 'Sin comercios cerca',
+                subtitle: 'Todavía no hay comercios que repartan hasta acá.',
+              }}
+            />
 
             {promotions.length > 0 && (
             <View style={styles.section}>
@@ -669,22 +658,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     paddingVertical: spacing.xxl,
-  },
-  stateBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xl,
-    gap: spacing.sm,
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.sm,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
   },
   bottomSpacer: {
     height: spacing.xl,

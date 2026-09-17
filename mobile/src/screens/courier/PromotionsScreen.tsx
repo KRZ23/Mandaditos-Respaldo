@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -97,28 +98,18 @@ export const PromotionsScreen = () => {
           ))}
         </ScrollView>
 
-        {loading && (
-          <View style={styles.stateBox}>
-            <ActivityIndicator size="large" color={Colors.primary} />
-          </View>
-        )}
-
-        {!loading && error && (
-          <View style={styles.stateBox}>
-            <Ionicons name="cloud-offline-outline" size={40} color={Colors.textDisabled} />
-            <Text style={styles.emptyText}>{error}</Text>
-            <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchMerchants}>
-              <Text style={styles.retryText}>Reintentar</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {!loading && !error && filteredPromotions.length === 0 && (
-          <View style={styles.stateBox}>
-            <Ionicons name="pricetags-outline" size={40} color={Colors.textDisabled} />
-            <Text style={styles.emptyText}>No hay promociones disponibles ahora.</Text>
-          </View>
-        )}
+        <ScreenState
+          variant="inline"
+          loading={loading}
+          error={error}
+          onRetry={fetchMerchants}
+          isEmpty={filteredPromotions.length === 0}
+          empty={{
+            icon: 'pricetags-outline',
+            title: 'Sin promociones',
+            subtitle: 'No hay promociones disponibles ahora.',
+          }}
+        />
 
         {!loading && !error && filteredPromotions.length > 0 && (
           <View style={styles.promosList}>
@@ -244,28 +235,6 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: 'rgba(255,255,255,0.8)',
     marginTop: 2,
-  },
-  stateBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xl,
-    gap: spacing.sm,
-  },
-  emptyText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingVertical: spacing.xxl,
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.sm,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
   },
   bottomSpacer: {
     height: spacing.xl,

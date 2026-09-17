@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native'
+import { View, Text, StyleSheet, ScrollView } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useRoute, type RouteProp } from '@react-navigation/native'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { orderService } from '../../services'
@@ -90,21 +91,13 @@ export const CourierTrackingScreen = () => {
     }
   }, [orderId, fetchOrder])
 
-  if (loading) {
+  if (loading || error || !order) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.loadingText}>Cargando seguimiento...</Text>
-      </View>
-    )
-  }
-
-  if (error || !order) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
-        <Text style={styles.errorText}>{error || 'Pedido no encontrado'}</Text>
-      </View>
+      <ScreenState
+        loading={loading}
+        error={error ?? (order ? null : 'Pedido no encontrado')}
+        onRetry={fetchOrder}
+      />
     )
   }
 
@@ -224,23 +217,6 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flex: 1,
-  },
-  centered: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.md,
-  },
-  loadingText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-  },
-  errorText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: spacing.xxl,
   },
   mapCard: {
     margin: spacing.margin,

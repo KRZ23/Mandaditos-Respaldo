@@ -6,11 +6,11 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  ActivityIndicator,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -197,23 +197,13 @@ export const ProductScreen = () => {
     navigation.goBack()
   }, [data, invalidGroup, chosenOptions, addItem, merchantId, note, quantity, navigation])
 
-  if (loading) {
+  if (loading || error || !data) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-      </View>
-    )
-  }
-
-  if (error || !data) {
-    return (
-      <View style={styles.centered}>
-        <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
-        <Text style={styles.errorText}>{error || 'Producto no encontrado'}</Text>
-        <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchData}>
-          <Text style={styles.retryText}>Reintentar</Text>
-        </TouchableOpacity>
-      </View>
+      <ScreenState
+        loading={loading}
+        error={error ?? (data ? null : 'Producto no encontrado')}
+        onRetry={fetchData}
+      />
     )
   }
 
@@ -334,29 +324,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  centered: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  errorText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.sm,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
   },
   content: {
     flex: 1,

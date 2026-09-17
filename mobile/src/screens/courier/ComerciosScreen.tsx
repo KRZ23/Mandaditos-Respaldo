@@ -5,12 +5,12 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   TextInput,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -153,19 +153,13 @@ export const ComerciosScreen = () => {
           )}
         </View>
 
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={styles.loadingText}>Cargando comercios...</Text>
-          </View>
-        ) : error ? (
-          <View style={styles.errorContainer}>
-            <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
-            <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity style={[styles.retryButton, clayShadow]} onPress={fetchMerchants}>
-              <Text style={styles.retryText}>Reintentar</Text>
-            </TouchableOpacity>
-          </View>
+        {loading || error ? (
+          <ScreenState
+            variant="inline"
+            loading={loading}
+            error={error}
+            onRetry={fetchMerchants}
+          />
         ) : (
           <View style={styles.grid}>
             {merchants.map((merchant) => (
@@ -266,36 +260,6 @@ const styles = StyleSheet.create({
   countText: {
     ...typography.small,
     color: Colors.textSecondary,
-  },
-  loadingContainer: {
-    alignItems: 'center',
-    paddingVertical: spacing.xxl * 2,
-    gap: spacing.md,
-  },
-  loadingText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-  },
-  errorContainer: {
-    alignItems: 'center',
-    paddingVertical: spacing.xxl * 2,
-    gap: spacing.md,
-  },
-  errorText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: spacing.xxl,
-  },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.sm,
-  },
-  retryText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
   },
   grid: {
     flexDirection: 'row',
