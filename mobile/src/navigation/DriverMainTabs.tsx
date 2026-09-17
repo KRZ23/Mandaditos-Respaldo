@@ -1,89 +1,51 @@
 import React from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs'
 import { HomeScreen } from '../screens/driver/HomeScreen'
 import { ActiveDeliveryScreen } from '../screens/driver/ActiveDeliveryScreen'
 import { EarningsScreen } from '../screens/driver/EarningsScreen'
 import { ShiftSubscriptionScreen } from '../screens/driver/ShiftSubscriptionScreen'
 import { ProfileScreen } from '../screens/driver/ProfileScreen'
-import { Colors } from '../theme/colors'
+import { hiddenTabBar, pagerStyles, usePagerSwipeGuard } from './pagerConfig'
 import type { DriverScreensParamList } from '../types/navigation'
 
 const Tab = createMaterialTopTabNavigator<DriverScreensParamList>()
 
+/** Inicio y Entrega muestran mapa; el mapa se queda con el gesto horizontal. */
+const RUTAS_CON_MAPA = ['Home', 'ActiveDelivery']
+
 /**
- * Cinco pantallas swipeables del repartidor.
- * Vive DENTRO del DrawerNavigator — el drawer abre con hamburger o swipe
- * desde el borde izquierdo, el pager maneja el swipe horizontal en el centro.
- * tabBarScrollEnabled porque 5 tabs no caben fijos.
+ * Las cinco pantallas del repartidor en un pager swipeable, sin barra de tabs.
+ * Vive dentro del drawer, igual que cliente y admin.
  */
 export const DriverMainTabs = () => {
+  const { swipeEnabled, listenersFor } = usePagerSwipeGuard(RUTAS_CON_MAPA, 'Home')
+
   return (
-    <View style={styles.container}>
+    <View style={pagerStyles.container}>
       <Tab.Navigator
-        pagerStyle={styles.pager}
-        screenOptions={{
-          tabBarStyle: styles.tabBar,
-          tabBarActiveTintColor: Colors.primary,
-          tabBarInactiveTintColor: Colors.textSecondary,
-          tabBarLabelStyle: styles.tabLabel,
-          tabBarIndicatorStyle: styles.indicator,
-          tabBarScrollEnabled: true,
-        }}
+        tabBar={hiddenTabBar}
+        pagerStyle={pagerStyles.pager}
+        screenOptions={{ swipeEnabled }}
       >
-        <Tab.Screen
-          name="Home"
-          component={HomeScreen}
-          options={{ tabBarLabel: 'Inicio' }}
-        />
+        <Tab.Screen name="Home" component={HomeScreen} listeners={listenersFor('Home')} />
         <Tab.Screen
           name="ActiveDelivery"
           component={ActiveDeliveryScreen}
-          options={{ tabBarLabel: 'Entrega' }}
+          listeners={listenersFor('ActiveDelivery')}
         />
         <Tab.Screen
           name="Earnings"
           component={EarningsScreen}
-          options={{ tabBarLabel: 'Ganancias' }}
+          listeners={listenersFor('Earnings')}
         />
         <Tab.Screen
           name="ShiftSubscription"
           component={ShiftSubscriptionScreen}
-          options={{ tabBarLabel: 'Turnos' }}
+          listeners={listenersFor('ShiftSubscription')}
         />
-        <Tab.Screen
-          name="Profile"
-          component={ProfileScreen}
-          options={{ tabBarLabel: 'Perfil' }}
-        />
+        <Tab.Screen name="Profile" component={ProfileScreen} listeners={listenersFor('Profile')} />
       </Tab.Navigator>
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  pager: {
-    flex: 1,
-  },
-  tabBar: {
-    backgroundColor: Colors.surface,
-    elevation: 0,
-    shadowOpacity: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  tabLabel: {
-    fontFamily: 'NunitoSans_700Bold',
-    fontSize: 14,
-    fontWeight: '700',
-    textTransform: 'none',
-  },
-  indicator: {
-    backgroundColor: Colors.primary,
-    height: 3,
-    borderRadius: 2,
-  },
-})

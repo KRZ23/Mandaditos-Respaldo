@@ -10,6 +10,7 @@ import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { DOCUMENT_LABELS, type PendingDocument } from '../../types/admin'
@@ -122,8 +123,8 @@ export const DocumentosScreen = () => {
   )
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + 16 }]}>
-      <Text style={styles.titulo}>Documentos</Text>
+    <View style={styles.container}>
+      <AppHeader title="Documentos" />
       <Text style={styles.subtitulo}>
         Licencia y SOAT vigentes son obligatorios para repartir. Aprobar el último activa la cuenta.
       </Text>
@@ -185,7 +186,6 @@ export const DocumentosScreen = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 20 },
-  titulo: { ...typography.headline, color: Colors.textPrimary },
   subtitulo: { ...typography.small, color: Colors.textSecondary, marginBottom: 12, marginTop: 4 },
   lista: { paddingBottom: 24, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },

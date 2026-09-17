@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, TextInput } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -18,6 +17,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import { usePickupProof } from '../../hooks/usePickupProof'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
@@ -72,7 +72,6 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 }
 
 export const ActiveDeliveryScreen = () => {
-  const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
   const navigation = useNavigation<MaterialTopTabNavigationProp<DriverScreensParamList, 'ActiveDelivery'>>()
@@ -422,10 +421,7 @@ export const ActiveDeliveryScreen = () => {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <Text style={styles.title}>Entrega Activa</Text>
-        <Text style={styles.subtitle}>{order.itemDescription}</Text>
-      </View>
+      <AppHeader title="Entrega Activa" subtitle={order.itemDescription} />
 
       <OfflineBanner isConnected={isConnected} />
 
@@ -912,14 +908,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: 40,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
   },
   title: {
     ...typography.headline,

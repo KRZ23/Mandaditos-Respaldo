@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import {
@@ -14,6 +13,7 @@ import { useAuthStore } from '../../store/authStore'
 import { authService, driverService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { RootStackParamList } from '../../types/navigation'
@@ -21,7 +21,6 @@ import type { RootStackParamList } from '../../types/navigation'
 type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'>
 
 export const ProfileScreen = () => {
-  const insets = useSafeAreaInsets()
   const { user, updateUser, logout } = useAuthStore()
   const navigation = useNavigation<ProfileNavProp>()
 
@@ -71,8 +70,10 @@ export const ProfileScreen = () => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
+    <View style={styles.pantalla}>
+      <AppHeader title="Perfil" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <View style={styles.header}>
         <View style={styles.avatar}>
           <Ionicons name="bicycle" size={32} color={Colors.primary} />
         </View>
@@ -205,11 +206,13 @@ export const ProfileScreen = () => {
           setNavApp(app)
         }}
       />
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,
     backgroundColor: Colors.background,

@@ -1,11 +1,11 @@
 import React from 'react'
 import { View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { adminService } from '../../services'
 import { notifyError } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { ResumenDiario, DemandaPerdida } from '../../types/admin'
@@ -37,7 +37,6 @@ const Tarjeta = ({
 )
 
 export const ResumenScreen = () => {
-  const insets = useSafeAreaInsets()
   const [dias, setDias] = React.useState<ResumenDiario[]>([])
   const [perdida, setPerdida] = React.useState<DemandaPerdida[]>([])
   const [cargando, setCargando] = React.useState(false)
@@ -87,12 +86,13 @@ export const ResumenScreen = () => {
   const totalPublicados = perdida.reduce((n, f) => n + f.publicados, 0)
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[styles.contenido, { paddingTop: insets.top + 16 }]}
-      refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
-    >
-      <Text style={styles.titulo}>Resumen</Text>
+    <View style={styles.pantalla}>
+      <AppHeader title="Resumen" />
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.contenido}
+        refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
+      >
 
       {hoy ? (
         <>
@@ -178,13 +178,14 @@ export const ResumenScreen = () => {
         </>
       )}
     </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
-  titulo: { ...typography.headline, color: Colors.textPrimary },
+  contenido: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 12 },
   seccion: { ...typography.bodyBold, color: Colors.textSecondary, marginTop: 8 },
   fila: { flexDirection: 'row', gap: 10 },
   tarjeta: {

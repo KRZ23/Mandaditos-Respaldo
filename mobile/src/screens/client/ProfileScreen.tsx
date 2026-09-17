@@ -1,17 +1,16 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
 export const ProfileScreen = () => {
-  const insets = useSafeAreaInsets()
   const navigation = useNavigation<any>()
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
@@ -22,14 +21,10 @@ export const ProfileScreen = () => {
   if (!user) return null
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
-        <TouchableOpacity
-          style={styles.menuButton}
-          onPress={() => navigation.openDrawer()}
-        >
-          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
+    <View style={styles.pantalla}>
+      <AppHeader title="Perfil" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <View style={styles.header}>
         <View style={styles.avatar}>
           <Ionicons name="person" size={40} color={Colors.primary} />
         </View>
@@ -90,11 +85,13 @@ export const ProfileScreen = () => {
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
         </TouchableOpacity>
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -109,16 +106,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     ...clayShadow,
-  },
-  menuButton: {
-    position: 'absolute',
-    top: 12,
-    left: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   avatar: {
     width: 80,

@@ -8,6 +8,7 @@ import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
@@ -232,8 +233,8 @@ export const PersonasScreen = () => {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + 16 }]}>
-      <Text style={styles.titulo}>Personas</Text>
+    <View style={styles.container}>
+      <AppHeader title="Personas" />
 
       <View style={styles.filtros}>
         {FILTROS.map((f) => (

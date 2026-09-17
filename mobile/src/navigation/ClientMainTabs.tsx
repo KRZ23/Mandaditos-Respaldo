@@ -1,94 +1,40 @@
-import React, { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import React from 'react'
+import { View } from 'react-native'
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HomeScreen } from '../screens/client/HomeScreen'
 import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
 import { ProfileScreen } from '../screens/client/ProfileScreen'
-import { Colors } from '../theme/colors'
+import { hiddenTabBar, pagerStyles, usePagerSwipeGuard } from './pagerConfig'
 import type { ClientScreensParamList } from '../types/navigation'
 
 const Tab = createMaterialTopTabNavigator<ClientScreensParamList>()
 
+/** Home pinta el mapa a pantalla completa y se queda con el gesto horizontal. */
+const RUTAS_CON_MAPA = ['Home']
+
 /**
- * Tres pantallas en un pager swipeable.
- * Vive DENTRO del DrawerNavigator — el drawer abre con hamburger o swipe
- * desde el borde izquierdo, el pager maneja el swipe horizontal en el centro.
- *
- * El swipe del tab se deshabilita en Home porque el mapa captura el gesture
- * horizontal (pan) y conflicta con el pager. En las otras pantallas sí se
- * puede swipear.
+ * Las tres pantallas del cliente en un pager swipeable, sin barra de tabs.
+ * Vive dentro del drawer: el sidebar navega, el `AppHeader` de cada pantalla
+ * abre el menú y dice dónde estás.
  */
 export const ClientMainTabs = () => {
-  const insets = useSafeAreaInsets()
-  const [activeTab, setActiveTab] = useState<string>('Home')
+  const { swipeEnabled, listenersFor } = usePagerSwipeGuard(RUTAS_CON_MAPA, 'Home')
 
   return (
-    <View style={styles.container}>
+    <View style={pagerStyles.container}>
       <Tab.Navigator
-        pagerStyle={styles.pager}
-        screenOptions={{
-          tabBarStyle: styles.tabBar,
-          tabBarActiveTintColor: Colors.primary,
-          tabBarInactiveTintColor: Colors.textSecondary,
-          tabBarLabelStyle: styles.tabLabel,
-          tabBarIndicatorStyle: styles.indicator,
-          tabBarScrollEnabled: false,
-          swipeEnabled: activeTab !== 'Home',
-        }}
+        tabBar={hiddenTabBar}
+        pagerStyle={pagerStyles.pager}
+        screenOptions={{ swipeEnabled }}
       >
-        <Tab.Screen
-          name="Home"
-          component={HomeScreen}
-          options={{ tabBarLabel: 'Pedir' }}
-          listeners={{
-            focus: () => setActiveTab('Home'),
-          }}
-        />
+        <Tab.Screen name="Home" component={HomeScreen} listeners={listenersFor('Home')} />
         <Tab.Screen
           name="MyErrands"
           component={MyErrandsScreen}
-          options={{ tabBarLabel: 'Mis Mandados' }}
-          listeners={{
-            focus: () => setActiveTab('MyErrands'),
-          }}
+          listeners={listenersFor('MyErrands')}
         />
-        <Tab.Screen
-          name="Profile"
-          component={ProfileScreen}
-          options={{ tabBarLabel: 'Perfil' }}
-          listeners={{
-            focus: () => setActiveTab('Profile'),
-          }}
-        />
+        <Tab.Screen name="Profile" component={ProfileScreen} listeners={listenersFor('Profile')} />
       </Tab.Navigator>
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  pager: {
-    flex: 1,
-  },
-  tabBar: {
-    backgroundColor: Colors.surface,
-    elevation: 0,
-    shadowOpacity: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  tabLabel: {
-    fontFamily: 'NunitoSans_700Bold',
-    fontSize: 14,
-    fontWeight: '700',
-    textTransform: 'none',
-  },
-  indicator: {
-    backgroundColor: Colors.primary,
-    height: 3,
-    borderRadius: 2,
-  },
-})

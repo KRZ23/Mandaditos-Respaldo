@@ -1,6 +1,5 @@
 import React from 'react'
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useFocusEffect } from '@react-navigation/native'
@@ -8,6 +7,7 @@ import { orderService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -50,7 +50,6 @@ const ESTADO_COLOR: Record<Doc['status'], string> = {
 }
 
 export const DriverDocumentosScreen = () => {
-  const insets = useSafeAreaInsets()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<Doc[]>([])
   const [estado, setEstado] = React.useState<string>('ACTIVE')
@@ -131,11 +130,9 @@ export const DriverDocumentosScreen = () => {
   const porTipo = (kind: string) => docs.find((d) => d.kind === kind)
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[styles.contenido, { paddingTop: insets.top + 16 }]}
-    >
-      <Text style={styles.titulo}>Mis documentos</Text>
+    <View style={styles.pantalla}>
+      <AppHeader title="Mis documentos" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.contenido}>
 
       {estado === 'PENDING_REVIEW' && (
         <View style={styles.aviso}>
@@ -241,14 +238,15 @@ export const DriverDocumentosScreen = () => {
           </View>
         </View>
       </Modal>
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: { flex: 1, backgroundColor: Colors.background },
   contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
-  titulo: { ...typography.headline, color: Colors.textPrimary },
   aviso: {
     flexDirection: 'row',
     gap: 10,

@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 import type { ShiftType } from '../../store/shiftStore'
@@ -45,15 +46,9 @@ export const ShiftSubscriptionScreen = () => {
   const isActive = activeSubscription?.coversCurrentShift ?? false
 
   return (
-    <ScrollView style={[styles.container, { paddingTop: insets.top }]} contentContainerStyle={styles.content}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Mi Turno</Text>
-        <View style={{ width: 32 }} />
-      </View>
+    <View style={styles.pantalla}>
+      <AppHeader title="Mi Turno" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
 
       {/* Estado actual */}
       <View style={[styles.statusCard, isActive ? styles.statusActive : styles.statusInactive]}>
@@ -137,21 +132,15 @@ export const ShiftSubscriptionScreen = () => {
         <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} />
         <Text style={styles.buyButtonTextDisabled}>Compra externa</Text>
       </TouchableOpacity>
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { padding: 16, paddingBottom: 40 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  backBtn: { padding: 4 },
-  title: { ...typography.headline },
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   statusCard: {
     alignItems: 'center',
     padding: 24,

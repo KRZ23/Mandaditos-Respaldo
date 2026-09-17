@@ -1,6 +1,5 @@
 import React from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
@@ -25,6 +24,7 @@ import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
+import { AppHeader, HeaderButton } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { Order, Coordinates, Custody } from '../../types'
@@ -98,7 +98,6 @@ async function getCurrentCoords(): Promise<Coordinates> {
 }
 
 export const HomeScreen = () => {
-  const insets = useSafeAreaInsets()
   const { user } = useAuthStore()
   // useShallow: selectAvailableOrders devuelve un array nuevo en cada llamada
   // (usa .filter()), y sin comparación shallow Zustand lo ve siempre distinto
@@ -365,18 +364,17 @@ export const HomeScreen = () => {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <View>
-          <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
-          <Text style={styles.subtitle}>Mandados, mejor pagados primero</Text>
-        </View>
-        <TouchableOpacity
-          style={styles.profileButton}
-          onPress={() => navigation.navigate('Profile')}
-        >
-          <Ionicons name="person-circle-outline" size={32} color={Colors.textPrimary} />
-        </TouchableOpacity>
-      </View>
+      <AppHeader
+        title={`Hola, ${user?.firstName ?? ''}`}
+        subtitle="Mandados, mejor pagados primero"
+        actions={
+          <HeaderButton
+            icon="person-circle-outline"
+            accessibilityLabel="Mi perfil"
+            onPress={() => navigation.navigate('Profile')}
+          />
+        }
+      />
 
       <OnlineToggle
         isOnline={isOnline}
@@ -447,27 +445,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
-  greeting: {
-    ...typography.title,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginTop: 2,
-  },
-  profileButton: {
-    padding: 4,
   },
   custodyWrapper: {
     marginBottom: 16,

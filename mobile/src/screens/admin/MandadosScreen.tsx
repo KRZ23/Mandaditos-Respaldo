@@ -1,6 +1,5 @@
 import React from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { adminService } from '../../services'
@@ -8,6 +7,7 @@ import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminOrder } from '../../types/admin'
@@ -35,7 +35,6 @@ const FILTROS = [
 const MINUTOS_SOSPECHOSO = 45
 
 export const MandadosScreen = () => {
-  const insets = useSafeAreaInsets()
   const [orders, setOrders] = React.useState<AdminOrder[]>([])
   const [filtro, setFiltro] = React.useState<string | undefined>(undefined)
   const [cargando, setCargando] = React.useState(false)
@@ -152,8 +151,8 @@ export const MandadosScreen = () => {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + 16 }]}>
-      <Text style={styles.titulo}>Mandados</Text>
+    <View style={styles.container}>
+      <AppHeader title="Mandados" />
 
       <View style={styles.filtros}>
         {FILTROS.map((f) => (
@@ -207,7 +206,6 @@ export const MandadosScreen = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 20 },
-  titulo: { ...typography.headline, color: Colors.textPrimary, marginBottom: 12 },
   filtros: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   filtro: {
     paddingHorizontal: 12,

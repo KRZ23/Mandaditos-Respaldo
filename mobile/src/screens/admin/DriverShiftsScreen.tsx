@@ -17,10 +17,10 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { apiService } from '../../services'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -62,7 +62,6 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 ]
 
 export const DriverShiftsScreen = () => {
-  const insets = useSafeAreaInsets()
   const [subscriptions, setSubscriptions] = React.useState<Subscription[]>([])
   const [loading, setLoading] = React.useState(true)
   const [total, setTotal] = React.useState(0)
@@ -178,12 +177,8 @@ export const DriverShiftsScreen = () => {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.title}>Turnos</Text>
-        <Text style={styles.subtitle}>{total} suscripciones</Text>
-      </View>
+    <View style={styles.container}>
+      <AppHeader title="Turnos" subtitle={`${total} suscripciones`} />
 
       {/* Filtro de estado */}
       <View style={styles.filterRow}>
@@ -281,16 +276,6 @@ export const DriverShiftsScreen = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
-  title: { ...typography.headline },
-  subtitle: { ...typography.caption, marginTop: 2 },
   // Filtros
   filterRow: {
     flexDirection: 'row',
