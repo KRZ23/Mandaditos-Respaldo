@@ -3,6 +3,7 @@ import multer from 'multer'
 import fs from 'fs/promises'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
+import { despachoInmediatoPorRubro } from '../config/merchants'
 import { query, queryOne, withTransaction } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { auditarAdmin } from '../services/adminAudit'
@@ -181,7 +182,7 @@ router.post('/merchants', async (req: Request, res: Response) => {
       `INSERT INTO merchants (
         name, kind, address, phone, lat, lng,
         delivery_radius_km, default_prep_minutes, status, immediate_dispatch
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING_REVIEW', $2 <> 'RESTAURANTE')
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING_REVIEW', $9)
       RETURNING id`,
       [
         data.name,
@@ -192,6 +193,7 @@ router.post('/merchants', async (req: Request, res: Response) => {
         data.lng,
         data.deliveryRadiusKm,
         data.defaultPrepMinutes,
+        despachoInmediatoPorRubro(data.kind),
       ],
     )
 
@@ -280,11 +282,12 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
         `INSERT INTO merchants (
           name, kind, address, phone, lat, lng,
           delivery_radius_km, default_prep_minutes, status, immediate_dispatch
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $2 <> 'RESTAURANTE')
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9)
         RETURNING id`,
         [
           data.merchantName, data.kind, data.address, data.phone ?? null,
           data.lat, data.lng, data.deliveryRadiusKm, data.defaultPrepMinutes,
+          despachoInmediatoPorRubro(data.kind),
         ],
       ).then((r) => r.rows[0])
 

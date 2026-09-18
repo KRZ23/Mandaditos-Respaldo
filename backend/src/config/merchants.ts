@@ -37,3 +37,14 @@ export const CATALOG_PAGE_SIZE = Number(process.env.MERCHANT_PAGE_SIZE ?? 30)
  * 38 ya pagó con `order_audit.created_at`.
  */
 export const BUSINESS_TIMEZONE = process.env.BUSINESS_TIMEZONE ?? 'America/Lima'
+
+/**
+ * Rubros que no preparan nada: el producto se baja de la estantería.
+ *
+ * Solo el restaurante tiene cocina. Un comercio de cualquier otro rubro nace
+ * con despacho inmediato (ciclo 63): su pedido sale a la flota al confirmarse
+ * en vez de hacer esperar una preparación que no existe.
+ */
+export function despachoInmediatoPorRubro(kind: string): boolean {
+  return kind !== 'RESTAURANTE'
+}
