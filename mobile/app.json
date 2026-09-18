@@ -95,7 +95,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Mandaditos usa tu ubicación para que los clientes sigan tu entrega en tiempo real."
+          "locationWhenInUsePermission": "Mandaditos usa tu ubicación para que los clientes sigan tu entrega en tiempo real.",
+          "locationAlwaysAndWhenInUsePermission": "Mandaditos necesita tu ubicación en segundo plano para seguir recibiendo pedidos mientras navegas con el mapa o la pantalla está apagada.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       "@maplibre/maplibre-react-native",

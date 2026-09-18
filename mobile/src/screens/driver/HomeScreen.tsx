@@ -9,6 +9,10 @@ import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
 import { useBidStore } from '../../store/bidStore'
 import { useShiftStore } from '../../store/shiftStore'
 import { notify } from '../../store/feedbackStore'
+import {
+  iniciarUbicacionSegundoPlano,
+  detenerUbicacionSegundoPlano,
+} from '../../tasks/backgroundLocation'
 import { notifyError } from '../../utils/errorMessage'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
@@ -271,6 +275,21 @@ export const HomeScreen = () => {
       // calcula el servidor no significaba nada.
       const coords = await getCurrentCoords()
       await gpsService.setOnlineStatus(online, coords)
+
+      // El rastreo en segundo plano sigue al interruptor. Sin él, salir de la
+      // app —navegar con el mapa, apagar la pantalla— cortaba los reportes y a
+      // los cinco minutos el barrido lo daba por desconectado.
+      if (online) {
+        const activo = await iniciarUbicacionSegundoPlano()
+        if (!activo) {
+          notify.warning(
+            'Solo te ubicamos con la app abierta',
+            'Sin permiso de ubicación en segundo plano vas a aparecer desconectado al salir de la app.',
+          )
+        }
+      } else {
+        await detenerUbicacionSegundoPlano()
+      }
     } catch (err) {
       // Ciclo 39: el 403 de `pending_review` llegaba acá y se tragaba con un
       // `console.error`, así que el interruptor volvía solo a apagado y el
