@@ -174,10 +174,14 @@ router.post('/merchants', async (req: Request, res: Response) => {
       .parse(req.body)
 
     const result = await queryOne<{ id: string }>(
+      // `immediate_dispatch` se deriva del rubro al crear: lo que no tiene
+      // cocina despacha de inmediato. Sin esto, un comercio nuevo nacía con el
+      // valor por defecto (false) y quedaba fuera del pedido rápido; la siembra
+      // de la migración solo alcanzó a los que ya existían.
       `INSERT INTO merchants (
         name, kind, address, phone, lat, lng,
-        delivery_radius_km, default_prep_minutes, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING_REVIEW')
+        delivery_radius_km, default_prep_minutes, status, immediate_dispatch
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING_REVIEW', $2 <> 'RESTAURANTE')
       RETURNING id`,
       [
         data.name,
@@ -269,10 +273,14 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
 
       // 2. Crear comercio
       const merchant = await client.query<{ id: string }>(
+        // `immediate_dispatch` se deriva del rubro al crear: lo que no tiene
+        // cocina despacha de inmediato. Sin esto, un comercio nuevo nacía con el
+        // valor por defecto (false) y quedaba fuera del pedido rápido; la siembra
+        // de la migración solo alcanzó a los que ya existían.
         `INSERT INTO merchants (
           name, kind, address, phone, lat, lng,
-          delivery_radius_km, default_prep_minutes, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE')
+          delivery_radius_km, default_prep_minutes, status, immediate_dispatch
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $2 <> 'RESTAURANTE')
         RETURNING id`,
         [
           data.merchantName, data.kind, data.address, data.phone ?? null,

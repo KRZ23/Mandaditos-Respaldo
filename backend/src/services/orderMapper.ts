@@ -24,6 +24,8 @@ export type OrderRow = DbOrder & {
   delivery_code_expires_at?: Date | string | null
   delivery_code_verified_at?: Date | string | null
   merchant_name?: string
+  /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
+  merchant_status?: string | null
 }
 
 export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
@@ -127,5 +129,6 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     orderKind: row.order_kind ?? 'ERRAND',
     merchantId: row.merchant_id ?? null,
     merchantName: row.merchant_name ?? null,
+    merchantStatus: row.merchant_status ?? null,
   }
 }

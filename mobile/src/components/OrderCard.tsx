@@ -126,6 +126,15 @@ export const OrderCard = ({
             <Ionicons name="fast-food-outline" size={12} color={Colors.textSecondary} />
             <Text style={styles.tagText}>Comida pagada</Text>
           </View>
+          {/* Con despacho inmediato el pedido sale a la flota antes de estar
+              embolsado. Decirlo evita que el repartidor llegue, pida el código
+              y crea que la app falló. */}
+          {order.merchantStatus === 'PREPARING' && (
+            <View style={[styles.tag, { backgroundColor: Colors.warningBg }]}>
+              <Ionicons name="time-outline" size={12} color={Colors.warning} />
+              <Text style={[styles.tagText, { color: Colors.warning }]}>Preparándose</Text>
+            </View>
+          )}
         </View>
       ) : (
       <View style={styles.tagRow}>

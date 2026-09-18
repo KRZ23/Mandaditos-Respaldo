@@ -101,6 +101,18 @@ export const CheckoutScreen = () => {
   // del `DEFAULT_FEE` del backend: era el respaldo para cuando no hay muestra,
   // no la tarifa del comercio.
   const [deliveryFee, setDeliveryFee] = useState<number | null>(null)
+  /** `null` mientras no se sabe: no se promete nada hasta tener el dato. */
+  const [despachoInmediato, setDespachoInmediato] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (!merchantId) return
+    let vivo = true
+    merchantService
+      .getMerchant(merchantId)
+      .then((m) => { if (vivo) setDespachoInmediato(m.immediateDispatch ?? false) })
+      .catch(() => { if (vivo) setDespachoInmediato(null) })
+    return () => { vivo = false }
+  }, [merchantId])
 
   useEffect(() => {
     if (!merchantId) return
@@ -365,10 +377,12 @@ export const CheckoutScreen = () => {
             </Text>
           </View>
           <Text style={styles.summaryFootnote}>
-            La comida se paga ahora: el comercio empieza a prepararla en cuanto se confirma
-            el pago. El reparto se paga aparte, en la puerta y al repartidor. La cifra de
-            arriba es la referencia con la que se publica el pedido; cuando esté listo
-            eliges entre las ofertas que lleguen, y la que aceptes es el precio final.
+            {despachoInmediato
+              ? 'Pagas ahora y buscamos repartidor de inmediato: el comercio prepara tu pedido mientras tanto. '
+              : 'La comida se paga ahora: el comercio empieza a prepararla en cuanto se confirma el pago, y al estar lista buscamos repartidor. '}
+            El reparto se paga aparte, en la puerta y al repartidor. La cifra de arriba es
+            la referencia con la que se publica el pedido; eliges entre las ofertas que
+            lleguen, y la que aceptes es el precio final.
           </Text>
         </View>
 

@@ -96,6 +96,12 @@ export interface Order {
   merchantId?: string | null
   /** Nombre del comercio (solo MERCHANT). */
   merchantName?: string | null
+  /**
+   * Tramo del comercio: `PREPARING` mientras embolsa, `READY` cuando se puede
+   * recoger. Con despacho inmediato (ciclo 63) el pedido sale a la flota antes
+   * de estar listo, así que el repartidor necesita distinguirlo.
+   */
+  merchantStatus?: string | null
 }
 
 /**

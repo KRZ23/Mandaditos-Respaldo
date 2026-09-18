@@ -258,9 +258,11 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       lng: string
       address: string
       commission_rate: string
+      immediate_dispatch: boolean
     }>(
       `SELECT id, name, status, is_open, paused_until, default_prep_minutes,
-              delivery_radius_km, menu_version, lat, lng, address, commission_rate
+              delivery_radius_km, menu_version, lat, lng, address, commission_rate,
+              immediate_dispatch
          FROM merchants WHERE id = $1`,
       [input.merchantId],
     )
@@ -497,12 +499,22 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // 'paid'. Nacer pagado hacía que ese checkout respondiera 409 "La orden ya
     // fue pagada" y ningún pedido de comercio llegara nunca a cobrarse.
     // El efectivo también nace 'pending': se cobra en mano al entregar.
+    // Ciclo 63 — pedido rápido. Un comercio sin cocina no tiene nada que
+    // preparar: el producto se baja de la estantería. Hacer esperar la
+    // preparación antes de siquiera buscar repartidor le suma al cliente dos
+    // tramos en serie donde alcanza con uno, así que el pedido nace publicado
+    // y el comercio embolsa mientras la flota ya lo está mirando.
+    //
+    // `merchant_orders` nace en PREPARING igual en los dos casos: el comercio
+    // confirma que tiene el producto y lo embolsa; lo que cambia es cuándo.
+    const estadoInicial = m.immediate_dispatch ? 'PENDING_ASSIGNMENT' : 'PREPARING'
+
     await client.query(
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status,
          item_description, pickup_address, pickup_lat, pickup_lng,
          delivery_address, delivery_lat, delivery_lng,
          delivery_fee, payment_method, payment_status, published_at)
-       VALUES ($1,$2,'MERCHANT',$3,'PREPARING',$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending', now())`,
+       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending', now())`,
       [
         orderId,
         clientId,
@@ -516,6 +528,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         input.deliveryLng,
         fee,
         input.paymentMethod,
+        estadoInicial,
       ],
     )
 
@@ -817,15 +830,32 @@ export async function marcarListo(
 
     // A la bolsa: el barrido hace el `order:new` + push. El bien de la cocina
     // ya no cuelga de esta transacción — el emit va después del commit.
+    //
+    // Ciclo 63: con despacho inmediato el pedido ya salió a la flota al
+    // confirmarse, así que acá solo queda registrar que está listo. Filtrar por
+    // `status = 'PREPARING'` dejaba a esos comercios sin poder marcar listo su
+    // propio pedido: el UPDATE no tocaba ninguna fila y reventaba con
+    // "El pedido ya no está en preparación".
+    // `ASSIGNED` entra a propósito: con despacho inmediato el pedido sale a la
+    // flota al confirmarse, así que puede tener repartidor elegido ANTES de que
+    // el comercio termine de embolsar. Ese es justamente el tiempo que se gana,
+    // y marcar listo tiene que seguir funcionando ahí.
+    //
+    // El CASE lee el valor viejo de `status`: solo el que venía de PREPARING
+    // sale a la bolsa. A los demás no se les toca el estado.
     const { rows: orden } = await client.query<{ client_id: string }>(
       `UPDATE orders
-          SET status = 'PENDING_ASSIGNMENT', published_at = now(), announced_at = NULL
-        WHERE id = $1 AND status = 'PREPARING'
+          SET status = CASE WHEN status = 'PREPARING' THEN 'PENDING_ASSIGNMENT' ELSE status END,
+              published_at = CASE WHEN status = 'PREPARING' THEN now() ELSE published_at END,
+              announced_at = CASE WHEN status = 'PREPARING' THEN NULL ELSE announced_at END
+        WHERE id = $1 AND status IN ('PREPARING', 'PENDING_ASSIGNMENT', 'ASSIGNED')
         RETURNING client_id`,
       [orderId],
     )
     if (orden.length === 0) {
-      throw new CheckoutRechazado('mal_estado', 'El pedido ya no está en preparación.')
+      // Ya tiene repartidor asignado, se canceló, o avanzó más allá. Marcar
+      // listo ahí no significa nada.
+      throw new CheckoutRechazado('mal_estado', 'El pedido ya no admite marcarse listo.')
     }
 
     return { ok: true, pickupCode: code, clienteId: orden[0].client_id }

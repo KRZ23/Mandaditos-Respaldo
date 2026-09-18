@@ -127,9 +127,11 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       delivery_radius_km: string
       menu_version: number
       status: string
+      immediate_dispatch: boolean
     }>(
       `SELECT id, name, kind, address, lat, lng, logo_file_name,
-              default_prep_minutes, delivery_radius_km, menu_version, status
+              default_prep_minutes, delivery_radius_km, menu_version, status,
+              immediate_dispatch
          FROM merchants WHERE id = $1`,
       [req.params.id],
     )
@@ -154,6 +156,9 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       longitude: Number(m.lng),
       logoFileName: m.logo_file_name,
       prepMinutes: m.default_prep_minutes,
+      // Ciclo 63: el checkout lo usa para decir qué va a pasar. Prometer una
+      // preparación que no ocurre es peor que no decir nada.
+      immediateDispatch: m.immediate_dispatch,
       deliveryRadiusKm: Number(m.delivery_radius_km),
       // El carrito lo guarda y el checkout lo compara: si cambió y afecta a algo
       // suyo, se responde 409 con el diff en vez de cobrar y avisar después.

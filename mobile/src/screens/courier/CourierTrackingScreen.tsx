@@ -25,7 +25,22 @@ const TIMELINE: Array<{ label: string; statuses: OrderStatus[] }> = [
   { label: 'Entregado', statuses: ['DELIVERED', 'COMPLETED_CONFIRMED'] },
 ]
 
+/**
+ * Los pasos que corresponden a este pedido.
+ *
+ * Un pedido rápido (ciclo 63) nace publicado: nunca pasa por "En preparación",
+ * y dejar ese paso en la lista prometía una espera que no existe. Se reconoce
+ * porque el pedido ya salió a la flota mientras el comercio sigue embolsando,
+ * o porque nunca estuvo en preparación.
+ */
+function pasosDe(order: Order): typeof TIMELINE {
+  const nuncaPreparo =
+    order.merchantStatus === 'PREPARING' && order.status !== 'PREPARING'
+  return nuncaPreparo ? TIMELINE.filter((p) => !p.statuses.includes('PREPARING')) : TIMELINE
+}
+
 function buildSteps(order: Order): Array<{ label: string; state: 'done' | 'current' | 'pending' }> {
+  const TIMELINE = pasosDe(order)
   const actual = TIMELINE.findIndex((paso) => paso.statuses.includes(order.status))
   const posicion = actual === -1 ? 0 : actual
   return TIMELINE.map((paso, index) => ({

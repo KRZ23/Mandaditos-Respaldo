@@ -9,6 +9,11 @@ export interface Merchant {
   longitude: number
   logoFileName: string | null
   prepMinutes: number
+  /**
+   * El pedido sale a la flota al confirmarse, sin esperar a que el comercio lo
+   * marque listo. Verdadero en rubros sin preparación real (ciclo 63).
+   */
+  immediateDispatch?: boolean
   deliveryRadiusKm: number
   menuVersion: number
   available: { abierto: boolean; motivo: string }

@@ -138,12 +138,18 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req:
       // decidía si ofertar sin saber de qué local recoge. Es un negocio, no un
       // dato personal, y la dirección de recojo ya viaja en esta misma
       // respuesta: ocultarlo solo le quitaba contexto para decidir.
+      // Ciclo 63: `merchant_status` dice si el comercio todavía está
+      // preparando. Con despacho inmediato el pedido sale a la flota al
+      // confirmarse, así que el repartidor puede aceptarlo antes de que esté
+      // embolsado; sin este dato llegaría al local, pediría el código y no lo
+      // habría, y lo leería como un fallo de la app.
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
               NULL::varchar as client_first_name, NULL::varchar as client_last_name,
-              m.name as merchant_name
+              m.name as merchant_name, mo.status as merchant_status
        FROM orders o
        LEFT JOIN merchants m ON m.id = o.merchant_id
+       LEFT JOIN merchant_orders mo ON mo.order_id = o.id
        WHERE o.status = 'PENDING_ASSIGNMENT'
          AND o.published_at <= now()
        ORDER BY o.created_at DESC`
