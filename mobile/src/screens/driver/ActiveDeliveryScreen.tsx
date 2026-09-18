@@ -445,7 +445,16 @@ export const ActiveDeliveryScreen = () => {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <AppHeader title="Entrega Activa" subtitle={order.itemDescription} />
+      {/* En Courier lo que ubica al repartidor es el local del que recoge, no
+          la descripción del encargo: el título lo dice antes de entrar. */}
+      <AppHeader
+        title={order.orderKind === 'MERCHANT' ? 'Pedido Courier' : 'Entrega Activa'}
+        subtitle={
+          order.orderKind === 'MERCHANT'
+            ? `${order.merchantName || 'Comercio'} · ${order.itemDescription}`
+            : order.itemDescription
+        }
+      />
 
       <OfflineBanner isConnected={isConnected} />
 

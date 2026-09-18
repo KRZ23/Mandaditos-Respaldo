@@ -134,11 +134,16 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req:
     // El orden por tarifa lo hace la app (ciclo 30), que además tiene la
     // posición del repartidor para desempatar por distancia.
     const rows = await query<OrderRow>(
+      // El nombre del comercio venía fijo en NULL, así que el repartidor
+      // decidía si ofertar sin saber de qué local recoge. Es un negocio, no un
+      // dato personal, y la dirección de recojo ya viaja en esta misma
+      // respuesta: ocultarlo solo le quitaba contexto para decidir.
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
               NULL::varchar as client_first_name, NULL::varchar as client_last_name,
-              NULL::varchar as merchant_name
+              m.name as merchant_name
        FROM orders o
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE o.status = 'PENDING_ASSIGNMENT'
          AND o.published_at <= now()
        ORDER BY o.created_at DESC`
