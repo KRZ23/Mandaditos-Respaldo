@@ -93,8 +93,6 @@ router.post(
         // Un 409 mudo dejaba al repartidor reintentando sin saber qué pasaba.
         // Cada rechazo tiene su motivo y se dice cuál es.
         const porQue: Record<string, string> = {
-          no_merchant:
-            'Un pedido de comercio no se puede soltar: la comida ya se pagó. Avisa al local o al soporte.',
           not_yours: 'Este mandado ya no es tuyo.',
           not_found: 'Este mandado ya no está activo.',
         }

@@ -24,7 +24,7 @@ export type ReleaseTrigger = 'driver' | 'sweep'
 
 export interface ReleaseResult {
   ok: boolean
-  error?: 'not_found' | 'not_yours' | 'bad_status' | 'no_merchant'
+  error?: 'not_found' | 'not_yours' | 'bad_status'
   /** El mandado tal como quedó, para poder emitirlo por socket. */
   order?: DbOrder
   /** Si volvió a la bolsa arrastrando el encargo del cliente. */
@@ -97,11 +97,14 @@ export async function releaseDelivery(opciones: {
     if (!previo) return { ok: false, error: 'not_found' as const }
     if (driverId && previo.driver_id !== driverId) return { ok: false, error: 'not_yours' as const }
 
-    // Ciclo 44 (Courier): un pedido MERCHANT no se suelta. No hay relevo para
-    // comida esperando en una moto — eso es basura —, y tampoco para volver a
-    // la bolsa: ya se pagó y el encargo tiene fecha de caducidad. Si el
-    // repartidor no puede, lo resuelve el local (incidente) o el admin.
-    if (previo.order_kind === 'MERCHANT') return { ok: false, error: 'no_merchant' as const }
+    // Un pedido de comercio también se suelta. Que la comida ya esté pagada no
+    // es razón para atar a alguien que se accidentó o se quedó sin moto: el
+    // encargo se resuelve solo si hay quien lo lleve, y forzar al repartidor
+    // no lo consigue —lo deja tirado y el pedido igual no llega—.
+    //
+    // El relevo de abajo ya cubre los dos casos: sin recoger vuelve a la bolsa
+    // y la comida espera en el local; con el encargo encima queda en
+    // `PENDING_HANDOFF` con la última posición, y otro pasa a buscarlo.
 
     // Mismo lock que `acceptBid`, por el mismo motivo: todo lo que involucre a
     // este repartidor se serializa. Se libera al cerrar la transacción.

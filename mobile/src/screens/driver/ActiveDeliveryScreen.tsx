@@ -759,23 +759,7 @@ export const ActiveDeliveryScreen = () => {
         avanzar: son la acción esperada y la excepcional, y confundirlas con un
         toque en falso le cuesta el mandado a alguien que iba bien.
       */}
-      {/*
-        Un pedido de comercio no se suelta: la comida ya se pagó y se está
-        enfriando, así que no hay relevo ni vuelta a la bolsa. El servidor lo
-        rechaza siempre, y ofrecer el enlace era mandar al repartidor contra
-        un 409 sin explicación. Lo resuelve el local o el admin, que es lo que
-        dice el texto.
-      */}
-      {!isComplete && order.orderKind === 'MERCHANT' && (
-        <View style={styles.releaseLink}>
-          <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} />
-          <Text style={styles.releaseLinkText}>
-            ¿Problemas? Este pedido no se puede soltar: avisá al local o al soporte.
-          </Text>
-        </View>
-      )}
-
-      {!isComplete && order.orderKind !== 'MERCHANT' && (
+      {!isComplete && (
         <TouchableOpacity
           style={styles.releaseLink}
           onPress={() => {
