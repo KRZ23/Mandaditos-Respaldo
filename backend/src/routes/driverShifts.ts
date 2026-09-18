@@ -8,6 +8,11 @@
  * La compra está DESACTIVADA (se maneja externamente).
  */
 
+// `::text` sobre un timestamptz da "2026-09-18 19:24:06.411+00": espacio en
+// vez de "T" y desfase sin dos puntos. Node lo parsea igual, pero Hermes —el
+// motor de React Native— devuelve Invalid Date, y así se veía en la app:
+// "vence Invalid Date". Sin el cast, el driver de pg entrega un Date y
+// `res.json` lo serializa en ISO 8601, que sí entienden los dos.
 import { Router, Request, Response } from 'express'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
@@ -51,10 +56,10 @@ router.get('/active', async (req: Request, res: Response) => {
       id: string
       shift_type: string
       paid_amount: string
-      starts_at: string
-      ends_at: string
+      starts_at: Date
+      ends_at: Date
     }>(
-      `SELECT id, shift_type, paid_amount::text, starts_at::text, ends_at::text
+      `SELECT id, shift_type, paid_amount::text, starts_at, ends_at
          FROM driver_shift_subscriptions
         WHERE driver_id = $1
           AND status = 'ACTIVE'
@@ -70,10 +75,10 @@ router.get('/active', async (req: Request, res: Response) => {
       id: string
       shift_type: string
       paid_amount: string
-      starts_at: string
-      ends_at: string
+      starts_at: Date
+      ends_at: Date
     }>(
-      `SELECT id, shift_type, paid_amount::text, starts_at::text, ends_at::text
+      `SELECT id, shift_type, paid_amount::text, starts_at, ends_at
          FROM driver_shift_subscriptions
         WHERE driver_id = $1
           AND status = 'PENDING'
@@ -143,12 +148,12 @@ router.get('/history', async (req: Request, res: Response) => {
       shift_type: string
       status: string
       paid_amount: string
-      starts_at: string
-      ends_at: string
-      created_at: string
+      starts_at: Date
+      ends_at: Date
+      created_at: Date
     }>(
       `SELECT id, shift_type, status, paid_amount::text,
-              starts_at::text, ends_at::text, created_at::text
+              starts_at, ends_at, created_at
          FROM driver_shift_subscriptions
         WHERE driver_id = $1
         ORDER BY created_at DESC

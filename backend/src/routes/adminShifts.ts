@@ -6,6 +6,11 @@
  * DELETE /admin/driver-shifts/:id     — Cancelar suscripción
  */
 
+// `::text` sobre un timestamptz da "2026-09-18 19:24:06.411+00": espacio en
+// vez de "T" y desfase sin dos puntos. Node lo parsea igual, pero Hermes —el
+// motor de React Native— devuelve Invalid Date, y así se veía en la app:
+// "vence Invalid Date". Sin el cast, el driver de pg entrega un Date y
+// `res.json` lo serializa en ISO 8601, que sí entienden los dos.
 import { Router, Request, Response } from 'express';
 import { query, queryOne, withTransaction } from '../db';
 import { requireAuth, requireRole } from '../middleware/auth';
@@ -73,8 +78,8 @@ router.get('/', async (req: Request, res: Response) => {
               u.first_name || ' ' || u.last_name AS driver_name,
               u.email AS driver_email,
               s.shift_type, s.status, s.paid_amount::text,
-              s.payment_method, s.starts_at::text, s.ends_at::text,
-              s.created_at::text
+              s.payment_method, s.starts_at, s.ends_at,
+              s.created_at
          FROM driver_shift_subscriptions s
          JOIN users u ON u.id = s.driver_id
         ${where}
