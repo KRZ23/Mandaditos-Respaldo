@@ -90,7 +90,19 @@ router.post(
       })
 
       if (!resultado.ok || !resultado.order) {
-        res.status(409).json({ error: 'No se pudo soltar el mandado' })
+        // Un 409 mudo dejaba al repartidor reintentando sin saber qué pasaba.
+        // Cada rechazo tiene su motivo y se dice cuál es.
+        const porQue: Record<string, string> = {
+          no_merchant:
+            'Un pedido de comercio no se puede soltar: la comida ya se pagó. Avisa al local o al soporte.',
+          not_yours: 'Este mandado ya no es tuyo.',
+          not_found: 'Este mandado ya no está activo.',
+        }
+        const codigo = 'error' in resultado ? String(resultado.error) : ''
+        res.status(409).json({
+          error: porQue[codigo] ?? 'No se pudo soltar el mandado',
+          code: codigo || undefined,
+        })
         return
       }
 
