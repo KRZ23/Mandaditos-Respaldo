@@ -12,6 +12,7 @@ import {
   registrarSolicitudWeb,
 } from '../services/accountDeletion'
 import { paginaBorrado } from '../views/borrarCuenta'
+import { paginaPrivacidad } from '../views/privacidad'
 
 // ============================================================
 // Borrado de cuenta (ciclo 66)
@@ -78,6 +79,12 @@ router.delete('/users/me', requireAuth, async (req: Request, res: Response) => {
 const solicitudSchema = z.object({
   email: z.string().trim().email('Escribí un correo válido').max(255),
   notes: z.string().trim().max(1000).optional(),
+})
+
+// Ciclo 67. Va en este router y no en uno propio porque es la otra mitad de lo
+// mismo: las dos páginas públicas que Play mira antes de aprobar el envío.
+router.get('/privacidad', (_req: Request, res: Response) => {
+  res.type('html').send(paginaPrivacidad())
 })
 
 router.get('/borrar-cuenta', (_req: Request, res: Response) => {

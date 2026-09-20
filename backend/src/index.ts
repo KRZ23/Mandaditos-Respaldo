@@ -34,6 +34,7 @@ import { startDocumentSweep } from './services/documentSweep'
 import { startAttachmentSweep } from './services/attachmentSweep'
 import { startSanctionSweep } from './services/sanctionSweep'
 import { startShiftSweep } from './services/shiftSweep'
+import { startGpsRetentionSweep } from './services/gpsRetentionSweep'
 import { writeLimiter } from './middleware/rateLimit'
 
 const app = express()
@@ -149,6 +150,8 @@ startAttachmentSweep()
 startSanctionSweep()
 // Activa turnos PENDING que ya deberían estar activos, y expira los vencidos (ciclo 61).
 startShiftSweep()
+// Ciclo 67: el rastro de ubicación caduca a los 90 días, como dice la política.
+startGpsRetentionSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

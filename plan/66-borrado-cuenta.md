@@ -136,7 +136,8 @@ borra la cuenta, cierra sesión y deja la pantalla de login con el aviso "Cuenta
 
 1. **Desplegar** el backend y poner la URL real —`https://.../borrar-cuenta`— en Play Console,
    en el formulario de *Seguridad de los datos*.
-2. **Política de privacidad** viva y enlazada, que diga qué se conserva y por cuánto tiempo.
+2. ~~**Política de privacidad** viva y enlazada, que diga qué se conserva y por cuánto tiempo.~~
+   Hecha en [`67-privacidad-y-retencion.md`](67-privacidad-y-retencion.md); falta la revisión legal.
 3. Definir el **plazo de conservación** de los registros contables. Hoy es "para siempre";
-   la política debería decir un número.
+   la política debería decir un número. (El rastro de ubicación ya caduca a los 90 días.)
 4. `SUPPORT_EMAIL` en el entorno: la página cae a `soporte@mandaditos.pe` si no está.

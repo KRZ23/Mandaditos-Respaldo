@@ -7,8 +7,10 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
+  Linking,
 } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
+import { API_BASE_URL } from '../../services'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import {
   getPreferredNavApp,
@@ -251,6 +253,19 @@ export const ProfileScreen = () => {
           )}
           <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
         </TouchableOpacity>
+
+        {/* Ciclo 67. Play espera que la política sea alcanzable desde la app y
+            no solo desde la ficha de la tienda. Abre la misma URL pública que
+            se declara en Play Console, así que nunca se desincronizan. */}
+        <TouchableOpacity
+          style={styles.enlaceLegal}
+          onPress={() => void Linking.openURL(`${API_BASE_URL}/privacidad`)}
+          accessibilityRole="link"
+          accessibilityLabel="Política de privacidad"
+        >
+          <Ionicons name="shield-checkmark-outline" size={16} color={Colors.textSecondary} />
+          <Text style={styles.enlaceLegalText}>Política de privacidad</Text>
+        </TouchableOpacity>
       </View>
 
       <NavAppSheet
@@ -377,6 +392,18 @@ const styles = StyleSheet.create({
   navActual: { ...typography.small, color: Colors.textSecondary },
   // Un punto ámbar cuando le falta algo: es lo que hace que entre a mirar.
   punto: { width: 9, height: 9, borderRadius: 5, backgroundColor: Colors.warning },
+  enlaceLegal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+    paddingVertical: 12,
+  },
+  enlaceLegalText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
   borrarCuentaButton: {
     flexDirection: 'row',
     alignItems: 'center',

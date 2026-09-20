@@ -6,8 +6,10 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  Linking,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
+import { API_BASE_URL } from '../../services'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore } from '../../store/orderStore'
@@ -135,6 +137,19 @@ export const ProfileScreen = () => {
           )}
           <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
         </TouchableOpacity>
+
+        {/* Ciclo 67. Play espera que la política sea alcanzable desde la app y
+            no solo desde la ficha de la tienda. Abre la misma URL pública que
+            se declara en Play Console, así que nunca se desincronizan. */}
+        <TouchableOpacity
+          style={styles.enlaceLegal}
+          onPress={() => void Linking.openURL(`${API_BASE_URL}/privacidad`)}
+          accessibilityRole="link"
+          accessibilityLabel="Política de privacidad"
+        >
+          <Ionicons name="shield-checkmark-outline" size={16} color={Colors.textSecondary} />
+          <Text style={styles.enlaceLegalText}>Política de privacidad</Text>
+        </TouchableOpacity>
       </View>
       </ScrollView>
     </View>
@@ -235,6 +250,18 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: Colors.border,
     marginLeft: 48,
+  },
+  enlaceLegal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+    paddingVertical: 12,
+  },
+  enlaceLegalText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
   },
   borrarCuentaButton: {
     flexDirection: 'row',
