@@ -106,6 +106,22 @@ export const resetPasswordLimiter = rateLimit({
 })
 
 /**
+ * Solicitudes de borrado desde la web: 5 cada 15 minutos por IP.
+ *
+ * El formulario es público y sin sesión: es la vía que exige Google Play para
+ * quien ya desinstaló la app. Sin límite, cualquiera podría llenar la bandeja
+ * del panel de solicitudes con correos ajenos. La web no borra nada por sí
+ * sola, así que el daño sería ruido, pero ruido que alguien tiene que leer.
+ */
+export const deletionRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
  * Ofertas: 30 por minuto y repartidor.
  *
  * Cada oferta manda una push al cliente (ciclo 27). Sin límite, un repartidor

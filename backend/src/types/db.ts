@@ -15,6 +15,8 @@ export interface DbUser {
   vehicle_plate?: string;
   /** Ciclo 64. Archivo de la foto de perfil en uploads/. NULL = sin foto. */
   photo_file_name?: string | null;
+  /** Ciclo 66. Cuenta borrada por su dueño: sin datos personales y sin acceso. */
+  deleted_at?: Date | null;
   /**
    * Ciclo 39. ACTIVE opera normal; PENDING_REVIEW puede entrar pero no ponerse
    * en línea (le falta un documento o se le venció); SUSPENDED no entra.

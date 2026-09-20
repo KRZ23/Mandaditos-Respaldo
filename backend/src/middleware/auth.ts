@@ -124,6 +124,7 @@ export async function checkSession(
   const row = await queryOne<{
     token_version: number
     account_status: string
+    borrada: boolean
     vencida: boolean
   }>(
     // Desde el ciclo 43 una suspensión puede tener fecha de fin. La comprobación
@@ -131,12 +132,16 @@ export async function checkSession(
     // minuto, y si el proceso estuvo caído puede llevar horas sin pasar. Que
     // alguien siga bloqueado después de cumplir su plazo porque un temporizador
     // no corrió sería convertir un fallo nuestro en una sanción suya.
-    `SELECT token_version, account_status,
+    `SELECT token_version, account_status, (deleted_at IS NOT NULL) AS borrada,
             (suspended_until IS NOT NULL AND suspended_until <= now()) AS vencida
        FROM users WHERE id = $1`,
     [userId],
   )
   if (!row || row.token_version !== (tokenVersion ?? 0)) return 'invalid_token'
+  // Ciclo 66. El borrado ya sube `token_version`, así que ningún token de
+  // antes llega hasta acá. Esta línea cubre el caso raro de uno emitido en la
+  // misma fracción de segundo, y deja escrito que una lápida no opera.
+  if (row.borrada) return 'invalid_token'
   // `PENDING_REVIEW` sí puede entrar: le faltan papeles, no está castigado. Lo
   // que no puede es ponerse en línea, y eso lo corta `POST /gps/online`.
   if (row.account_status === 'SUSPENDED' && !row.vencida) return 'suspended'

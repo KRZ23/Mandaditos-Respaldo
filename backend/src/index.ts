@@ -13,6 +13,7 @@ import adminRoutes from './routes/admin'
 import adminActionRoutes from './routes/adminActions'
 import documentRoutes from './routes/documents'
 import profilePhotoRoutes from './routes/profilePhoto'
+import accountDeletionRoutes from './routes/accountDeletion'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
@@ -108,6 +109,8 @@ app.use(adminRoutes)
 app.use(adminActionRoutes)
 app.use(documentRoutes)
 app.use(profilePhotoRoutes)
+// Ciclo 66: borrado de cuenta (app, página pública y bandeja del panel).
+app.use(accountDeletionRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)

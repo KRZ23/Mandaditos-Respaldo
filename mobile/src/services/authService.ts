@@ -63,6 +63,26 @@ class AuthService {
   }): Promise<User> {
     return this.api.put<User>('/auth/me', data)
   }
+
+  /**
+   * Ciclo 66: ¿puedo borrar mi cuenta ahora?
+   *
+   * Se pregunta antes de mostrar la confirmación. Enterarse de que hay un
+   * pedido en curso DESPUÉS de decidirse a borrar es hacerle vivir el susto
+   * para nada.
+   */
+  async deletionEligibility(): Promise<{
+    canDelete: boolean
+    reason: string | null
+    message: string | null
+  }> {
+    return this.api.get('/users/me/deletion')
+  }
+
+  /** Ciclo 66: borrar mi cuenta. No tiene vuelta atrás. */
+  async deleteAccount(): Promise<{ success: boolean }> {
+    return this.api.delete<{ success: boolean }>('/users/me')
+  }
 }
 
 export { AuthService }

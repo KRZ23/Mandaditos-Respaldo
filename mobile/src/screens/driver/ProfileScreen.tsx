@@ -24,6 +24,7 @@ import { notifyError } from '../../utils/errorMessage'
 import { AppHeader } from '../../components/AppHeader'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
+import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { RootStackParamList } from '../../types/navigation'
@@ -34,6 +35,7 @@ export const ProfileScreen = () => {
   const { user, updateUser, logout } = useAuthStore()
   const navigation = useNavigation<ProfileNavProp>()
   const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
+  const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
 
   // Ciclo 40: la app con la que navega. `null` = todavía no eligió.
   const [navApp, setNavApp] = React.useState<NavApp | null>(null)
@@ -230,6 +232,25 @@ export const ProfileScreen = () => {
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
         </TouchableOpacity>
+
+        {/* Ciclo 66. Play exige un camino de borrado dentro de la app desde que
+            se puede crear una cuenta. Va debajo de "Cerrar sesión", en gris y
+            no en rojo: el rojo ya lo tiene la salida, y dos botones rojos
+            pegados es la forma de que alguien toque el que no era. */}
+        <TouchableOpacity
+          style={styles.borrarCuentaButton}
+          onPress={pedirBorrado}
+          disabled={borrando}
+          accessibilityRole="button"
+          accessibilityLabel="Eliminar mi cuenta"
+        >
+          {borrando ? (
+            <ActivityIndicator size="small" color={Colors.textSecondary} />
+          ) : (
+            <Ionicons name="trash-outline" size={18} color={Colors.textSecondary} />
+          )}
+          <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
+        </TouchableOpacity>
       </View>
 
       <NavAppSheet
@@ -356,6 +377,19 @@ const styles = StyleSheet.create({
   navActual: { ...typography.small, color: Colors.textSecondary },
   // Un punto ámbar cuando le falta algo: es lo que hace que entre a mirar.
   punto: { width: 9, height: 9, borderRadius: 5, backgroundColor: Colors.warning },
+  borrarCuentaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 12,
+  },
+  borrarCuentaText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    fontWeight: '500',
+  },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',

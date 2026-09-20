@@ -134,7 +134,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     const user = await queryOne<DbUser>(
       // `lower(email)`, no `email`: cubre también las cuentas que se crearon
       // antes de normalizar y quedaron guardadas con mayúsculas.
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name FROM users WHERE lower(email) = $1',
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name FROM users WHERE lower(email) = $1 AND deleted_at IS NULL',
       [email],
     )
 

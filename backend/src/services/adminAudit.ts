@@ -26,6 +26,7 @@ export type AdminAction =
   | 'MERCHANT_DOC_APPROVED'
   | 'MERCHANT_DOC_REJECTED'
   | 'MERCHANT_DOC_UPLOADED'
+  | 'USER_DELETED'
 
 export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
 

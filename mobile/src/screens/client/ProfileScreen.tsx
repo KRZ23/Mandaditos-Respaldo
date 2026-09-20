@@ -16,6 +16,7 @@ import { formatCurrency } from '../../utils'
 import { AppHeader } from '../../components/AppHeader'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
+import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -24,6 +25,7 @@ export const ProfileScreen = () => {
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
   const { ocupado, elegirOrigen } = useProfilePhoto()
+  const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
   // Historial solo con pedidos completados (y pagados): las canceladas se
   // borran de la BD y nunca aparecen acá.
   const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
@@ -113,6 +115,25 @@ export const ProfileScreen = () => {
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
+        </TouchableOpacity>
+
+        {/* Ciclo 66. Play exige un camino de borrado dentro de la app desde que
+            se puede crear una cuenta. Va debajo de "Cerrar sesión", en gris y
+            no en rojo: el rojo ya lo tiene la salida, y dos botones rojos
+            pegados es la forma de que alguien toque el que no era. */}
+        <TouchableOpacity
+          style={styles.borrarCuentaButton}
+          onPress={pedirBorrado}
+          disabled={borrando}
+          accessibilityRole="button"
+          accessibilityLabel="Eliminar mi cuenta"
+        >
+          {borrando ? (
+            <ActivityIndicator size="small" color={Colors.textSecondary} />
+          ) : (
+            <Ionicons name="trash-outline" size={18} color={Colors.textSecondary} />
+          )}
+          <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
         </TouchableOpacity>
       </View>
       </ScrollView>
@@ -214,6 +235,19 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: Colors.border,
     marginLeft: 48,
+  },
+  borrarCuentaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 12,
+  },
+  borrarCuentaText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    fontWeight: '500',
   },
   logoutButton: {
     flexDirection: 'row',
