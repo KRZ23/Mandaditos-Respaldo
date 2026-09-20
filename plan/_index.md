@@ -116,6 +116,8 @@
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
 | Courier: la raya de la SBS, el pago partido en dos con float cero, el comercio que no puede rechazar, rubros regulados, reembolsos con comprobante e idempotencia del dinero | [`44-mandaditos-courier.md`](44-mandaditos-courier.md) |
 | Pedido rápido: el comercio sin cocina despacha a la flota al confirmarse, en vez de hacer esperar dos tramos en serie | [`63-pedido-rapido.md`](63-pedido-rapido.md) |
+| Foto de perfil: subida, caché local y el avatar en perfil, sidebar y portadas (el admin no) | [`64-foto-perfil.md`](64-foto-perfil.md) |
+| Inicio de sesión con Google: librerías, client IDs, las tres SHA-1, verificación del idToken y lo que exige Play Console | [`65-login-google.md`](65-login-google.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
