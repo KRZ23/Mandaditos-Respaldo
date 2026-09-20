@@ -121,6 +121,7 @@
 | Borrado de cuenta: la lápida en vez del DELETE, qué se conserva y por qué, la página pública que exige Play y la bandeja del panel | [`66-borrado-cuenta.md`](66-borrado-cuenta.md) |
 | Política de privacidad escrita contra lo que el código hace, y el rastro de ubicación que ahora caduca a los 90 días | [`67-privacidad-y-retencion.md`](67-privacidad-y-retencion.md) |
 | Las ofertas de Courier llegaban solo a quien tuviera abierta la pantalla de seguimiento; ahora el cliente sigue sus pedidos desde que arranca la app | [`68-ofertas-fuera-del-seguimiento.md`](68-ofertas-fuera-del-seguimiento.md) |
+| La oferta entrante se planta sobre cualquier pantalla y se puede elegir ahí mismo; la push lleva al seguimiento y la cuenta atrás deja de mentir | [`69-oferta-en-pantalla.md`](69-oferta-en-pantalla.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

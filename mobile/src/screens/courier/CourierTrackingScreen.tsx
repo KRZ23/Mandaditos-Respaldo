@@ -5,6 +5,7 @@ import { useRoute, useFocusEffect, type RouteProp } from '@react-navigation/nati
 import { ScreenState } from '../../components/ScreenState'
 import { BidRow } from '../../components/BidRow'
 import { useOrderBids } from '../../hooks/useOrderBids'
+import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { orderService } from '../../services'
@@ -125,6 +126,8 @@ export const CourierTrackingScreen = () => {
   // que esta pantalla ya se suscribió con `client:subscribe`.
   const buscandoRepartidor = order?.status === 'PENDING_ASSIGNMENT'
   const { bids, choose } = useOrderBids(orderId, buscandoRepartidor)
+  // La hoja global sobra acá: esta pantalla ya las muestra en grande.
+  useSilenciarOfertas(orderId, buscandoRepartidor)
   const [eligiendo, setEligiendo] = useState(false)
   const [errorElegir, setErrorElegir] = useState<string | null>(null)
 

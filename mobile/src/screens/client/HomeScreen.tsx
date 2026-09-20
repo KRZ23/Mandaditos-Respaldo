@@ -41,6 +41,7 @@ import { orderService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
+import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
 import { useNavigation } from '@react-navigation/native'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useAuthStore } from '../../store/authStore'
@@ -488,6 +489,8 @@ export const HomeScreen = () => {
   // La espera deja de ser pasiva: en vez de que el primer repartidor que toque
   // el botón se lleve el mandado, acá se eligen.
   const { bids, choose } = useOrderBids(searchingOrderId, isSearching)
+  // Mientras la hoja de búsqueda está arriba, las ofertas ya se ven ahí.
+  useSilenciarOfertas(searchingOrderId, isSearching)
   const [chooseError, setChooseError] = useState<string | null>(null)
 
   const handleChooseBid = useCallback(

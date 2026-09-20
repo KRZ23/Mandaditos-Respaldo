@@ -16,8 +16,21 @@ Notifications.setNotificationHandler({
 })
 
 export interface PushNotificationData {
-  type: 'new_order' | 'status_change' | 'payment_received' | 'order_cancelled' | 'chat_message' | 'sync_complete' | 'delivery_code' | 'driver_review' | 'courier_ready'
+  type:
+    | 'new_order'
+    | 'status_change'
+    | 'payment_received'
+    | 'order_cancelled'
+    | 'chat_message'
+    | 'sync_complete'
+    | 'delivery_code'
+    | 'driver_review'
+    | 'courier_ready'
+    /** Ciclo 69: un repartidor ofertó por un pedido del cliente. */
+    | 'new_bid'
   orderId?: string
+  /** Ciclo 69. `MERCHANT` o `ERRAND`: el seguimiento de cada uno es otra pantalla. */
+  orderKind?: string
   message: string
 }
 

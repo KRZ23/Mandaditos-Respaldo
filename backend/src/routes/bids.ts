@@ -84,16 +84,22 @@ router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), bidLimiter, 
 
     // La push importa: el cliente puede tener la app en segundo plano mientras
     // espera, y el socket no le llega ahí.
-    const order = await queryOne<{ client_id: string }>(
-      'SELECT client_id FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; order_kind: string }>(
+      'SELECT client_id, order_kind FROM orders WHERE id = $1',
       [req.params.id],
     )
     if (order) {
+      // "pedido" y no "mandado" cuando viene de un comercio: el cliente de
+      // Courier pidió comida, y llamarlo mandado le suena a otra cosa.
+      const queEs = order.order_kind === 'MERCHANT' ? 'tu pedido' : 'tu mandado'
       notifyUser(
         order.client_id,
         'Tienes una oferta',
-        `${result.bid.driverName} ofrece hacer tu mandado por S/ ${result.bid.amount.toFixed(2)}`,
-        { type: 'new_bid', orderId: req.params.id },
+        `${result.bid.driverName} ofrece llevar ${queEs} por S/ ${result.bid.amount.toFixed(2)}`,
+        // `orderKind` viaja para que al tocar la notificación la app sepa a
+        // qué seguimiento ir: el de Courier y el de mandados son pantallas
+        // distintas, en ramas distintas del navegador.
+        { type: 'new_bid', orderId: req.params.id, orderKind: order.order_kind },
       ).catch(() => {})
     }
 

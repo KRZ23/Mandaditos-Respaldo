@@ -107,13 +107,30 @@ export function useNotificationNavigator() {
             navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Profile' } })
           }
           break
+        // Ciclo 69: hay una oferta esperando respuesta y vence en dos minutos.
+        // Va directo a donde se elige, que según el pedido es una pantalla u
+        // otra: el `orderKind` viene en la propia notificación.
+        case 'new_bid':
+          if (role === 'DRIVER' || !data.orderId) break
+          if (data.orderKind === 'MERCHANT') {
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
+            })
+          } else {
+            navigation.navigate('ClientTabs', {
+              screen: 'Tracking',
+              params: { orderId: data.orderId },
+            })
+          }
+          break
         case 'courier_ready':
           // Al seguimiento del pedido, no a la lista: el aviso dice "busca un
           // repartidor" y es ahí donde están las ofertas para elegir.
           if (data.orderId) {
             navigation.navigate('CourierModule', {
-              screen: 'CourierTracking',
-              params: { orderId: data.orderId },
+              screen: 'Main',
+              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
             })
           }
           break

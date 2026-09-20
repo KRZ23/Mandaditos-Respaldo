@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
 import { orderService } from '../services'
 import { seguirPedido } from '../ws/trackingSocket'
+import { useOfertasStore } from './ofertasStore'
 import { notifyError } from '../utils/errorMessage'
 
 interface CreateOrderInput {
@@ -173,6 +174,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       // Ciclo 68: entrar ya a su room. Las ofertas van ahí, y esperar a que el
       // cliente abra el seguimiento era perderse las primeras.
       seguirPedido(order.id)
+      useOfertasStore.getState().registrarRubro(order.id, 'ERRAND')
 
       return order.id
     } catch (err) {

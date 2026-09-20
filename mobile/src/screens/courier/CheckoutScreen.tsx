@@ -17,6 +17,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useCartStore } from '../../store/cartStore'
 import { merchantService } from '../../services'
 import { seguirPedido } from '../../ws/trackingSocket'
+import { useOfertasStore } from '../../store/ofertasStore'
 import type { MerchantPaymentMethod } from '../../services'
 import type { ApiError } from '../../services/api'
 import { notify } from '../../store/feedbackStore'
@@ -233,6 +234,7 @@ export const CheckoutScreen = () => {
       // Ciclo 68: a su room desde ya. Si el comercio despacha de inmediato, la
       // primera oferta puede llegar antes de que esta pantalla se cierre.
       seguirPedido(orderId)
+      useOfertasStore.getState().registrarRubro(orderId, 'MERCHANT')
       // El pedido ya existe: el carrito no puede volver a enviarse.
       clearCart()
 

@@ -18,6 +18,9 @@ import { useNotifications, useNotificationNavigator } from '../hooks/useNotifica
 import { useChatSocket } from '../hooks/useChatSocket'
 import { useAppNotifications } from '../hooks/useAppNotifications'
 import { useSeguirMisPedidos } from '../hooks/useSeguirMisPedidos'
+import { useOfertasEntrantes } from '../hooks/useOfertasEntrantes'
+import { OfertaEntranteSheet } from '../components/OfertaEntranteSheet'
+import { navigationRef } from './navigationRef'
 import type { RootStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
@@ -32,6 +35,8 @@ function NotificationGate({ children }: { children: React.ReactNode }) {
   // Ciclo 68: las ofertas llegan a la room del pedido, y hasta acá solo se
   // unía a ella la pantalla de seguimiento.
   useSeguirMisPedidos()
+  // Ciclo 69: y con los eventos llegando, la hoja que los muestra.
+  useOfertasEntrantes()
   return <>{children}</>
 }
 
@@ -55,7 +60,7 @@ export const RootNavigator = () => {
   }, [restoreSession])
 
   return (
-    <NavigationContainer theme={NavigationTheme}>
+    <NavigationContainer theme={NavigationTheme} ref={navigationRef}>
       <NotificationGate>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isLoading ? (
@@ -106,6 +111,10 @@ export const RootNavigator = () => {
           </>
         )}
       </Stack.Navigator>
+      {/* Fuera del navegador y después de él: se dibuja encima de cualquier
+          pantalla, que es el punto — una oferta dura dos minutos y no se puede
+          esperar a que el usuario vuelva al seguimiento. */}
+      <OfertaEntranteSheet />
       </NotificationGate>
     </NavigationContainer>
   )

@@ -7,8 +7,16 @@ export type RootStackParamList = {
   Splash: undefined
   AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
-  /** Módulo Courier: marketplace de comida y tiendas */
-  CourierModule: NavigatorScreenParams<CourierStackParamList> | undefined
+  /**
+   * Módulo Courier: marketplace de comida y tiendas.
+   *
+   * Ciclo 69: los params son los del **drawer**, no los del stack. Estaba
+   * tipado con `CourierStackParamList` y no era cierto: la ruta que existe acá
+   * es `Main`, y navegar con `{ screen: 'CourierTracking' }` no coincidía con
+   * nada — el drawer caía en su pantalla inicial. Por eso tocar la
+   * notificación de "tu pedido está listo" no llevaba al seguimiento.
+   */
+  CourierModule: NavigatorScreenParams<CourierDrawerParamList> | undefined
   DriverTabs: NavigatorScreenParams<DriverDrawerParamList> | undefined
   /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
   AdminTabs: NavigatorScreenParams<AdminDrawerParamList> | undefined
@@ -65,6 +73,11 @@ export type ClientScreenNav = CNP<
 >
 
 /** Drawer navigator: Main (tabs swipeables). Sidebar + logout. */
+/** Lo único que cuelga del drawer de Courier es el stack entero. */
+export type CourierDrawerParamList = {
+  Main: NavigatorScreenParams<CourierStackParamList> | undefined
+}
+
 export type DriverDrawerParamList = {
   Main: NavigatorScreenParams<DriverScreensParamList>
 }

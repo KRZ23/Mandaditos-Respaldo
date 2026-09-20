@@ -3,6 +3,7 @@ import { AppState } from 'react-native'
 import { orderService } from '../services'
 import { useAuthStore } from '../store/authStore'
 import { dejarDePedido, getTrackingSocket, seguirPedido } from '../ws/trackingSocket'
+import { useOfertasStore } from '../store/ofertasStore'
 import type { OrderStatus } from '../types'
 import type { OrderStatusEvent } from '../ws/types'
 
@@ -38,8 +39,13 @@ export function useSeguirMisPedidos(): void {
       try {
         const pedidos = await orderService.list()
         if (!vivo) return
+        const { registrarRubro } = useOfertasStore.getState()
         for (const pedido of pedidos) {
-          if (!CERRADOS.includes(pedido.status)) seguirPedido(pedido.id)
+          if (CERRADOS.includes(pedido.status)) continue
+          seguirPedido(pedido.id)
+          // Ciclo 69: la hoja de ofertas necesita saber si mandarlo al
+          // seguimiento de Courier o al de mandados.
+          registrarRubro(pedido.id, pedido.orderKind)
         }
       } catch {
         // Silencioso: sin esto la app funciona igual, solo que las ofertas
@@ -55,7 +61,10 @@ export function useSeguirMisPedidos(): void {
     // siempre.
     const socket = getTrackingSocket()
     const alCambiarEstado = (data: OrderStatusEvent) => {
-      if (CERRADOS.includes(data.status as OrderStatus)) dejarDePedido(data.orderId)
+      if (CERRADOS.includes(data.status as OrderStatus)) {
+        dejarDePedido(data.orderId)
+        useOfertasStore.getState().olvidarPedido(data.orderId)
+      }
     }
     socket.on('order:status', alCambiarEstado)
 
