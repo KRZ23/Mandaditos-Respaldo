@@ -1,10 +1,20 @@
 import React from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView } from 'react-native'
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  ScrollView,
+  ActivityIndicator,
+} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '../theme/colors'
 import { typography, radius, spacing } from '../theme/claymorphism'
 import { useAuthStore } from '../store/authStore'
+import { UserAvatar } from '../components/UserAvatar'
+import { useProfilePhoto } from '../hooks/useProfilePhoto'
 import type { UserRole } from '../types'
 
 export interface DrawerItem {
@@ -65,6 +75,11 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
   const insets = useSafeAreaInsets()
   const user = useAuthStore((s) => s.user)
   const active = useActiveRoute(state, items.find((i) => i.route)?.route)
+  const { ocupado, elegirOrigen } = useProfilePhoto()
+
+  // El administrador no tiene foto: su cuenta es un rol operativo, no una
+  // persona a la que haya que reconocer en la app. Queda con las iniciales.
+  const conFoto = user?.role !== 'PLATFORM_ADMIN'
 
   const goTo = (route: string) => {
     navigation.navigate('Main', { screen: route })
@@ -95,12 +110,38 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
     <View style={styles.container}>
       {user && (
         <View style={[styles.identity, { paddingTop: insets.top + spacing.md }]}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {(user.firstName?.[0] ?? '').toUpperCase()}
-              {(user.lastName?.[0] ?? '').toUpperCase()}
-            </Text>
-          </View>
+          {conFoto ? (
+            <TouchableOpacity
+              onPress={elegirOrigen}
+              disabled={ocupado}
+              accessibilityRole="button"
+              accessibilityLabel="Cambiar mi foto de perfil"
+            >
+              <UserAvatar
+                userId={user.id}
+                photoFileName={user.photoFileName}
+                firstName={user.firstName}
+                lastName={user.lastName}
+                size={44}
+              />
+              {/* La cámara hace visible que el avatar se puede tocar: sin ella
+                  nadie descubre que desde acá se cambia la foto. */}
+              <View style={styles.camara}>
+                {ocupado ? (
+                  <ActivityIndicator size="small" color={Colors.surface} />
+                ) : (
+                  <Ionicons name="camera" size={11} color={Colors.surface} />
+                )}
+              </View>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {(user.firstName?.[0] ?? '').toUpperCase()}
+                {(user.lastName?.[0] ?? '').toUpperCase()}
+              </Text>
+            </View>
+          )}
           <View style={styles.identityText}>
             <Text style={styles.identityName} numberOfLines={1}>
               {user.firstName} {user.lastName}
@@ -190,6 +231,19 @@ const styles = StyleSheet.create({
   avatarText: {
     ...typography.bodyBold,
     color: Colors.primary,
+  },
+  camara: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.surface,
   },
   identityText: {
     flex: 1,

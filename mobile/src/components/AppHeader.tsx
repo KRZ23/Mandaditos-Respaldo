@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, DrawerActions } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '../theme/colors'
+import { UserAvatar } from './UserAvatar'
+import { useAuthStore } from '../store/authStore'
 import { typography, clayShadow, radius, spacing } from '../theme/claymorphism'
 
 /** Qué aparece a la izquierda del título. */
@@ -138,6 +140,44 @@ export const HeaderButton = ({
     )}
   </TouchableOpacity>
 )
+
+interface HeaderAvatarButtonProps {
+  onPress: () => void
+  accessibilityLabel?: string
+}
+
+/**
+ * El mismo botón, pero con la cara del usuario (ciclo 64).
+ *
+ * Sustituye al icono genérico de persona en las portadas: el avatar ocupa el
+ * lugar exacto del `HeaderButton` —44 px, mismo fondo— para que nada se mueva
+ * cuando todavía no hay foto y se pintan las iniciales.
+ *
+ * No lo usa el panel de administración: ahí la cuenta es un rol, no una cara.
+ */
+export const HeaderAvatarButton = ({
+  onPress,
+  accessibilityLabel = 'Mi perfil',
+}: HeaderAvatarButtonProps) => {
+  const user = useAuthStore((s) => s.user)
+  return (
+    <TouchableOpacity
+      style={styles.actionButton}
+      onPress={onPress}
+      hitSlop={HIT_SLOP}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+    >
+      <UserAvatar
+        userId={user?.id}
+        photoFileName={user?.photoFileName}
+        firstName={user?.firstName}
+        lastName={user?.lastName}
+        size={TOUCH_TARGET}
+      />
+    </TouchableOpacity>
+  )
+}
 
 /** Alto mínimo del área táctil recomendado para dedos. */
 const TOUCH_TARGET = 44

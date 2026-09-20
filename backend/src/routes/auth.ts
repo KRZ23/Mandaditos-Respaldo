@@ -134,7 +134,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     const user = await queryOne<DbUser>(
       // `lower(email)`, no `email`: cubre también las cuentas que se crearon
       // antes de normalizar y quedaron guardadas con mayúsculas.
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status FROM users WHERE lower(email) = $1',
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name FROM users WHERE lower(email) = $1',
       [email],
     )
 
@@ -235,6 +235,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
         // que llevarlo a subir documentos y no a la lista de mandados, donde
         // solo encontraría un botón que le devuelve un 403.
         accountStatus: user.account_status,
+        photoFileName: user.photo_file_name ?? null,
       },
       token,
       refreshToken,
@@ -376,6 +377,7 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
         // La app lo necesita para llevarlo a subir documentos en vez de a la
         // pantalla de mandados, donde no podría hacer nada.
         accountStatus: user.account_status,
+        photoFileName: user.photo_file_name ?? null,
       },
       token,
       refreshToken,
@@ -448,7 +450,7 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = await queryOne<DbUser>(
-      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status, photo_file_name FROM users WHERE id = $1',
       [req.user!.userId]
     )
 
@@ -468,6 +470,8 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       publicKey: user.public_key,
       // Ciclo 34: matrícula del repartidor, para el perfil propio.
       vehiclePlate: user.vehicle_plate ?? null,
+      // Ciclo 64: la app pinta la foto si hay nombre, y la inicial si no.
+      photoFileName: user.photo_file_name ?? null,
       // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
       // un documento pudo vencérsele mientras la app estaba cerrada.
       accountStatus: user.account_status,
@@ -559,6 +563,8 @@ router.put('/auth/me', requireAuth, async (req: Request, res: Response) => {
       phone: user.phone,
       role: user.role,
       vehiclePlate: user.vehicle_plate ?? null,
+      // Ciclo 64: la app pinta la foto si hay nombre, y la inicial si no.
+      photoFileName: user.photo_file_name ?? null,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {

@@ -3,7 +3,8 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { ScreenState } from '../../components/ScreenState'
-import { AppHeader } from '../../components/AppHeader'
+import { AppHeader, HeaderAvatarButton } from '../../components/AppHeader'
+import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
@@ -26,6 +27,7 @@ interface KitchenOrder {
 
 export const MerchantDashboardScreen = () => {
   const user = useAuthStore((s) => s.user)
+  const { elegirOrigen } = useProfilePhoto()
   const [merchant, setMerchant] = useState<MerchantInfo | null>(null)
   const [orders, setOrders] = useState<KitchenOrder[]>([])
   const [loading, setLoading] = useState(true)
@@ -102,7 +104,15 @@ export const MerchantDashboardScreen = () => {
 
   return (
     <View style={styles.pantalla}>
-      <AppHeader title="Mi comercio" />
+      <AppHeader
+        title="Mi comercio"
+        actions={
+          // Ciclo 64. El panel de comercio tampoco tiene pantalla de perfil:
+          // el avatar abre directamente el cambio de foto, que es la única
+          // acción personal que hay acá.
+          <HeaderAvatarButton onPress={elegirOrigen} accessibilityLabel="Mi foto de perfil" />
+        }
+      />
       <ScrollView
         style={styles.container}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}

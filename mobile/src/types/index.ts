@@ -15,6 +15,12 @@ export interface User {
    * acá — el login lo rechaza antes.
    */
   accountStatus?: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
+  /**
+   * Ciclo 64: archivo de la foto de perfil. `null` o ausente = sin foto, y se
+   * pintan las iniciales. El nombre cambia en cada subida, así que sirve de
+   * clave de caché para la imagen.
+   */
+  photoFileName?: string | null
 }
 
 export type OrderStatus =

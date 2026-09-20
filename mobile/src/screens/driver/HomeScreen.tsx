@@ -28,7 +28,7 @@ import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
-import { AppHeader, HeaderButton } from '../../components/AppHeader'
+import { AppHeader, HeaderAvatarButton } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { Order, Coordinates, Custody } from '../../types'
@@ -397,11 +397,7 @@ export const HomeScreen = () => {
         title={`Hola, ${user?.firstName ?? ''}`}
         subtitle="Mandados, mejor pagados primero"
         actions={
-          <HeaderButton
-            icon="person-circle-outline"
-            accessibilityLabel="Mi perfil"
-            onPress={() => navigation.navigate('Profile')}
-          />
+          <HeaderAvatarButton onPress={() => navigation.navigate('Profile')} />
         }
       />
 

@@ -42,6 +42,8 @@ import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
 import { useNavigation } from '@react-navigation/native'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { Coordinates, Order } from '../../types'
@@ -122,6 +124,7 @@ export const HomeScreen = () => {
   const updateDeliveryFee = useOrderStore((s) => s.updateDeliveryFee)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
   const navigation = useNavigation<any>()
+  const user = useAuthStore((s) => s.user)
 
   const { isLoading, createOrder } = useOrderStore()
 
@@ -781,6 +784,23 @@ export const HomeScreen = () => {
           <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>
+          {/* Ciclo 64: la cara del usuario donde antes no había nada suyo.
+              Lleva al perfil, que es donde se cambia. */}
+          <TouchableOpacity
+            style={styles.perfilButton}
+            onPress={() => navigation.navigate('Profile')}
+            accessibilityRole="button"
+            accessibilityLabel="Mi perfil"
+          >
+            <UserAvatar
+              userId={user?.id}
+              photoFileName={user?.photoFileName}
+              firstName={user?.firstName}
+              lastName={user?.lastName}
+              size={48}
+              background={Colors.surface}
+            />
+          </TouchableOpacity>
           <View style={styles.topCardInner}>
             {step !== 'pickup' && !isSearching && (
               <TouchableOpacity style={styles.backButton} onPress={handleBack}>
@@ -965,6 +985,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  perfilButton: {
+    borderRadius: 24,
+    ...clayShadow,
   },
   menuButton: {
     width: 48,

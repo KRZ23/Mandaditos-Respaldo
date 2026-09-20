@@ -1,5 +1,12 @@
 import React from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+} from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
@@ -7,6 +14,8 @@ import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
 import { AppHeader } from '../../components/AppHeader'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -14,6 +23,7 @@ export const ProfileScreen = () => {
   const navigation = useNavigation<any>()
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
+  const { ocupado, elegirOrigen } = useProfilePhoto()
   // Historial solo con pedidos completados (y pagados): las canceladas se
   // borran de la BD y nunca aparecen acá.
   const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
@@ -25,9 +35,29 @@ export const ProfileScreen = () => {
       <AppHeader title="Perfil" />
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
       <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Ionicons name="person" size={40} color={Colors.primary} />
-        </View>
+        <TouchableOpacity
+          style={styles.avatarBoton}
+          onPress={elegirOrigen}
+          disabled={ocupado}
+          accessibilityRole="button"
+          accessibilityLabel={user.photoFileName ? 'Cambiar mi foto' : 'Agregar mi foto'}
+        >
+          <UserAvatar
+            userId={user.id}
+            photoFileName={user.photoFileName}
+            firstName={user.firstName}
+            lastName={user.lastName}
+            size={80}
+            style={styles.avatar}
+          />
+          <View style={styles.camara}>
+            {ocupado ? (
+              <ActivityIndicator size="small" color={Colors.surface} />
+            ) : (
+              <Ionicons name="camera" size={15} color={Colors.surface} />
+            )}
+          </View>
+        </TouchableOpacity>
         <Text style={styles.name}>{user.firstName} {user.lastName}</Text>
         <View style={styles.roleBadge}>
           <Ionicons name="person-outline" size={14} color={Colors.textSecondary} />
@@ -107,15 +137,24 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 24,
     ...clayShadow,
   },
+  avatarBoton: {
+    marginBottom: 12,
+  },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: Colors.chipBg,
+    ...clayShadow,
+  },
+  camara: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
-    ...clayShadow,
+    borderWidth: 2,
+    borderColor: Colors.surface,
   },
   name: {
     ...typography.title,

@@ -12,6 +12,7 @@ import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import adminActionRoutes from './routes/adminActions'
 import documentRoutes from './routes/documents'
+import profilePhotoRoutes from './routes/profilePhoto'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
@@ -106,6 +107,7 @@ app.use(pushRoutes)
 app.use(adminRoutes)
 app.use(adminActionRoutes)
 app.use(documentRoutes)
+app.use(profilePhotoRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)

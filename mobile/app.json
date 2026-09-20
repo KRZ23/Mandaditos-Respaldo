@@ -88,8 +88,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Tu Encargo Ya usa tus fotos para enviarlas por el chat del mandado.",
-          "cameraPermission": "Tu Encargo Ya usa la cámara para fotografiar el encargo y tus documentos."
+          "photosPermission": "Tu Encargo Ya usa tus fotos para tu foto de perfil y para enviarlas por el chat del mandado.",
+          "cameraPermission": "Tu Encargo Ya usa la cámara para tu foto de perfil y para fotografiar el encargo y tus documentos."
         }
       ],
       [

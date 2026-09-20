@@ -8,6 +8,7 @@ import { ChatService } from './chatService'
 import { DriverService } from './driverService'
 import { AdminService } from './adminService'
 import { MerchantService } from './merchantService'
+import { ProfilePhotoService } from './profilePhotoService'
 import { mapsService } from './maps'
 
 export const apiService = new ApiService({ baseURL: API_BASE_URL })
@@ -21,7 +22,9 @@ export const driverService = new DriverService(apiService)
 // el arranque —el constructor pide `{ baseURL }` y recibía la cadena suelta—.
 export const adminService = new AdminService(apiService)
 export const merchantService = new MerchantService(apiService)
+export const profilePhotoService = new ProfilePhotoService(apiService)
 export { API_BASE_URL, mapsService }
+export { profilePhotoUrl, archivoLocalDeFoto } from './profilePhotoService'
 export type { Bid, AcceptBidResponse } from './bidService'
 export type { IMapsService, RouteInfo, AddressResult } from './maps'
 export type { DriverProfile, DriverStats } from './driverService'

@@ -21,6 +21,9 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useDragToScroll } from '../../hooks/useDragToScroll'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useCourierStore } from '../../store/courierStore'
+import { useAuthStore } from '../../store/authStore'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { responsiveCardWidth } from '../../utils/responsive'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MerchantListItem } from '../../services'
@@ -52,6 +55,8 @@ function formatearDistancia(km: number): string {
 
 export const CourierHomeScreen = () => {
   const navigation = useNavigation<NavigationProp>()
+  const user = useAuthStore((s) => s.user)
+  const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
   const [query, setQuery] = useState('')
   const { scrollRef: promosScrollRef } = useDragToScroll()
   const { scrollRef: featuredScrollRef } = useDragToScroll()
@@ -175,9 +180,32 @@ export const CourierHomeScreen = () => {
           >
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>
+          {/* Ciclo 64. Courier no tiene pantalla de perfil propia —es el mismo
+              usuario del módulo de mandados—, así que el avatar hace acá lo
+              único que tendría sentido hacer desde una portada: cambiar la
+              foto. El icono promete lo que cumple. */}
+          <TouchableOpacity
+            style={styles.avatarButton}
+            onPress={elegirOrigen}
+            disabled={subiendoFoto}
+            accessibilityRole="button"
+            accessibilityLabel="Mi foto de perfil"
+          >
+            <UserAvatar
+              userId={user?.id}
+              photoFileName={user?.photoFileName}
+              firstName={user?.firstName}
+              lastName={user?.lastName}
+              size={40}
+            />
+          </TouchableOpacity>
           <View style={styles.headerTitle}>
-            <Text style={styles.greeting}>Courier</Text>
-            <Text style={styles.subtitle}>¿Qué se te antoja?</Text>
+            <Text style={styles.greeting} numberOfLines={1}>
+              Courier
+            </Text>
+            <Text style={styles.subtitle} numberOfLines={1}>
+              ¿Qué se te antoja?
+            </Text>
           </View>
           <TouchableOpacity
             style={styles.ordersButton}
@@ -426,7 +454,10 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     flex: 1,
-    marginLeft: spacing.md,
+    marginLeft: spacing.sm,
+  },
+  avatarButton: {
+    marginLeft: spacing.sm,
   },
   greeting: {
     ...typography.headline,
