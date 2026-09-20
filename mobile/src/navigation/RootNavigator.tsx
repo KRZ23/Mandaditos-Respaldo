@@ -17,6 +17,7 @@ import { useAuthStore } from '../store/authStore'
 import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import { useChatSocket } from '../hooks/useChatSocket'
 import { useAppNotifications } from '../hooks/useAppNotifications'
+import { useSeguirMisPedidos } from '../hooks/useSeguirMisPedidos'
 import type { RootStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
@@ -28,6 +29,9 @@ function NotificationGate({ children }: { children: React.ReactNode }) {
   useNotificationNavigator()
   useChatSocket()
   useAppNotifications()
+  // Ciclo 68: las ofertas llegan a la room del pedido, y hasta acá solo se
+  // unía a ella la pantalla de seguimiento.
+  useSeguirMisPedidos()
   return <>{children}</>
 }
 
