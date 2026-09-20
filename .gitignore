@@ -9,3 +9,15 @@ supabase/.temp/
 # Documentos legales con datos reales rellenados (los .docx generados sí se versionan)
 legal/*_FIRMADO*.docx
 legal/*_completado*.docx
+
+# IDE
+.idea/
+
+# Respaldos sueltos que deja alguna herramienta
+*.backup
+
+# Lo que suben los usuarios: fotos de perfil, documentos de identidad y
+# comprobantes. Son datos personales y no tienen nada que hacer en el
+# repositorio — se sirven desde el disco del servidor, no desde git.
+backend/uploads/*
+!backend/uploads/.gitkeep
