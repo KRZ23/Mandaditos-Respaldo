@@ -95,9 +95,10 @@ Con los dos emuladores en sesión y el cliente fuera del seguimiento:
 | Segunda oferta | Se apilan las dos, ordenadas por precio |
 | Cuenta atrás tras la migración | `1:59` y bajando, en vez de `301:59` |
 | Toast + hoja | Conviven: el toast avisa, la hoja deja actuar |
+| "Ver el pedido" | Cae en el seguimiento de Courier del pedido correcto, con la navegación anidada corregida |
+| Silenciado | Al llegar al seguimiento, la hoja desaparece: la pantalla ya lista las ofertas |
 
-Pendiente de comprobar en pantalla: que "Ver el pedido" caiga en el seguimiento de Courier con la
-navegación ya corregida, y la push en un dispositivo con token registrado.
+Pendiente de comprobar en un dispositivo con token push registrado: la notificación y su toque.
 
 ## Lo que falta
 
