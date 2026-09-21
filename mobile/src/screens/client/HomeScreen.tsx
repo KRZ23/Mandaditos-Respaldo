@@ -41,6 +41,7 @@ import { orderService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
+import { setMapaManda } from '../../navigation/pagerConfig'
 import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
 import { useNavigation } from '@react-navigation/native'
 import { UserAvatar } from '../../components/UserAvatar'
@@ -183,6 +184,17 @@ export const HomeScreen = () => {
   // `extras` y `price` son hojas hijas de `details`: el mapa se comporta igual
   const isDetails = step === 'details' || step === 'extras' || step === 'price'
   const isPicking = !isDetails && !isSearching
+
+  // Ciclo 70: el pager recupera el gesto horizontal cuando el mapa no manda.
+  // Eligiendo un punto el mapa se arrastra y se queda con él; con la hoja de
+  // detalles arriba o buscando repartidor, nadie lo mueve y swipear a "Mis
+  // Mandados" o al perfil vuelve a funcionar.
+  useEffect(() => {
+    setMapaManda(isPicking)
+    // Al desmontar se devuelve el gesto al mapa: si esta pantalla se va, nadie
+    // queda para apagarlo y el siguiente que monte un mapa lo heredaría.
+    return () => setMapaManda(true)
+  }, [isPicking])
 
   // Al arrastrar el mapa, la tarjeta de arriba se desvanece para no tapar el
   // punto que se está eligiendo. Y la hoja se va con ella: desvanecer solo su
