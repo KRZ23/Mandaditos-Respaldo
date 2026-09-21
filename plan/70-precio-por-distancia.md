@@ -52,17 +52,32 @@ difícil que alguien lo tome— y por encima del umbral. El mínimo duro sigue s
 ## La fórmula
 
 ```
-sugerido = max(MIN_FEE, redondear(FEE_BASE + km × FEE_PER_KM))
-piso     = max(MIN_FEE, redondear(FLOOR_BASE + km × FLOOR_PER_KM))
+factor   = factorHorario(hora)                         // 1.00 · 1.15 · 1.30
+sugerido = max(MIN_FEE, redondear((FEE_BASE + km × FEE_PER_KM) × factor))
+piso     = max(MIN_FEE, redondear((FLOOR_BASE + km × FLOOR_PER_KM) × factor))
 alto     = sugerido × HIGH_FACTOR
 ```
 
 Redondeo a S/ 0.50, que es el paso del stepper que ya usa el cliente (`roundFee`).
 
-Deliberadamente **no** lleva multiplicador por demanda ni por hora. Un *surge* es exactamente lo
-que la gente percibe como abuso, y además nuestro mercado es un pueblo: con pocos repartidores,
-un multiplicador se dispararía por ruido, no por demanda real. Si hace falta subir, ya existe el
-camino honesto: la sugerencia reactiva de `fee-suggestion` ("nadie lo toma, probá con S/ X").
+**El factor multiplica también al piso, no solo al sugerido.** Si subiera solo la sugerencia, el
+badge marcaría como "más de lo normal" un precio nocturno que es simplemente el correcto, y el
+aviso perdería sentido justo en las horas en que más se negocia.
+
+### Lo que sí lleva y lo que no
+
+| | |
+|---|---|
+| **Sí: factor horario** | Tres bandas fijas, publicadas, iguales para todos y sabidas de antemano |
+| **No: multiplicador por demanda** | Un *surge* es opaco y cambia solo. En un mercado del tamaño de Paita se dispararía por ruido —tres repartidores que se desconectan a cenar— y no por demanda real |
+
+No son lo mismo aunque los dos suban el precio. Lo que la gente percibe como abuso no es pagar
+más de noche —eso lo cobran los taxis de toda la vida y nadie se sorprende—, es **no poder
+saber por qué hoy cuesta el doble que ayer**. Un factor fijo y visible se puede anticipar; un
+multiplicador dinámico, no.
+
+Si de día hace falta subir igual, ya existe el camino honesto: la sugerencia reactiva de
+`fee-suggestion` ("nadie lo toma, probá con S/ X").
 
 ### De dónde salen los números
 
@@ -88,14 +103,41 @@ confirmar. Unos 6 minutos ≈ S/ 0.90.
 alcance → `FEE_BASE = 1.00`, `FEE_PER_KM = 1.25`
 **Umbral alto:** `HIGH_FACTOR = 1.6`
 
+### El factor horario
+
+Las bandas son las **mismas que ya usan los turnos** (`config/shifts.ts`: diurno 06:00–18:00,
+nocturno 18:00–06:00), más un escalón extra de madrugada. Reusar el corte que el repartidor ya
+conoce evita tener dos ideas distintas de "noche" en el mismo producto.
+
+| Banda | Horario | Factor | Por qué |
+|---|---|---|---|
+| Diurno | 06:00 – 18:00 | **1.00** | La referencia |
+| Nocturno | 18:00 – 23:00 | **1.15** | Menos luz, menos repartidores conectados, más riesgo de asalto |
+| Madrugada | 23:00 – 06:00 | **1.30** | Casi nadie en línea; el que sale a esa hora lo hace porque le compensa |
+
+No es un invento de la app: los taxis cobran tarifa nocturna desde siempre y nadie lo discute.
+Lo que cambia acá es que está escrito y se ve antes de pedir.
+
+**La hora la decide el servidor.** El reloj del teléfono se cambia en dos toques, y con él el
+precio. Se evalúa en `America/Lima` con la hora de creación del pedido — y explícitamente con
+una fecha con zona, que es la trampa que ya nos costó una cuenta atrás de cinco horas en el
+ciclo 69.
+
+**El límite es duro a propósito.** Un pedido creado a las 17:59 paga tarifa diurna y uno de las
+18:01 paga nocturna. Suavizarlo con una rampa haría el precio imposible de explicar por ganar
+muy poco.
+
 ### Cómo queda, y contra qué se compara
 
-| Distancia | Piso | **Sugerido** | Aviso de "alto" | Hoy | Yango moto Lima |
-|---|---|---|---|---|---|
-| 1 km | 3.00 | **3.00** | 4.80 | 5.00 | ~3.10 |
-| 3 km | 3.90 | **4.75** | 7.60 | 5.00 | ~4.30 |
-| 5 km | 5.90 | **7.25** | 11.60 | 5.00 | ~5.50 |
-| 8 km | 8.90 | **11.00** | 17.60 | 5.00 | ~7.30 |
+| Distancia | Piso (día) | **Sugerido día** | **18:00–23:00** | **23:00–06:00** | Hoy | Yango moto Lima |
+|---|---|---|---|---|---|---|
+| 1 km | 3.00 | **3.00** | **3.00** | **3.00** | 5.00 | ~3.10 |
+| 3 km | 3.90 | **4.75** | **5.50** | **6.00** | 5.00 | ~4.30 |
+| 5 km | 5.90 | **7.25** | **8.50** | **9.50** | 5.00 | ~5.50 |
+| 8 km | 8.90 | **11.00** | **12.50** | **14.50** | 5.00 | ~7.30 |
+
+En los tramos cortos el factor no se nota: `MIN_FEE` ya los tenía en el piso, y multiplicar S/ 3
+por 1.15 sigue redondeando a S/ 3. El recargo pesa donde el viaje de verdad cuesta.
 
 Queda por encima de la tarifa de Yango en Lima, y tiene que ser así: allá la plataforma subsidia
 y cobra comisión, acá el repartidor se queda con el 100 % (`PLATFORM_COMMISSION_RATE = 0`) y
@@ -126,12 +168,21 @@ distingue—:
 El badge se recalcula mientras el cliente mueve el stepper, así que el número que ve es siempre
 el de su oferta actual, no el de la sugerencia.
 
+Cuando el factor horario está activo, el badge lo dice — no se esconde dentro del número:
+
+```
+  S/ 5.50
+  S/ 1.83 por km · tarifa nocturna
+```
+
+Un recargo que no se nombra se siente como un precio inflado; nombrado, es una regla.
+
 ## Alcance
 
 | Componente | Qué se hace |
 |---|---|
 | Esquema | `orders.route_km` y `orders.route_min` |
-| Backend — `config/pricing.ts` | Los cinco parámetros y la función `sugerirTarifa(km)` |
+| Backend — `config/pricing.ts` | Los parámetros, `factorHorario(fecha)` y `sugerirTarifa(km, fecha)` |
 | Backend — nuevo endpoint | `POST /pricing/quote` → banda para un par de coordenadas, **antes** de que el pedido exista |
 | Backend — mandados | El checkout guarda `route_km`; `sugerirTarifa` respalda a `DEFAULT_FEE` |
 | Backend — courier | Misma banda, distancia comercio → entrega |
@@ -179,6 +230,10 @@ Y ahí los cinco parámetros dejan de ser una estimación mía.
 | Stepper por debajo del piso | Badge en "difícil que alguien lo tome", pero **deja publicar** |
 | Sin coordenadas de destino | Se cae a `DEFAULT_FEE`, como hoy |
 | Courier | La banda sale de la distancia comercio → entrega, no del origen del cliente |
+| 17:59 y 18:01 en Lima | Diurno y nocturno respectivamente: el corte cae donde dice |
+| Teléfono con la hora adelantada | No cambia nada: la hora la pone el servidor |
+| Servidor en UTC | El factor sigue calculándose en `America/Lima`, no en la del proceso |
+| Factor nocturno | Sube el piso **y** el sugerido: un precio de noche correcto no se marca como "alto" |
 
 ## Lo que hay que decidir antes de escribir código
 
@@ -187,9 +242,13 @@ Y ahí los cinco parámetros dejan de ser una estimación mía.
 2. **¿El aviso de "estás pagando de más" se queda?** Frena ingresos de la plataforma el día que
    haya comisión. Yo lo dejaría: es lo que hace que el algoritmo no sea abusivo, y es barato
    ganarse esa confianza ahora.
-3. **¿Tiempo en la fórmula?** Esta versión es solo distancia. Sumar minutos de ruta es más justo
-   en hora punta y más difícil de explicar. Se puede agregar después sin romper nada.
-4. **¿Distancia mostrada al repartidor?** Hoy ve "a X km" del recojo. Con `route_km` podría ver
+3. **¿1.15 y 1.30 son los factores?** Un 15 % de noche y un 30 % de madrugada son mi punto de
+   partida, no un dato. Es la otra decisión de negocio: de más, el cliente deja de pedir de
+   noche; de menos, nadie sale a repartir.
+4. **¿Minutos de ruta en la fórmula?** Distinto del factor horario: sería cobrar por el tiempo
+   que dura *ese* viaje, no por la hora en que ocurre. Más justo en hora punta y más difícil de
+   explicar. Se puede agregar después sin romper nada.
+5. **¿Distancia mostrada al repartidor?** Hoy ve "a X km" del recojo. Con `route_km` podría ver
    también cuánto va a recorrer con el encargo, que es lo que le permite juzgar la oferta.
 
 ## Fuentes
