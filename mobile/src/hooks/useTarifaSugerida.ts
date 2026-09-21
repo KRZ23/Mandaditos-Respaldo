@@ -14,21 +14,32 @@ import type { Coordinates } from '../types'
 export function useTarifaSugerida(
   pickup: Coordinates | null,
   delivery: Coordinates | null,
+  /**
+   * Metros de la ruta real que la app ya dibujó con OSRM, si los tiene.
+   *
+   * Sin esto el servidor estima con la línea recta por un factor, y en Paita
+   * eso se queda corto: el puerto y los cerros hacen que dos puntos cercanos
+   * en recta estén mucho más lejos por calle. El servidor la acota igual, así
+   * que mandarla no es confiar en el cliente.
+   */
+  metrosDeRuta?: number | null,
 ): void {
   const aplicarTarifa = useErrandDraftStore((s) => s.aplicarTarifa)
+  const routeKm =
+    metrosDeRuta != null && metrosDeRuta > 0 ? Math.round(metrosDeRuta / 10) / 100 : undefined
 
   const clave =
     pickup && delivery
-      ? `${pickup.latitude},${pickup.longitude},${delivery.latitude},${delivery.longitude}`
+      ? `${pickup.latitude},${pickup.longitude},${delivery.latitude},${delivery.longitude},${routeKm ?? ''}`
       : null
 
   useEffect(() => {
     if (!clave || !pickup || !delivery) return
     let vivo = true
     pricingService
-      .quote(pickup, delivery)
+      .quote(pickup, delivery, routeKm)
       .then((banda) => {
-        if (vivo) aplicarTarifa(banda)
+        if (vivo) aplicarTarifa(banda, routeKm)
       })
       .catch(() => {})
     return () => {

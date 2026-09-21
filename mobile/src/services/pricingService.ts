@@ -31,10 +31,11 @@ interface Punto {
 export class PricingService {
   constructor(private api: ApiService) {}
 
-  async quote(pickup: Punto, delivery: Punto): Promise<BandaDeTarifa> {
+  async quote(pickup: Punto, delivery: Punto, routeKm?: number): Promise<BandaDeTarifa> {
     return this.api.post<BandaDeTarifa>('/pricing/quote', {
       pickup: { lat: pickup.latitude, lng: pickup.longitude },
       delivery: { lat: delivery.latitude, lng: delivery.longitude },
+      routeKm,
     })
   }
 }

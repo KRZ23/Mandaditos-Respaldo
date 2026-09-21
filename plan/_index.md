@@ -125,6 +125,7 @@
 | Precio sugerido por distancia y hora, con piso, sugerido y aviso de "pagás de más", y el badge de S/ por km | [`70-precio-por-distancia.md`](70-precio-por-distancia.md) |
 | La aceptación de términos queda registrada con su versión, la cláusula de cancelación tardía se escribe, y la retención del GPS deja de prometer el triple de lo que guarda | [`71-aceptacion-y-retencion.md`](71-aceptacion-y-retencion.md) |
 | Repartidores y comercios aceptan sus propias addendas —custodia, traspaso, comisión— con una compuerta que no deja usar la app sin aceptar | [`72-terminos-repartidor-comercio.md`](72-terminos-repartidor-comercio.md) |
+| El precio usa la distancia real de la ruta en vez de la línea recta, acotada para que nadie la manipule, y los kilómetros se ven sobre el mapa | [`73-distancia-real.md`](73-distancia-real.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

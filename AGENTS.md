@@ -626,9 +626,13 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | POST | /pricing/quote | JWT | `{pickup, delivery}` → `{ km, piso, sugerido, alto, banda, factor, minutos }` |
 | GET | /merchants/:id/fee-suggestion?lat&lng | JWT | Con coordenadas usa la banda; sin ellas, el promedio de la zona |
 
-> **La distancia la calcula el servidor.** El piso depende de los kilómetros: si el km lo mandara
-> la app, cualquiera bajaría el piso enviando una distancia menor. Se devuelve el `km` usado para
-> que el badge muestre ese mismo.
+> **La distancia la decide el servidor.** El piso depende de los kilómetros: si el km lo mandara
+> la app sin más, cualquiera bajaría el piso enviando una distancia menor. Se devuelve el `km`
+> usado para que el badge muestre ese mismo.
+>
+> Ciclo 73: la app **sí** manda `routeKm`, la distancia real que OSRM midió para dibujar la ruta
+> —la línea recta por un factor se queda corta en Paita—, y el servidor la acota contra la recta
+> antes de usarla: piso en la recta, techo en `max(recta × 2.5, recta + 1 km)`.
 
 ### Foto de perfil (ciclo 64)
 | Método | Ruta | Auth | Descripción |

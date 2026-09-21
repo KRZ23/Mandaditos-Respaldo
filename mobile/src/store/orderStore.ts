@@ -6,6 +6,8 @@ import { useOfertasStore } from './ofertasStore'
 import { notifyError } from '../utils/errorMessage'
 
 interface CreateOrderInput {
+  /** Ciclo 73: km de la ruta que midió el mapa. El servidor los acota. */
+  routeKm?: number
   itemDescription: string
   pickupAddress: string
   pickupCoordinates?: Coordinates
@@ -155,6 +157,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         deliveryAddress: data.deliveryAddress,
         deliveryCoordinates: data.deliveryCoordinates,
         deliveryFee: data.deliveryFee,
+        routeKm: data.routeKm,
         paymentMethod: data.paymentMethod,
         deliveryMode: data.deliveryMode,
         itemCategory: data.itemCategory,

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { formatDistance, formatDuration } from '../../utils'
 import {
   View,
   Text,
@@ -115,10 +116,8 @@ export const HomeScreen = () => {
   const pickupCoords = useErrandDraftStore((s) => s.pickupCoords)
   const deliveryAddress = useErrandDraftStore((s) => s.deliveryAddress)
   const deliveryCoords = useErrandDraftStore((s) => s.deliveryCoords)
+  const routeKm = useErrandDraftStore((s) => s.routeKm)
 
-  // Ciclo 70: con los dos puntos puestos, el servidor dice cuánto debería
-  // costar. La hoja de precio arranca en ese número y el badge lo explica.
-  useTarifaSugerida(pickupCoords, deliveryCoords)
   const setStep = useErrandDraftStore((s) => s.setStep)
   const setPickup = useErrandDraftStore((s) => s.setPickup)
   const setDelivery = useErrandDraftStore((s) => s.setDelivery)
@@ -225,6 +224,14 @@ export const HomeScreen = () => {
     showsRoute ? pickupCoords : null,
     showsRoute ? deliveryCoords : null,
   )
+
+  // Ciclo 70: con los dos puntos puestos, el servidor dice cuánto debería
+  // costar. La hoja de precio arranca en ese número y el badge lo explica.
+  //
+  // Ciclo 73: va DESPUÉS de `useRoutePreview` porque le pasa su distancia. La
+  // línea recta por un factor se queda corta en Paita —el puerto y los cerros
+  // obligan a rodeos—, y el servidor la acota igual antes de usarla.
+  useTarifaSugerida(pickupCoords, deliveryCoords, info?.distanceMeters)
 
   const moveCameraTo = useCallback((coords: Coordinates) => {
     const camera = cameraRef.current
@@ -562,6 +569,8 @@ export const HomeScreen = () => {
     }
 
     const orderId = await createOrder({
+      // Ciclo 73: la ruta que el mapa midió, no la línea recta.
+      routeKm: routeKm ?? undefined,
       itemDescription: draft.description.trim(),
       pickupAddress: draft.pickupAddress.trim(),
       pickupCoordinates: draft.pickupCoords ?? undefined,
@@ -846,6 +855,18 @@ export const HomeScreen = () => {
             ))}
         </View>
 
+        {/* Ciclo 73: cuánto mide la ruta que se está dibujando.
+            El precio sale de estos kilómetros, así que verlos es lo que
+            explica por qué un mandado corto se queda en el mínimo. */}
+        {info && route.length > 0 && !isSearching ? (
+          <View style={styles.rutaPill}>
+            <Ionicons name="navigate-outline" size={14} color={Colors.primary} />
+            <Text style={styles.rutaPillText}>
+              {formatDistance(info.distanceMeters)} · {formatDuration(info.durationSeconds)}
+            </Text>
+          </View>
+        ) : null}
+
         {/* La vuelta al seguimiento, ahora que no es una pestaña. */}
         {trackableOrder && !isSearching && (
           <View style={styles.activeBanner}>
@@ -1040,6 +1061,24 @@ const styles = StyleSheet.create({
   stepsWrapper: {
     marginLeft: 60, // Align with topCardInner
     marginTop: 8,
+  },
+  rutaPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    marginLeft: 60, // a plomo con la tarjeta de arriba
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: Colors.surface,
+    ...clayShadow,
+  },
+  rutaPillText: {
+    ...typography.small,
+    color: Colors.textPrimary,
+    fontWeight: '600',
   },
   activeBanner: {
     marginTop: 10,

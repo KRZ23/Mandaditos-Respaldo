@@ -239,6 +239,8 @@ const createSchema = z.object({
   // se ignora— para que una app vieja no coma un 400 durante la transición.
   estimatedBudget: z.number().positive().max(100).optional(),
   deliveryFee: z.number().min(MIN_FEE),
+  /** Ciclo 73: kilómetros de la ruta que la app dibujó. El servidor los acota. */
+  routeKm: z.number().positive().max(200).optional(),
   paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
   // ── Detalles de la solicitud (ciclo 23) ──
   // Todos opcionales: pedir un mandado sin detallar nada tiene que seguir
@@ -305,6 +307,7 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
         ? recorrido(
             { lat: Number(data.pickupLat), lng: Number(data.pickupLng) },
             { lat: Number(data.deliveryLat), lng: Number(data.deliveryLng) },
+            data.routeKm,
           )
         : null
 

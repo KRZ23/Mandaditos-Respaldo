@@ -88,6 +88,44 @@ export const HIGH_FACTOR = Number(process.env.HIGH_FACTOR ?? 1.6)
  */
 export const ROAD_FACTOR = Number(process.env.ROAD_FACTOR ?? 1.3)
 
+/**
+ * Hasta cuántas veces la línea recta se acepta como distancia de calle.
+ *
+ * La app sí conoce la ruta real: la dibuja con OSRM antes de pedir el precio.
+ * Ese número es mejor que cualquier factor promedio —en Paita el puerto y los
+ * cerros hacen que dos puntos a 600 metros en línea recta estén a dos
+ * kilómetros de calle—, pero no se puede aceptar a ciegas: quien manda la
+ * distancia manda el precio.
+ *
+ * El tope resuelve las dos mitades. Por debajo, el piso es la línea recta: no
+ * se puede abaratar un viaje declarando menos. Por arriba, el mayor entre 2.5
+ * veces la recta y la recta más un kilómetro.
+ *
+ * El "más un kilómetro" no sobra. En los tramos cortos la proporción se
+ * dispara sola: 500 metros en línea recta son dos kilómetros de calle si hay
+ * un muro, un cerro o una avenida sin cruce en medio —en Paita, los tres—. Con
+ * solo el múltiplo, esos viajes cobrarían de menos siempre. En los largos manda
+ * el múltiplo, porque ahí un rodeo de un kilómetro ya no mueve la aguja.
+ */
+export const MAX_ROAD_RATIO = Number(process.env.MAX_ROAD_RATIO ?? 2.5)
+export const MAX_ROAD_EXTRA_KM = Number(process.env.MAX_ROAD_EXTRA_KM ?? 1)
+
+/**
+ * Los kilómetros con los que se va a cobrar.
+ *
+ * @param kmRecto     línea recta entre los dos puntos (haversine)
+ * @param kmDeclarado lo que midió la ruta real de la app, si la mandó
+ */
+export function kmCobrables(kmRecto: number, kmDeclarado?: number | null): number {
+  const recto = Number.isFinite(kmRecto) && kmRecto > 0 ? kmRecto : 0
+  if (kmDeclarado == null || !Number.isFinite(kmDeclarado) || kmDeclarado <= 0) {
+    return Math.round(recto * ROAD_FACTOR * 100) / 100
+  }
+  const techo = Math.max(recto * MAX_ROAD_RATIO, recto + MAX_ROAD_EXTRA_KM)
+  const acotado = Math.min(Math.max(kmDeclarado, recto), techo)
+  return Math.round(acotado * 100) / 100
+}
+
 export type BandaHoraria = 'DIURNO' | 'NOCTURNO' | 'MADRUGADA'
 
 /**

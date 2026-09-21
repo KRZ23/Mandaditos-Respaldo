@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { requireAuth } from '../middleware/auth'
 import { haversineM } from '../services/geofence'
-import { bandaDeTarifa, ROAD_FACTOR } from '../config/pricing'
+import { bandaDeTarifa, kmCobrables } from '../config/pricing'
 import { AVERAGE_SPEED_KMH } from '../config/bids'
 
 // ============================================================
@@ -26,16 +26,25 @@ const punto = z.object({
 const quoteSchema = z.object({
   pickup: punto,
   delivery: punto,
+  /**
+   * Ciclo 73: los kilómetros de la ruta real que la app ya dibujó.
+   *
+   * Opcional: sin ella se estima con la línea recta por un factor. Cuando
+   * llega, el servidor la acota contra la recta antes de usarla — ver
+   * `kmCobrables`.
+   */
+  routeKm: z.number().positive().max(200).optional(),
 })
 
 /** Kilómetros de calle entre dos puntos, y los minutos que toma recorrerlos. */
 export function recorrido(
   pickup: { lat: number; lng: number },
   delivery: { lat: number; lng: number },
+  kmDeclarado?: number | null,
 ): { km: number; min: number } {
-  const km = (haversineM(pickup, delivery) / 1000) * ROAD_FACTOR
+  const km = kmCobrables(haversineM(pickup, delivery) / 1000, kmDeclarado)
   return {
-    km: Math.round(km * 100) / 100,
+    km,
     min: Math.max(1, Math.round((km / AVERAGE_SPEED_KMH) * 60)),
   }
 }
@@ -47,7 +56,7 @@ router.post('/pricing/quote', requireAuth, (req: Request, res: Response) => {
     return
   }
 
-  const { km, min } = recorrido(parsed.data.pickup, parsed.data.delivery)
+  const { km, min } = recorrido(parsed.data.pickup, parsed.data.delivery, parsed.data.routeKm)
   res.json({ ...bandaDeTarifa(km), minutos: min })
 })
 

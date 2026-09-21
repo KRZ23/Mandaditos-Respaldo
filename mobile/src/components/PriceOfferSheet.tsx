@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Switch, type TextInputProps, TextInput } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
@@ -48,6 +48,7 @@ const BadgePorKm = ({ fee, banda }: { fee: number; banda: BandaDeTarifa | null }
   return (
     <View style={styles.badgeRow}>
       <Text style={styles.badgeKm}>
+        {banda ? <Text style={styles.badgeRecargo}>{banda.km.toFixed(1)} km · </Text> : null}
         S/ {km.toFixed(2)} por km
         {recargo ? <Text style={styles.badgeRecargo}> · {recargo}</Text> : null}
       </Text>
@@ -70,6 +71,16 @@ export const PriceOfferSheet = ({
 
   const tarifa = useErrandDraftStore((s) => s.tarifa)
   const [feeInput, setFeeInput] = useState(() => (fee > 0 ? fee.toFixed(2) : ''))
+
+  // Ciclo 73: la sugerencia puede llegar con la hoja ya abierta. Sin esto el
+  // campo se quedaba con el número del primer render —normalmente el mínimo—
+  // aunque el borrador ya tuviera otro, y parecía que el precio no se movía.
+  const ultimoFee = useRef(fee)
+  useEffect(() => {
+    if (fee === ultimoFee.current) return
+    ultimoFee.current = fee
+    setFeeInput(fee > 0 ? fee.toFixed(2) : '')
+  }, [fee])
   const [showMethods, setShowMethods] = useState(false)
 
   const commitFee = () => {

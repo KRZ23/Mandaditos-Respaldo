@@ -46,6 +46,8 @@ interface ErrandDraftState {
    * puntos: piso, sugerido y desde dónde es "más de lo normal".
    */
   tarifa: BandaDeTarifa | null
+  /** Ciclo 73: los km que midió OSRM. Viajan al crear para que el servidor los acote. */
+  routeKm: number | null
   /**
    * Si el cliente ya tocó el precio a mano. Mientras sea `false`, una
    * sugerencia nueva puede pisar el número; después, no — nada peor que
@@ -68,7 +70,7 @@ interface ErrandDraftState {
   setDescription: (description: string) => void
   setFee: (fee: number) => void
   /** La pone el servidor. No marca el precio como tocado por el cliente. */
-  aplicarTarifa: (banda: BandaDeTarifa) => void
+  aplicarTarifa: (banda: BandaDeTarifa, routeKm?: number) => void
   setDeliveryMode: (mode: DeliveryMode) => void
   /** Volver a tocar la categoría elegida la deselecciona: es opcional. */
   setItemCategory: (category: ErrandCategory | null) => void
@@ -128,6 +130,7 @@ const EMPTY_DRAFT = {
   recipientType: DEFAULT_RECIPIENT_TYPE,
   recipientName: '',
   tarifa: null as BandaDeTarifa | null,
+  routeKm: null as number | null,
   feeTocado: false,
   paymentMethod: 'EFECTIVO' as PaymentMethod,
   recipientPays: false,
@@ -166,13 +169,14 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       // Otro destino es otra distancia: la banda anterior ya no vale, y el
       // precio vuelve a poder sugerirse.
       setDelivery: (deliveryAddress, deliveryCoords) =>
-        set({ deliveryAddress, deliveryCoords, tarifa: null, feeTocado: false }),
+        set({ deliveryAddress, deliveryCoords, tarifa: null, routeKm: null, feeTocado: false }),
       setDescription: (description) => set({ description }),
       setFee: (fee) => set({ fee, feeTocado: true }),
 
-      aplicarTarifa: (tarifa) =>
+      aplicarTarifa: (tarifa, routeKm) =>
         set((state) => ({
           tarifa,
+          routeKm: routeKm ?? state.routeKm,
           fee: state.feeTocado ? state.fee : tarifa.sugerido,
         })),
       setDeliveryMode: (deliveryMode) => set({ deliveryMode }),
