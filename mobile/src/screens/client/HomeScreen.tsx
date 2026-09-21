@@ -163,6 +163,12 @@ export const HomeScreen = () => {
   const sheetSwipe = useMemo(
     () =>
       Gesture.Pan()
+        // `runOnJS`: con Reanimated instalado, RNGH convierte los callbacks en
+        // worklets y los corre en el hilo de UI. `goToAdjacentTab` navega, que
+        // es trabajo del hilo de JS.
+        .runOnJS(true)
+        // Horizontal manda a partir de 25 px; a los 15 px verticales esto se
+        // rinde y el gesto queda para la hoja o para el scroll de su contenido.
         .activeOffsetX([-25, 25])
         .failOffsetY([-15, 15])
         .onEnd((e) => {
@@ -872,6 +878,19 @@ export const HomeScreen = () => {
           snapPoints={snapPoints}
           // Nunca se cierra del todo: sin hoja no hay forma de seguir el flujo.
           enablePanDownToClose={false}
+          // Sin paneo desde el contenido, y por eso funciona `sheetSwipe`.
+          //
+          // El gesto de la hoja reclamaba el arrastre en cuanto el dedo tocaba
+          // su contenido: el nuestro recibía el `begin` y nunca llegaba a
+          // activarse, así que swipear sobre la hoja no hacía nada. Los dos
+          // querían el mismo dedo y ganaba el de dentro.
+          //
+          // Se pierde poder subir y bajar la hoja arrastrando su cuerpo; se
+          // sigue pudiendo desde el asa, que es donde la gente lo intenta, y
+          // los snap points son fijos. A cambio vuelve el único gesto que
+          // permite salir del Home sin tocar la hamburguesa — el pager está
+          // apagado acá porque el mapa se queda con el gesto horizontal.
+          enableContentPanningGesture={false}
           // Con snap points explícitos, el dimensionado automático solo añadiría
           // una posición extra que no controlamos.
           enableDynamicSizing={false}
