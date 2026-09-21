@@ -619,6 +619,16 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 
 > Sin turno vigente el repartidor **no puede ponerse en línea** — lo corta `POST /gps/online`.
 
+### Precio sugerido (ciclo 70)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /pricing/quote | JWT | `{pickup, delivery}` → `{ km, piso, sugerido, alto, banda, factor, minutos }` |
+| GET | /merchants/:id/fee-suggestion?lat&lng | JWT | Con coordenadas usa la banda; sin ellas, el promedio de la zona |
+
+> **La distancia la calcula el servidor.** El piso depende de los kilómetros: si el km lo mandara
+> la app, cualquiera bajaría el piso enviando una distancia menor. Se devuelve el `km` usado para
+> que el badge muestre ese mismo.
+
 ### Foto de perfil (ciclo 64)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
@@ -991,6 +1001,28 @@ publicado y la flota lo ve mientras el comercio embolsa.
 
 Detalle en [`plan/63-pedido-rapido.md`](plan/63-pedido-rapido.md).
 
+### Precio sugerido por distancia y hora (ciclo 70)
+
+`DEFAULT_FEE` era un número fijo: 600 metros y 6 kilómetros arrancaban los dos en S/ 5. En
+Courier era el promedio de lo aceptado cerca del comercio, que cobraba lo mismo por tres cuadras
+que por medio pueblo.
+
+`bandaDeTarifa(km, cuando)` en `config/pricing.ts` devuelve **tres números**: piso —debajo el
+repartidor pone plata—, sugerido, y el umbral desde el que la app avisa que está ofreciendo más
+de lo normal. Ninguno bloquea: el mínimo duro sigue siendo `MIN_FEE`.
+
+**Factor horario** con los cortes de los turnos: 1.00 diurno, 1.15 de 18:00 a 23:00, 1.30 de
+madrugada. Multiplica también al piso — si subiera solo la sugerencia, un precio nocturno
+correcto quedaría marcado como "más de lo normal". La hora se evalúa con `Intl` en
+`America/Lima`, no con `getHours()`: el servidor corre en UTC.
+
+No hay multiplicador por demanda, a propósito: un *surge* es opaco y en un mercado del tamaño de
+Paita se dispararía por ruido. Un factor fijo y publicado se puede anticipar.
+
+Los parámetros (`FEE_BASE`, `FEE_PER_KM`, `FLOOR_*`, `HIGH_FACTOR`, `ROAD_FACTOR`, los factores
+horarios) son variables de entorno: recalibrar no necesita publicar la app. El razonamiento de
+cada uno y las fuentes están en [`plan/70-precio-por-distancia.md`](plan/70-precio-por-distancia.md).
+
 ### Foto de perfil (ciclo 64)
 
 `users.photo_file_name`, servida por `GET /users/:id/photo` **con sesión**. No se monta
@@ -1215,6 +1247,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `65_foto_perfil.sql` | Ciclo 64: `users.photo_file_name` |
 | `66_borrado_cuenta.sql` | Ciclo 66: `users.deleted_at` + `account_deletion_requests` |
 | `67_ofertas_con_zona.sql` | Ciclo 69: `order_bids.created_at/expires_at` pasan a `TIMESTAMPTZ` — eran naive y la app leía cinco horas de más |
+| `68_distancia_pedido.sql` | Ciclo 70: `orders.route_km` y `route_min` — sin ellas no hay con qué recalibrar el precio |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.

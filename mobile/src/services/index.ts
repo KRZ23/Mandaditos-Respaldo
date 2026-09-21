@@ -9,6 +9,7 @@ import { DriverService } from './driverService'
 import { AdminService } from './adminService'
 import { MerchantService } from './merchantService'
 import { ProfilePhotoService } from './profilePhotoService'
+import { PricingService } from './pricingService'
 import { mapsService } from './maps'
 
 export const apiService = new ApiService({ baseURL: API_BASE_URL })
@@ -23,8 +24,11 @@ export const driverService = new DriverService(apiService)
 export const adminService = new AdminService(apiService)
 export const merchantService = new MerchantService(apiService)
 export const profilePhotoService = new ProfilePhotoService(apiService)
+export const pricingService = new PricingService(apiService)
 export { API_BASE_URL, mapsService }
 export { profilePhotoUrl, archivoLocalDeFoto } from './profilePhotoService'
+export { estadoDeOferta, porKm } from './pricingService'
+export type { BandaDeTarifa, EstadoDeOferta } from './pricingService'
 export type { Bid, AcceptBidResponse } from './bidService'
 export type { IMapsService, RouteInfo, AddressResult } from './maps'
 export type { DriverProfile, DriverStats } from './driverService'

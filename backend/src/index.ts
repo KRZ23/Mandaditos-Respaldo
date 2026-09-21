@@ -14,6 +14,7 @@ import adminActionRoutes from './routes/adminActions'
 import documentRoutes from './routes/documents'
 import profilePhotoRoutes from './routes/profilePhoto'
 import accountDeletionRoutes from './routes/accountDeletion'
+import pricingRoutes from './routes/pricing'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
@@ -112,6 +113,8 @@ app.use(documentRoutes)
 app.use(profilePhotoRoutes)
 // Ciclo 66: borrado de cuenta (app, página pública y bandeja del panel).
 app.use(accountDeletionRoutes)
+// Ciclo 70: precio sugerido por distancia y hora.
+app.use(pricingRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)

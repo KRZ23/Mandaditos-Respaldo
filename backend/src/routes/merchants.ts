@@ -260,11 +260,22 @@ router.get('/merchants/:id/fee-suggestion', requireAuth, async (req: Request, re
       res.status(404).json({ error: 'Comercio no encontrado' })
       return
     }
-    const suggestedFee = await estimarFeeDelivery({
-      lat: Number(m.lat),
-      lng: Number(m.lng),
-      delivery_radius_km: Number(m.delivery_radius_km),
-    })
+    // Ciclo 70: con la dirección de entrega ya elegida, la estimación sale de
+    // la distancia. El catálogo pregunta antes de elegirla, y ahí sigue
+    // cayendo al promedio de la zona.
+    const lat = Number(req.query.lat)
+    const lng = Number(req.query.lng)
+    const entrega =
+      Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined
+
+    const suggestedFee = await estimarFeeDelivery(
+      {
+        lat: Number(m.lat),
+        lng: Number(m.lng),
+        delivery_radius_km: Number(m.delivery_radius_km),
+      },
+      entrega,
+    )
     res.json({ suggestedFee })
   } catch (err) {
     console.error('[Merchants] fee-suggestion:', err)

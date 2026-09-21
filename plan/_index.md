@@ -122,7 +122,7 @@
 | Política de privacidad escrita contra lo que el código hace, y el rastro de ubicación que ahora caduca a los 90 días | [`67-privacidad-y-retencion.md`](67-privacidad-y-retencion.md) |
 | Las ofertas de Courier llegaban solo a quien tuviera abierta la pantalla de seguimiento; ahora el cliente sigue sus pedidos desde que arranca la app | [`68-ofertas-fuera-del-seguimiento.md`](68-ofertas-fuera-del-seguimiento.md) |
 | La oferta entrante se planta sobre cualquier pantalla y se puede elegir ahí mismo; la push lleva al seguimiento y la cuenta atrás deja de mentir | [`69-oferta-en-pantalla.md`](69-oferta-en-pantalla.md) |
-| Precio sugerido por distancia y hora, con piso, sugerido y aviso de "pagás de más", y el badge de S/ por km (plan, sin implementar) | [`70-precio-por-distancia.md`](70-precio-por-distancia.md) |
+| Precio sugerido por distancia y hora, con piso, sugerido y aviso de "pagás de más", y el badge de S/ por km | [`70-precio-por-distancia.md`](70-precio-por-distancia.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

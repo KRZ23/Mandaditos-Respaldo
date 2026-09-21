@@ -4,7 +4,8 @@ import { notifyUser, notifyUsers } from './notifications'
 import { comprobarDisponibilidad } from './merchantAvailability'
 import { aplicarPromo, vendibleAhora, type PromoVigente, type PrecioAplicado } from './menuPricing'
 import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } from '../config/deliveryCode'
-import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder } from '../config/pricing'
+import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder, bandaDeTarifa } from '../config/pricing'
+import { recorrido } from '../routes/pricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
@@ -196,14 +197,23 @@ function resumenCarrito(lineas: { name: string; quantity: number }[]): string {
 /**
  * Tarifa de delivery estimada para un pedido de comercio.
  *
- * No hay regateo en Courier: el cliente no elige cuánto paga por el repartidor,
- * así que el backend lo estima con lo que la zona ya pagó —promedio de ofertas
- * aceptadas cerca del comercio— con piso `MIN_FEE` y respaldo `DEFAULT_FEE`
- * cuando todavía no hay muestra.
+ * Ciclo 70: con la dirección de entrega ya elegida se usa la misma banda por
+ * distancia y hora que los mandados — el promedio de la zona era un sustituto
+ * de la distancia, y ahora la distancia se conoce.
+ *
+ * Sin entrega —el catálogo pregunta antes de que el cliente elija dónde— se
+ * mantiene el promedio de lo aceptado cerca del comercio, con piso `MIN_FEE` y
+ * respaldo `DEFAULT_FEE`. Es lo único que se puede decir sin saber adónde va.
  */
 export async function estimarFeeDelivery(
   merchant: { lat: number; lng: number; delivery_radius_km: number },
+  entrega?: { lat: number; lng: number },
 ): Promise<number> {
+  if (entrega) {
+    const { km } = recorrido({ lat: merchant.lat, lng: merchant.lng }, entrega)
+    return bandaDeTarifa(km).sugerido
+  }
+
   const rows = await query<{ promedio: string }>(
     `SELECT coalesce(avg(b.amount), NULL)::text AS promedio
        FROM order_bids b
@@ -305,14 +315,15 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       })
     }
 
-    // La tarifa no se negocia en Courier: el backend la estima con lo que la
-    // zona ya pagó (promedio de ofertas aceptadas cerca del comercio), con
-    // piso MIN_FEE y respaldo DEFAULT_FEE cuando todavía no hay muestra.
-    const fee = await estimarFeeDelivery({
-      lat: Number(m.lat),
-      lng: Number(m.lng),
-      delivery_radius_km: radioKm,
-    })
+    // Ciclo 70: la tarifa sale de la distancia comercio -> entrega, con el
+    // recargo horario que corresponda. Antes era el promedio de la zona, que
+    // cobraba lo mismo por tres cuadras que por medio pueblo.
+    const entrega = { lat: Number(input.deliveryLat), lng: Number(input.deliveryLng) }
+    const fee = await estimarFeeDelivery(
+      { lat: Number(m.lat), lng: Number(m.lng), delivery_radius_km: radioKm },
+      entrega,
+    )
+    const tramo = recorrido({ lat: Number(m.lat), lng: Number(m.lng) }, entrega)
 
     const agora = await client.query<{ hora: string }>(
       `SELECT to_char(now() AT TIME ZONE $1, 'HH24:MI:SS') AS hora`,
@@ -513,8 +524,8 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status,
          item_description, pickup_address, pickup_lat, pickup_lng,
          delivery_address, delivery_lat, delivery_lng,
-         delivery_fee, payment_method, payment_status, published_at)
-       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending', now())`,
+         delivery_fee, payment_method, payment_status, route_km, route_min, published_at)
+       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now())`,
       [
         orderId,
         clientId,
@@ -529,6 +540,8 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         fee,
         input.paymentMethod,
         estadoInicial,
+        tramo.km,
+        tramo.min,
       ],
     )
 

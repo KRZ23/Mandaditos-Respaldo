@@ -1,3 +1,4 @@
+import type { BandaDeTarifa } from '../services'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -40,6 +41,17 @@ interface ErrandDraftState {
   recipientType: RecipientType
   /** Por quién pregunta el repartidor al entregar. Obligatorio con `OTHER`. */
   recipientName: string
+  /**
+   * Ciclo 70. La banda de tarifa que devolvió el servidor para este par de
+   * puntos: piso, sugerido y desde dónde es "más de lo normal".
+   */
+  tarifa: BandaDeTarifa | null
+  /**
+   * Si el cliente ya tocó el precio a mano. Mientras sea `false`, una
+   * sugerencia nueva puede pisar el número; después, no — nada peor que
+   * escribir un precio y que la app lo cambie sola.
+   */
+  feeTocado: boolean
   /** Método de pago seleccionado en la hoja de oferta (YAPE, PLIN, EFECTIVO). */
   paymentMethod: PaymentMethod
   /** Si el destinatario paga el envío al recibir. */
@@ -55,6 +67,8 @@ interface ErrandDraftState {
   setDelivery: (address: string, coords: Coordinates | null) => void
   setDescription: (description: string) => void
   setFee: (fee: number) => void
+  /** La pone el servidor. No marca el precio como tocado por el cliente. */
+  aplicarTarifa: (banda: BandaDeTarifa) => void
   setDeliveryMode: (mode: DeliveryMode) => void
   /** Volver a tocar la categoría elegida la deselecciona: es opcional. */
   setItemCategory: (category: ErrandCategory | null) => void
@@ -113,6 +127,8 @@ const EMPTY_DRAFT = {
   driverNotes: '',
   recipientType: DEFAULT_RECIPIENT_TYPE,
   recipientName: '',
+  tarifa: null as BandaDeTarifa | null,
+  feeTocado: false,
   paymentMethod: 'EFECTIVO' as PaymentMethod,
   recipientPays: false,
   searchingOrderId: null,
@@ -147,9 +163,18 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
 
       setStep: (step) => set({ step }),
       setPickup: (pickupAddress, pickupCoords) => set({ pickupAddress, pickupCoords }),
-      setDelivery: (deliveryAddress, deliveryCoords) => set({ deliveryAddress, deliveryCoords }),
+      // Otro destino es otra distancia: la banda anterior ya no vale, y el
+      // precio vuelve a poder sugerirse.
+      setDelivery: (deliveryAddress, deliveryCoords) =>
+        set({ deliveryAddress, deliveryCoords, tarifa: null, feeTocado: false }),
       setDescription: (description) => set({ description }),
-      setFee: (fee) => set({ fee }),
+      setFee: (fee) => set({ fee, feeTocado: true }),
+
+      aplicarTarifa: (tarifa) =>
+        set((state) => ({
+          tarifa,
+          fee: state.feeTocado ? state.fee : tarifa.sugerido,
+        })),
       setDeliveryMode: (deliveryMode) => set({ deliveryMode }),
       setItemCategory: (itemCategory) => set({ itemCategory }),
       setSenderPhone: (senderPhone) => set({ senderPhone }),
@@ -188,6 +213,10 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
         deliveryCoords: state.deliveryCoords,
         description: state.description,
         fee: state.fee,
+        // `feeTocado` sí; `tarifa` no. La banda depende de la hora: una
+        // calculada a las 17:00 y rehidratada a las 23:00 mostraría un recargo
+        // que ya no corresponde. Se vuelve a pedir al montar.
+        feeTocado: state.feeTocado,
         deliveryMode: state.deliveryMode,
         itemCategory: state.itemCategory,
         senderPhone: state.senderPhone,

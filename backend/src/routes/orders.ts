@@ -4,6 +4,7 @@ import path from 'path'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { recorrido } from './pricing'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
 import { mapOrder, type OrderRow } from '../services/orderMapper'
@@ -295,6 +296,18 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
       return
     }
 
+    // Ciclo 70. Se calcula acá y no se acepta del cliente: es el número con el
+    // que se auditará si la tarifa fue justa, y el que el cliente ya vio en el
+    // badge — se lo devolvió este mismo servidor desde `/pricing/quote`.
+    const tramo =
+      data.pickupLat != null && data.pickupLng != null &&
+      data.deliveryLat != null && data.deliveryLng != null
+        ? recorrido(
+            { lat: Number(data.pickupLat), lng: Number(data.pickupLng) },
+            { lat: Number(data.deliveryLat), lng: Number(data.deliveryLng) },
+          )
+        : null
+
     // Un número que no se puede marcar no vale la pena guardarlo, y guardarlo
     // igual haría creer al repartidor que tiene con quién comunicarse.
     const phones: Record<'senderPhone' | 'recipientPhone', string | null> = {
@@ -324,9 +337,9 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
         delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
         delivery_mode, item_category, sender_phone, recipient_phone, driver_notes,
-        recipient_type, recipient_name, published_at)
+        recipient_type, recipient_name, route_km, route_min, published_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-               now() + ($18 || ' seconds')::interval)
+               $19, $20, now() + ($18 || ' seconds')::interval)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
@@ -337,7 +350,10 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
        // datos ya viven en `users`. Copiarlos sería PII duplicada.
        data.recipientType,
        data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null,
-       String(PUBLISH_DELAY_SECONDS)]
+       String(PUBLISH_DELAY_SECONDS),
+       // Ciclo 70: la distancia con la que se sugirió el precio. Sin guardarla
+       // no hay forma de saber después si los parámetros quedaron cortos.
+       tramo?.km ?? null, tramo?.min ?? null]
     )
 
     if (!row) {

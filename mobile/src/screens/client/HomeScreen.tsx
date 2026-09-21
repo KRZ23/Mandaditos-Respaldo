@@ -41,6 +41,7 @@ import { orderService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
+import { useTarifaSugerida } from '../../hooks/useTarifaSugerida'
 import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
 import { useNavigation } from '@react-navigation/native'
 import { UserAvatar } from '../../components/UserAvatar'
@@ -114,6 +115,10 @@ export const HomeScreen = () => {
   const pickupCoords = useErrandDraftStore((s) => s.pickupCoords)
   const deliveryAddress = useErrandDraftStore((s) => s.deliveryAddress)
   const deliveryCoords = useErrandDraftStore((s) => s.deliveryCoords)
+
+  // Ciclo 70: con los dos puntos puestos, el servidor dice cuánto debería
+  // costar. La hoja de precio arranca en ese número y el badge lo explica.
+  useTarifaSugerida(pickupCoords, deliveryCoords)
   const setStep = useErrandDraftStore((s) => s.setStep)
   const setPickup = useErrandDraftStore((s) => s.setPickup)
   const setDelivery = useErrandDraftStore((s) => s.setDelivery)

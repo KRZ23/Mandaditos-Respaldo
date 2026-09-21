@@ -1,6 +1,7 @@
 # Ciclo 70 — Precio sugerido por distancia, y el badge de S/ por km
 
-> **Plan, no implementación.** Está escrito para revisarse antes de tocar código.
+> **Implementado** en el ciclo 70. Los números de las tablas son los que devuelve el código, ya
+> redondeados a S/ 0.50 por `roundFee`.
 
 ## Contexto
 
@@ -129,12 +130,12 @@ muy poco.
 
 ### Cómo queda, y contra qué se compara
 
-| Distancia | Piso (día) | **Sugerido día** | **18:00–23:00** | **23:00–06:00** | Hoy | Yango moto Lima |
+| Distancia | Piso (día) | **Sugerido día** | **18:00–23:00** | **23:00–06:00** | Antes | Yango moto Lima |
 |---|---|---|---|---|---|---|
 | 1 km | 3.00 | **3.00** | **3.00** | **3.00** | 5.00 | ~3.10 |
-| 3 km | 3.90 | **4.75** | **5.50** | **6.00** | 5.00 | ~4.30 |
-| 5 km | 5.90 | **7.25** | **8.50** | **9.50** | 5.00 | ~5.50 |
-| 8 km | 8.90 | **11.00** | **12.50** | **14.50** | 5.00 | ~7.30 |
+| 3 km | 4.00 | **5.00** | **5.50** | **6.00** | 5.00 | ~4.30 |
+| 5 km | 6.00 | **7.50** | **8.50** | **9.50** | 5.00 | ~5.50 |
+| 8 km | 9.00 | **11.00** | **12.50** | **14.50** | 5.00 | ~7.30 |
 
 En los tramos cortos el factor no se nota: `MIN_FEE` ya los tenía en el piso, y multiplicar S/ 3
 por 1.15 sigue redondeando a S/ 3. El recargo pesa donde el viaje de verdad cuesta.
@@ -188,7 +189,7 @@ Un recargo que no se nombra se siente como un precio inflado; nombrado, es una r
 | Backend — courier | Misma banda, distancia comercio → entrega |
 | Mobile — `PriceOfferSheet` | El sugerido de arranque, el badge y el aviso de los tres estados |
 | Mobile — checkout de Courier | Mismo badge en el resumen |
-| DW | `route_km` a `fact_pedidos`, para poder medir S/ por km por zona |
+| ~~DW~~ | **Pendiente.** `fact_pedidos` tiene 43 columnas y su trigger se redefine en cuatro archivos de esquema (03, 05, 13, 53); agregarle una columna a ciegas rompería la sincronización en cada pedido. La recalibración no lo necesita: `orders.route_km` se consulta directo |
 
 ### La distancia la calcula el servidor
 
@@ -235,7 +236,22 @@ Y ahí los cinco parámetros dejan de ser una estimación mía.
 | Servidor en UTC | El factor sigue calculándose en `America/Lima`, no en la del proceso |
 | Factor nocturno | Sube el piso **y** el sugerido: un precio de noche correcto no se marca como "alto" |
 
-## Lo que hay que decidir antes de escribir código
+## Lo que se verificó
+
+Contra el backend real y en el emulador:
+
+| Caso | Resultado |
+|---|---|
+| Cortes horarios 05/06/17/18/22/23 h en Lima, y 17:59 vs 18:01 | Cada uno en su banda |
+| `bandaDeTarifa` con NaN, negativo y 0 | Cae a `MIN_FEE`, no revienta |
+| Piso ≤ sugerido en todas las distancias probadas | Siempre |
+| `POST /pricing/quote` a 3.01 km, 20:00 | `sugerido 5.50`, `piso 4.50`, `banda NOCTURNO`, `factor 1.15` |
+| Mismo punto de origen y destino | `km 0`, sugerido `MIN_FEE` |
+| Coordenadas fuera de rango / sin sesión | 400 / 401 |
+| Crear un mandado con coordenadas | Guarda `route_km 3.01` y `route_min 10` |
+| Badge en la app | "S/ 3.45 por km · tarifa nocturna" y "Precio normal para esta distancia" |
+
+## Decisiones que siguen abiertas
 
 1. **¿Los parámetros que propongo?** Sobre todo el objetivo de S/ 9 por hora: es el número que
    define si esto es justo para el repartidor, y es una decisión de negocio, no técnica.
