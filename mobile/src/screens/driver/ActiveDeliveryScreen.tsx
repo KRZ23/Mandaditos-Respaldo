@@ -206,6 +206,42 @@ export const ActiveDeliveryScreen = () => {
     routeToDelivery,
   }
 
+  // Marca la entrega como hecha y refresca el pedido del store. Se llama por
+  // el botón "Encargo entregado" o tras confirmar el código en el modal. El
+  // servidor responde 409 `delivery_code_required` si el cliente generó un
+  // código y todavía no se verificó — ahí se abre el modal en vez de fallar.
+  //
+  // Va ANTES del `return` de "sin entrega activa" aunque solo se use después:
+  // es el último hook del componente, y quedando debajo del return React
+  // contaba menos hooks en esa rama y reventaba con "Rendered fewer hooks than
+  // expected" justo al terminar una entrega, que es cuando `order` pasa a
+  // null.
+  const deliverOrder = useCallback(async () => {
+    const orderId = order?.id
+    if (!orderId) return
+    const coords = currentLocation ?? undefined
+    try {
+      await orderService.updateDeliveryStatus(orderId, {
+        deliveryStatus: 'DELIVERED',
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
+      })
+      const fresh = await orderService.getById(orderId)
+      useOrderStore.getState().setActiveOrder(fresh)
+      reportStatus('DELIVERED')
+    } catch (err) {
+      const code = (err as { code?: string })?.code
+      if (code === 'delivery_code_required') {
+        setCodeModalVisible(true)
+        return
+      }
+      notify.error(
+        'No se pudo marcar la entrega',
+        (err as { message?: string })?.message ?? 'Revisa tu conexión e inténtalo de nuevo',
+      )
+    }
+  }, [order?.id, currentLocation, reportStatus])
+
   // La cabecera va también en esta rama. Sin pedido activo la pantalla se
   // quedaba sin hamburguesa, y como el pager tenía el swipe desactivado acá,
   // el repartidor no tenía ninguna forma de salir.
@@ -330,36 +366,6 @@ export const ActiveDeliveryScreen = () => {
       notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
     }
   }
-
-  // Marca la entrega como hecha y refresca el pedido del store. Se llama por
-  // el botón "Encargo entregado" o tras confirmar el código en el modal. El
-  // servidor responde 409 `delivery_code_required` si el cliente generó un
-  // código y todavía no se verificó — ahí se abre el modal en vez de fallar.
-  const deliverOrder = useCallback(async () => {
-    const orderId = order?.id
-    if (!orderId) return
-    const coords = currentLocation ?? undefined
-    try {
-      await orderService.updateDeliveryStatus(orderId, {
-        deliveryStatus: 'DELIVERED',
-        latitude: coords?.latitude,
-        longitude: coords?.longitude,
-      })
-      const fresh = await orderService.getById(orderId)
-      useOrderStore.getState().setActiveOrder(fresh)
-      reportStatus('DELIVERED')
-    } catch (err) {
-      const code = (err as { code?: string })?.code
-      if (code === 'delivery_code_required') {
-        setCodeModalVisible(true)
-        return
-      }
-      notify.error(
-        'No se pudo marcar la entrega',
-        (err as { message?: string })?.message ?? 'Revisa tu conexión e inténtalo de nuevo',
-      )
-    }
-  }, [order?.id, currentLocation, reportStatus])
 
   const handleConfirmHandoff = async () => {
     const clean = handoffCodeInput.trim()
