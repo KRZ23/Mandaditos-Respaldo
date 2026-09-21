@@ -21,6 +21,11 @@ export interface User {
    * clave de caché para la imagen.
    */
   photoFileName?: string | null
+  /**
+   * Ciclo 71-72: versión de los términos que aceptó. `null` en las cuentas que
+   * crea el panel —repartidores y comercios— hasta que entran por primera vez.
+   */
+  termsVersion?: string | null
 }
 
 export type OrderStatus =

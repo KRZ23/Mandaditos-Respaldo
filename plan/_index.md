@@ -124,6 +124,7 @@
 | La oferta entrante se planta sobre cualquier pantalla y se puede elegir ahí mismo; la push lleva al seguimiento y la cuenta atrás deja de mentir | [`69-oferta-en-pantalla.md`](69-oferta-en-pantalla.md) |
 | Precio sugerido por distancia y hora, con piso, sugerido y aviso de "pagás de más", y el badge de S/ por km | [`70-precio-por-distancia.md`](70-precio-por-distancia.md) |
 | La aceptación de términos queda registrada con su versión, la cláusula de cancelación tardía se escribe, y la retención del GPS deja de prometer el triple de lo que guarda | [`71-aceptacion-y-retencion.md`](71-aceptacion-y-retencion.md) |
+| Repartidores y comercios aceptan sus propias addendas —custodia, traspaso, comisión— con una compuerta que no deja usar la app sin aceptar | [`72-terminos-repartidor-comercio.md`](72-terminos-repartidor-comercio.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

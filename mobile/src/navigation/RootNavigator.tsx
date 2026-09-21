@@ -20,6 +20,7 @@ import { useAppNotifications } from '../hooks/useAppNotifications'
 import { useSeguirMisPedidos } from '../hooks/useSeguirMisPedidos'
 import { useOfertasEntrantes } from '../hooks/useOfertasEntrantes'
 import { OfertaEntranteSheet } from '../components/OfertaEntranteSheet'
+import { CompuertaTerminos } from '../components/CompuertaTerminos'
 import { navigationRef } from './navigationRef'
 import type { RootStackParamList } from '../types/navigation'
 
@@ -115,6 +116,10 @@ export const RootNavigator = () => {
           pantalla, que es el punto — una oferta dura dos minutos y no se puede
           esperar a que el usuario vuelva al seguimiento. */}
       <OfertaEntranteSheet />
+      {/* Ciclo 72. Encima de todo: quien no aceptó esta versión de los términos
+          no puede usar la app. Las cuentas de repartidor y de comercio las crea
+          el panel y nunca pasaron por el registro. */}
+      <CompuertaTerminos />
       </NotificationGate>
     </NavigationContainer>
   )

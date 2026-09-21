@@ -82,10 +82,9 @@ ejecuta de verdad, y de ahí lo leen la página y el modal.
 
 ## Lo que sigue abierto
 
-1. **Repartidores y comercios no ven el modal.** El registro solo crea `CLIENT`; sus cuentas las
-   crea el panel. Necesitan su propia aceptación —y la addenda de custodia y traspaso, que sigue
-   sin redactarse—. Hoy sus filas quedan con `terms_version` en `NULL`, que es lo que permite
-   encontrarlas.
+1. ~~**Repartidores y comercios no ven el modal.**~~ El registro solo crea `CLIENT`; sus cuentas
+   las crea el panel, así que necesitaban su propia aceptación y su addenda de custodia y
+   traspaso. **Resuelto** en [`72-terminos-repartidor-comercio.md`](72-terminos-repartidor-comercio.md).
 2. **Revisión legal** de los términos y de la política, las dos redactadas contra el código.
 3. **Reaceptación al cambiar de versión**: la columna ya permite detectar quién quedó atrás; falta
    decidir si se le vuelve a pedir al entrar y con qué alcance.

@@ -15,11 +15,160 @@ import { Colors } from '../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../theme/claymorphism'
 import { API_BASE_URL } from '../config/api'
 
+type Pestana = 'terms' | 'privacy' | 'rol'
+
 interface TermsModalProps {
   visible: boolean
   onClose: () => void
-  initialTab?: 'terms' | 'privacy'
-  onAccept?: () => void
+  initialTab?: Pestana
+  onAccept?: () => void | Promise<void>
+  /** Solo con `obligatorio`: la única salida sin aceptar. */
+  onRechazar?: () => void
+  /**
+   * Ciclo 72. Con `DRIVER` o `MERCHANT` aparece una tercera pestaña con las
+   * obligaciones propias de ese rol. Sin rol —el registro, que solo crea
+   * clientes— no se dibuja.
+   */
+  rol?: 'CLIENT' | 'DRIVER' | 'MERCHANT' | 'PLATFORM_ADMIN'
+  /**
+   * Bloquea el cierre: solo se sale aceptando. Se usa en la compuerta que ve
+   * quien todavía no aceptó esta versión.
+   */
+  obligatorio?: boolean
+}
+
+
+/**
+ * Addenda del repartidor (ciclo 72).
+ *
+ * Escrita contra lo que el código hace, no contra lo que sería cómodo decir:
+ * la custodia de `deliveries.custody_state`, el traspaso que solo cuenta con el
+ * código de seis dígitos confirmado, los enfriamientos de
+ * `DRIVER_ABANDON_COOLDOWN_STEPS_MINUTES` y el tope de `MAX_ORDER_RELEASES`.
+ * El documento que firmó el piloto es anterior a todo eso.
+ */
+const AddendaRepartidor = () => (
+  <>
+    <Text style={styles.docTitle}>Condiciones para Repartidores</Text>
+    <Text style={styles.updatedText}>Complementa los Términos y Condiciones · {TERMS_VERSION}</Text>
+
+    <Text style={styles.paragraphTitle}>1. Documentos y habilitación</Text>
+    <Text style={styles.paragraph}>
+      Para repartir debes mantener vigentes tu DNI, licencia de conducir y SOAT. Si alguno vence o
+      falta, tu cuenta pasa a revisión y no podrás ponerte En Línea hasta regularizarlo.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>2. Turnos</Text>
+    <Text style={styles.paragraph}>
+      Recibir encargos requiere un turno vigente. Sin turno activo no aparecerás disponible para
+      los clientes.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>3. Custodia del encargo</Text>
+    <Text style={styles.paragraph}>
+      Desde que recoges el encargo hasta que lo entregas o lo traspasas, el encargo está bajo tu
+      responsabilidad. <Text style={styles.enfasis}>Un percance no te libera de ella</Text>: te
+      obliga a reportarlo en la aplicación y a conservar el encargo hasta que se coordine su
+      traspaso o devolución.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>4. Traspaso a otro repartidor</Text>
+    <Text style={styles.paragraph}>
+      El traspaso solo se entiende realizado cuando el otro repartidor confirma en la aplicación el
+      código de seis dígitos. Hasta ese momento el encargo sigue siendo tu responsabilidad, aunque
+      ya lo hayas entregado en mano.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>5. Soltar un encargo</Text>
+    <Text style={styles.paragraph}>
+      Puedes soltar un encargo indicando el motivo. Hacerlo de forma reiterada activa períodos de
+      espera crecientes antes de poder tomar otro, y un mismo pedido no puede soltarse más de tres
+      veces: a partir de ahí se cancela y queda registrado.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>6. Tu cobro</Text>
+    <Text style={styles.paragraph}>
+      Hoy recibes el 100 % de la tarifa acordada con el cliente; la plataforma no retiene comisión
+      sobre el reparto. Si eso cambiara, se te avisará antes de que entre en vigor.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>7. Si el cliente cancela con el encargo recogido</Text>
+    <Text style={styles.paragraph}>
+      La tarifa se considera devengada a tu favor y el encargo queda a tu libre disposición. Es la
+      contrapartida de la cláusula que el cliente acepta al registrarse.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>8. Ubicación mientras estás En Línea</Text>
+    <Text style={styles.paragraph}>
+      Mientras estés En Línea compartes tu ubicación, incluso con la aplicación cerrada, para que
+      el cliente pueda seguir su entrega. Se detiene al ponerte fuera de línea, y el historial se
+      borra automáticamente a los {DIAS_DE_RASTRO_GPS} días.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>9. Qué no se transporta</Text>
+    <Text style={styles.paragraph}>
+      Queda prohibido transportar sustancias ilícitas, armas o artículos restringidos por ley,
+      aunque el cliente lo solicite. Rechazar un encargo por este motivo no te perjudica.
+    </Text>
+  </>
+)
+
+/**
+ * Addenda del comercio (ciclo 72).
+ *
+ * La comisión sale de `merchants.commission_rate` sobre el subtotal de
+ * productos, y hoy el dinero de la comida pasa por la cuenta de la plataforma:
+ * el split de Culqi todavía no existe. Decirlo es más honesto que insinuar que
+ * el cobro es directo.
+ */
+const AddendaComercio = () => (
+  <>
+    <Text style={styles.docTitle}>Condiciones para Comercios</Text>
+    <Text style={styles.updatedText}>Complementa los Términos y Condiciones · {TERMS_VERSION}</Text>
+
+    <Text style={styles.paragraphTitle}>1. Tu carta y tus precios</Text>
+    <Text style={styles.paragraph}>
+      Eres responsable de que la carta, los precios, la disponibilidad y los horarios publicados
+      estén al día. El cliente paga lo que tu carta muestra en el momento del pedido.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>2. Pedidos pagados</Text>
+    <Text style={styles.paragraph}>
+      Un pedido que el cliente ya pagó <Text style={styles.enfasis}>no se rechaza</Text>. Si no
+      puedes prepararlo, se resuelve como incidencia y con reembolso, no ignorándolo.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>3. Marcar LISTO</Text>
+    <Text style={styles.paragraph}>
+      Debes marcar el pedido como listo cuando de verdad lo esté: ese es el momento en que se
+      publica a los repartidores. Si tu rubro no requiere preparación, el pedido sale a la flota
+      apenas se confirma.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>4. Comisión y liquidación</Text>
+    <Text style={styles.paragraph}>
+      La plataforma retiene la comisión pactada sobre el subtotal de productos. Hoy el cobro al
+      cliente se procesa en la cuenta de la plataforma y el saldo se liquida al comercio según lo
+      acordado.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>5. Productos de venta restringida</Text>
+    <Text style={styles.paragraph}>
+      En rubros regulados —bebidas alcohólicas, farmacia— eres responsable de cumplir las
+      exigencias que la ley impone a la venta, incluida la verificación de edad cuando corresponda.
+    </Text>
+
+    <Text style={styles.paragraphTitle}>6. Documentos del comercio</Text>
+    <Text style={styles.paragraph}>
+      Debes mantener vigentes los documentos que se te soliciten para operar. Su falta o
+      vencimiento puede suspender tu visibilidad en la aplicación.
+    </Text>
+  </>
+)
+
+const TITULO_ROL: Record<string, string> = {
+  DRIVER: 'Repartidores',
+  MERCHANT: 'Comercios',
 }
 
 export const TermsModal: React.FC<TermsModalProps> = ({
@@ -27,10 +176,21 @@ export const TermsModal: React.FC<TermsModalProps> = ({
   onClose,
   initialTab = 'terms',
   onAccept,
+  rol,
+  obligatorio = false,
+  onRechazar,
 }) => {
-  const [activeTab, setActiveTab] = useState<'terms' | 'privacy'>(initialTab)
+  const conAddenda = rol === 'DRIVER' || rol === 'MERCHANT'
+  const [activeTab, setActiveTab] = useState<Pestana>(initialTab)
 
   const handleAccept = () => {
+    // Obligatorio: NO se cierra acá. Quien lo abrió decide cuándo desaparece —
+    // y lo hace cuando el servidor confirmó la aceptación. Cerrar antes
+    // dejaría entrar a alguien cuya aceptación no llegó a registrarse.
+    if (obligatorio) {
+      void onAccept?.()
+      return
+    }
     if (onAccept) onAccept()
     onClose()
   }
@@ -48,9 +208,13 @@ export const TermsModal: React.FC<TermsModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.headerTitle}>Marco Legal y Privacidad</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeButton} accessibilityLabel="Cerrar">
-              <Ionicons name="close" size={24} color={Colors.textPrimary} />
-            </TouchableOpacity>
+            {/* Sin salida cuando es obligatorio: la única forma de seguir es
+                aceptar, y la de no aceptar es cerrar sesión. */}
+            {obligatorio ? null : (
+              <TouchableOpacity onPress={onClose} style={styles.closeButton} accessibilityLabel="Cerrar">
+                <Ionicons name="close" size={24} color={Colors.textPrimary} />
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Selector de Pestaña */}
@@ -71,11 +235,25 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                 Política de Privacidad
               </Text>
             </TouchableOpacity>
+            {conAddenda && (
+              <TouchableOpacity
+                style={[styles.tab, activeTab === 'rol' && styles.activeTab]}
+                onPress={() => setActiveTab('rol')}
+              >
+                <Text style={[styles.tabText, activeTab === 'rol' && styles.activeTabText]}>
+                  {TITULO_ROL[rol as string]}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Contenido */}
           <ScrollView style={styles.content} showsVerticalScrollIndicator>
-            {activeTab === 'terms' ? (
+            {activeTab === 'rol' ? (
+              <View style={styles.section}>
+                {rol === 'DRIVER' ? <AddendaRepartidor /> : <AddendaComercio />}
+              </View>
+            ) : activeTab === 'terms' ? (
               <View style={styles.section}>
                 <Text style={styles.docTitle}>Términos y Condiciones del Servicio</Text>
                 <Text style={styles.updatedText}>Última actualización: {TERMS_VERSION}</Text>
@@ -157,8 +335,15 @@ export const TermsModal: React.FC<TermsModalProps> = ({
           {/* Footer Actions */}
           <View style={styles.footer}>
             <TouchableOpacity style={styles.acceptButton} onPress={handleAccept}>
-              <Text style={styles.acceptButtonText}>Entendido y Aceptar</Text>
+              <Text style={styles.acceptButtonText}>
+                {obligatorio ? 'Aceptar y continuar' : 'Entendido y Aceptar'}
+              </Text>
             </TouchableOpacity>
+            {obligatorio && onRechazar ? (
+              <TouchableOpacity style={styles.rechazarButton} onPress={onRechazar}>
+                <Text style={styles.rechazarText}>No acepto — cerrar sesión</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
       </SafeAreaView>
@@ -247,6 +432,14 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   /** Lo que el usuario está renunciando, que no puede pasar desapercibido. */
+  rechazarButton: {
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+  },
+  rechazarText: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+  },
   enfasis: {
     fontWeight: '700',
   },

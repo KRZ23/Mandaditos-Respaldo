@@ -462,6 +462,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | POST | /auth/register | No | Registro, retorna JWT + user |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
 | PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
+| POST | /auth/accept-terms | JWT | Ciclo 72: deja constancia de que aceptó `termsVersion`. Las cuentas de repartidor y comercio las crea el panel y nunca pasan por el registro |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
 | POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
@@ -1567,6 +1568,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
 | ~~Pedido de comercio que se cocina sin pagar~~ | ✅ Hecho (ciclo 47): la cocina se entera con el webhook, el tablero filtra por pagado y el efectivo sale del checkout de Courier |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
+| ~~Addenda a los T&C del repartidor~~ | ✅ Hecho (ciclo 72): custodia, traspaso con código, soltar y cobro, aceptadas con una compuerta al entrar. Falta revisión legal y decidir si el piloto firma aparte |
 | ~~T&C del cliente — no existen~~ | ✅ Hecho: Modal de Términos y Condiciones y Política de Privacidad con casilla de aceptación obligatoria en el registro ([`RegisterScreen.tsx`](mobile/src/screens/auth/RegisterScreen.tsx) + [`TermsModal.tsx`](mobile/src/components/TermsModal.tsx)) |
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |

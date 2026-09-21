@@ -81,6 +81,16 @@ class AuthService {
     return this.api.get('/users/me/deletion')
   }
 
+  /**
+   * Ciclo 72: dejar constancia de que aceptó esta versión.
+   *
+   * Existe aparte del registro porque las cuentas de repartidor y de comercio
+   * las crea el panel: nunca pasan por esa pantalla.
+   */
+  async acceptTerms(termsVersion: string): Promise<{ termsVersion: string }> {
+    return this.api.post('/auth/accept-terms', { termsVersion })
+  }
+
   /** Ciclo 66: borrar mi cuenta. No tiene vuelta atrás. */
   async deleteAccount(): Promise<{ success: boolean }> {
     return this.api.delete<{ success: boolean }>('/users/me')

@@ -17,6 +17,9 @@ export interface DbUser {
   photo_file_name?: string | null;
   /** Ciclo 66. Cuenta borrada por su dueño: sin datos personales y sin acceso. */
   deleted_at?: Date | null;
+  /** Ciclo 71. Qué versión de los términos aceptó, y cuándo. */
+  terms_version?: string | null;
+  terms_accepted_at?: Date | null;
   /**
    * Ciclo 39. ACTIVE opera normal; PENDING_REVIEW puede entrar pero no ponerse
    * en línea (le falta un documento o se le venció); SUSPENDED no entra.
