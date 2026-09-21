@@ -249,6 +249,11 @@ CREATE TABLE users (
     suspended_reason TEXT,
     suspended_at TIMESTAMPTZ,
     suspended_by UUID REFERENCES users(id),
+    -- Ciclo 64. Archivo de la foto en uploads/. NULL = la app pinta la inicial.
+    photo_file_name VARCHAR(255),
+    -- Ciclo 66. Cuenta borrada por su dueño: la fila sigue por los registros
+    -- contables que la referencian, pero sin datos personales y sin acceso.
+    deleted_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -602,6 +607,46 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | POST | /documents | JWT (DRIVER) | Subir (multipart). Licencia y SOAT exigen `expiresAt` |
 | GET | /documents/:id/file | JWT (dueño o admin) | Sirve el archivo. Nunca URL pública |
 
+### Turnos del repartidor (ciclo 60)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /driver/shifts/config | JWT | Turnos que se venden y sus precios |
+| GET | /driver/shifts/active | JWT (DRIVER) | Mi turno vigente, o el `PENDING` que espera a que venza el actual |
+| GET | /driver/shifts/history | JWT (DRIVER) | Lo que compré antes |
+| GET | /admin/driver-shifts | JWT (ADMIN) | Suscripciones, con filtros |
+| POST | /admin/driver-shifts | JWT (ADMIN) | Asignar turno a un repartidor |
+| DELETE | /admin/driver-shifts/:id | JWT (ADMIN) | Cancelarlo |
+
+> Sin turno vigente el repartidor **no puede ponerse en línea** — lo corta `POST /gps/online`.
+
+### Foto de perfil (ciclo 64)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /users/me/photo | JWT | Subir o reemplazar (multipart, ≤2 MB, jpg/png/webp). Borra la anterior **después** del UPDATE |
+| DELETE | /users/me/photo | JWT | Quitarla. Vuelven las iniciales |
+| GET | /users/:id/photo | JWT | La foto de alguien. Pide sesión: el cliente ve la cara del repartidor que le toca la puerta |
+
+> El nombre lo inventa el servidor (`avatar_<32 hex>.<ext>`) y cambia en cada subida: eso es lo
+> que hace que el caché del teléfono no siga mostrando la vieja. **La app no pinta esa URL
+> directamente** — `<Image>` no manda cabeceras en Android y volvía 401; se baja con
+> `File.downloadFileAsync` a `Paths.cache` y se pinta el archivo local.
+
+### Borrado de cuenta (ciclo 66)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /users/me/deletion | JWT | ¿Puedo borrarla ahora? Devuelve el motivo si no |
+| DELETE | /users/me | JWT | Borra los datos personales y deja la fila como lápida |
+| GET | /borrar-cuenta | **No** | Página pública con el formulario (requisito de Play) |
+| POST | /borrar-cuenta | **No** | Deja la solicitud. No borra nada. 5/15 min por IP |
+| GET | /privacidad | **No** | Política de privacidad (ciclo 67) |
+| GET | /admin/account-deletions | JWT (ADMIN) | Bandeja de solicitudes de la web |
+| POST | /admin/account-deletions/:id/resolve | JWT (ADMIN) | Resolverla. Con `execute: true` borra, y queda en `admin_audit` como `USER_DELETED` |
+
+> **No es un DELETE de la fila.** A `users` la referencian 29 claves foráneas y casi todas son
+> NO ACTION a propósito: pedidos, cobros, reembolsos, reclamos y auditoría son registros
+> contables y legales. Se anonimiza —correo a `borrado_<id>@cuenta.invalid`, `token_version + 1`
+> para matar los JWT— y se conserva la fila. Detalle en [`plan/66-borrado-cuenta.md`](plan/66-borrado-cuenta.md).
+
 ---
 
 ## Socket.IO — Tracking en Tiempo Real
@@ -918,6 +963,96 @@ ser el efecto, y recalcularlo después daría otro número porque la ventana de 
 
 ---
 
+### Turnos del repartidor (ciclos 60-61)
+
+El repartidor compra acceso a un turno —`MORNING`, `NIGHT` o `BOTH`— y **sin turno vigente no
+puede ponerse en línea**. El corte está en `POST /gps/online`, no en la pantalla: apagarlo solo
+en la app dejaría la puerta abierta a cualquiera que hable directo con la API.
+
+El ciclo 61 agregó el estado `PENDING`: se puede comprar el turno de noche mientras todavía corre
+el de día, y se activa solo cuando el actual vence. Lo asigna el admin desde el panel; la compra
+directa desde la app todavía no existe.
+
+### Pedido rápido: el comercio sin cocina no hace esperar (ciclo 63)
+
+En Courier el pedido nacía en `PREPARING` y solo salía a la flota cuando el comercio lo marcaba
+listo. Para un restaurante es correcto —la comida se enfría en la moto—, pero una farmacia o una
+licorería no preparan nada: baja el producto de la estantería y lo embolsa. Ahí el cliente
+esperaba **dos tramos en serie** donde debía haber uno.
+
+`merchants.immediate_dispatch` decide, y se siembra por rubro al crear el comercio
+(`despachoInmediatoPorRubro`: todo lo que no sea `RESTAURANTE`). Con él en `true` el pedido nace
+publicado y la flota lo ve mientras el comercio embolsa.
+
+> La regla vive en TypeScript y viaja como un parámetro más del INSERT. Calcularla dentro del
+> `VALUES` con `$2 <> 'RESTAURANTE'` hacía que Postgres dedujera dos tipos para el mismo
+> parámetro y rechazara la consulta con **42P08**: crear cualquier comercio devolvía 500, y en
+> SQL plano no se reproducía porque ahí los valores son literales.
+
+Detalle en [`plan/63-pedido-rapido.md`](plan/63-pedido-rapido.md).
+
+### Foto de perfil (ciclo 64)
+
+`users.photo_file_name`, servida por `GET /users/:id/photo` **con sesión**. No se monta
+`express.static`: el ciclo 28 lo retiró y dejó escrito que no se vuelva a montar.
+
+Se ve en el perfil (cliente y repartidor), en el sidebar de todos los roles **menos admin** —su
+cuenta es un rol operativo, no una persona a la que reconocer en la calle— y en las portadas de
+cliente, repartidor, Courier y comercio.
+
+**Dos trampas de Expo 56**, las dos documentadas en [`plan/64-foto-perfil.md`](plan/64-foto-perfil.md):
+
+- El `fetch` global es el de Expo desde SDK 54 y arma el multipart leyendo `Blob`/`File`. El
+  `{ uri, name, type }` de React Native tira `Unsupported FormDataPart implementation`. Se
+  adjunta `new File(uri)` de `expo-file-system`. **`orderService.uploadDocument` tiene el mismo
+  defecto latente.**
+- `<Image source={{ uri, headers }}>` no manda las cabeceras en Android: 401. La foto se baja con
+  `File.downloadFileAsync` a `Paths.cache` y se pinta el archivo local.
+
+### Borrado de cuenta y política de privacidad (ciclos 66-67)
+
+Los dos requisitos de Google Play que bloqueaban el envío. Ver
+[`plan/66-borrado-cuenta.md`](plan/66-borrado-cuenta.md) y
+[`plan/67-privacidad-y-retencion.md`](plan/67-privacidad-y-retencion.md).
+
+- **En la app:** Perfil → "Eliminar mi cuenta", con dos confirmaciones. No se puede con un pedido
+  o entrega en curso, un reembolso en trámite, un reclamo abierto, ni desde una cuenta de comercio
+  o de administración.
+- **En la web:** `/borrar-cuenta` deja una solicitud que resuelve el panel. Ejecutar el borrado
+  con solo escribir un correo sería regalar la cuenta ajena.
+- **`/privacidad`** está escrita contra lo que el código hace: cada dato que nombra existe en una
+  tabla y cada plazo lo cumple un barrido o una ley. **No está revisada por un abogado.**
+- **El rastro de ubicación caduca a los 90 días** (`gpsRetentionSweep`). Antes no caducaba nunca,
+  y "para siempre" es lo que un revisor marca cuando la app declara ubicación precisa. La
+  constante se importa desde la página: si cambia el número, la política cambia sola.
+
+### Las ofertas llegan aunque no estés mirando (ciclos 68-69)
+
+`bid:new` se emite **solo a la room `order:<id>`**, y hasta el ciclo 68 la única que se unía era
+la pantalla de seguimiento. Quien pagaba y volvía a la portada no veía nada — ni la lista ni el
+toast global, que escucha ese mismo evento por ese mismo socket. La oferta vencía sola.
+
+- **Ciclo 68:** `trackingSocket` recuerda a qué pedidos sigue y los reengancha al reconectar (el
+  servidor no recuerda las rooms: es otro socket). `useSeguirMisPedidos`, en el `RootNavigator`,
+  entra a las de todos los pedidos abiertos al arrancar y al volver del segundo plano.
+- **Ciclo 69:** `OfertaEntranteSheet` planta la oferta sobre cualquier pantalla y deja elegir ahí
+  mismo, estilo inDrive. Se calla donde la pantalla ya las lista.
+
+Dos defectos viejos que aparecieron al armarlo:
+
+- **`order_bids.expires_at` era `timestamp` sin zona.** Postgres corre en UTC y el backend en
+  `America/Lima`, así que lo que viajaba a la app iba cinco horas al futuro: una oferta de dos
+  minutos mostraba `301:59` y la poda local de vencidas nunca se disparaba.
+- **`CourierModule` estaba tipado con los params del stack** cuando la ruta es el drawer, cuya
+  única pantalla es `Main`. Navegar con `{ screen: 'CourierTracking' }` no coincidía con nada:
+  tocar la notificación de "tu pedido está listo" (ciclo 44) **nunca** llevó al seguimiento.
+
+> **Push de oferta:** el backend la manda con `type: 'new_bid'` y el rubro del pedido. Ojo con el
+> entorno de pruebas: `cliente@mandaditos.pe` no tiene fila en `push_tokens`, así que en ese
+> emulador la notificación no llega aunque el servidor la envíe.
+
+---
+
 ## Base de Datos — Modelo Estrella (Data Warehouse)
 
 ### Arquitectura
@@ -1073,6 +1208,16 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `57_rls_endurecimiento.sql` | Endurecimiento de RLS |
 | `58_solo_culqi.sql` | Ciclo 45: `payments.stripe_payment_intent_id` → `provider_payment_id`, `provider` con DEFAULT `'CULQI'` |
 | `59_split_comida.sql` | Ciclo 45: `merchant_charges.provider_ref` opcional — la fila nace en el checkout y el cargo se ata después |
+| `60_driver_shifts.sql` | Ciclo 60: `driver_shift_subscriptions` (MORNING/NIGHT/BOTH). Sin turno vigente no se puede estar en línea |
+| `61_shift_pending.sql` | Ciclo 61: estado `PENDING` — el turno comprado se activa solo cuando vence el actual |
+| `62_merchant_documents.sql` | `merchant_documents`: los papeles del comercio, revisados desde el panel |
+| `64_despacho_inmediato.sql` | Ciclo 63: `merchants.immediate_dispatch`, sembrado por rubro — lo que no tiene cocina publica a la flota al confirmarse |
+| `65_foto_perfil.sql` | Ciclo 64: `users.photo_file_name` |
+| `66_borrado_cuenta.sql` | Ciclo 66: `users.deleted_at` + `account_deletion_requests` |
+| `67_ofertas_con_zona.sql` | Ciclo 69: `order_bids.created_at/expires_at` pasan a `TIMESTAMPTZ` — eran naive y la app leía cinco horas de más |
+
+> **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
+> de los scripts y la de los ciclos van por su cuenta desde hace rato.
 
 > **Migraciones Supabase-only (54-56):** triggers de sync DW para merchant/menú, no tienen archivo SQL en el repo.
 
@@ -1156,6 +1301,24 @@ pelo: `FormData` necesita que el motor ponga el `Content-Type` con su boundary, 
 - `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
 - `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)
 - `confirmDelivery(orderId)` → PUT /orders/:id/status COMPLETED_CONFIRMED
+- Ciclo 68: al crear un pedido entra ya a su room de socket (`seguirPedido`)
+
+### ofertasStore (ciclo 69)
+Las ofertas que le están llegando al cliente, y si hay que plantárselas delante.
+- `porPedido: Record<orderId, Bid[]>` — vivas, precio ascendente
+- `silenciados` — la pantalla de ese pedido ya las lista; taparla con una hoja estorba
+- `descartados` — cerró la hoja; no vuelve a saltar hasta que llegue una oferta **nueva**
+- `rubroPorPedido` — `MERCHANT` o `ERRAND`, para saber a qué seguimiento llevarlo
+- `podar()` — saca las vencidas sin esperar al barrido del servidor
+
+> `pedidoConOfertasVisible()` **no se pasa como selector** de zustand: arma un objeto nuevo en
+> cada llamada y zustand v5 compara por identidad — colgaba la app con "Maximum update depth
+> exceeded". Se llama dentro de un `useMemo` con los trozos estables.
+
+### Otros stores
+`bidStore` (mis ofertas, lado repartidor) · `cartStore` y `courierStore` (Courier) · `chatStore`
+· `shiftStore` (turnos) · `feedbackStore` (los avisos `notify.*`) · `errandDraftStore` ·
+`hiddenOrdersStore`
 ---
 
 ## Cómo correr el proyecto
