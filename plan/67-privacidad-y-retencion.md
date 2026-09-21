@@ -7,8 +7,15 @@ que queda del lado del código es la **política de privacidad**: sin una URL p�
 envío se queda trabado en la consola —no rechazado, que es peor, porque no avisa hasta que se
 intenta publicar—. `46-antes-de-publicar.md` ya lo tenía anotado como A3.
 
-Escribirla obligó a mirar algo incómodo: **el rastro de ubicación de los repartidores no caducaba
-nunca**. Con suficientes puntos de `driver_gps_history` se sabe dónde vive alguien, a qué hora
+> **Corrección (ciclo 71).** Lo que sigue partía de un error: el rastro **sí** caducaba.
+> `fn_purgar_gps_history(30)` existe desde el ciclo 37, programado en `pg_cron` a las 03:30 UTC, y
+> `30_purga_gps_history.sql` hasta argumenta por qué va en la base y no en un `setInterval` de
+> Node. El barrido que este ciclo agregó lo duplicaba **y lo contradecía**: la base borraba a los
+> 30 días y la política prometía 90, así que se guardaba un tercio de lo prometido. El barrido se
+> eliminó y las páginas dicen 30, que es lo que de verdad ocurre.
+
+Escribirla obligó a mirar algo que parecía incómodo: **el rastro de ubicación de los repartidores
+no caducaba nunca** —lo que, como se vio después, era falso—. Con suficientes puntos de `driver_gps_history` se sabe dónde vive alguien, a qué hora
 sale y por dónde anda el fin de semana. "Lo guardamos para siempre" es exactamente lo que un
 revisor marca cuando la app declara ubicación precisa, y tampoco se podía defender: nadie
 necesita el recorrido de hace dos años.
@@ -19,7 +26,7 @@ Así que la política no se escribió sola; primero hubo que hacer verdad lo que
 
 | Componente | Qué se hace |
 |---|---|
-| Backend — retención | `driver_gps_history` caduca a los 90 días, con barrido diario |
+| ~~Backend — retención~~ | **Revertido en el ciclo 71**: ya lo hacía `pg_cron` a los 30 días desde el ciclo 37 |
 | Backend — vistas | Armazón común de las páginas legales |
 | Backend — política | `GET /privacidad`, escrita contra lo que el código hace |
 | Mobile | Enlace a la política desde el perfil de cliente y de repartidor |

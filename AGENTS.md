@@ -1562,11 +1562,12 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **El split de Culqi no existe todavía** (`merchants.payout_ref` vacío): el dinero de la comida pasa por la cuenta de la plataforma y el "float cero" del ciclo 44 no se cumple. Antes hay que preguntarle a Culqi si tienen modo marketplace en Perú | **Alta** — antes de cobrar de verdad |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |
-| **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. Activar el GPS en segundo plano exige formulario, vídeo y `FOREGROUND_SERVICE_LOCATION`: es una release propia | Media |
+| **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. ~~Divulgación destacada (Prominent Disclosure) en la app~~ ✅ Hecho (`backgroundLocation.ts`). Queda pendiente: grabar vídeo demostrativo de 30-60s y llenar formulario de declaración de ubicación en Google Play Console | **Alta** — bloquea aprobación en Play |
+| **Formulario de Seguridad de los Datos (Data Safety) en Play Console**: declarar ubicación (primer y segundo plano), datos personales, destinatario, fotos/documentos, pagos Culqi y token push | **Alta** — obligatorio para publicar |
 | **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
 | ~~Pedido de comercio que se cocina sin pagar~~ | ✅ Hecho (ciclo 47): la cocina se entera con el webhook, el tablero filtra por pagado y el efectivo sale del checkout de Courier |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
-| **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
+| ~~T&C del cliente — no existen~~ | ✅ Hecho: Modal de Términos y Condiciones y Política de Privacidad con casilla de aceptación obligatoria en el registro ([`RegisterScreen.tsx`](mobile/src/screens/auth/RegisterScreen.tsx) + [`TermsModal.tsx`](mobile/src/components/TermsModal.tsx)) |
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
 | **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |

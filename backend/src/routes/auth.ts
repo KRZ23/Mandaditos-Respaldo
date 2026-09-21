@@ -87,6 +87,16 @@ const registerSchema = z.object({
   lastName: z.string().min(1),
   phone: z.string().min(1),
   role: z.enum(['CLIENT', 'DRIVER']),
+  /**
+   * Ciclo 71: la versión de términos que el usuario vio y aceptó.
+   *
+   * Obligatoria. Antes la casilla se comprobaba solo en la pantalla, así que
+   * registrarse por API la esquivaba y no quedaba constancia de nada. Se
+   * guarda junto con la fecha para poder acreditar qué aceptó y cuándo.
+   */
+  termsVersion: z
+    .string({ required_error: 'Hay que aceptar los términos para crear una cuenta' })
+    .min(1, 'Hay que aceptar los términos para crear una cuenta'),
 })
 
 /**
@@ -346,10 +356,15 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
     const accountStatus = estadoInicial(data.role)
 
     const user = await queryOne<DbUser>(
-      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, account_status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+         account_status, terms_accepted_at, terms_version)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
        RETURNING id, email, first_name, last_name, phone, role, token_version, account_status`,
-      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role, accountStatus]
+      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role,
+       accountStatus,
+       // La que mandó la app, no `TERMS_VERSION`: si alguien tiene una versión
+       // vieja instalada, lo que aceptó es lo que esa versión le mostró.
+       data.termsVersion]
     )
 
     if (!user) {

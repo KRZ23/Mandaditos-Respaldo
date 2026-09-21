@@ -78,17 +78,14 @@ el gestor de contraseñas de la empresa, fuera del repositorio.
 
 ### A3. Datos que Play pide y no se improvisan
 
-**Hoy:** no hay política de privacidad publicada ni formulario de Seguridad de
-los Datos.
+**Hoy:**
+- ✅ **Aceptación de Términos y Privacidad en la app:** Implementado mediante modal interactivo ([`TermsModal.tsx`](../mobile/src/components/TermsModal.tsx)) y casilla obligatoria en el registro ([`RegisterScreen.tsx`](../mobile/src/screens/auth/RegisterScreen.tsx)).
+- ✅ **Páginas Legales del Backend:** `/privacidad` y `/borrar-cuenta` implementadas ([`privacidad.ts`](../backend/src/views/privacidad.ts)).
+- 🚧 **Pendiente de Producción:** Desplegar el servidor en el dominio HTTPS final y llenar el formulario de **Seguridad de los Datos (Data Safety)** en Google Play Console declarando ubicación (primer y segundo plano), datos personales, fotos/documentos, pagos Culqi e identificadores FCM.
 
-**La factura:** el envío se queda bloqueado en la consola, no rechazado — que es
-peor, porque no avisa hasta que se intenta publicar.
+**La factura:** el envío se queda bloqueado en la consola si no se completa el formulario de Seguridad de los Datos.
 
-**Cómo se arregla:** una URL pública con la política (la app recoge ubicación
-precisa, fotos, teléfono y datos de pago) y el formulario declarando exactamente
-eso. `legal/` ya tiene material del ciclo 33. Ojo: declarar ubicación precisa
-**y** que no se comparte con terceros; si se declara de menos y Play lo detecta,
-la suspensión es inmediata.
+**Cómo se arregla:** desplegar el backend en el dominio HTTPS final e ingresar a Play Console a llenar el cuestionario declarando exactamente el uso de datos del sistema.
 
 ---
 
@@ -176,20 +173,15 @@ grep -o 'uses-permission [^>]*' \
 > `android/` no está en git: lo regenera `prebuild` desde `app.json`. Editar el
 > manifiesto a mano se pierde en la siguiente regeneración.
 
-### C2. El GPS en segundo plano no es un permiso más
+### C2. El GPS en segundo plano y la Divulgación Destacada (Prominent Disclosure)
 
-**Hoy:** no se declara `ACCESS_BACKGROUND_LOCATION`. El ciclo 25 lo deja
-pendiente.
+**Hoy:**
+- ✅ **Divulgación Destacada en la App (Prominent Disclosure):** Implementada en [`backgroundLocation.ts`](../mobile/src/tasks/backgroundLocation.ts) con un diálogo previo explícito antes de invocar los permisos del sistema nativo.
+- 🚧 **Declaración en Play Console:** Falta llenar el formulario de declaración de ubicación en segundo plano en la consola de Google Play y adjuntar el vídeo demostrativo de 30-60 segundos (YouTube no listado) mostrando el aviso en la app y el rastreo en segundo plano funcionando.
 
-**La factura:** el día que se active, Play exige un proceso aparte —formulario de
-uso de ubicación en segundo plano, **vídeo demostrando la función**, política de
-privacidad que lo mencione— y la revisión pasa de horas a semanas. En Android 14
-además hace falta `FOREGROUND_SERVICE_LOCATION` con su tipo declarado. Si se
-activa sin preparar eso, la actualización queda bloqueada y la versión anterior
-sigue siendo la publicada.
+**La factura:** sin la declaración aprobada y el vídeo adjunto en Play Console, Google rechaza cualquier actualización que solicite permisos de ubicación en segundo plano.
 
-**Cómo se arregla:** planificarlo como release propia, no colarlo en una de
-mantenimiento.
+**Cómo se arregla:** grabar el vídeo demostrativo con la pantalla del móvil en uso y completar el formulario en la consola de Play antes del envío a revisión.
 
 ### C3. `expo-dev-client` viaja en las dependencias
 

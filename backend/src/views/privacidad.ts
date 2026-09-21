@@ -1,5 +1,5 @@
 import { APP, EMPRESA, SOPORTE, envolverPagina } from './legalLayout'
-import { DIAS_DE_RASTRO } from '../services/gpsRetentionSweep'
+import { DIAS_DE_CHAT, DIAS_DE_RASTRO_GPS, TERMS_VERSION } from '../config/legal'
 
 // ============================================================
 // Política de privacidad (ciclo 67)
@@ -10,15 +10,20 @@ import { DIAS_DE_RASTRO } from '../services/gpsRetentionSweep'
 // Está escrita contra lo que el código hace de verdad, no contra una plantilla:
 // cada dato que se nombra acá existe en una tabla, y cada plazo que se promete
 // lo cumple un barrido o una ley. El plazo del rastro de ubicación se importa
-// de `gpsRetentionSweep` a propósito — si alguien cambia el número allá, esta
+// de `config/legal` a propósito — si alguien cambia el número allá, esta
 // página cambia sola y no queda mintiendo.
+//
+// Ciclo 71: ese plazo lo ejecuta `fn_purgar_gps_history(30)`, un trabajo de
+// pg_cron que existe desde el ciclo 37. El barrido en Node que el ciclo 67
+// agregó con 90 días lo duplicaba y lo contradecía: la base ya borraba a los
+// 30, así que la página prometía guardar el triple de lo que se guardaba.
 //
 // NO es un documento revisado por un abogado. Dice lo que el sistema hace; el
 // encuadre legal (base de licitud, derechos ARCO, el rol de la Ley 29733 y su
 // reglamento) tiene que revisarlo alguien con título antes de publicarlo.
 
 /** Se actualiza a mano cuando cambia el texto: es lo que mira el usuario. */
-const ACTUALIZADA = '20 de septiembre de 2026'
+const ACTUALIZADA = TERMS_VERSION
 
 const CONTENIDO = `
 <div class="tarjeta">
@@ -101,11 +106,11 @@ const CONTENIDO = `
   <tr><th>Dato</th><th>Plazo</th></tr>
   <tr>
     <td>Rastro de ubicación del repartidor</td>
-    <td>${DIAS_DE_RASTRO} días, y después se borra solo.</td>
+    <td>${DIAS_DE_RASTRO_GPS} días, y después se borra solo.</td>
   </tr>
   <tr>
     <td>Mensajes y fotos del chat</td>
-    <td>Se purgan periódicamente después de cerrado el pedido.</td>
+    <td>${DIAS_DE_CHAT} días después de cerrado el pedido.</td>
   </tr>
   <tr>
     <td>Datos de tu cuenta</td>

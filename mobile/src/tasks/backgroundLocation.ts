@@ -1,3 +1,4 @@
+import { Alert } from 'react-native'
 import * as Location from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -53,7 +54,37 @@ TaskManager.defineTask<DatosUbicacion>(BACKGROUND_LOCATION_TASK, async ({ data, 
 })
 
 /**
+ * Muestra la divulgación destacada (Prominent Disclosure) exigida por las
+ * políticas de Google Play antes de solicitar el permiso de ubicación en
+ * segundo plano.
+ */
+function mostrarAvisoUbicacionSegundoPlano(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      'Ubicación en segundo plano',
+      'Mandaditos recopila datos de ubicación para permitir el seguimiento de las entregas en tiempo real por parte del cliente y mantener tu estado En Línea activo, incluso cuando la aplicación está cerrada o no se está usando (mientras navegas con Google Maps/Waze o con la pantalla apagada).\n\nEste rastreo solo está activo mientras permanezcas En Línea.',
+      [
+        {
+          text: 'Ahora no',
+          style: 'cancel',
+          onPress: () => resolve(false),
+        },
+        {
+          text: 'Entendido y Continuar',
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: false },
+    )
+  })
+}
+
+/**
  * Pide el permiso de segundo plano.
+ *
+ * Cumple con la política de Divulgación Destacada (Prominent Disclosure) de
+ * Google Play mostrando un diálogo explícito antes de invocar la solicitud del
+ * sistema.
  *
  * Va aparte del de primer plano porque Android 11+ no lo concede en el mismo
  * diálogo: manda a los ajustes del sistema. Y porque el permiso de primer
@@ -66,6 +97,9 @@ export async function pedirPermisoSegundoPlano(): Promise<boolean> {
   const actual = await Location.getBackgroundPermissionsAsync()
   if (actual.status === 'granted') return true
   if (!actual.canAskAgain) return false
+
+  const acepto = await mostrarAvisoUbicacionSegundoPlano()
+  if (!acepto) return false
 
   const pedido = await Location.requestBackgroundPermissionsAsync()
   return pedido.status === 'granted'

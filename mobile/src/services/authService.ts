@@ -15,6 +15,8 @@ export interface RegisterInput {
   lastName: string
   phone: string
   role: 'CLIENT' | 'DRIVER'
+  /** Ciclo 71: la versión de términos que el usuario vio y marcó. Obligatoria. */
+  termsVersion: string
 }
 
 export interface LoginInput {

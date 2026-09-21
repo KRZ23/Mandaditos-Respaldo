@@ -32,7 +32,7 @@ interface AuthState {
   token: string | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER' }) => Promise<{ user: User; token: string; refreshToken: string }>
+  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<{ user: User; token: string; refreshToken: string }>
   completeRegistration: (user: User, token: string, refreshToken: string) => void
   updateUser: (patch: Partial<User>) => void
   logout: () => void

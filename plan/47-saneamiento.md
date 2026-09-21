@@ -287,9 +287,10 @@ Ahora responde **409 `precio_congelado`** si el pedido ya tiene cargo emitido.
    ellas `PLATFORM_ADMIN`, vivas en la única base que existe.
 3. Borrar las cuentas de prueba de julio (`test@test.com`, `driver15@test.pe`,
    `third15@test.pe`).
-4. T&C del cliente y addenda del repartidor. Bloquean cosas que la app ya hace.
-5. Política de privacidad publicada y formulario de Seguridad de los Datos:
-   ubicación precisa, fotos, teléfono y datos de pago.
+4. ~~T&C del cliente y aceptación en registro~~ ✅ Hecho: Modal de Términos y Condiciones y Política de Privacidad con casilla de aceptación obligatoria en el registro ([`RegisterScreen.tsx`](../mobile/src/screens/auth/RegisterScreen.tsx) + [`TermsModal.tsx`](../mobile/src/components/TermsModal.tsx)).
+5. ~~Divulgación destacada (Prominent Disclosure) para GPS en segundo plano~~ ✅ Hecho: Diálogo explícito previo antes de solicitar el permiso nativo ([`backgroundLocation.ts`](../mobile/src/tasks/backgroundLocation.ts)).
+6. Formularios de Play Console: Llenar el cuestionario de **Seguridad de los Datos (Data Safety)** y la **Declaración de Permisos de Ubicación** adjuntando el vídeo demostrativo de 30-60s.
+7. Publicar política de privacidad y borrado de cuenta en el dominio HTTPS de producción.
 
 ---
 

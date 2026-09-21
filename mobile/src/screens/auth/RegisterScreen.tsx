@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import {
@@ -11,6 +13,10 @@ import {
 } from './authUi'
 import { isValidEmail, isValidPeruPhone } from '../../utils'
 import { useAuthStore } from '../../store/authStore'
+import { TermsModal } from '../../components/TermsModal'
+import { TERMS_VERSION } from '../../config/legal'
+import { Colors } from '../../theme/colors'
+import { typography, spacing } from '../../theme/claymorphism'
 import type { AuthStackParamList } from '../../types/navigation'
 
 function mapRegisterError(err: any): string {
@@ -44,9 +50,17 @@ export const RegisterScreen = () => {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [showTermsModal, setShowTermsModal] = useState(false)
+  const [modalInitialTab, setModalInitialTab] = useState<'terms' | 'privacy'>('terms')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const openTerms = (tab: 'terms' | 'privacy') => {
+    setModalInitialTab(tab)
+    setShowTermsModal(true)
+  }
 
   const handleRegister = async () => {
     setError('')
@@ -67,6 +81,10 @@ export const RegisterScreen = () => {
       setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`)
       return
     }
+    if (!acceptedTerms) {
+      setError('Debes aceptar los Términos y Condiciones para crear tu cuenta.')
+      return
+    }
     setIsSubmitting(true)
     try {
       const res = await register({
@@ -78,6 +96,10 @@ export const RegisterScreen = () => {
         // El alta de repartidores se hace de forma interna: desde acá solo
         // se crean cuentas de cliente.
         role: 'CLIENT',
+        // Ciclo 71: la casilla deja de vivir solo en la pantalla. Se manda lo
+        // que esta versión de la app le mostró, y el servidor lo guarda con la
+        // fecha — sin eso, "aceptó" no se puede probar ante un reclamo.
+        termsVersion: TERMS_VERSION,
       })
       setSuccess(true)
       setTimeout(() => {
@@ -141,6 +163,36 @@ export const RegisterScreen = () => {
         textContentType="newPassword"
       />
 
+      {/* Casilla de Aceptación de Términos y Condiciones */}
+      <View style={styles.termsRow}>
+        <TouchableOpacity
+          style={styles.checkboxContainer}
+          onPress={() => setAcceptedTerms((prev) => !prev)}
+          activeOpacity={0.7}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: acceptedTerms }}
+          accessibilityLabel="Aceptar términos y condiciones"
+        >
+          <Ionicons
+            name={acceptedTerms ? 'checkbox' : 'square-outline'}
+            size={22}
+            color={acceptedTerms ? Colors.primary : Colors.textDisabled}
+          />
+        </TouchableOpacity>
+
+        <Text style={styles.termsText}>
+          He leído y acepto los{' '}
+          <Text style={styles.termsLink} onPress={() => openTerms('terms')}>
+            Términos y Condiciones
+          </Text>{' '}
+          y la{' '}
+          <Text style={styles.termsLink} onPress={() => openTerms('privacy')}>
+            Política de Privacidad
+          </Text>
+          .
+        </Text>
+      </View>
+
       {error ? <FormMessage kind="error">{error}</FormMessage> : null}
       {success ? (
         <FormMessage kind="success">Cuenta creada. Entrando a tu cuenta…</FormMessage>
@@ -152,6 +204,41 @@ export const RegisterScreen = () => {
         loading={isSubmitting}
         disabled={success}
       />
+
+      <TermsModal
+        visible={showTermsModal}
+        initialTab={modalInitialTab}
+        onClose={() => setShowTermsModal(false)}
+        onAccept={() => {
+          setAcceptedTerms(true)
+          setShowTermsModal(false)
+        }}
+      />
     </AuthScreen>
   )
 }
+
+const styles = StyleSheet.create({
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.xs,
+  },
+  checkboxContainer: {
+    paddingRight: spacing.xs + 2,
+    paddingTop: 1,
+  },
+  termsText: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+    flex: 1,
+    lineHeight: 20,
+  },
+  termsLink: {
+    color: Colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+})
