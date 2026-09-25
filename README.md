@@ -1,4 +1,8 @@
-# Mandaditos SAC
+# Mandaditos
+
+> El repositorio se llama `Mandaditos-SAC` por el nombre que se le puso al empezar. La sociedad no
+> existe todavía: hoy el proveedor es una persona natural con negocio (RUC 10754611915) y la marca
+> es **Mandaditos**. Ver `plan/74-razon-social.md`.
 
 Mandados y delivery en moto para Paita, Piura. Un solo binario con **tres aplicaciones** dentro,
 según el rol de quien inicia sesión:

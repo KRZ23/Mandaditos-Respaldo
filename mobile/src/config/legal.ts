@@ -6,7 +6,39 @@
  * ocurre antes de tener sesión, y un documento que no se puede leer sin red no
  * sirve—. Los dos archivos se cambian juntos.
  */
-export const TERMS_VERSION = '2026-09-21'
+export const TERMS_VERSION = '2026-09-24'
+
+// ── Quién es el proveedor (ciclo 74) ──
+//
+// Los documentos decían "Mandaditos SAC" y esa sociedad no existe: el RUC es
+// tipo 10, de persona natural con negocio. Se separa la marca, que no depende
+// de la forma jurídica, de la identificación legal, que sí.
+//
+// Espejo de `backend/src/config/legal.ts`. Los dos se cambian juntos.
+
+/** La marca. */
+export const NOMBRE_COMERCIAL = 'Mandaditos'
+
+export const RUC = '10754611915'
+
+/**
+ * Apellidos y nombres tal como figuran en SUNAT.
+ *
+ * En un RUC tipo 10 la "razón social" ES el nombre del titular. Se lee de
+ * `EXPO_PUBLIC_LEGAL_NAME` para no dejar un dato personal escrito en el
+ * repositorio; queda dentro del bundle igual, como corresponde a un documento
+ * legal que el usuario tiene derecho a leer sin red.
+ *
+ * **Hay que definirla antes de publicar.**
+ */
+export const RAZON_SOCIAL = process.env.EXPO_PUBLIC_LEGAL_NAME ?? ''
+
+/** La línea que identifica al proveedor en los documentos legales. */
+export function identificacionLegal(): string {
+  return RAZON_SOCIAL
+    ? `${NOMBRE_COMERCIAL}, servicio de ${RAZON_SOCIAL} (RUC ${RUC})`
+    : `${NOMBRE_COMERCIAL} (RUC ${RUC})`
+}
 
 /** Lo borra `fn_purgar_gps_history(30)` en la base, no la app. */
 export const DIAS_DE_RASTRO_GPS = 30

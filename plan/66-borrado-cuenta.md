@@ -115,7 +115,7 @@ Contra el backend real:
 
 | Caso | Resultado |
 |---|---|
-| `GET /borrar-cuenta` | 200 `text/html`, nombra a Mandaditos SAC |
+| `GET /borrar-cuenta` | 200 `text/html`, identifica al proveedor (`LEGAL_NAME` + RUC, ciclo 74) |
 | `POST` con correo válido / inválido | página de recibido / 400 |
 | Cliente con pedido en curso | `canDelete: false`, `pedido_en_curso` |
 | Cuenta recién creada | `canDelete: true` |

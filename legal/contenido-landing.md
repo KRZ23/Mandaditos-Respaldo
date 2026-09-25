@@ -4,42 +4,61 @@ Texto listo para copiar. Lo que va entre `⟨corchetes⟩` es dato que yo no ten
 
 ---
 
-## Datos que me diste, y un problema con el RUC
+## Datos del proveedor
 
 | Dato | Valor |
 |---|---|
+| Nombre comercial | **Mandaditos** |
+| RUC | **10754611915** |
+| Razón social | Tus apellidos y nombres según SUNAT — ver abajo |
 | Soporte | `soporte.mandaditos@codigma.pe` — ya es el valor por defecto del backend |
 | WhatsApp | No hay. Quité el botón; el correo queda como único canal |
 | Play Store | No hay. La portada dice "próximamente" en vez de enlazar a nada |
 | Libro de Reclamaciones | Existe. Sección 7 con lo que exige la norma |
 
-### El RUC no cuadra, y hay que resolverlo antes de publicar
+### Marca y razón social no son lo mismo
 
-Me diste **1075461191**: son **10 dígitos** y el RUC peruano tiene **11**. Si lo que falta es el
-verificador, el número completo sería **10754611915** — lo calculé con el algoritmo de SUNAT
-(pesos 5,4,3,2,7,6,5,4,3,2; suma 138; resto 6; dígito 5).
+El RUC **10754611915** es válido —verificador calculado con el algoritmo de SUNAT: pesos
+5,4,3,2,7,6,5,4,3,2; suma 138; resto 6; dígito 5— y empieza en **10**, o sea **persona natural con
+negocio**, con el DNI dentro: `10` + `75461191` + `5`. Una S.A.C. tendría RUC que empieza en 20.
 
-El problema es lo que dice ese número:
+Eso no impide operar: una persona natural con negocio puede prestar el servicio, facturar, cobrar
+y atender reclamos igual. Lo único que no se puede es **firmar como "S.A.C."**, porque esa sociedad
+todavía no existe.
 
-- Empieza en **10** → **persona natural con negocio**, y lleva el DNI dentro: `10` + `75461191` + `5`.
-- Una **S.A.C. tendría RUC que empieza en 20**.
+Por eso el producto usa dos nombres distintos, y conviene tener claro cuál va dónde:
 
-O sea: **ese RUC no puede pertenecer a "Mandaditos SAC"**. O el RUC es de la persona natural y la
-razón social no es una SAC, o la empresa existe y su RUC es otro.
+| | Qué es | Dónde aparece |
+|---|---|---|
+| **Nombre comercial** | `Mandaditos` | La marca: portada, ficha de Play, nombre de la app, títulos |
+| **Razón social** | Tus apellidos y nombres | Donde la ley pide identificar al proveedor: pie de página, Términos, Libro de Reclamaciones, boletas |
 
-**No puedo identificar tu razón social.** Para un RUC tipo 10, lo que SUNAT muestra son los
-apellidos y nombres de la persona, y eso no me corresponde adivinarlo. Consultalo en
-[SUNAT — Consulta RUC](https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp)
-y pegá exactamente lo que ahí figure.
+**Tu razón social es tu propio nombre.** En un RUC tipo 10 SUNAT no registra ninguna denominación:
+lo que muestra son los apellidos y nombres del titular, y *eso* es la razón social. No hay nada más
+que averiguar. Abrí
+[SUNAT — Consulta RUC](https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp),
+buscá el RUC y copiá la cabecera tal cual la muestra: `10754611915 - APELLIDOS NOMBRES`.
 
-**Por qué importa más de lo que parece.** El nombre y el RUC del proveedor van en la landing, en
-los Términos, en el Libro de Reclamaciones y en la ficha de Play. Publicar "Mandaditos SAC · RUC
-10754611915" cuando ese RUC es de una persona natural es declarar mal quién es el proveedor —
-justo lo que Indecopi mira primero en un reclamo. Y hoy **todo el repositorio dice "Mandaditos
-SAC"**: el modal de la app, `/privacidad`, `/borrar-cuenta` y los términos. Si la razón social es
-otra, hay que cambiarla en los cuatro sitios, no solo en la landing.
+### Ya está parametrizado en el código
 
-Hasta que lo confirmes, en este documento dejo `⟨razón social⟩` y `⟨RUC⟩`.
+Antes el nombre estaba escrito a mano en cuatro lugares. Ahora sale de una variable, así que el día
+que exista la S.A.C. se cambia una línea por lado y no hay que buscar por todo el repositorio:
+
+| Dónde | Variable |
+|---|---|
+| Backend (`/privacidad`, `/borrar-cuenta`) | `LEGAL_NAME` y `LEGAL_RUC` en `.env` |
+| App (Términos y Condiciones) | `EXPO_PUBLIC_LEGAL_NAME` en `mobile/.env` |
+
+**Las dos tienen que decir exactamente lo mismo**, o la web y la app declaran proveedores distintos.
+Van vacías en las plantillas a propósito: es un dato personal tuyo y no corresponde que quede
+escrito en el repositorio. Mientras estén vacías, las páginas identifican al proveedor solo por
+RUC — alcanza para probar, no para publicar.
+
+Los Términos subieron a versión **2026-09-24** por este cambio, así que **todos los usuarios los
+van a tener que aceptar otra vez**. Es lo correcto: cambió quién es la contraparte del contrato, y
+eso no es una corrección de redacción.
+
+En este documento dejo `⟨razón social⟩` donde va tu nombre. El RUC ya está puesto.
 
 ---
 
@@ -85,7 +104,7 @@ los repartidores cerca contraofertan, y elegís con quién.
 ⟨O quitá el bloque hasta que la app esté publicada — prometer una descarga que no existe es peor
 que no mencionarla.⟩
 
-**Debajo, en chico:** Operado por ⟨razón social⟩ · RUC ⟨RUC⟩ · Paita, Piura
+**Debajo, en chico:** Operado por ⟨razón social⟩ · RUC 10754611915 · Paita, Piura
 
 ---
 
@@ -177,7 +196,7 @@ Escribinos a soporte.mandaditos@codigma.pe.
 ## 7. Pie de página
 
 ```
-⟨razón social⟩ · RUC ⟨RUC⟩ · Paita, Piura
+⟨razón social⟩ · RUC 10754611915 · Paita, Piura
 Soporte: soporte.mandaditos@codigma.pe
 
 Términos y Condiciones · Política de Privacidad · Borrar mi cuenta · Libro de Reclamaciones
@@ -232,15 +251,14 @@ necesidad de que nadie denuncie.
 > Copiar tal cual. Es el mismo texto que la app muestra y que el usuario acepta al registrarse.
 > **Última actualización: 2026-09-21** (debe coincidir con `TERMS_VERSION`).
 >
-> ⚠️ Los puntos 1 y 7 dicen **"Mandaditos SAC"**. Si la razón social resulta ser otra —ver el
-> primer bloque—, hay que corregirla **acá y en `mobile/src/components/TermsModal.tsx`**, y subir
-> `TERMS_VERSION` en los dos `config/legal.ts`. Cambiarla solo en la web dejaría la app diciendo
-> otra cosa, que es peor que no cambiarla.
+> ✅ Los puntos 1 y 7 ya no nombran ninguna sociedad: toman el nombre de la variable
+> `EXPO_PUBLIC_LEGAL_NAME`. El texto de abajo es el que se ve con la variable puesta.
 
 ### Términos y Condiciones del Servicio
 
 **1. Naturaleza del Servicio**
-Mandaditos SAC opera una plataforma tecnológica que conecta a usuarios clientes con repartidores
+Mandaditos, servicio de ⟨razón social⟩ (RUC 10754611915), opera una plataforma tecnológica que
+conecta a usuarios clientes con repartidores
 independientes para el encargo, transporte y entrega de artículos o compras previamente pagadas o
 indicadas por el usuario.
 
@@ -278,7 +296,7 @@ transporte de sustancias ilícitas, armas o artículos restringidos por ley.
 
 **7. Eliminación de Cuenta**
 Puedes solicitar la eliminación de tu cuenta en cualquier momento desde tu perfil en la aplicación o
-mediante el formulario web público de Mandaditos SAC.
+mediante el formulario web público del servicio.
 
 ### Condiciones para Repartidores
 
@@ -354,7 +372,7 @@ suspender tu visibilidad en la aplicación.
 
 | Qué | Estado |
 |---|---|
-| **Razón social y RUC** | ⚠️ Sin resolver. El RUC que me diste es de persona natural y no puede ser de una SAC — ver el primer bloque de este documento |
+| **Razón social y RUC** | ⚠️ Falta poner `LEGAL_NAME` y `EXPO_PUBLIC_LEGAL_NAME` con tus apellidos y nombres según SUNAT. El RUC (10754611915) ya está en el código |
 | Dirección fiscal | No la tengo |
 | ~~Correo de soporte~~ | ✅ `soporte.mandaditos@codigma.pe`, ya es el valor por defecto del backend |
 | ~~WhatsApp~~ | No hay; el correo queda como único canal |

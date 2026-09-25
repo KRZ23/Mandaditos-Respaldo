@@ -10,8 +10,17 @@
 // funcionando dentro de dos años sin que nadie las mire. Sin dependencias no
 // hay nada que se rompa al actualizar.
 
-export const APP = 'Mandaditos'
-export const EMPRESA = 'Mandaditos SAC'
+import { NOMBRE_COMERCIAL, identificacionLegal } from '../config/legal'
+
+export const APP = NOMBRE_COMERCIAL
+/**
+ * Ciclo 74: la identificación real del proveedor, no una sociedad inventada.
+ *
+ * Ya escapada: sale de `LEGAL_NAME`, y los nombres con `&` existen. Las
+ * plantillas la interpolan directo, así que el escape va acá una vez.
+ * `escapar` es una declaración de función, hoisteada: se puede llamar antes.
+ */
+export const EMPRESA = escapar(identificacionLegal())
 export const SOPORTE = process.env.SUPPORT_EMAIL ?? 'soporte.mandaditos@codigma.pe'
 
 /** Nada de lo que escribe un usuario entra al HTML sin pasar por acá. */

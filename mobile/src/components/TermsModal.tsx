@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { DIAS_DE_CHAT, DIAS_DE_RASTRO_GPS, TERMS_VERSION } from '../config/legal'
+import { DIAS_DE_CHAT, DIAS_DE_RASTRO_GPS, TERMS_VERSION, identificacionLegal } from '../config/legal'
 import {
   Modal,
   View,
@@ -260,7 +260,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
                 <Text style={styles.paragraphTitle}>1. Naturaleza del Servicio</Text>
                 <Text style={styles.paragraph}>
-                  Mandaditos SAC opera una plataforma tecnológica que conecta a usuarios clientes con repartidores independientes para el encargo, transporte y entrega de artículos o compras previamente pagadas o indicadas por el usuario.
+                  {identificacionLegal()} opera una plataforma tecnológica que conecta a usuarios clientes con repartidores independientes para el encargo, transporte y entrega de artículos o compras previamente pagadas o indicadas por el usuario.
                 </Text>
 
                 <Text style={styles.paragraphTitle}>2. Registro y Veracidad de Datos</Text>
@@ -296,7 +296,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
                 <Text style={styles.paragraphTitle}>7. Eliminación de Cuenta</Text>
                 <Text style={styles.paragraph}>
-                  Puedes solicitar la eliminación de tu cuenta en cualquier momento desde tu perfil en la aplicación o mediante el formulario web público de Mandaditos SAC.
+                  Puedes solicitar la eliminación de tu cuenta en cualquier momento desde tu perfil en la aplicación o mediante el formulario web público del servicio.
                 </Text>
               </View>
             ) : (

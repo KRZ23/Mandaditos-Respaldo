@@ -89,6 +89,35 @@ el gestor de contraseñas de la empresa, fuera del repositorio.
 
 ---
 
+### A4. Quién es el proveedor — falta el nombre (ciclo 74)
+
+**Hoy:** hasta el ciclo 74 los documentos legales decían **"Mandaditos SAC"**, y esa sociedad no
+existe. El RUC del titular es **10754611915**, que empieza en `10`: persona natural con negocio. Una
+S.A.C. tendría RUC que empieza en `20`.
+
+Ya está separado en dos conceptos y parametrizado, así que el cambio a S.A.C. es una variable:
+
+| Concepto | Valor | Dónde vive |
+|---|---|---|
+| Nombre comercial | `Mandaditos` | `NOMBRE_COMERCIAL` en los dos `config/legal.ts` |
+| RUC | `10754611915` | `LEGAL_RUC` (backend) |
+| Razón social | **vacía** | `LEGAL_NAME` (backend) y `EXPO_PUBLIC_LEGAL_NAME` (app) |
+
+**La factura:** con la razón social vacía, `/privacidad`, `/borrar-cuenta` y los Términos
+identifican al proveedor solo por RUC. El reglamento del Libro de Reclamaciones exige el nombre del
+proveedor, e Indecopi mira primero quién es la contraparte del contrato. Peor todavía es llenarlas
+distinto entre backend y app: la web y la app declararían proveedores diferentes.
+
+**Cómo se arregla:** copiar de la cabecera de la consulta RUC de SUNAT los apellidos y nombres
+—`10754611915 - APELLIDOS NOMBRES`— y ponerlos **idénticos** en `LEGAL_NAME` y
+`EXPO_PUBLIC_LEGAL_NAME`. En un RUC tipo 10 eso *es* la razón social; no hay denominación que buscar.
+
+**Cuando exista la S.A.C.:** cambiar `LEGAL_RUC` al RUC 20, `LEGAL_NAME` a la denominación social, y
+subir `TERMS_VERSION` en los dos `config/legal.ts` para que los usuarios acepten de nuevo. Cambió la
+contraparte del contrato: la re-aceptación no es opcional.
+
+---
+
 ## B. Configuración que hoy apunta a ninguna parte
 
 ### B1. Una build de producción sale sin backend
@@ -338,11 +367,15 @@ grep -rn "REEMPLAZAR" mobile/eas.json
 # 3. Nada de pruebas en el camino del dinero
 grep -rn "pk_test_\|sk_test_" mobile/src backend/src
 
-# 4. Los permisos del artefacto, no los de app.json
+# 4. La razón social está puesta y dice lo mismo en los dos lados
+grep -h "LEGAL_NAME" backend/.env mobile/.env | sed 's/.*LEGAL_NAME=//' | sort -u | wc -l
+#   tiene que imprimir 1, y el valor no puede estar vacío
+
+# 5. Los permisos del artefacto, no los de app.json
 cd mobile && npx expo prebuild --platform android
 grep -o 'uses-permission [^>]*' \
   android/app/build/intermediates/merged_manifest/*/*/AndroidManifest.xml | sort -u
 ```
 
-Los cuatro tienen que salir limpios. El tercero encuentra las llaves de prueba en
+Los cinco tienen que salir limpios. El tercero encuentra las llaves de prueba en
 `useCulqi.ts`, que es exactamente el sitio donde olvidarlas cuesta dinero.

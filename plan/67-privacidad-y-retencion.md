@@ -102,7 +102,7 @@ desincronizan.
 
 | Caso | Resultado |
 |---|---|
-| `GET /privacidad` | 200 `text/html`, nombra a Mandaditos SAC, los 90 días, Culqi, Ley 29733 y el D.S. 011-2011-PCM |
+| `GET /privacidad` | 200 `text/html`, identifica al proveedor (`LEGAL_NAME` + RUC, ciclo 74), los 90 días, Culqi, Ley 29733 y el D.S. 011-2011-PCM |
 | `GET /borrar-cuenta` tras el refactor | 200, y con enlace cruzado a `/privacidad` |
 | `POST /borrar-cuenta` | sigue registrando la solicitud |
 | Punto de GPS de hace 100 días | `purgarRastroVencido()` lo borra; quedan 0 |

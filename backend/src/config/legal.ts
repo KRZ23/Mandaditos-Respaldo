@@ -9,7 +9,42 @@
 // documento, y tener dos identificadores para lo mismo es pedir que se
 // desincronicen.
 
-export const TERMS_VERSION = process.env.TERMS_VERSION ?? '2026-09-21'
+export const TERMS_VERSION = process.env.TERMS_VERSION ?? '2026-09-24'
+
+// ── Quién es el proveedor ──
+//
+// Ciclo 74. Hasta acá los documentos decían "Mandaditos SAC", y esa sociedad
+// no existe: el RUC es tipo 10, de persona natural con negocio. Afirmar una
+// forma societaria que no se tiene es declarar mal quién es el proveedor, y es
+// lo primero que mira Indecopi en un reclamo.
+//
+// Se separan las dos cosas que estaban mezcladas: la marca, que no depende de
+// la forma jurídica, y la identificación legal, que sí. El día que exista la
+// S.A.C. cambia `LEGAL_NAME` y el RUC, y nada más.
+
+/** La marca. Va en todo el producto. */
+export const NOMBRE_COMERCIAL = 'Mandaditos'
+
+export const RUC = process.env.LEGAL_RUC ?? '10754611915'
+
+/**
+ * Apellidos y nombres tal como figuran en SUNAT.
+ *
+ * En un RUC tipo 10 la "razón social" ES el nombre de la persona. Va por
+ * variable de entorno y no escrito acá a propósito: es un dato personal del
+ * titular y no tiene por qué vivir en el repositorio.
+ *
+ * **Hay que definirla antes de publicar.** Sin ella los documentos legales
+ * identifican al proveedor solo por RUC, que es menos de lo que corresponde.
+ */
+export const RAZON_SOCIAL = process.env.LEGAL_NAME ?? ''
+
+/** La línea que identifica al proveedor en los documentos legales. */
+export function identificacionLegal(): string {
+  return RAZON_SOCIAL
+    ? `${NOMBRE_COMERCIAL}, servicio de ${RAZON_SOCIAL} · RUC ${RUC}`
+    : `${NOMBRE_COMERCIAL} · RUC ${RUC}`
+}
 
 /**
  * Cuánto se conserva el rastro de ubicación de los repartidores.
