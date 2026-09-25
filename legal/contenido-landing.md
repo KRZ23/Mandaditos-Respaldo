@@ -4,6 +4,45 @@ Texto listo para copiar. Lo que va entre `⟨corchetes⟩` es dato que yo no ten
 
 ---
 
+## Datos que me diste, y un problema con el RUC
+
+| Dato | Valor |
+|---|---|
+| Soporte | `soporte.mandaditos@codigma.pe` — ya es el valor por defecto del backend |
+| WhatsApp | No hay. Quité el botón; el correo queda como único canal |
+| Play Store | No hay. La portada dice "próximamente" en vez de enlazar a nada |
+| Libro de Reclamaciones | Existe. Sección 7 con lo que exige la norma |
+
+### El RUC no cuadra, y hay que resolverlo antes de publicar
+
+Me diste **1075461191**: son **10 dígitos** y el RUC peruano tiene **11**. Si lo que falta es el
+verificador, el número completo sería **10754611915** — lo calculé con el algoritmo de SUNAT
+(pesos 5,4,3,2,7,6,5,4,3,2; suma 138; resto 6; dígito 5).
+
+El problema es lo que dice ese número:
+
+- Empieza en **10** → **persona natural con negocio**, y lleva el DNI dentro: `10` + `75461191` + `5`.
+- Una **S.A.C. tendría RUC que empieza en 20**.
+
+O sea: **ese RUC no puede pertenecer a "Mandaditos SAC"**. O el RUC es de la persona natural y la
+razón social no es una SAC, o la empresa existe y su RUC es otro.
+
+**No puedo identificar tu razón social.** Para un RUC tipo 10, lo que SUNAT muestra son los
+apellidos y nombres de la persona, y eso no me corresponde adivinarlo. Consultalo en
+[SUNAT — Consulta RUC](https://e-consultaruc.sunat.gob.pe/cl-ti-itmrconsruc/FrameCriterioBusquedaWeb.jsp)
+y pegá exactamente lo que ahí figure.
+
+**Por qué importa más de lo que parece.** El nombre y el RUC del proveedor van en la landing, en
+los Términos, en el Libro de Reclamaciones y en la ficha de Play. Publicar "Mandaditos SAC · RUC
+10754611915" cuando ese RUC es de una persona natural es declarar mal quién es el proveedor —
+justo lo que Indecopi mira primero en un reclamo. Y hoy **todo el repositorio dice "Mandaditos
+SAC"**: el modal de la app, `/privacidad`, `/borrar-cuenta` y los términos. Si la razón social es
+otra, hay que cambiarla en los cuatro sitios, no solo en la landing.
+
+Hasta que lo confirmes, en este documento dejo `⟨razón social⟩` y `⟨RUC⟩`.
+
+---
+
 ## Antes de copiar nada: qué duplicar y qué enlazar
 
 El backend **ya publica** dos páginas legales, y son las URLs que van en Play Console:
@@ -40,9 +79,13 @@ app, y tanto Play como Indecopi esperan poder leerlos desde afuera.
 **Bajada:** Pide un mandado o compra en tus comercios favoritos de Paita. Vos ofreces tu precio,
 los repartidores cerca contraofertan, y elegís con quién.
 
-**Botones:** `Descargar la app` (⟨enlace a Play Console⟩) · `Quiero repartir` · `Soy un comercio`
+**Botones:** `Quiero repartir` · `Soy un comercio`
 
-**Debajo, en chico:** Operado por Mandaditos SAC · Paita, Piura
+**Aviso de descarga:** En Google Play, próximamente. Dejanos tu correo y te avisamos.
+⟨O quitá el bloque hasta que la app esté publicada — prometer una descarga que no existe es peor
+que no mencionarla.⟩
+
+**Debajo, en chico:** Operado por ⟨razón social⟩ · RUC ⟨RUC⟩ · Paita, Piura
 
 ---
 
@@ -82,7 +125,8 @@ necesitan preparación, tu pedido sale a buscar repartidor apenas lo confirmás 
 
 **Qué necesitás:** DNI, licencia de conducir y SOAT vigentes, y una moto.
 
-**Botón:** `Quiero repartir` → ⟨formulario o WhatsApp de contacto⟩
+**Botón:** `Quiero repartir` → `mailto:soporte.mandaditos@codigma.pe?subject=Quiero repartir`
+⟨o un formulario, si tu landing ya tiene uno⟩
 
 > El alta de repartidores es interna: no se crean desde la app.
 
@@ -97,7 +141,8 @@ necesitan preparación, tu pedido sale a buscar repartidor apenas lo confirmás 
 - Panel propio para ver los pedidos y avisar cuándo están listos.
 - Comisión sobre el subtotal de productos, acordada con vos.
 
-**Botón:** `Registrar mi comercio` → ⟨formulario o WhatsApp de contacto⟩
+**Botón:** `Registrar mi comercio` → `mailto:soporte.mandaditos@codigma.pe?subject=Registrar mi comercio`
+⟨o un formulario, si tu landing ya tiene uno⟩
 
 ---
 
@@ -124,13 +169,16 @@ términos.
 Desde Perfil → Eliminar mi cuenta, o desde ⟨dominio-backend⟩/borrar-cuenta si ya desinstalaste la
 app.
 
+**¿Cómo los contacto?**
+Escribinos a soporte.mandaditos@codigma.pe.
+
 ---
 
 ## 7. Pie de página
 
 ```
-Mandaditos SAC · RUC ⟨RUC⟩ · Paita, Piura
-Soporte: ⟨correo de soporte⟩ · ⟨WhatsApp⟩
+⟨razón social⟩ · RUC ⟨RUC⟩ · Paita, Piura
+Soporte: soporte.mandaditos@codigma.pe
 
 Términos y Condiciones · Política de Privacidad · Borrar mi cuenta · Libro de Reclamaciones
 ```
@@ -138,8 +186,44 @@ Términos y Condiciones · Política de Privacidad · Borrar mi cuenta · Libro 
 - **Términos y Condiciones** → la página de la sección 8, en tu landing.
 - **Política de Privacidad** → `⟨dominio-backend⟩/privacidad`
 - **Borrar mi cuenta** → `⟨dominio-backend⟩/borrar-cuenta`
-- **Libro de Reclamaciones** → ⟨pendiente⟩. Es obligatorio y se verifica desde afuera: a menos de
-  dos clics desde el inicio, disponible 24/7. Ver `plan/33-legal-peru.md`.
+- **Libro de Reclamaciones** → `⟨URL de tu libro virtual⟩`. Ojo: en el pie **no alcanza**. Ver la
+  sección siguiente.
+
+---
+
+## 7.b Libro de Reclamaciones — dónde va y qué tiene que decir
+
+El reglamento (**D.S. 011-2011-PCM**, con el Anexo III que agregó el **D.S. 006-2014-PCM** para
+proveedores virtuales) no pide un enlace cualquiera: pide un **aviso claramente identificable en
+la página de inicio**, con enlace al libro virtual. Y la **Ley 32495**, de noviembre de 2025,
+metió explícitamente a las plataformas digitales.
+
+**Qué hay que cumplir:**
+
+| Requisito | Cómo se ve en la landing |
+|---|---|
+| Aviso **en la página de inicio**, claramente identificable | Un bloque visible, no solo la línea del pie |
+| A **menos de dos clics** del inicio | Inicio → Libro. El pie cuenta como un clic si está en todas las páginas |
+| Disponible **24/7** | Tu libro ya existe; verificá que no dependa de horario ni de login |
+| **Constancia con código único** al reclamante | Debe entregarla el libro, no la landing |
+| Conservación **2 años** | Del lado de quien guarda los reclamos |
+
+**Texto del aviso** (formato del Anexo III; tomá el arte y la redacción exacta del
+[PDF oficial del D.S. 011-2011-PCM](https://cdn.www.gob.pe/uploads/document/file/662494/Decreto_Supremo_N_011-2011-PCM.pdf)):
+
+> **LIBRO DE RECLAMACIONES**
+> Conforme a lo establecido en el Código de Protección y Defensa del Consumidor, este
+> establecimiento cuenta con un Libro de Reclamaciones a tu disposición.
+> **⟨enlace: Ingresa aquí⟩**
+
+**Dónde ponerlo:** un bloque propio antes del pie, con el ícono del libro, **más** la línea del
+pie en todas las páginas. La multa por no tenerlo accesible va de **1 a 10 UIT** — con la UIT de
+2026 en S/ 5,500, entre **S/ 5,500 y S/ 55,000**— y es de las que se verifican desde afuera, sin
+necesidad de que nadie denuncie.
+
+> Lo que la landing **no** resuelve: el libro tiene que emitir la constancia con código único y
+> guardar los reclamos dos años. Si el tuyo ya lo hace, solo falta enlazarlo bien. El detalle está
+> en [`../plan/33-legal-peru.md`](../plan/33-legal-peru.md).
 
 ---
 
@@ -147,6 +231,11 @@ Términos y Condiciones · Política de Privacidad · Borrar mi cuenta · Libro 
 
 > Copiar tal cual. Es el mismo texto que la app muestra y que el usuario acepta al registrarse.
 > **Última actualización: 2026-09-21** (debe coincidir con `TERMS_VERSION`).
+>
+> ⚠️ Los puntos 1 y 7 dicen **"Mandaditos SAC"**. Si la razón social resulta ser otra —ver el
+> primer bloque—, hay que corregirla **acá y en `mobile/src/components/TermsModal.tsx`**, y subir
+> `TERMS_VERSION` en los dos `config/legal.ts`. Cambiarla solo en la web dejaría la app diciendo
+> otra cosa, que es peor que no cambiarla.
 
 ### Términos y Condiciones del Servicio
 
@@ -263,10 +352,12 @@ suspender tu visibilidad en la aplicación.
 
 ## 9. Lo que falta y no puedo escribir yo
 
-| Qué | Por qué |
+| Qué | Estado |
 |---|---|
-| RUC, razón social exacta, dirección fiscal | No los tengo |
-| Correo de soporte y WhatsApp | Hoy el backend cae a `soporte@mandaditos.pe` si no se define `SUPPORT_EMAIL` |
-| Enlace de Play Console | Todavía no está publicada |
-| **Libro de Reclamaciones** | Obligatorio, con multa de 1 a 10 UIT, y se verifica desde afuera |
+| **Razón social y RUC** | ⚠️ Sin resolver. El RUC que me diste es de persona natural y no puede ser de una SAC — ver el primer bloque de este documento |
+| Dirección fiscal | No la tengo |
+| ~~Correo de soporte~~ | ✅ `soporte.mandaditos@codigma.pe`, ya es el valor por defecto del backend |
+| ~~WhatsApp~~ | No hay; el correo queda como único canal |
+| Enlace de Play | Todavía no publicada. La portada dice "próximamente" |
+| **URL del Libro de Reclamaciones** | El libro existe; falta el enlace y el aviso del Anexo III en la portada |
 | **Revisión legal de todo este texto** | Está redactado contra lo que el código hace, no por un abogado |

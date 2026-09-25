@@ -12,7 +12,7 @@
 
 export const APP = 'Mandaditos'
 export const EMPRESA = 'Mandaditos SAC'
-export const SOPORTE = process.env.SUPPORT_EMAIL ?? 'soporte@mandaditos.pe'
+export const SOPORTE = process.env.SUPPORT_EMAIL ?? 'soporte.mandaditos@codigma.pe'
 
 /** Nada de lo que escribe un usuario entra al HTML sin pasar por acá. */
 export function escapar(texto: string): string {
