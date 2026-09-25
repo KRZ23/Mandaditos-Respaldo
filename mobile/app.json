@@ -82,7 +82,8 @@
         {
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#F15A24",
-          "defaultChannel": "default"
+          "defaultChannel": "mandaditos",
+          "sounds": ["./assets/sounds/notificacion_mandaditos.wav"]
         }
       ],
       [

@@ -40,7 +40,12 @@ export type CourierStackParamList = {
   Product: { merchantId: string; productId: string }
   Cart: undefined
   Checkout: undefined
-  OrderSuccess: { orderId: string }
+  /**
+   * `pagado` distingue el pedido cobrado del que llegó acá con el cobro
+   * cancelado (ciclo 75): las dos rutas terminan en esta pantalla, y solo una
+   * merece el sonido de pago.
+   */
+  OrderSuccess: { orderId: string; pagado?: boolean }
   CourierTracking: { orderId: string }
 }
 

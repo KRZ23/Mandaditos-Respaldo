@@ -181,9 +181,12 @@ export const CheckoutScreen = () => {
     }))
   }, [items, note])
 
+  // Ciclo 75: `pagado` viaja a la pantalla de confirmación, que es la que
+  // reproduce el sonido del cobro. Se decide acá porque es acá donde se sabe si
+  // el dinero entró o si el usuario cerró la pasarela.
   const goToSuccess = useCallback(
-    (orderId: string) => {
-      navigation.replace('OrderSuccess', { orderId })
+    (orderId: string, pagado = true) => {
+      navigation.replace('OrderSuccess', { orderId, pagado })
     },
     [navigation],
   )
@@ -197,7 +200,7 @@ export const CheckoutScreen = () => {
   const handleChargeCancel = useCallback(() => {
     if (!pendingCharge) return
     notify.warning('Pedido sin pagar', 'Puedes completar el pago desde tus pedidos.')
-    goToSuccess(pendingCharge.orderId)
+    goToSuccess(pendingCharge.orderId, false)
   }, [pendingCharge, goToSuccess])
 
   const handlePlaceOrder = useCallback(async () => {

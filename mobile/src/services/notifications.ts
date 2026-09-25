@@ -15,6 +15,38 @@ Notifications.setNotificationHandler({
   }),
 })
 
+/**
+ * Sonido propio de la marca (ciclo 75).
+ *
+ * Va en `.wav` y no en `.mp3` por dos motivos: iOS no reproduce mp3 en
+ * `UNNotificationSound` —lo ignora en silencio y suena el de sistema— y los
+ * docs de Expo 56 recomiendan wav. El nombre es minúsculas con guión bajo
+ * porque el plugin lo copia a `res/raw` de Android, donde un nombre con
+ * mayúsculas rompe la compilación.
+ *
+ * El archivo lo empaqueta el plugin `expo-notifications` desde `app.json`; acá
+ * solo se lo nombra. Tiene que decir lo mismo que `PUSH_DEFAULTS.sound` del
+ * backend.
+ */
+export const SONIDO_NOTIFICACION = 'notificacion_mandaditos.wav'
+
+/**
+ * Canal nuevo, y no el `default` de antes, porque Android **no deja cambiarle
+ * el sonido a un canal ya creado**: "after a channel has been created, you can
+ * modify only its name and description". Un canal que nació sin sonido propio
+ * se queda sin él para siempre en ese dispositivo, y borrarlo y recrearlo con
+ * el mismo id le devuelve la configuración vieja. La única salida es un id
+ * distinto.
+ *
+ * Tiene que decir lo mismo que `PUSH_CHANNEL_ID` del backend y que
+ * `defaultChannel` en `app.json`: un push con un `channelId` que no existe en
+ * el dispositivo **no se muestra**, no es que suene distinto.
+ */
+export const CANAL_PUSH = 'mandaditos'
+
+/** El canal viejo, sin sonido de marca. Se borra al crear el nuevo. */
+const CANAL_ANTERIOR = 'default'
+
 export interface PushNotificationData {
   type:
     | 'new_order'
@@ -68,6 +100,29 @@ class NotificationService {
     return true
   }
 
+  /**
+   * Crea el canal de Android con el sonido de la marca. Idempotente: llamarlo
+   * de nuevo con el mismo id solo actualiza nombre y descripción, que es lo
+   * único que Android deja cambiar.
+   */
+  private async asegurarCanal(): Promise<void> {
+    if (Platform.OS !== 'android') return
+    try {
+      await Notifications.setNotificationChannelAsync(CANAL_PUSH, {
+        name: 'Mandaditos',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: Colors.primary,
+        sound: SONIDO_NOTIFICACION,
+      })
+      // Si no se borra, el usuario ve dos entradas en los ajustes de
+      // notificaciones del sistema y una de ellas ya no recibe nada.
+      await Notifications.deleteNotificationChannelAsync(CANAL_ANTERIOR)
+    } catch (e) {
+      console.warn('[Push] No se pudo crear el canal de notificaciones:', e)
+    }
+  }
+
   async getPushToken(): Promise<string | null> {
     if (this.pushToken) return this.pushToken
 
@@ -77,6 +132,12 @@ class NotificationService {
 
     const granted = await this.requestPermission()
     if (!granted) return null
+
+    // Antes de pedir el token, no después: si `getExpoPushTokenAsync` falla
+    // —FIS_AUTH_ERROR, projectId mal— el canal igual tiene que existir. Un push
+    // dirigido a un canal que no existe en el dispositivo no se muestra, así
+    // que atarlo al token convertía un fallo de registro en silencio total.
+    await this.asegurarCanal()
 
     try {
       const projectId =
@@ -91,15 +152,6 @@ class NotificationService {
 
       const tokenData = await Notifications.getExpoPushTokenAsync({ projectId })
       this.pushToken = tokenData.data
-
-      if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('default', {
-          name: 'Mandaditos',
-          importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 250, 250, 250],
-          lightColor: Colors.primary,
-        })
-      }
 
       return this.pushToken
     } catch (e) {
@@ -158,7 +210,7 @@ class NotificationService {
         title,
         body,
         data: (data ?? {}) as Record<string, unknown>,
-        sound: 'default',
+        sound: SONIDO_NOTIFICACION,
       },
       trigger: null,
     })

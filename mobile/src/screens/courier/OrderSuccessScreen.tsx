@@ -6,6 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
+import { useSonidoDePago } from '../../hooks/useSonidoDePago'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -13,13 +14,20 @@ type Props = {
   route: {
     params: {
       orderId: string
+      /** Ciclo 75: solo el pedido cobrado suena. */
+      pagado?: boolean
     }
   }
 }
 
 export const OrderSuccessScreen = ({ route }: Props) => {
   const navigation = useNavigation<NavigationProp>()
-  const { orderId } = route.params
+  const { orderId, pagado = true } = route.params
+
+  // Suena acá y no en el checkout: esa pantalla se desmonta en el mismo
+  // instante con `navigation.replace`, y el reproductor se libera con ella —el
+  // sonido se cortaba a la mitad—.
+  useSonidoDePago(pagado)
 
   return (
     <View style={styles.container}>
