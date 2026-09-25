@@ -46,25 +46,18 @@ COMMENT ON COLUMN merchant_documents.expires_at IS
     'Fecha de vencimiento. Licencia y carné vencen; el RUC no.';
 
 -- ============================================================
--- RLS: solo el backend escribe; el comercio puede leer los suyos
+-- RLS: deny-all, mismo patrón que el 57
 -- ============================================================
+-- Hasta el 2026-09-25 acá había tres políticas con auth.uid() y auth.role(),
+-- funciones del esquema `auth` de Supabase. No existen en Postgres normal, así
+-- que este archivo no podía correr fuera de Supabase. Y tampoco protegían nada:
+--
+--   · El backend entra como `postgres`, dueño de la tabla y con BYPASSRLS: a él
+--     RLS no se le aplica nunca.
+--   · auth.uid() es el usuario de Supabase Auth, y la app tiene login propio.
+--     Siempre era null, así que "el comercio ve los suyos" no dejaba ver nada.
+--
+-- Lo único que hacían de verdad era negarle la tabla a PostgREST con la anon
+-- key, y eso lo hace igual RLS activado sin políticas. En producción se borran
+-- con el 70.
 ALTER TABLE merchant_documents ENABLE ROW LEVEL SECURITY;
-
--- El comercio puede ver sus propios documentos
-CREATE POLICY merchant_documents_select_owner
-    ON merchant_documents FOR SELECT
-    USING (
-        merchant_id IN (
-            SELECT merchant_id FROM merchant_users
-            WHERE user_id = auth.uid()
-        )
-    );
-
--- Solo el backend (service_role) puede insertar/actualizar
-CREATE POLICY merchant_documents_insert_service
-    ON merchant_documents FOR INSERT
-    WITH CHECK (auth.role() = 'service_role');
-
-CREATE POLICY merchant_documents_update_service
-    ON merchant_documents FOR UPDATE
-    USING (auth.role() = 'service_role');

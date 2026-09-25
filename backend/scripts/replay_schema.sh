@@ -43,12 +43,31 @@ for f in $(ls src/schema/*.sql | sort -V); do
   fi
 done
 
-Q="select table_name||':'||column_name||':'||data_type from information_schema.columns where table_schema='public' order by 1"
+# Columnas, y también funciones, triggers y políticas. Hasta el 2026-09-25 solo
+# columnas: por eso tres funciones con sus triggers del DW de courier vivieron
+# solo en producción sin que esta prueba lo notara (ver el 56). Las funciones se
+# comparan por firma, no por cuerpo: el cuerpo lo reformatea Postgres.
+# Las de extensiones (uuid-ossp) quedan fuera: no son del esquema del repo.
+Q="
+select 'col:'||table_name||':'||column_name||':'||data_type
+  from information_schema.columns where table_schema='public'
+union all
+select 'fn:'||p.oid::regprocedure::text
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public'
+   and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+union all
+select 'trg:'||t.tgrelid::regclass::text||':'||t.tgname
+  from pg_trigger t join pg_class c on c.oid = t.tgrelid
+  join pg_namespace n on n.oid = c.relnamespace
+ where not t.tgisinternal and n.nspname = 'public'
+union all
+select 'pol:'||tablename||':'||policyname from pg_policies where schemaname = 'public'"
 psql "$DATABASE_URL" -q -t -A -c "$Q" | sort > "$tmp/prod.txt"
 "${PGL[@]}" -d "$DB" -q -t -A -c "$Q" | sort > "$tmp/replay.txt"
 
 echo
-echo "prod: $(wc -l < "$tmp/prod.txt") columnas · replay: $(wc -l < "$tmp/replay.txt") columnas · $fallos fallo(s)"
+echo "prod: $(wc -l < "$tmp/prod.txt") objetos · replay: $(wc -l < "$tmp/replay.txt") objetos · $fallos fallo(s)"
 if diff -q "$tmp/prod.txt" "$tmp/replay.txt" >/dev/null && [ "$fallos" -eq 0 ]; then
   echo "OK — la secuencia reconstruye producción"
 else
