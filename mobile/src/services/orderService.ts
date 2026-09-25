@@ -35,6 +35,8 @@ export interface CreateOrderInput {
 
 export interface UpdateOrderStatusInput {
   status: OrderStatus
+  /** Ciclo 77: aceptó el aviso de cancelación tardía (cláusula 5). */
+  lateCancelAck?: true
 }
 
 export interface UpdateDeliveryStatusInput {

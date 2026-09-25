@@ -6,7 +6,7 @@
  * ocurre antes de tener sesión, y un documento que no se puede leer sin red no
  * sirve—. Los dos archivos se cambian juntos.
  */
-export const TERMS_VERSION = '2026-09-24'
+export const TERMS_VERSION = '2026-09-25'
 
 // ── Quién es el proveedor (ciclo 74) ──
 //
@@ -32,6 +32,20 @@ export const RUC = '10754611915'
  * **Hay que definirla antes de publicar.**
  */
 export const RAZON_SOCIAL = process.env.EXPO_PUBLIC_LEGAL_NAME ?? ''
+
+/**
+ * Domicilio fiscal del titular según SUNAT (ciclo 77). Espejo de `LEGAL_ADDRESS`
+ * (backend) y `VITE_LEGAL_ADDRESS` (landing): las tres dicen lo mismo.
+ */
+export const DOMICILIO_FISCAL = process.env.EXPO_PUBLIC_LEGAL_ADDRESS ?? ''
+
+export const SOPORTE_EMAIL = 'soporte.mandaditos@codigma.pe'
+
+/**
+ * Página del Libro de Reclamaciones en la landing (ciclo 77), p. ej.
+ * `https://mandaditos.pe/#/reclamaciones`. Vacía = el texto se muestra sin enlace.
+ */
+export const LIBRO_URL = process.env.EXPO_PUBLIC_LIBRO_URL ?? ''
 
 /** La línea que identifica al proveedor en los documentos legales. */
 export function identificacionLegal(): string {

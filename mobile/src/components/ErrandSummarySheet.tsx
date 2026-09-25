@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useErrandDraftStore } from '../store/errandDraftStore'
+import { TermsModal } from './TermsModal'
 import { Colors } from '../theme/colors'
 import { clay, typography, radius } from '../theme/claymorphism'
 
@@ -45,6 +46,7 @@ export const ErrandSummarySheet = ({
   // que pedir un mandado era imposible.
   const description = useErrandDraftStore((s) => s.description)
   const setDescription = useErrandDraftStore((s) => s.setDescription)
+  const [clausulaVisible, setClausulaVisible] = useState(false)
 
   return (
     <View style={styles.content}>
@@ -97,12 +99,24 @@ export const ErrandSummarySheet = ({
         </TouchableOpacity>
       </View>
 
-      <View style={styles.bannerRow}>
-        <Ionicons name="shield-checkmark" size={24} color={Colors.mapStore} />
+      {/*
+        Ciclo 77: la cláusula 5 se ve antes de pedir, no recién al cancelar.
+        Reemplaza el banner promocional que ocupaba este lugar.
+      */}
+      <TouchableOpacity
+        style={styles.bannerRow}
+        onPress={() => setClausulaVisible(true)}
+        accessibilityRole="link"
+        accessibilityHint="Abre la cláusula 5 de los términos"
+      >
+        <Ionicons name="alert-circle-outline" size={24} color={Colors.primary} />
         <Text style={styles.bannerText}>
-          Repartidores confiables, entregas seguras — pruébalo ya
+          Cancelar es gratis hasta que el repartidor recoge tu encargo. Después, la tarifa se cobra
+          y el encargo queda para él.{' '}
+          <Text style={styles.bannerLink}>Ver cláusula 5</Text>
         </Text>
-      </View>
+      </TouchableOpacity>
+      <TermsModal visible={clausulaVisible} onClose={() => setClausulaVisible(false)} irACancelacion />
 
       <TouchableOpacity
         style={[styles.button, busy && styles.buttonDisabled]}
@@ -202,11 +216,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: 'rgba(52, 199, 89, 0.1)',
+    backgroundColor: Colors.chipBg,
     padding: 12,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(52, 199, 89, 0.2)',
+    borderColor: Colors.primary,
+  },
+  bannerLink: {
+    color: Colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   bannerText: {
     ...typography.small,

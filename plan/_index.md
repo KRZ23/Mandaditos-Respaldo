@@ -128,6 +128,7 @@
 | El precio usa la distancia real de la ruta en vez de la línea recta, acotada para que nadie la manipule, y los kilómetros se ven sobre el mapa | [`73-distancia-real.md`](73-distancia-real.md) |
 | La razón social no era una S.A.C.: marca y proveedor separados, y el nombre sale de una variable | [`74-razon-social.md`](74-razon-social.md) |
 | Sonidos propios de notificación y de cobro, con canal de Android nuevo | [`75-sonidos-de-marca.md`](75-sonidos-de-marca.md) |
+| Términos 2026-09-25: la cláusula de cancelación tardía se queda y se ve, con constancia al cancelar; Libro a 15 días, con apoderado y constancia por correo; registro MTC del repartidor | [`77-terminos-2026-09-25.md`](77-terminos-2026-09-25.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

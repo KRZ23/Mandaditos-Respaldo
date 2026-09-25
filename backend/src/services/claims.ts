@@ -15,6 +15,10 @@ export interface ClaimData {
   claimantEmail: string
   claimantPhone?: string
   claimantAddress?: string
+  /** Ciclo 77: si reclama un menor, van los datos de su padre, madre o apoderado. */
+  claimantIsMinor?: boolean
+  guardianName?: string
+  guardianDoc?: string
   serviceDetail: string
   amount?: number
   detail: string
@@ -32,6 +36,9 @@ export interface Claim {
   claimant_email: string
   claimant_phone: string | null
   claimant_address: string | null
+  claimant_is_minor: boolean
+  guardian_name: string | null
+  guardian_doc: string | null
   service_detail: string
   amount: number | null
   detail: string
@@ -65,9 +72,16 @@ async function siguienteCodigo(): Promise<string> {
   return `LR-${anio}-${seq}`
 }
 
-// ── Días hábiles: 30 ─────────────────────────────────────────
-// Excluye sábados y domingos. Simple loop: 30 iteraciones sobre
-// un calendario da ~42 días naturales, nada costoso.
+// ── Plazo de respuesta: 15 días hábiles ──────────────────────
+// Ciclo 77. Era 30. El reglamento del Libro (D.S. 011-2011-PCM), con la
+// modificación del D.S. 101-2022-PCM, fija 15 días hábiles improrrogables.
+// Pendiente de confirmar con el abogado (plan/77 § C1); si dijera otra cosa,
+// se cambia solo esta constante.
+//
+// Excluye sábados y domingos, no feriados: con feriados el plazo real es más
+// largo que el calculado, así que el error va del lado seguro.
+export const DIAS_HABILES_RESPUESTA = 15
+
 function sumarDiasHabiles(desde: Date, dias: number): Date {
   const resultado = new Date(desde)
   let restantes = dias
@@ -80,17 +94,18 @@ function sumarDiasHabiles(desde: Date, dias: number): Date {
 }
 
 // ── Crear reclamo ────────────────────────────────────────────
-export async function crearReclamo(data: ClaimData): Promise<string> {
+export async function crearReclamo(data: ClaimData): Promise<{ code: string; dueAt: Date }> {
   const code = await siguienteCodigo()
-  const dueAt = sumarDiasHabiles(new Date(), 30)
+  const dueAt = sumarDiasHabiles(new Date(), DIAS_HABILES_RESPUESTA)
 
   await query(
     `INSERT INTO claims
        (code, kind, user_id, order_id,
         claimant_name, claimant_doc, claimant_email, claimant_phone, claimant_address,
+        claimant_is_minor, guardian_name, guardian_doc,
         service_detail, amount, detail, request,
         due_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
     [
       code,
       data.kind,
@@ -101,6 +116,9 @@ export async function crearReclamo(data: ClaimData): Promise<string> {
       data.claimantEmail,
       data.claimantPhone ?? null,
       data.claimantAddress ?? null,
+      data.claimantIsMinor ?? false,
+      data.claimantIsMinor ? data.guardianName ?? null : null,
+      data.claimantIsMinor ? data.guardianDoc ?? null : null,
       data.serviceDetail,
       data.amount ?? null,
       data.detail,
@@ -109,7 +127,7 @@ export async function crearReclamo(data: ClaimData): Promise<string> {
     ],
   )
 
-  return code
+  return { code, dueAt }
 }
 
 // ── Obtener reclamo por código ────────────────────────────────
@@ -117,6 +135,7 @@ export async function obtenerReclamo(code: string): Promise<Claim | null> {
   return queryOne<Claim>(
     `SELECT id, code, kind, user_id, order_id,
             claimant_name, claimant_doc, claimant_email, claimant_phone, claimant_address,
+            claimant_is_minor, guardian_name, guardian_doc,
             service_detail, amount, detail, request,
             fault, resolution, resolved_by, resolved_at,
             due_at, status, created_at
@@ -142,6 +161,7 @@ export async function resolverReclamo(
       WHERE code = $1 AND status = 'ABIERTO'
       RETURNING id, code, kind, user_id, order_id,
                 claimant_name, claimant_doc, claimant_email, claimant_phone, claimant_address,
+                claimant_is_minor, guardian_name, guardian_doc,
                 service_detail, amount, detail, request,
                 fault, resolution, resolved_by, resolved_at,
                 due_at, status, created_at`,
@@ -155,6 +175,7 @@ export async function listarReclamos(status?: string): Promise<Claim[]> {
     return query<Claim>(
       `SELECT id, code, kind, user_id, order_id,
               claimant_name, claimant_doc, claimant_email, claimant_phone, claimant_address,
+              claimant_is_minor, guardian_name, guardian_doc,
               service_detail, amount, detail, request,
               fault, resolution, resolved_by, resolved_at,
               due_at, status, created_at
@@ -167,6 +188,7 @@ export async function listarReclamos(status?: string): Promise<Claim[]> {
   return query<Claim>(
     `SELECT id, code, kind, user_id, order_id,
             claimant_name, claimant_doc, claimant_email, claimant_phone, claimant_address,
+            claimant_is_minor, guardian_name, guardian_doc,
             service_detail, amount, detail, request,
             fault, resolution, resolved_by, resolved_at,
             due_at, status, created_at

@@ -10,7 +10,7 @@
 // funcionando dentro de dos años sin que nadie las mire. Sin dependencias no
 // hay nada que se rompa al actualizar.
 
-import { NOMBRE_COMERCIAL, identificacionLegal } from '../config/legal'
+import { DOMICILIO_FISCAL, NOMBRE_COMERCIAL, identificacionLegal } from '../config/legal'
 
 export const APP = NOMBRE_COMERCIAL
 /**
@@ -21,6 +21,8 @@ export const APP = NOMBRE_COMERCIAL
  * `escapar` es una declaración de función, hoisteada: se puede llamar antes.
  */
 export const EMPRESA = escapar(identificacionLegal())
+/** Ciclo 77. Vacío hasta que se defina `LEGAL_ADDRESS`. */
+export const DOMICILIO = escapar(DOMICILIO_FISCAL)
 export const SOPORTE = process.env.SUPPORT_EMAIL ?? 'soporte.mandaditos@codigma.pe'
 
 /** Nada de lo que escribe un usuario entra al HTML sin pasar por acá. */
@@ -95,7 +97,7 @@ export function envolverPagina({ titulo, contenido, actualizado }: Pagina): stri
 <body>
 <main>
   <h1>${escapar(titulo)}</h1>
-  <p class="marca">${APP}, de ${EMPRESA}${actualizado ? ` · Actualizada el ${escapar(actualizado)}` : ''}</p>
+  <p class="marca">${APP}, de ${EMPRESA}${DOMICILIO ? ` · ${DOMICILIO}` : ''}${actualizado ? ` · Actualizada el ${escapar(actualizado)}` : ''}</p>
   ${contenido}
   <footer>
     ¿Dudas? <a href="mailto:${SOPORTE}">${SOPORTE}</a>

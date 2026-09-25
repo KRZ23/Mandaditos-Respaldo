@@ -142,7 +142,8 @@ necesitan preparación, tu pedido sale a buscar repartidor apenas lo confirmás 
 - **Trabajás por turnos.** Diurno (06:00–18:00), nocturno (18:00–06:00) o ambos.
 - **Cobrás más de noche.** La tarifa sugerida sube 15 % de 18:00 a 23:00 y 30 % de 23:00 a 06:00.
 
-**Qué necesitás:** DNI, licencia de conducir y SOAT vigentes, y una moto.
+**Qué necesitás:** DNI, licencia de conducir y SOAT vigentes, una moto y la inscripción en el
+registro de repartidores del D.S. 006-2025-MTC (`plan/33` §5).
 
 **Botón:** `Quiero repartir` → `mailto:soporte.mandaditos@codigma.pe?subject=Quiero repartir`
 ⟨o un formulario, si tu landing ya tiene uno⟩
@@ -248,8 +249,14 @@ necesidad de que nadie denuncie.
 
 ## 8. Página de Términos y Condiciones
 
+> ⚠ **Esta sección quedó atrás (ciclo 77).** El texto vigente es la versión **2026-09-25**, y su
+> fuente única es `Mandaditos-landingPage/src/pages/Terminos.tsx`: cláusula 3 reescrita (precio
+> negociado, en nombre y por cuenta del comercio), 6 con custodia, y 7, 9, 10, 11 y 12 nuevas. Lo de
+> abajo es la versión 2026-09-24 que hoy acepta la app, y la fecha decía 2026-09-21 por error.
+> Qué cambia y qué falta para que la app lo adopte: [`../plan/77-terminos-2026-09-25.md`](../plan/77-terminos-2026-09-25.md).
+>
 > Copiar tal cual. Es el mismo texto que la app muestra y que el usuario acepta al registrarse.
-> **Última actualización: 2026-09-21** (debe coincidir con `TERMS_VERSION`).
+> **Última actualización: 2026-09-24** (debe coincidir con `TERMS_VERSION`).
 >
 > ✅ Los puntos 1 y 7 ya no nombran ninguna sociedad: toman el nombre de la variable
 > `EXPO_PUBLIC_LEGAL_NAME`. El texto de abajo es el que se ve con la variable puesta.
@@ -373,9 +380,9 @@ suspender tu visibilidad en la aplicación.
 | Qué | Estado |
 |---|---|
 | **Razón social y RUC** | ⚠️ Falta poner `LEGAL_NAME` y `EXPO_PUBLIC_LEGAL_NAME` con tus apellidos y nombres según SUNAT. El RUC (10754611915) ya está en el código |
-| Dirección fiscal | No la tengo |
+| Dirección fiscal | No la tengo. Va por variable: `LEGAL_ADDRESS`, `EXPO_PUBLIC_LEGAL_ADDRESS` y `VITE_LEGAL_ADDRESS` (ciclo 77) |
 | ~~Correo de soporte~~ | ✅ `soporte.mandaditos@codigma.pe`, ya es el valor por defecto del backend |
 | ~~WhatsApp~~ | No hay; el correo queda como único canal |
 | Enlace de Play | Todavía no publicada. La portada dice "próximamente" |
-| **URL del Libro de Reclamaciones** | El libro existe; falta el enlace y el aviso del Anexo III en la portada |
+| ~~URL del Libro de Reclamaciones~~ | ✅ La landing tiene `/reclamaciones` contra `POST /claims` y el aviso del Anexo III en la portada. Faltan plazo, menores y constancia por correo: `plan/77` § C |
 | **Revisión legal de todo este texto** | Está redactado contra lo que el código hace, no por un abogado |

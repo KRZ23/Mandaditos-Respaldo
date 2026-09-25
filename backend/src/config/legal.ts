@@ -9,7 +9,7 @@
 // documento, y tener dos identificadores para lo mismo es pedir que se
 // desincronicen.
 
-export const TERMS_VERSION = process.env.TERMS_VERSION ?? '2026-09-24'
+export const TERMS_VERSION = process.env.TERMS_VERSION ?? '2026-09-25'
 
 // ── Quién es el proveedor ──
 //
@@ -38,6 +38,16 @@ export const RUC = process.env.LEGAL_RUC ?? '10754611915'
  * identifican al proveedor solo por RUC, que es menos de lo que corresponde.
  */
 export const RAZON_SOCIAL = process.env.LEGAL_NAME ?? ''
+
+/**
+ * Domicilio fiscal del titular, tal como figura en SUNAT (ciclo 77).
+ *
+ * Lo pide la identificación del proveedor en los términos y en el Libro de
+ * Reclamaciones. Va por variable por lo mismo que `RAZON_SOCIAL`: es un dato
+ * personal del titular. Espejo de `EXPO_PUBLIC_LEGAL_ADDRESS` (app) y
+ * `VITE_LEGAL_ADDRESS` (landing); las tres dicen lo mismo.
+ */
+export const DOMICILIO_FISCAL = process.env.LEGAL_ADDRESS ?? ''
 
 /** La línea que identifica al proveedor en los documentos legales. */
 export function identificacionLegal(): string {

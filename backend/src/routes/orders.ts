@@ -56,6 +56,7 @@ import {
   verificarArchivoSubido,
 } from '../config/uploads'
 import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
+import { TERMS_VERSION } from '../config/legal'
 
 const router = Router()
 
@@ -715,8 +716,13 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // como estado del pedido. El cliente además solo decide dos cosas —dar la
     // entrega por buena o cancelar—; el resto del recorrido lo mueve el
     // repartidor por `delivery-status`.
-    const { status } = z
-      .object({ status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]) })
+    const { status, lateCancelAck } = z
+      .object({
+        status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]),
+        // Ciclo 77: el cliente confirmó el aviso de la cláusula 5. Solo se exige
+        // al cancelar con el encargo ya recogido; ver más abajo.
+        lateCancelAck: z.literal(true).optional(),
+      })
       .parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
@@ -774,6 +780,19 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     const conEncargoEnMano = status === 'CANCELLED' && tieneEncargoEnMano(order.status)
     const cancelReason = conEncargoEnMano ? 'CLIENTE_DESISTIO_CON_ENCARGO' : 'CLIENTE_DESISTIO'
 
+    // Ciclo 77: perder el encargo exige haber aceptado el aviso en la pantalla
+    // que decide (cláusula 5). Sin `lateCancelAck` no se cancela: una app vieja,
+    // la cola offline o un cliente HTTP directo no pueden hacerle perder el
+    // encargo a nadie sin que quede constancia de que lo aceptó.
+    if (conEncargoEnMano && !lateCancelAck) {
+      res.status(409).json({
+        error:
+          'El repartidor ya recogió tu encargo. Para cancelar tienes que aceptar que la tarifa se cobra y el encargo queda para él.',
+        code: 'late_cancel_ack_required',
+      })
+      return
+    }
+
     // El motivo viaja en el MISMO UPDATE que el estado: el trigger del DW solo
     // ve `NEW`, y esta es la única forma de que el hecho sepa por qué murió sin
     // abrir una segunda vía de escritura al fact.
@@ -821,9 +840,20 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
         'SELECT * FROM orders WHERE id = $1', [req.params.id]
       )
       await query(
-        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by, reason_code)
-         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5, $6)`,
-        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId, cancelReason]
+        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by, reason_code,
+                                  late_cancel_ack_at, late_cancel_terms_version)
+         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5, $6, $7, $8)`,
+        [
+          req.params.id,
+          order.client_id,
+          order.driver_id ?? null,
+          snap,
+          req.user!.userId,
+          cancelReason,
+          // La constancia de la cláusula 5 vive acá porque el pedido se borra.
+          conEncargoEnMano ? new Date() : null,
+          conEncargoEnMano ? TERMS_VERSION : null,
+        ]
       )
       // Notificar la cancelación. Quien cancela no necesita que le avisen de
       // su propia acción — el cliente que ve cómo su mandado desaparece sin

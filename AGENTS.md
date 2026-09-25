@@ -263,7 +263,7 @@ CREATE TABLE users (
 CREATE TABLE driver_documents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    kind VARCHAR(20) NOT NULL CHECK (kind IN ('DNI','LICENCIA','SOAT','TARJETA_PROPIEDAD')),
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('DNI','LICENCIA','SOAT','TARJETA_PROPIEDAD','REGISTRO_MTC')),  -- REGISTRO_MTC: ciclo 77
     file_name VARCHAR(255) NOT NULL,
     expires_at DATE,                     -- licencia y SOAT vencen; el DNI no, para esto
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
@@ -475,7 +475,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
 | PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
-| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra) |
+| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra). Ciclo 77: cancelar en `PICKED_UP`/`IN_TRANSIT` exige `lateCancelAck: true` (si no, 409 `late_cancel_ack_required`) y deja `late_cancel_ack_at` + `late_cancel_terms_version` en la auditoría |
 | PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
 | GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
@@ -1253,6 +1253,9 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `66_borrado_cuenta.sql` | Ciclo 66: `users.deleted_at` + `account_deletion_requests` |
 | `67_ofertas_con_zona.sql` | Ciclo 69: `order_bids.created_at/expires_at` pasan a `TIMESTAMPTZ` — eran naive y la app leía cinco horas de más |
 | `68_distancia_pedido.sql` | Ciclo 70: `orders.route_km` y `route_min` — sin ellas no hay con qué recalibrar el precio |
+| `69_aceptacion_terminos.sql` | Ciclo 71: `users.terms_accepted_at` + `terms_version` |
+| `70_sin_politicas_de_supabase_auth.sql` | Quita las políticas de `merchant_documents` que llamaban a `auth.uid()`: rompían restaurar en un Postgres que no sea Supabase |
+| `71_plan77_cancelacion_libro_mtc.sql` | Ciclo 77: `order_audit.late_cancel_ack_at/_terms_version`, `claims` con menor y apoderado (`claims_apoderado_si_es_menor`), `REGISTRO_MTC` en `driver_documents` |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.
@@ -1336,7 +1339,7 @@ pelo: `FormData` necesita que el motor ponga el `Content-Type` con su boundary, 
 - `createOrder(data)` → POST /orders (cliente)
 - `adoptWonOrder(orderId)` → GET /orders/:id tras `bid:accepted` (driver, ciclo 27)
 - `updateDeliveryStatus(orderId, status)` → PUT /orders/:id/delivery-status (driver)
-- `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
+- `updateOrderStatus(orderId, status, opts?)` → PUT /orders/:id/status (confirmar/cancelar). `opts.lateCancelAck` solo desde el modal de cancelación tardía (ciclo 77)
 - `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)
 - `confirmDelivery(orderId)` → PUT /orders/:id/status COMPLETED_CONFIRMED
 - Ciclo 68: al crear un pedido entra ya a su room de socket (`seguirPedido`)

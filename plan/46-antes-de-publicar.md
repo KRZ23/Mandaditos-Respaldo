@@ -116,6 +116,13 @@ distinto entre backend y app: la web y la app declararían proveedores diferente
 subir `TERMS_VERSION` en los dos `config/legal.ts` para que los usuarios acepten de nuevo. Cambió la
 contraparte del contrato: la re-aceptación no es opcional.
 
+### A5. Términos 2026-09-25 y domicilio fiscal (ciclo 77)
+
+La landing publica los términos **2026-09-25**; la app sigue en 2026-09-24. **No se sube un AAB ni se
+publica la landing con versiones distintas.** Lo que falta —texto en `TermsModal.tsx`, la versión en
+los dos `config/legal.ts`, `LEGAL_ADDRESS` en los tres lados y el registro de aceptación al cancelar
+tarde— está en [`77-terminos-2026-09-25.md`](77-terminos-2026-09-25.md).
+
 ---
 
 ## B. Configuración que hoy apunta a ninguna parte

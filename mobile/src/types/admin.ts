@@ -136,7 +136,7 @@ export interface DriverIncidents {
 
 export interface PendingDocument {
   id: string
-  kind: 'DNI' | 'LICENCIA' | 'SOAT' | 'TARJETA_PROPIEDAD'
+  kind: 'DNI' | 'LICENCIA' | 'SOAT' | 'TARJETA_PROPIEDAD' | 'REGISTRO_MTC'
   expires_at: string | null
   created_at: string
   driver_id: string
@@ -151,6 +151,7 @@ export const DOCUMENT_LABELS: Record<PendingDocument['kind'], string> = {
   LICENCIA: 'Licencia de conducir',
   SOAT: 'SOAT',
   TARJETA_PROPIEDAD: 'Tarjeta de propiedad',
+  REGISTRO_MTC: 'Registro MTC',
 }
 
 export const ACCOUNT_STATUS_LABELS: Record<AdminUser['account_status'], string> = {

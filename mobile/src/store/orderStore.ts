@@ -37,7 +37,11 @@ interface OrderState {
   createOrder: (data: CreateOrderInput) => Promise<string | null>
   /** Ganó una oferta: trae el pedido entero y lo deja como entrega activa. */
   adoptWonOrder: (orderId: string) => Promise<boolean>
-  updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>
+  /**
+   * `lateCancelAck` (ciclo 77): el cliente aceptó el aviso de la cláusula 5. El
+   * servidor lo exige para cancelar con el encargo ya recogido.
+   */
+  updateOrderStatus: (orderId: string, status: OrderStatus, opts?: { lateCancelAck?: true }) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
   /** Mandado nuevo anunciado por socket: entra en la lista de disponibles. */
@@ -214,10 +218,10 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
-  updateOrderStatus: async (orderId, status) => {
+  updateOrderStatus: async (orderId, status, opts) => {
     set({ isLoading: true })
     try {
-      await orderService.updateStatus(orderId, { status })
+      await orderService.updateStatus(orderId, { status, ...opts })
 
       if (status === 'CANCELLED') {
         // El servidor borró la orden: se va del store para siempre.

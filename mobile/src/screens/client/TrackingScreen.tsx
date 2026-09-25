@@ -9,6 +9,7 @@ import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore, isTrackable } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
+import { TermsModal } from '../../components/TermsModal'
 import { orderService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
@@ -92,6 +93,7 @@ export const TrackingScreen = () => {
 
   const [mapExpanded, setMapExpanded] = useState(false)
   const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
+  const [clausulaVisible, setClausulaVisible] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
   // Ciclo 34: modal de calificación tras confirmar la entrega.
@@ -191,7 +193,13 @@ export const TrackingScreen = () => {
 
   const handleCancelOrder = async () => {
     setCancelError(null)
-    const ok = await updateOrderStatus(order.id, 'CANCELLED')
+    // Ciclo 77: con el encargo recogido, el servidor exige la constancia de que
+    // se aceptó este aviso. Solo se manda desde acá, que es donde se muestra.
+    const ok = await updateOrderStatus(
+      order.id,
+      'CANCELLED',
+      encargoYaRecogido ? { lateCancelAck: true } : undefined,
+    )
     if (ok) {
       setConfirmCancelVisible(false)
       // La orden se borró en el servidor: fuera de la pantalla.
@@ -501,6 +509,19 @@ export const TrackingScreen = () => {
                 ? 'El repartidor ya recogió tu encargo y podrá quedarse con él. La tarifa se cobra igual porque el viaje ya está hecho. Esta acción no se puede deshacer.'
                 : 'No se te cobrará nada. Esta acción no se puede deshacer.'}
             </Text>
+            {encargoYaRecogido && (
+              <TouchableOpacity
+                // Un Modal encima de otro no se presenta en iOS: se cierra este,
+                // se lee la cláusula y al cerrarla se vuelve a la confirmación.
+                onPress={() => {
+                  setConfirmCancelVisible(false)
+                  setClausulaVisible(true)
+                }}
+                accessibilityRole="link"
+              >
+                <Text style={styles.modalLink}>Ver cláusula 5 de los términos</Text>
+              </TouchableOpacity>
+            )}
             {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
             <View style={styles.modalButtons}>
               <TouchableOpacity
@@ -521,6 +542,15 @@ export const TrackingScreen = () => {
           </View>
         </View>
       </Modal>
+      {/* Ciclo 77: la cláusula completa, a un toque del botón que la dispara. */}
+      <TermsModal
+        visible={clausulaVisible}
+        onClose={() => {
+          setClausulaVisible(false)
+          setConfirmCancelVisible(true)
+        }}
+        irACancelacion
+      />
 
       <Modal
         visible={reviewVisible}
@@ -935,6 +965,12 @@ const styles = StyleSheet.create({
   modalBody: {
     ...typography.body,
     color: Colors.textSecondary,
+  },
+  modalLink: {
+    ...typography.small,
+    color: Colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   modalError: {
     ...typography.small,

@@ -57,7 +57,7 @@ const CONTENIDO = `
         curso. Solo se recoge de repartidores y solo con el turno activo.</td>
   </tr>
   <tr>
-    <td>Documentos del repartidor (DNI, licencia, SOAT)</td>
+    <td>Documentos del repartidor (DNI, licencia, SOAT, registro MTC)</td>
     <td>Verificar que quien reparte puede hacerlo legalmente.</td>
   </tr>
   <tr>

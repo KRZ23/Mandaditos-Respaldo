@@ -1,5 +1,13 @@
-import React, { useState } from 'react'
-import { DIAS_DE_CHAT, DIAS_DE_RASTRO_GPS, TERMS_VERSION, identificacionLegal } from '../config/legal'
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  DIAS_DE_CHAT,
+  DIAS_DE_RASTRO_GPS,
+  DOMICILIO_FISCAL,
+  LIBRO_URL,
+  SOPORTE_EMAIL,
+  TERMS_VERSION,
+  identificacionLegal,
+} from '../config/legal'
 import {
   Modal,
   View,
@@ -35,6 +43,11 @@ interface TermsModalProps {
    * quien todavía no aceptó esta versión.
    */
   obligatorio?: boolean
+  /**
+   * Ciclo 77. Abre los términos directamente en la cláusula 5 (cancelación con
+   * el encargo recogido). Lo usan el modal de cancelar y el resumen del mandado.
+   */
+  irACancelacion?: boolean
 }
 
 
@@ -54,8 +67,9 @@ const AddendaRepartidor = () => (
 
     <Text style={styles.paragraphTitle}>1. Documentos y habilitación</Text>
     <Text style={styles.paragraph}>
-      Para repartir debes mantener vigentes tu DNI, licencia de conducir y SOAT. Si alguno vence o
-      falta, tu cuenta pasa a revisión y no podrás ponerte En Línea hasta regularizarlo.
+      Para repartir debes mantener vigentes tu DNI, licencia de conducir y SOAT, y estar inscrito en
+      el registro de repartidores que exige el D.S. 006-2025-MTC. Si alguno vence o falta, tu cuenta
+      pasa a revisión y no podrás ponerte En Línea hasta regularizarlo.
     </Text>
 
     <Text style={styles.paragraphTitle}>2. Turnos</Text>
@@ -147,9 +161,9 @@ const AddendaComercio = () => (
 
     <Text style={styles.paragraphTitle}>4. Comisión y liquidación</Text>
     <Text style={styles.paragraph}>
-      La plataforma retiene la comisión pactada sobre el subtotal de productos. Hoy el cobro al
-      cliente se procesa en la cuenta de la plataforma y el saldo se liquida al comercio según lo
-      acordado.
+      La plataforma cobra al cliente en tu nombre y por tu cuenta, y retiene la comisión pactada
+      sobre el subtotal de productos. Hoy el cobro se procesa en la cuenta de la plataforma y el
+      saldo se liquida al comercio según lo acordado.
     </Text>
 
     <Text style={styles.paragraphTitle}>5. Productos de venta restringida</Text>
@@ -179,9 +193,19 @@ export const TermsModal: React.FC<TermsModalProps> = ({
   rol,
   obligatorio = false,
   onRechazar,
+  irACancelacion = false,
 }) => {
   const conAddenda = rol === 'DRIVER' || rol === 'MERCHANT'
   const [activeTab, setActiveTab] = useState<Pestana>(initialTab)
+
+  // Ciclo 77: la cláusula 5 se puede abrir directo desde donde se decide.
+  const scrollRef = useRef<ScrollView>(null)
+  const [yCancelacion, setYCancelacion] = useState<number | null>(null)
+  useEffect(() => {
+    if (!visible || !irACancelacion) return
+    setActiveTab('terms')
+    if (yCancelacion != null) scrollRef.current?.scrollTo({ y: Math.max(0, yCancelacion - 12), animated: true })
+  }, [visible, irACancelacion, yCancelacion])
 
   const handleAccept = () => {
     // Obligatorio: NO se cierra acá. Quien lo abrió decide cuándo desaparece —
@@ -248,7 +272,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
           </View>
 
           {/* Contenido */}
-          <ScrollView style={styles.content} showsVerticalScrollIndicator>
+          <ScrollView ref={scrollRef} style={styles.content} showsVerticalScrollIndicator>
             {activeTab === 'rol' ? (
               <View style={styles.section}>
                 {rol === 'DRIVER' ? <AddendaRepartidor /> : <AddendaComercio />}
@@ -257,10 +281,14 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               <View style={styles.section}>
                 <Text style={styles.docTitle}>Términos y Condiciones del Servicio</Text>
                 <Text style={styles.updatedText}>Última actualización: {TERMS_VERSION}</Text>
+                {/*
+                  Ciclo 77. Fuente única: Mandaditos-landingPage/src/pages/Terminos.tsx.
+                  Si cambia una palabra acá, cambia allá y sube TERMS_VERSION en los tres lados.
+                */}
 
                 <Text style={styles.paragraphTitle}>1. Naturaleza del Servicio</Text>
                 <Text style={styles.paragraph}>
-                  {identificacionLegal()} opera una plataforma tecnológica que conecta a usuarios clientes con repartidores independientes para el encargo, transporte y entrega de artículos o compras previamente pagadas o indicadas por el usuario.
+                  {identificacionLegal()}{DOMICILIO_FISCAL ? `, con domicilio en ${DOMICILIO_FISCAL},` : ''} opera una plataforma tecnológica que conecta a usuarios clientes con repartidores independientes para el encargo, transporte y entrega de artículos o compras previamente pagadas o indicadas por el usuario.
                 </Text>
 
                 <Text style={styles.paragraphTitle}>2. Registro y Veracidad de Datos</Text>
@@ -270,7 +298,10 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
                 <Text style={styles.paragraphTitle}>3. Tarifa de Reparto y Pagos</Text>
                 <Text style={styles.paragraph}>
-                  El cliente acepta la tarifa del servicio propuesta o calculada antes de confirmar el pedido. En los pedidos de comercio (Courier), los pagos de productos se procesan mediante la pasarela integrada (Culqi, Yape, Plin o tarjeta), mientras que la tarifa de entrega se paga en la puerta o según el método acordado.
+                  La tarifa del reparto se negocia. Tú ofreces un monto, nunca menor a S/ 3.00; los repartidores cercanos pueden contraofertar, y el pedido se confirma con la oferta que eliges. La app te sugiere un precio según la distancia y la hora, pero no estás obligado a usarlo.
+                </Text>
+                <Text style={styles.paragraph}>
+                  La tarifa se paga al repartidor al entregar, en efectivo, Yape o Plin. En los pedidos de comercio (Courier), los productos se pagan en la app mediante la pasarela Culqi, con tarjeta, Yape o Plin; la plataforma cobra ese importe en nombre y por cuenta del comercio.
                 </Text>
 
                 <Text style={styles.paragraphTitle}>4. Conducta del Usuario y Cancelaciones</Text>
@@ -278,25 +309,68 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                   El usuario se compromete a hacer un uso respetuoso de la plataforma. Cancelaciones reiteradas o infundadas pueden estar sujetas a períodos de enfriamiento o restricciones temporales en la creación de nuevos pedidos.
                 </Text>
 
-                <Text style={styles.paragraphTitle}>5. Cancelación con el encargo ya recogido</Text>
-                <Text style={styles.paragraph}>
-                  Puedes cancelar tu mandado sin costo mientras el repartidor no haya recogido el encargo.
-                </Text>
-                <Text style={styles.paragraph}>
-                  Si cancelas <Text style={styles.enfasis}>después de que el repartidor ya lo recogió</Text>, aceptas que: (a) la tarifa de reparto se considera devengada en su totalidad, porque el servicio ya se prestó; y (b) renuncias voluntariamente al encargo, que queda a libre disposición del repartidor, sin derecho a reclamar su devolución ni compensación por él.
-                </Text>
-                <Text style={styles.paragraph}>
-                  La aplicación te advierte de esto en pantalla antes de confirmar la cancelación. Por eso no debes enviar mediante el servicio documentos personales, objetos de valor irremplazable ni bienes cuya pérdida no puedas asumir.
-                </Text>
+                {/* Ciclo 77: resaltada, y con ancla para abrirla desde el modal de cancelar. */}
+                <View style={styles.destacada} onLayout={(e) => setYCancelacion(e.nativeEvent.layout.y)}>
+                  <Text style={styles.destacadaEtiqueta}>LÉELA ANTES DE PEDIR</Text>
+                  <Text style={styles.paragraphTitle}>5. Cancelación con el encargo ya recogido</Text>
+                  <Text style={styles.paragraph}>
+                    Puedes cancelar tu mandado sin costo mientras el repartidor no haya recogido el encargo.
+                  </Text>
+                  <Text style={styles.paragraph}>
+                    Si cancelas <Text style={styles.enfasis}>después de que el repartidor ya lo recogió</Text>, aceptas que: (a) la tarifa de reparto se considera devengada en su totalidad, porque el servicio ya se prestó; y (b) renuncias voluntariamente al encargo, que queda a libre disposición del repartidor, sin derecho a reclamar su devolución ni compensación por él.
+                  </Text>
+                  <Text style={styles.paragraph}>
+                    La aplicación te advierte de esto en pantalla antes de confirmar la cancelación, y solo cancela si lo confirmas. Por eso no debes enviar mediante el servicio documentos personales, objetos de valor irremplazable ni bienes cuya pérdida no puedas asumir.
+                  </Text>
+                </View>
 
                 <Text style={styles.paragraphTitle}>6. Responsabilidad sobre los Envíos</Text>
                 <Text style={styles.paragraph}>
-                  El repartidor traslada encargos según las instrucciones indicadas por el cliente. Queda prohibido el transporte de sustancias ilícitas, armas o artículos restringidos por ley.
+                  El repartidor traslada encargos según las instrucciones indicadas por el cliente. Desde que recoge el encargo hasta que lo entrega, el encargo queda bajo su custodia. Si se pierde o se daña en ese tramo, puedes presentar un reclamo y lo atendemos según la cláusula 9.
+                </Text>
+                <Text style={styles.paragraph}>
+                  Queda prohibido el transporte de sustancias ilícitas, armas o artículos restringidos por ley.
                 </Text>
 
-                <Text style={styles.paragraphTitle}>7. Eliminación de Cuenta</Text>
+                <Text style={styles.paragraphTitle}>7. Compras en Comercios y Reembolsos</Text>
+                <Text style={styles.paragraph}>
+                  Si el comercio no puede atender tu pedido por falta de stock o un cierre imprevisto, o si el pedido no llega, llega incompleto o en mal estado, te devolvemos lo que pagaste por los productos afectados. Si te arrepientes después de pagar, no hay reembolso de los productos.
+                </Text>
+                <Text style={styles.paragraph}>
+                  Las bebidas alcohólicas solo se venden a mayores de edad. El comercio o el repartidor pueden pedirte tu documento de identidad al entregar.
+                </Text>
+
+                <Text style={styles.paragraphTitle}>8. Eliminación de Cuenta</Text>
                 <Text style={styles.paragraph}>
                   Puedes solicitar la eliminación de tu cuenta en cualquier momento desde tu perfil en la aplicación o mediante el formulario web público del servicio.
+                </Text>
+
+                <Text style={styles.paragraphTitle}>9. Reclamos y Quejas</Text>
+                <Text style={styles.paragraph}>
+                  Puedes presentar un reclamo o una queja en nuestro{' '}
+                  {LIBRO_URL ? (
+                    <Text style={styles.enlace} onPress={() => Linking.openURL(LIBRO_URL).catch(() => {})}>
+                      Libro de Reclamaciones virtual
+                    </Text>
+                  ) : (
+                    'Libro de Reclamaciones virtual'
+                  )}
+                  , disponible las 24 horas y sin necesidad de cuenta. Al registrarlo recibes un código, y te respondemos al correo que indiques dentro del plazo legal. También puedes escribirnos a {SOPORTE_EMAIL}.
+                </Text>
+
+                <Text style={styles.paragraphTitle}>10. Datos Personales</Text>
+                <Text style={styles.paragraph}>
+                  Tratamos tus datos según nuestra Política de Privacidad, donde se detalla qué datos guardamos, para qué, por cuánto tiempo y cómo ejercer tus derechos de acceso, rectificación, cancelación y oposición.
+                </Text>
+
+                <Text style={styles.paragraphTitle}>11. Cambios en estos Términos</Text>
+                <Text style={styles.paragraph}>
+                  Si cambiamos estos términos, la aplicación te pide aceptarlos de nuevo antes de seguir usándola. La fecha de la versión vigente figura al inicio del documento.
+                </Text>
+
+                <Text style={styles.paragraphTitle}>12. Ley Aplicable</Text>
+                <Text style={styles.paragraph}>
+                  Estos términos se rigen por las leyes del Perú. Nada de lo que dicen limita los derechos que te reconoce el Código de Protección y Defensa del Consumidor, ni tu derecho a acudir al INDECOPI.
                 </Text>
               </View>
             ) : (
@@ -442,6 +516,26 @@ const styles = StyleSheet.create({
   },
   enfasis: {
     fontWeight: '700',
+  },
+  enlace: {
+    color: Colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  /** Ciclo 77: la cláusula 5 no puede pasar desapercibida. */
+  destacada: {
+    borderWidth: 2,
+    borderColor: Colors.primary,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginVertical: spacing.sm,
+    backgroundColor: Colors.surface,
+  },
+  destacadaEtiqueta: {
+    ...typography.caption,
+    color: Colors.primaryDark,
+    fontWeight: '800',
+    letterSpacing: 1,
   },
   paragraph: {
     ...typography.caption,

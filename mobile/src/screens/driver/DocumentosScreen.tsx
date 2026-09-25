@@ -26,6 +26,8 @@ const TIPOS: { kind: string; label: string; icono: keyof typeof Ionicons.glyphMa
   { kind: 'LICENCIA', label: 'Licencia de conducir', icono: 'document-text-outline', vence: true },
   { kind: 'SOAT', label: 'SOAT', icono: 'shield-checkmark-outline', vence: true },
   { kind: 'TARJETA_PROPIEDAD', label: 'Tarjeta de propiedad', icono: 'bicycle-outline', vence: false },
+  // Ciclo 77: constancia de inscripción en el registro de repartidores del D.S. 006-2025-MTC.
+  { kind: 'REGISTRO_MTC', label: 'Registro de repartidores (MTC)', icono: 'ribbon-outline', vence: false },
 ]
 
 type Doc = {
@@ -146,8 +148,8 @@ export const DriverDocumentosScreen = () => {
       )}
 
       <Text style={styles.explicacion}>
-        La ley exige licencia y SOAT vigentes para repartir. Los revisamos a mano; te avisamos en
-        cuanto estén listos.
+        La ley exige licencia y SOAT vigentes, y la inscripción en el registro de repartidores del
+        MTC, para repartir. Los revisamos a mano; te avisamos en cuanto estén listos.
       </Text>
 
       {cargando && docs.length === 0 && <ActivityIndicator color={Colors.primary} />}
