@@ -20,6 +20,7 @@ import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useDragToScroll } from '../../hooks/useDragToScroll'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
+import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useCourierStore } from '../../store/courierStore'
 import { useAuthStore } from '../../store/authStore'
 import { UserAvatar } from '../../components/UserAvatar'
@@ -268,9 +269,7 @@ export const CourierHomeScreen = () => {
                     onPress={() => navigation.navigate('Merchant', { id: commerce.id })}
                     activeOpacity={0.7}
                   >
-                    <View style={styles.searchResultImage}>
-                      <Ionicons name="storefront-outline" size={24} color={Colors.textDisabled} />
-                    </View>
+                    <MerchantPhoto uri={commerce.logoFileName} style={styles.searchResultImage} iconSize={24} />
                     <View style={styles.searchResultInfo}>
                       <Text style={styles.searchResultName}>{commerce.name}</Text>
                       <Text style={styles.nearbyCategory}>
@@ -333,9 +332,12 @@ export const CourierHomeScreen = () => {
                     onPress={() => navigation.navigate('Merchant', { id: promo.id })}
                     activeOpacity={0.7}
                   >
-                    <View style={styles.promoImage}>
-                      <Ionicons name="pricetags-outline" size={40} color={Colors.textDisabled} />
-                    </View>
+                    <MerchantPhoto
+                      uri={promo.logoFileName}
+                      style={styles.promoImage}
+                      iconName="pricetags-outline"
+                      iconSize={40}
+                    />
                     <View style={styles.promoOverlay} />
                     <View style={styles.promoContent}>
                       <View style={[styles.promoBadge, { backgroundColor: Colors.primary }]}>
@@ -372,9 +374,7 @@ export const CourierHomeScreen = () => {
                     onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
                     activeOpacity={0.7}
                   >
-                    <View style={styles.featuredImage}>
-                      <Ionicons name="storefront-outline" size={32} color={Colors.textDisabled} />
-                    </View>
+                    <MerchantPhoto uri={merchant.logoFileName} style={styles.featuredImage} />
                     <Text style={styles.featuredName} numberOfLines={1}>{merchant.name}</Text>
                     {/* Abierto/cerrado no viaja en el catálogo: eso lo resuelve la
                         pantalla del comercio, que sí consulta su disponibilidad. */}
@@ -407,9 +407,7 @@ export const CourierHomeScreen = () => {
                     onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
                     activeOpacity={0.7}
                   >
-                    <View style={styles.nearbyImage}>
-                      <Ionicons name="storefront-outline" size={24} color={Colors.textDisabled} />
-                    </View>
+                    <MerchantPhoto uri={merchant.logoFileName} style={styles.nearbyImage} iconSize={24} />
                     <View style={styles.nearbyInfo}>
                       <Text style={styles.nearbyName}>{merchant.name}</Text>
                       <Text style={styles.nearbyCategory}>

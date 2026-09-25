@@ -8,6 +8,7 @@ import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ModuleSwitchFAB } from '../components/ModuleSwitchFAB'
 import { useOrderStore } from '../store/orderStore'
 import { useAuthStore } from '../store/authStore'
+import { useErrandDraftStore } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
@@ -15,6 +16,8 @@ import type { ClientTabParamList } from '../types/navigation'
 const Drawer = createDrawerNavigator<ClientTabParamList>()
 
 export const ClientDrawer = () => {
+  const pasoMandado = useErrandDraftStore((st) => st.step)
+  const armandoMandado = pasoMandado !== 'pickup' && pasoMandado !== 'delivery'
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const logout = useAuthStore((s) => s.logout)
 
@@ -72,7 +75,12 @@ export const ClientDrawer = () => {
           options={{ drawerLabel: 'Seguimiento', drawerItemStyle: { display: 'none' } }}
         />
       </Drawer.Navigator>
-      <ModuleSwitchFAB target="courier" />
+      {/*
+        Ciclo 77: con el mandado a medio armar, la hoja inferior ocupa la esquina
+        del botón, que tapaba el aviso de cancelación (cláusula 5) y el botón de
+        crear. Solo se muestra mientras se eligen recojo y entrega.
+      */}
+      {!armandoMandado && <ModuleSwitchFAB target="courier" />}
     </View>
   )
 }

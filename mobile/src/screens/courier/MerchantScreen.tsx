@@ -9,6 +9,7 @@ import { typography, clayShadow, radius, spacing } from '../../theme/claymorphis
 import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import type { Merchant, MerchantMenu } from '../../services'
+import { MerchantPhoto } from '../../components/MerchantPhoto'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
 type MerchantRouteProp = RouteProp<CourierStackParamList, 'Merchant'>
@@ -78,9 +79,7 @@ export const MerchantScreen = () => {
   return (
     <View style={styles.container}>
       <View style={[styles.headerCard, clayShadow]}>
-        <View style={styles.merchantImage}>
-          <Ionicons name="storefront-outline" size={48} color={Colors.textDisabled} />
-        </View>
+        <MerchantPhoto uri={merchant.logoFileName} style={styles.merchantImage} iconSize={48} />
         <View style={styles.headerInfo}>
           <Text style={styles.merchantName}>{merchant.name}</Text>
           <View style={styles.merchantMeta}>
@@ -121,9 +120,12 @@ export const MerchantScreen = () => {
                 onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
                 activeOpacity={0.7}
               >
-                <View style={styles.productImage}>
-                  <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
-                </View>
+                <MerchantPhoto
+                  uri={product.photoUrl}
+                  style={styles.productImage}
+                  iconName="fast-food-outline"
+                  iconSize={24}
+                />
                 <View style={styles.productInfo}>
                   <Text style={styles.productName}>{product.name}</Text>
                   <Text style={styles.productDescription}>{product.description}</Text>
@@ -155,9 +157,12 @@ export const MerchantScreen = () => {
                 onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
                 activeOpacity={0.7}
               >
-                <View style={styles.productImage}>
-                  <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
-                </View>
+                <MerchantPhoto
+                  uri={product.photoUrl}
+                  style={styles.productImage}
+                  iconName="fast-food-outline"
+                  iconSize={24}
+                />
                 <View style={styles.productInfo}>
                   <Text style={styles.productName}>{product.name}</Text>
                   <Text style={styles.productDescription}>{product.description}</Text>

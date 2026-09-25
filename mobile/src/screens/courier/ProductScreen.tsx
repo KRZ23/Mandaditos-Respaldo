@@ -18,6 +18,7 @@ import { useCartStore } from '../../store/cartStore'
 import { notify } from '../../store/feedbackStore'
 import { merchantService } from '../../services'
 import type { MenuItem, MenuOptionGroup } from '../../services'
+import { MerchantPhoto } from '../../components/MerchantPhoto'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Product'>
 type ProductRouteProp = RouteProp<CourierStackParamList, 'Product'>
@@ -217,9 +218,12 @@ export const ProductScreen = () => {
   return (
     <View style={styles.container}>
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={[styles.productImage, clayShadow]}>
-          <Ionicons name="fast-food-outline" size={64} color={Colors.textDisabled} />
-        </View>
+        <MerchantPhoto
+          uri={item.photoUrl}
+          style={[styles.productImage, clayShadow]}
+          iconName="fast-food-outline"
+          iconSize={64}
+        />
 
         <View style={styles.productInfo}>
           <Text style={styles.productName}>{item.name}</Text>
