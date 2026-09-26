@@ -4,11 +4,19 @@
 >
 > El cobro con tarjeta funciona desde el ciclo 09, pero ese dinero entra a la
 > cuenta de la plataforma y **no hay forma de hacerlo llegar al repartidor**.
-> Hasta que exista esa forma, tarjeta deja de ofrecerse: `CARD_PAYMENTS_ENABLED
-> = false` en `mobile/src/context/PaymentContext.tsx`.
+> Hasta que exista esa forma, un mandado no se cobra con tarjeta.
 >
-> No se borró nada. El tipo `PaymentMethod`, el enum del backend, las columnas,
-> las Edge Functions, el webhook y las variables de entorno quedan intactos.
+> **Cómo está aplicado hoy (ciclo 45):** ya no hay bandera ni pasarela que
+> apagar. Un mandado **no se cobra dentro de la app en ningún método**: se
+> registra el elegido en `orders.payment_method` y el repartidor cobra en la
+> puerta. `PaymentContext.tsx` y `PaymentScreen.tsx` se borraron, y
+> `POST /payments/checkout` rechaza cualquier orden que no sea de comercio con
+> 409 `pago_externo`. El standby dejó de depender de una constante y pasó a ser
+> estructura.
+>
+> Cuidado: el cobro de Courier **sí** incluye hoy la tarifa de reparto, lo que
+> reabre este ciclo por la puerta de atrás. Ver `plan/45-cobros-en-app.md`,
+> pendiente 1.
 
 **Depende de:** Ciclo 09 (Stripe), Ciclo 19 (modelo de recojo: `delivery_fee` es
 el precio total).
@@ -60,7 +68,11 @@ problema central, que es llevar la cuenta de cuánto se le debe a cada
 repartidor. Y un repartidor en Piura quiere sus soles en Yape, no una Visa en
 dólares.
 
-## Qué se hizo (aplicado)
+## Qué se hizo (aplicado en el ciclo 21, reemplazado en el 45)
+
+> Lo de abajo describe la solución original —una bandera en `PaymentContext`—
+> que el ciclo 45 volvió innecesaria al quitar la pasarela del módulo de
+> mandados por completo. Se conserva por el razonamiento.
 
 `CARD_PAYMENTS_ENABLED = false` en `PaymentContext.tsx`, una sola bandera:
 

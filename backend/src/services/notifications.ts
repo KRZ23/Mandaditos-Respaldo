@@ -28,9 +28,31 @@ interface ExpoPushMessage {
  * oferta que vence en dos minutos, un código que hay que dictar. Nada de esto
  * es informativo, así que todo va con prioridad alta.
  */
+/**
+ * Sonido propio de la marca (ciclo 75).
+ *
+ * El archivo lo empaqueta la app —plugin `expo-notifications` en `app.json`— y
+ * acá solo se lo nombra, con extensión, como pide la API de push de Expo. Tiene
+ * que decir exactamente lo mismo que `SONIDO_NOTIFICACION` en
+ * `mobile/src/services/notifications.ts`; un nombre que no existe en el bundle
+ * se ignora en silencio y suena el de sistema.
+ */
+const SONIDO = process.env.PUSH_SOUND ?? 'notificacion_mandaditos.wav'
+
+/**
+ * Canal de Android. Antes era `default`, y cambió porque Android no deja
+ * ponerle sonido a un canal ya creado.
+ *
+ * **Cuidado con el orden de despliegue:** un push con un `channelId` que el
+ * dispositivo no tiene **no se muestra en absoluto**. Primero sale la build de
+ * la app que crea el canal, después este backend. La variable existe para poder
+ * volver a `default` sin recompilar si hace falta.
+ */
+const CANAL = process.env.PUSH_CHANNEL_ID ?? 'mandaditos'
+
 const PUSH_DEFAULTS = {
-  sound: 'default' as const,
-  channelId: 'default',
+  sound: SONIDO,
+  channelId: CANAL,
   priority: 'high' as const,
   interruptionLevel: 'time-sensitive' as const,
   ttl: 60 * 30,

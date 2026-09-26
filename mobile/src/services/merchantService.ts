@@ -1,0 +1,198 @@
+import { ApiService } from './api'
+
+export interface Merchant {
+  id: string
+  name: string
+  kind: string
+  address: string
+  latitude: number
+  longitude: number
+  logoFileName: string | null
+  prepMinutes: number
+  /**
+   * El pedido sale a la flota al confirmarse, sin esperar a que el comercio lo
+   * marque listo. Verdadero en rubros sin preparación real (ciclo 63).
+   */
+  immediateDispatch?: boolean
+  deliveryRadiusKm: number
+  menuVersion: number
+  available: { abierto: boolean; motivo: string }
+}
+
+export interface MenuItem {
+  id: string
+  categoryId: string | null
+  name: string
+  description: string
+  photoUrl: string | null
+  listPrice: number
+  price: number
+  promo: { id: string; name: string; discount: number } | null
+  requiresAgeCheck: boolean
+  hasOptions: boolean
+}
+
+export interface MerchantMenu {
+  merchantId: string
+  menuVersion: number
+  available: { abierto: boolean; motivo: string }
+  orderPromos: Array<{
+    id: string
+    name: string
+    conditionsText: string
+    minOrder: number
+    endsAt: string | null
+    bannerUrl: string | null
+  }>
+  categories: Array<{
+    id: string
+    name: string
+    items: MenuItem[]
+  }>
+  uncategorized: MenuItem[]
+}
+
+/** Item del catálogo público (liste de comercios cercanos). */
+export interface MerchantListItem {
+  id: string
+  name: string
+  kind: string
+  logoFileName: string | null
+  address: string
+  distanceKm: number
+  prepMinutes: number
+  promoCount: number
+}
+
+/** Un grupo de opciones de un producto ("Tamaño", "Extras"). */
+export interface MenuOptionGroup {
+  id: string
+  name: string
+  /** 0 = el grupo es opcional. */
+  minSelect: number
+  /** 1 = elegir una sola; más = varias. */
+  maxSelect: number
+  options: MenuOption[]
+}
+
+export interface MenuOption {
+  id: string
+  name: string
+  priceDelta: number
+}
+
+/**
+ * Los tres que acepta el checkout del backend (`checkoutSchema`).
+ *
+ * Sin efectivo a propósito: la comida se prepaga y un comercio no recibe
+ * pedidos sin pagar, así que un pedido en efectivo nunca llegaría a la cocina.
+ * El reparto sí se paga en la puerta, pero eso no se cobra por la app.
+ */
+export type MerchantPaymentMethod = 'TARJETA' | 'YAPE' | 'PLIN'
+
+export interface CheckoutLineInput {
+  itemId: string
+  quantity: number
+  note?: string
+  options?: { groupId: string; optionId: string }[]
+}
+
+export interface CheckoutInput {
+  deliveryAddress: string
+  deliveryLat: number
+  deliveryLng: number
+  paymentMethod: MerchantPaymentMethod
+  /** La versión de carta que vio el carrito. Si cambió: 409 `menu_changed`. */
+  menuVersion: number
+  items: CheckoutLineInput[]
+}
+
+/**
+ * Lo que devuelve el checkout. `order` viene tal cual de la tabla `orders`
+ * (snake_case) y los importes los calcula el servidor: el carrito nunca manda
+ * precios.
+ */
+export interface CheckoutResult {
+  order: {
+    id: string
+    status: string
+    payment_status: string
+    payment_method: string
+    delivery_fee: string
+  }
+  paymentId?: string
+  itemsTotal: number
+  promoDiscount: number
+  /** Tarifa del repartidor. ESTIMADA y NO se cobra en la app: se paga al recibir. */
+  deliveryFee: number
+  /** Lo único que se cobra ahora: la comida, ya con descuentos. */
+  foodTotal: number
+  /** Referencial: comida + tarifa estimada. */
+  totalAmount: number
+}
+
+export class MerchantService {
+  private api: ApiService
+
+  constructor(api: ApiService) {
+    this.api = api
+  }
+
+  /** Comercios cercanos, de más a menos cercano. */
+  async getMerchants(
+    lat: number,
+    lng: number,
+    kind?: string,
+    q?: string,
+  ): Promise<MerchantListItem[]> {
+    const params = new URLSearchParams({ lat: String(lat), lng: String(lng) })
+    if (kind) params.set('kind', kind)
+    if (q) params.set('q', q)
+    const res = await this.api.get<{ merchants: MerchantListItem[] }>(
+      `/merchants?${params.toString()}`,
+    )
+    return res.merchants
+  }
+
+  async getMerchant(id: string): Promise<Merchant> {
+    return this.api.get(`/merchants/${id}`)
+  }
+
+  async getMerchantMenu(id: string): Promise<MerchantMenu> {
+    return this.api.get(`/merchants/${id}/menu`)
+  }
+
+  /**
+   * Tarifa de reparto estimada para este comercio.
+   *
+   * La calcula el servidor con el promedio de lo que la zona pagó en los
+   * últimos 14 días, con piso `MIN_FEE`. En Courier la tarifa NO se negocia:
+   * esta es la que se le cobra al cliente en la puerta.
+   */
+  async getFeeSuggestion(id: string): Promise<number> {
+    const res = await this.api.get<{ suggestedFee: number }>(
+      `/merchants/${id}/fee-suggestion`,
+    )
+    return Number(res.suggestedFee)
+  }
+
+  /**
+   * Las opciones de un producto. Se piden al abrirlo, no con la carta entera:
+   * la carta trae `hasOptions` y esto es el detalle.
+   */
+  async getMenuItemOptions(itemId: string): Promise<MenuOptionGroup[]> {
+    const res = await this.api.get<{ groups: MenuOptionGroup[] }>(`/menu-items/${itemId}/options`)
+    return res.groups
+  }
+
+  /**
+   * Paga el carrito de un comercio y crea el pedido.
+   *
+   * Rechazos de negocio llegan como 409 con `code`: `no_disponible`,
+   * `menu_changed`, `fuera_de_radio`, `opcion_invalida`… — quien llama los
+   * distingue por el código, no por el texto.
+   */
+  async checkout(merchantId: string, input: CheckoutInput): Promise<CheckoutResult> {
+    return this.api.post(`/merchants/${merchantId}/checkout`, input)
+  }
+}

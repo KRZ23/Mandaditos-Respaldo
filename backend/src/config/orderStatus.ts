@@ -12,6 +12,10 @@
 // Esto es la fuente única de qué puede seguir a qué.
 
 export const ORDER_STATUSES = [
+  // Ciclo 44 (Courier): solo pedidos MERCHANT nacen acá — pagados y en cocina.
+  // El estado de cocina fino vive en `merchant_orders.status`; este es el que
+  // ve el repartidor.
+  'PREPARING',
   'PENDING_ASSIGNMENT',
   'ASSIGNED',
   'PICKED_UP',
@@ -40,6 +44,11 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number]
  * tabla. Acá solo se dice qué es alcanzable desde dónde.
  */
 const TRANSICIONES: Record<OrderStatus, readonly OrderStatus[]> = {
+  // Ciclo 44: PREPARING es del pedido MERCHANT pagado. A `PENDING_ASSIGNMENT`
+  // lo mueve el panel (carta lista) o el barrido (publicar al estar lista);
+  // a `CANCELLED` solo un incidente del local o el admin — el cliente NO puede
+  // cancelar aquí, ya pagó y está en cocina.
+  PREPARING: ['PENDING_ASSIGNMENT', 'CANCELLED'],
   PENDING_ASSIGNMENT: ['ASSIGNED', 'CANCELLED'],
   ASSIGNED: ['PICKED_UP', 'CANCELLED', 'PENDING_ASSIGNMENT'],
   PICKED_UP: ['IN_TRANSIT', 'CANCELLED', 'PENDING_ASSIGNMENT'],

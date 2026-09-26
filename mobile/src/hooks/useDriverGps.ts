@@ -35,6 +35,20 @@ const GPS_INTERVAL_MS = 7000
  */
 const GPS_DISTANCE_M = 20
 
+/**
+ * Cada cuánto se reenvía la última posición aunque el repartidor no se mueva.
+ *
+ * `watchPositionAsync` con `distanceInterval` solo dispara cuando hay
+ * desplazamiento, así que quien espera la comida en el local, hace cola o está
+ * en un semáforo deja de reportar. El servidor apaga a los cinco minutos sin
+ * noticias (`DRIVER_STALE_MINUTES`), y el repartidor aparecía desconectado
+ * justo mientras trabajaba.
+ *
+ * Dos minutos deja margen de sobra frente a ese corte sin cargar la red: es el
+ * mismo punto, no una lectura nueva del GPS.
+ */
+const HEARTBEAT_MS = 120_000
+
 // watchPositionAsync dispara por tiempo O por distancia, así que en moto puede
 // emitir varias veces por minuto. El histórico no necesita ese detalle: un punto
 // cada 30 s alcanza para reconstruir el recorrido.
@@ -51,6 +65,8 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
   const orderIdRef = useRef(orderId)
   orderIdRef.current = orderId
   const lastHistoryAt = useRef(0)
+  /** Última posición válida, para el latido de presencia. */
+  const lastCoordRef = useRef<Coordinates | null>(null)
 
   useEffect(() => {
     if (!isActive) {
@@ -70,6 +86,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
 
     let subscription: Location.LocationSubscription | null = null
     let appStateSub: { remove: () => void } | null = null
+    let heartbeat: ReturnType<typeof setInterval> | null = null
     let cancelled = false
 
     const start = async () => {
@@ -95,6 +112,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
 
       const emit = (coord: Coordinates) => {
         if (cancelled || !isValid(coord)) return
+        lastCoordRef.current = coord
         setCurrentLocation(coord)
         setRoute((prev) => [...prev, coord])
         onLocationChange?.(coord)
@@ -111,6 +129,14 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
             .catch(() => {})
         }
       }
+
+      // Latido de presencia: mantiene viva la fila del servidor cuando no hay
+      // movimiento. No pide posición nueva, reenvía la última conocida.
+      heartbeat = setInterval(() => {
+        const ultima = lastCoordRef.current
+        if (cancelled || !ultima) return
+        sendLocation?.(ultima)
+      }, HEARTBEAT_MS)
 
       try {
         const initial = await Location.getCurrentPositionAsync({})
@@ -151,6 +177,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
       cancelled = true
       subscription?.remove()
       appStateSub?.remove()
+      if (heartbeat) clearInterval(heartbeat)
     }
   }, [isActive, onLocationChange, sendLocation])
 

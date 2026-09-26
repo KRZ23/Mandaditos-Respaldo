@@ -38,7 +38,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | **DB principal** | **Supabase Postgres** (sesión pooler, SSL) | ✅ Creada con tablas + seed + DW |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | El cliente elige método (YAPE/PLIN/TARJETA/EFECTIVO) y se registra en `orders.payment_method`; cobro externo repartidor + receptor. Pasarelas (Stripe/TAYPI) en standby, no expuestas | ✅ Implementado (registro) |
+| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta, Yape o Plin — sin efectivo: un comercio no recibe pedidos sin pagar (ciclo 47). La tarifa de reparto se paga en la puerta, igual que un mandado entero | ✅ Implementado |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -101,7 +101,8 @@ Mandaditos-SAC/
 │   │   │   ├── auth/            # LoginScreen, RegisterScreen
 │   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen, DriverProfileScreen (ciclo 34)
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
-│   │   │   ├── PaymentScreen.tsx # WebView Stripe (CARD) o QR Yape/Plin (TAYPI) — STANDBY, sin entrada
+│   │   │   ├── courier/         # CourierHome, Category, Merchant, Product, Cart, Checkout, OrderSuccess (ciclos 44-45)
+│   │   │   ├── ModuleSelectorScreen.tsx # Elegir módulo: Mandados o Courier
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
 │   │   │   ├── MapViewSafe.tsx        # Primitivas MapLibre + MAPS_ENABLED + PIURA_CENTER
@@ -160,8 +161,6 @@ Mandaditos-SAC/
 │   │   │   ├── types.ts         # Config de cola
 │   │   │   ├── QueueManager.ts  # Core FIFO queue (REST + Socket)
 │   │   │   └── syncProcessor.ts # Processor on reconnect
-│   │   ├── context/
-│   │   │   └── PaymentContext.tsx # Estado de pago + Edge Function invoke
 │   │   ├── theme/
 │   │   │   ├── colors.ts        # Claymorphism palette
 │   │   │   └── claymorphism.ts  # Shared styles (shadows, typography, radius)
@@ -177,15 +176,11 @@ Mandaditos-SAC/
 │   └── app.json
 ├── supabase/                    # Supabase Edge Functions (pagos)
 │   └── functions/
-│       ├── stripe-checkout/     # Crea Checkout Session con monto real desde DB
+│       ├── culqi-checkout/      # Crea el cargo o la orden QR en Culqi
 │       │   └── index.ts
-│       ├── stripe-webhook/      # Webhook handler: checkout.session.completed → payment_status
+│       ├── culqi-webhook/       # Webhook Basic Auth: charge/order → payment_status
 │       │   └── index.ts
-│       ├── taypi-checkout/      # Crea pago QR (Yape/Plin) — firma HMAC + Idempotency-Key
-│       │   └── index.ts
-│       ├── taypi-webhook/       # Webhook HMAC: payment.completed → payment_status + payer_wallet
-│       │   └── index.ts
-│       └── taypi.env.example    # Secrets TAYPI (sandbox/producción)
+│       └── culqi.env.example    # Secrets Culqi (sandbox/producción)
 └── img/                         # Wireframes
 ```
 
@@ -212,6 +207,22 @@ Mandaditos-SAC/
 > leyó. Las dos vías llegan a la misma base; se puede aplicar por cualquiera y comprobar por la otra,
 > que es lo más fiable cuando algo no cuadra.
 >
+> **La historia de migraciones se derivó de los archivos (ciclo 44).** `psql` no escribe en
+> `supabase_migrations.schema_migrations`, así que esa tabla se quedó atrás: 29 filas para 43
+> archivos, más 4 migraciones que solo existían ahí y en ningún archivo (`07_fix_search_path`,
+> `08_enable_rls`, `order_audit_enable_rls`, `rls_deny_all_newer_tables` — recuperadas ya como
+> `43`–`46`). Una historia incompleta no rompe nada hasta el día que haya que restaurar.
+>
+> Dos scripts lo mantienen alineado, y hay que correrlos **después de cada `psql -f`**:
+>
+> - `backend/scripts/replay_schema.sh` — corre toda la secuencia sobre una base local vacía y
+>   compara la estructura contra producción, columna por columna. Es la prueba de que "los archivos
+>   son la fuente de verdad" es cierto y no una intención.
+> - `backend/scripts/sincronizar_migraciones.sh` — reconstruye la tabla de migraciones desde los
+>   archivos. No ejecuta SQL: solo registra lo que ya está aplicado.
+>
+> Respaldo de la historia anterior: `backend/scripts/migraciones_backup_20260818.tsv`.
+
 > **Aun así, los schemas se aplican por `psql -f`**, no por MCP: los archivos de `src/schema/` son la
 > fuente de verdad y así queda registro de qué se corrió. El MCP es para consultar y verificar.
 
@@ -238,6 +249,11 @@ CREATE TABLE users (
     suspended_reason TEXT,
     suspended_at TIMESTAMPTZ,
     suspended_by UUID REFERENCES users(id),
+    -- Ciclo 64. Archivo de la foto en uploads/. NULL = la app pinta la inicial.
+    photo_file_name VARCHAR(255),
+    -- Ciclo 66. Cuenta borrada por su dueño: la fila sigue por los registros
+    -- contables que la referencian, pero sin datos personales y sin acceso.
+    deleted_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT now()
 );
 
@@ -247,7 +263,7 @@ CREATE TABLE users (
 CREATE TABLE driver_documents (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    kind VARCHAR(20) NOT NULL CHECK (kind IN ('DNI','LICENCIA','SOAT','TARJETA_PROPIEDAD')),
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('DNI','LICENCIA','SOAT','TARJETA_PROPIEDAD','REGISTRO_MTC')),  -- REGISTRO_MTC: ciclo 77
     file_name VARCHAR(255) NOT NULL,
     expires_at DATE,                     -- licencia y SOAT vencen; el DNI no, para esto
     status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
@@ -325,7 +341,11 @@ CREATE INDEX orders_pendientes_por_publicacion_idx
 CREATE TABLE payments (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     order_id UUID NOT NULL REFERENCES orders(id),
-    stripe_payment_intent_id VARCHAR(255),
+    -- Ciclo 45: era `stripe_payment_intent_id`. `NULL` significa "todavía no se
+    -- emitió ningún cargo", y es el predicado con el que se puede corregir el
+    -- importe o adoptar la fila para un cobro.
+    provider_payment_id VARCHAR(255),
+    provider VARCHAR(20) DEFAULT 'CULQI',
     status VARCHAR(20) NOT NULL DEFAULT 'AUTHORIZED',
     total_amount DECIMAL(10,2),
     platform_commission DECIMAL(10,2),
@@ -442,6 +462,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | POST | /auth/register | No | Registro, retorna JWT + user |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
 | PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
+| POST | /auth/accept-terms | JWT | Ciclo 72: deja constancia de que aceptó `termsVersion`. Las cuentas de repartidor y comercio las crea el panel y nunca pasan por el registro |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
 | POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
@@ -454,7 +475,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
 | PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
-| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra) |
+| PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra). Ciclo 77: cancelar en `PICKED_UP`/`IN_TRANSIT` exige `lateCancelAck: true` (si no, 409 `late_cancel_ack_required`) y deja `late_cancel_ack_at` + `late_cancel_terms_version` en la auditoría |
 | PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
 | GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
@@ -507,16 +528,18 @@ que alimenta `/orders/available` y el `order:new` de la room `drivers`— no van
 son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfono de quien recibe son
 de un tercero que ni siquiera usa la app.
 
-### Payments (Supabase Edge Functions — fuera del backend)
-> **Desactivadas en producción** (auditoría 2026-08): las 5 funciones fueron borradas del proyecto
-> `wdxfknrrsguhlbavdjai` — los cobros se acuerdan fuera de la app. Los archivos quedan en
-> `supabase/functions/` como referencia. Secrets y checklist de reactivación en `plan/13-deploy.md`.
+### Payments (ciclo 45 — Culqi, solo pedidos de comercio)
+> El cobro con pasarela vive en el backend Express. Las Edge Functions de Supabase
+> (`culqi-checkout`, `culqi-webhook`) quedan como el camino alternativo y comparten la
+> misma tabla `payments`. Detalle en `plan/09-pagos.md` y `plan/45-cobros-en-app.md`.
+
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /functions/v1/stripe-checkout | Anon Key | Crea Checkout Session (monto real desde DB) |
-| POST | /functions/v1/stripe-webhook | Webhook signature | Webhook handler: checkout.session.completed → payment_status |
-| POST | /functions/v1/taypi-checkout | Anon Key | Crea pago QR TAYPI (Yape/Plin) — firma HMAC + Idempotency-Key |
-| POST | /functions/v1/taypi-webhook | Webhook signature | payment.completed/expired → payment_status + payments (payer_wallet) |
+| POST | /payments/checkout | JWT | Inicia el cobro. **Solo `order_kind = 'MERCHANT'`**: un mandado responde 409 `pago_externo`. Con TARJETA exige el token de Culqi; Yape y Plin devuelven `qrCode`. Cobra **solo la comida** (`merchant_charges.charged_amount`); la tarifa de reparto se paga en la puerta |
+| GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }` — lo consulta el polling de la app |
+| POST | /webhooks/culqi | Basic Auth | `charge.creation.succeeded/failed`, `order.status.changed` → `payments.status` + `orders.payment_status` |
+| POST | /functions/v1/culqi-checkout | Anon Key | Mismo cobro desde Supabase (alternativa al backend) |
+| POST | /functions/v1/culqi-webhook | Basic Auth | Webhook de Culqi hacia Supabase |
 
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
@@ -584,6 +607,60 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | GET | /documents/mine | JWT (DRIVER) | Lo suyo, su estado y **qué le falta** |
 | POST | /documents | JWT (DRIVER) | Subir (multipart). Licencia y SOAT exigen `expiresAt` |
 | GET | /documents/:id/file | JWT (dueño o admin) | Sirve el archivo. Nunca URL pública |
+
+### Turnos del repartidor (ciclo 60)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /driver/shifts/config | JWT | Turnos que se venden y sus precios |
+| GET | /driver/shifts/active | JWT (DRIVER) | Mi turno vigente, o el `PENDING` que espera a que venza el actual |
+| GET | /driver/shifts/history | JWT (DRIVER) | Lo que compré antes |
+| GET | /admin/driver-shifts | JWT (ADMIN) | Suscripciones, con filtros |
+| POST | /admin/driver-shifts | JWT (ADMIN) | Asignar turno a un repartidor |
+| DELETE | /admin/driver-shifts/:id | JWT (ADMIN) | Cancelarlo |
+
+> Sin turno vigente el repartidor **no puede ponerse en línea** — lo corta `POST /gps/online`.
+
+### Precio sugerido (ciclo 70)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /pricing/quote | JWT | `{pickup, delivery}` → `{ km, piso, sugerido, alto, banda, factor, minutos }` |
+| GET | /merchants/:id/fee-suggestion?lat&lng | JWT | Con coordenadas usa la banda; sin ellas, el promedio de la zona |
+
+> **La distancia la decide el servidor.** El piso depende de los kilómetros: si el km lo mandara
+> la app sin más, cualquiera bajaría el piso enviando una distancia menor. Se devuelve el `km`
+> usado para que el badge muestre ese mismo.
+>
+> Ciclo 73: la app **sí** manda `routeKm`, la distancia real que OSRM midió para dibujar la ruta
+> —la línea recta por un factor se queda corta en Paita—, y el servidor la acota contra la recta
+> antes de usarla: piso en la recta, techo en `max(recta × 2.5, recta + 1 km)`.
+
+### Foto de perfil (ciclo 64)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /users/me/photo | JWT | Subir o reemplazar (multipart, ≤2 MB, jpg/png/webp). Borra la anterior **después** del UPDATE |
+| DELETE | /users/me/photo | JWT | Quitarla. Vuelven las iniciales |
+| GET | /users/:id/photo | JWT | La foto de alguien. Pide sesión: el cliente ve la cara del repartidor que le toca la puerta |
+
+> El nombre lo inventa el servidor (`avatar_<32 hex>.<ext>`) y cambia en cada subida: eso es lo
+> que hace que el caché del teléfono no siga mostrando la vieja. **La app no pinta esa URL
+> directamente** — `<Image>` no manda cabeceras en Android y volvía 401; se baja con
+> `File.downloadFileAsync` a `Paths.cache` y se pinta el archivo local.
+
+### Borrado de cuenta (ciclo 66)
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| GET | /users/me/deletion | JWT | ¿Puedo borrarla ahora? Devuelve el motivo si no |
+| DELETE | /users/me | JWT | Borra los datos personales y deja la fila como lápida |
+| GET | /borrar-cuenta | **No** | Página pública con el formulario (requisito de Play) |
+| POST | /borrar-cuenta | **No** | Deja la solicitud. No borra nada. 5/15 min por IP |
+| GET | /privacidad | **No** | Política de privacidad (ciclo 67) |
+| GET | /admin/account-deletions | JWT (ADMIN) | Bandeja de solicitudes de la web |
+| POST | /admin/account-deletions/:id/resolve | JWT (ADMIN) | Resolverla. Con `execute: true` borra, y queda en `admin_audit` como `USER_DELETED` |
+
+> **No es un DELETE de la fila.** A `users` la referencian 29 claves foráneas y casi todas son
+> NO ACTION a propósito: pedidos, cobros, reembolsos, reclamos y auditoría son registros
+> contables y legales. Se anonimiza —correo a `borrado_<id>@cuenta.invalid`, `token_version + 1`
+> para matar los JWT— y se conserva la fila. Detalle en [`plan/66-borrado-cuenta.md`](plan/66-borrado-cuenta.md).
 
 ---
 
@@ -901,6 +978,118 @@ ser el efecto, y recalcularlo después daría otro número porque la ventana de 
 
 ---
 
+### Turnos del repartidor (ciclos 60-61)
+
+El repartidor compra acceso a un turno —`MORNING`, `NIGHT` o `BOTH`— y **sin turno vigente no
+puede ponerse en línea**. El corte está en `POST /gps/online`, no en la pantalla: apagarlo solo
+en la app dejaría la puerta abierta a cualquiera que hable directo con la API.
+
+El ciclo 61 agregó el estado `PENDING`: se puede comprar el turno de noche mientras todavía corre
+el de día, y se activa solo cuando el actual vence. Lo asigna el admin desde el panel; la compra
+directa desde la app todavía no existe.
+
+### Pedido rápido: el comercio sin cocina no hace esperar (ciclo 63)
+
+En Courier el pedido nacía en `PREPARING` y solo salía a la flota cuando el comercio lo marcaba
+listo. Para un restaurante es correcto —la comida se enfría en la moto—, pero una farmacia o una
+licorería no preparan nada: baja el producto de la estantería y lo embolsa. Ahí el cliente
+esperaba **dos tramos en serie** donde debía haber uno.
+
+`merchants.immediate_dispatch` decide, y se siembra por rubro al crear el comercio
+(`despachoInmediatoPorRubro`: todo lo que no sea `RESTAURANTE`). Con él en `true` el pedido nace
+publicado y la flota lo ve mientras el comercio embolsa.
+
+> La regla vive en TypeScript y viaja como un parámetro más del INSERT. Calcularla dentro del
+> `VALUES` con `$2 <> 'RESTAURANTE'` hacía que Postgres dedujera dos tipos para el mismo
+> parámetro y rechazara la consulta con **42P08**: crear cualquier comercio devolvía 500, y en
+> SQL plano no se reproducía porque ahí los valores son literales.
+
+Detalle en [`plan/63-pedido-rapido.md`](plan/63-pedido-rapido.md).
+
+### Precio sugerido por distancia y hora (ciclo 70)
+
+`DEFAULT_FEE` era un número fijo: 600 metros y 6 kilómetros arrancaban los dos en S/ 5. En
+Courier era el promedio de lo aceptado cerca del comercio, que cobraba lo mismo por tres cuadras
+que por medio pueblo.
+
+`bandaDeTarifa(km, cuando)` en `config/pricing.ts` devuelve **tres números**: piso —debajo el
+repartidor pone plata—, sugerido, y el umbral desde el que la app avisa que está ofreciendo más
+de lo normal. Ninguno bloquea: el mínimo duro sigue siendo `MIN_FEE`.
+
+**Factor horario** con los cortes de los turnos: 1.00 diurno, 1.15 de 18:00 a 23:00, 1.30 de
+madrugada. Multiplica también al piso — si subiera solo la sugerencia, un precio nocturno
+correcto quedaría marcado como "más de lo normal". La hora se evalúa con `Intl` en
+`America/Lima`, no con `getHours()`: el servidor corre en UTC.
+
+No hay multiplicador por demanda, a propósito: un *surge* es opaco y en un mercado del tamaño de
+Paita se dispararía por ruido. Un factor fijo y publicado se puede anticipar.
+
+Los parámetros (`FEE_BASE`, `FEE_PER_KM`, `FLOOR_*`, `HIGH_FACTOR`, `ROAD_FACTOR`, los factores
+horarios) son variables de entorno: recalibrar no necesita publicar la app. El razonamiento de
+cada uno y las fuentes están en [`plan/70-precio-por-distancia.md`](plan/70-precio-por-distancia.md).
+
+### Foto de perfil (ciclo 64)
+
+`users.photo_file_name`, servida por `GET /users/:id/photo` **con sesión**. No se monta
+`express.static`: el ciclo 28 lo retiró y dejó escrito que no se vuelva a montar.
+
+Se ve en el perfil (cliente y repartidor), en el sidebar de todos los roles **menos admin** —su
+cuenta es un rol operativo, no una persona a la que reconocer en la calle— y en las portadas de
+cliente, repartidor, Courier y comercio.
+
+**Dos trampas de Expo 56**, las dos documentadas en [`plan/64-foto-perfil.md`](plan/64-foto-perfil.md):
+
+- El `fetch` global es el de Expo desde SDK 54 y arma el multipart leyendo `Blob`/`File`. El
+  `{ uri, name, type }` de React Native tira `Unsupported FormDataPart implementation`. Se
+  adjunta `new File(uri)` de `expo-file-system`. **`orderService.uploadDocument` tiene el mismo
+  defecto latente.**
+- `<Image source={{ uri, headers }}>` no manda las cabeceras en Android: 401. La foto se baja con
+  `File.downloadFileAsync` a `Paths.cache` y se pinta el archivo local.
+
+### Borrado de cuenta y política de privacidad (ciclos 66-67)
+
+Los dos requisitos de Google Play que bloqueaban el envío. Ver
+[`plan/66-borrado-cuenta.md`](plan/66-borrado-cuenta.md) y
+[`plan/67-privacidad-y-retencion.md`](plan/67-privacidad-y-retencion.md).
+
+- **En la app:** Perfil → "Eliminar mi cuenta", con dos confirmaciones. No se puede con un pedido
+  o entrega en curso, un reembolso en trámite, un reclamo abierto, ni desde una cuenta de comercio
+  o de administración.
+- **En la web:** `/borrar-cuenta` deja una solicitud que resuelve el panel. Ejecutar el borrado
+  con solo escribir un correo sería regalar la cuenta ajena.
+- **`/privacidad`** está escrita contra lo que el código hace: cada dato que nombra existe en una
+  tabla y cada plazo lo cumple un barrido o una ley. **No está revisada por un abogado.**
+- **El rastro de ubicación caduca a los 90 días** (`gpsRetentionSweep`). Antes no caducaba nunca,
+  y "para siempre" es lo que un revisor marca cuando la app declara ubicación precisa. La
+  constante se importa desde la página: si cambia el número, la política cambia sola.
+
+### Las ofertas llegan aunque no estés mirando (ciclos 68-69)
+
+`bid:new` se emite **solo a la room `order:<id>`**, y hasta el ciclo 68 la única que se unía era
+la pantalla de seguimiento. Quien pagaba y volvía a la portada no veía nada — ni la lista ni el
+toast global, que escucha ese mismo evento por ese mismo socket. La oferta vencía sola.
+
+- **Ciclo 68:** `trackingSocket` recuerda a qué pedidos sigue y los reengancha al reconectar (el
+  servidor no recuerda las rooms: es otro socket). `useSeguirMisPedidos`, en el `RootNavigator`,
+  entra a las de todos los pedidos abiertos al arrancar y al volver del segundo plano.
+- **Ciclo 69:** `OfertaEntranteSheet` planta la oferta sobre cualquier pantalla y deja elegir ahí
+  mismo, estilo inDrive. Se calla donde la pantalla ya las lista.
+
+Dos defectos viejos que aparecieron al armarlo:
+
+- **`order_bids.expires_at` era `timestamp` sin zona.** Postgres corre en UTC y el backend en
+  `America/Lima`, así que lo que viajaba a la app iba cinco horas al futuro: una oferta de dos
+  minutos mostraba `301:59` y la poda local de vencidas nunca se disparaba.
+- **`CourierModule` estaba tipado con los params del stack** cuando la ruta es el drawer, cuya
+  única pantalla es `Main`. Navegar con `{ screen: 'CourierTracking' }` no coincidía con nada:
+  tocar la notificación de "tu pedido está listo" (ciclo 44) **nunca** llevó al seguimiento.
+
+> **Push de oferta:** el backend la manda con `type: 'new_bid'` y el rubro del pedido. Ojo con el
+> entorno de pruebas: `cliente@mandaditos.pe` no tiene fila en `push_tokens`, así que en ese
+> emulador la notificación no llega aunque el servidor la envíe.
+
+---
+
 ## Base de Datos — Modelo Estrella (Data Warehouse)
 
 ### Arquitectura
@@ -1035,6 +1224,43 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `34_adjuntos_chat.sql` | Ciclo 41: `order_attachments` (sin nada que describa el contenido) + `fn_purgar_chat` y el cron que faltaba desde el ciclo 15 |
 | `35_cast_vistas_reportes.sql` | Ciclo 41: las nueve vistas restantes devuelven `int`/`float8` en vez de cadenas. **Reaplicarlo es seguro**: hace DROP + CREATE |
 | `36_refresh_tokens.sql` | Ciclo 42: `refresh_tokens` (solo-hash, rotación en consumo, TTL 30 días, copia de `token_version`). El acceso de 7 días ya no obliga a re-loguear |
+| `37_courier_comercios.sql` | Ciclo 44: `merchants`, `merchant_users`, `merchant_hours`, `merchant_reviews`, `merchant_menu_photos`, tablas de menú (`menu_categories`, `menu_items`, `menu_option_groups`, `menu_options`, `menu_promotions`, `promo_redemptions`) |
+| `38_courier_catalogo.sql` | Ciclo 44: vistas de catálogo público, horarios del comercio |
+| `39_courier_pedidos.sql` | Ciclo 44: `merchant_orders`, `merchant_order_items`, `merchant_incidents` |
+| `40_courier_rls.sql` | Ciclo 44: RLS para tablas de comercio |
+| `41_courier_rol_merchant.sql` | Ciclo 44: rol `MERCHANT` en `users.role` |
+| `42_courier_seed_demo.sql` | Ciclo 44: seed del comercio demo `Pollería El Buen Sabor` |
+| `43_fix_search_path.sql` | Fix: search_path en funciones |
+| `44_enable_rls_base.sql` | Fix: habilitar RLS en tablas base |
+| `45_order_audit_rls.sql` | Fix: RLS en `order_audit` |
+| `46_rls_deny_all_newer.sql` | Fix: denegar acceso por defecto en tablas nuevas |
+| `47_courier_menu_version.sql` | Ciclo 44: `menu_version` en merchants para control de caché |
+| `48_courier_seed_carta.sql` | Ciclo 44: seed del menú demo (categorías, ítems, opciones) |
+| `49_courier_pickup_code.sql` | Ciclo 44: ciclo de vida del código de recojo + `INCIDENTE_LOCAL` en DW |
+| `50_claims.sql` | Ciclo 44: `claim_codes` + `claims` + `claim_attachments` (Libro de Reclamaciones Virtual) |
+| `51_merchant_payments.sql` | Ciclo 44: `merchant_charges` + `payment_events` (pagos split, pendiente de gateway) |
+| `52_refunds.sql` | Ciclo 44: `refunds` (reembolsos con `fault` y `borne_by`) |
+| `53_dw_courier.sql` | Ciclo 44: `dim_merchant` + `dim_menu_item` + columnas merchant en `fact_pedidos` |
+
+| `57_rls_endurecimiento.sql` | Endurecimiento de RLS |
+| `58_solo_culqi.sql` | Ciclo 45: `payments.stripe_payment_intent_id` → `provider_payment_id`, `provider` con DEFAULT `'CULQI'` |
+| `59_split_comida.sql` | Ciclo 45: `merchant_charges.provider_ref` opcional — la fila nace en el checkout y el cargo se ata después |
+| `60_driver_shifts.sql` | Ciclo 60: `driver_shift_subscriptions` (MORNING/NIGHT/BOTH). Sin turno vigente no se puede estar en línea |
+| `61_shift_pending.sql` | Ciclo 61: estado `PENDING` — el turno comprado se activa solo cuando vence el actual |
+| `62_merchant_documents.sql` | `merchant_documents`: los papeles del comercio, revisados desde el panel |
+| `64_despacho_inmediato.sql` | Ciclo 63: `merchants.immediate_dispatch`, sembrado por rubro — lo que no tiene cocina publica a la flota al confirmarse |
+| `65_foto_perfil.sql` | Ciclo 64: `users.photo_file_name` |
+| `66_borrado_cuenta.sql` | Ciclo 66: `users.deleted_at` + `account_deletion_requests` |
+| `67_ofertas_con_zona.sql` | Ciclo 69: `order_bids.created_at/expires_at` pasan a `TIMESTAMPTZ` — eran naive y la app leía cinco horas de más |
+| `68_distancia_pedido.sql` | Ciclo 70: `orders.route_km` y `route_min` — sin ellas no hay con qué recalibrar el precio |
+| `69_aceptacion_terminos.sql` | Ciclo 71: `users.terms_accepted_at` + `terms_version` |
+| `70_sin_politicas_de_supabase_auth.sql` | Quita las políticas de `merchant_documents` que llamaban a `auth.uid()`: rompían restaurar en un Postgres que no sea Supabase |
+| `71_plan77_cancelacion_libro_mtc.sql` | Ciclo 77: `order_audit.late_cancel_ack_at/_terms_version`, `claims` con menor y apoderado (`claims_apoderado_si_es_menor`), `REGISTRO_MTC` en `driver_documents` |
+
+> **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
+> de los scripts y la de los ciclos van por su cuenta desde hace rato.
+
+> **Migraciones Supabase-only (54-56):** triggers de sync DW para merchant/menú, no tienen archivo SQL en el repo.
 
 ---
 
@@ -1113,9 +1339,27 @@ pelo: `FormData` necesita que el motor ponga el `Content-Type` con su boundary, 
 - `createOrder(data)` → POST /orders (cliente)
 - `adoptWonOrder(orderId)` → GET /orders/:id tras `bid:accepted` (driver, ciclo 27)
 - `updateDeliveryStatus(orderId, status)` → PUT /orders/:id/delivery-status (driver)
-- `updateOrderStatus(orderId, status)` → PUT /orders/:id/status (confirmar/cancelar)
+- `updateOrderStatus(orderId, status, opts?)` → PUT /orders/:id/status (confirmar/cancelar). `opts.lateCancelAck` solo desde el modal de cancelación tardía (ciclo 77)
 - `uploadReceipt(orderId, imageUri, cost?)` → POST /orders/:id/receipt (driver, multipart)
 - `confirmDelivery(orderId)` → PUT /orders/:id/status COMPLETED_CONFIRMED
+- Ciclo 68: al crear un pedido entra ya a su room de socket (`seguirPedido`)
+
+### ofertasStore (ciclo 69)
+Las ofertas que le están llegando al cliente, y si hay que plantárselas delante.
+- `porPedido: Record<orderId, Bid[]>` — vivas, precio ascendente
+- `silenciados` — la pantalla de ese pedido ya las lista; taparla con una hoja estorba
+- `descartados` — cerró la hoja; no vuelve a saltar hasta que llegue una oferta **nueva**
+- `rubroPorPedido` — `MERCHANT` o `ERRAND`, para saber a qué seguimiento llevarlo
+- `podar()` — saca las vencidas sin esperar al barrido del servidor
+
+> `pedidoConOfertasVisible()` **no se pasa como selector** de zustand: arma un objeto nuevo en
+> cada llamada y zustand v5 compara por identidad — colgaba la app con "Maximum update depth
+> exceeded". Se llama dentro de un `useMemo` con los trozos estables.
+
+### Otros stores
+`bidStore` (mis ofertas, lado repartidor) · `cartStore` y `courierStore` (Courier) · `chatStore`
+· `shiftStore` (turnos) · `feedbackStore` (los avisos `notify.*`) · `errandDraftStore` ·
+`hiddenOrdersStore`
 ---
 
 ## Cómo correr el proyecto
@@ -1303,11 +1547,36 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 ## Pendientes para producción
 
+> **Un solo reloj manda, y es el de Postgres** (ciclo 47). Cualquier vencimiento
+> —códigos de entrega y de recojo, refresh tokens— se escribe y se compara con
+> `now()` de la base. Comparar contra `Date.now()` del proceso mete un segundo
+> reloj en una decisión de seguridad, y con la API y la base en máquinas
+> distintas el desfase existe siempre.
+
+> Lista completa, con qué factura llega si se ignora cada una y cómo se arregla:
+> **[`plan/46-antes-de-publicar.md`](plan/46-antes-de-publicar.md)**. Lo que ya
+> se cerró, y qué bloquea lo que queda:
+> **[`plan/47-saneamiento.md`](plan/47-saneamiento.md)**. Las tres primeras de
+> abajo son **irreversibles** una vez publicada la app.
+
 | Tarea | Prioridad |
 |---|---|
-| Stripe real (conectar cuenta, webhooks) | ✅ Hecho |
+| **Regenerar `google-services.json`** para `pe.mandaditos.app` (ciclo 47): el identificador ya cambió en `app.json`, pero el archivo sigue emitido para el anterior y **el build de Android está roto** hasta que se rehaga en Firebase | **Alta** — bloquea compilar |
+| **Respaldar el keystore de firma** (`eas credentials`): perderlo es no poder actualizar nunca la app publicada | **Alta** — antes del primer AAB |
+| **Política de privacidad publicada + formulario de Seguridad de los Datos**: la app recoge ubicación precisa, fotos, teléfono y datos de pago. Sin esto el envío se queda bloqueado en la consola | **Alta** — antes del primer AAB |
+| **`eas.json` apunta a `https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR`** en `preview` y `production`: una build de producción hoy sale sin backend, y arreglarlo es otra build y otra revisión | **Alta** |
+| ~~`usesCleartextTraffic: true`~~ | ✅ Hecho (ciclo 47): `app.config.js` lo deja en `true` solo en desarrollo |
+| **Rotar `CULQI_WEBHOOK_PASS`**: estaba en claro en `plan/09-pagos.md` y sigue en el historial de git. Con ella se firman webhooks falsos que marcan pedidos como pagados | **Alta** — antes de cobrar de verdad |
+| **El split de Culqi no existe todavía** (`merchants.payout_ref` vacío): el dinero de la comida pasa por la cuenta de la plataforma y el "float cero" del ciclo 44 no se cumple. Antes hay que preguntarle a Culqi si tienen modo marketplace en Perú | **Alta** — antes de cobrar de verdad |
+| ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
+| ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |
+| **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. ~~Divulgación destacada (Prominent Disclosure) en la app~~ ✅ Hecho (`backgroundLocation.ts`). Queda pendiente: grabar vídeo demostrativo de 30-60s y llenar formulario de declaración de ubicación en Google Play Console | **Alta** — bloquea aprobación en Play |
+| **Formulario de Seguridad de los Datos (Data Safety) en Play Console**: declarar ubicación (primer y segundo plano), datos personales, destinatario, fotos/documentos, pagos Culqi y token push | **Alta** — obligatorio para publicar |
+| **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
+| ~~Pedido de comercio que se cocina sin pagar~~ | ✅ Hecho (ciclo 47): la cocina se entera con el webhook, el tablero filtra por pagado y el efectivo sale del checkout de Courier |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
-| **T&C del cliente — no existen** (ciclo 38 §9). Sin la cláusula de renuncia al encargo firmada, "el repartidor puede quedárselo si cancelas tarde" es una decisión de la app, no un derecho | **Alta** — bloquea la fase 4c en operación real |
+| ~~Addenda a los T&C del repartidor~~ | ✅ Hecho (ciclo 72): custodia, traspaso con código, soltar y cobro, aceptadas con una compuerta al entrar. Falta revisión legal y decidir si el piloto firma aparte |
+| ~~T&C del cliente — no existen~~ | ✅ Hecho: Modal de Términos y Condiciones y Política de Privacidad con casilla de aceptación obligatoria en el registro ([`RegisterScreen.tsx`](mobile/src/screens/auth/RegisterScreen.tsx) + [`TermsModal.tsx`](mobile/src/components/TermsModal.tsx)) |
 | **Addenda a los T&C del repartidor**: custodia y traspaso son obligaciones nuevas que no estaban en la versión que firmó el piloto | **Alta** |
 | **Decidir D12 para `item_category = 'DOCUMENTOS'`**: un DNI o un contrato no compensan a nadie y su pérdida perjudica a terceros que no firmaron nada | **Alta** — antes de redactar la cláusula |
 | **Verificar el teléfono (o al menos el email)**: hoy la cuenta no se comprueba, así que los frenos del ciclo 38 —que son por cuenta— se evaden registrándose otra vez | Media |
@@ -1320,6 +1589,10 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |
 | Panel admin **web** (el de la app ya existe — ciclo 39) | Baja — cuando las tablas no quepan en un teléfono |
+| **Revertir `PIURA_CENTER`** en `MapViewSafe.tsx`: está en `-5.0892, -81.1144` (Paita) para testing — restaurar a `-5.1941, -80.6327` (Piura) | **Alta** — al deployar |
+| **Revertir datos demo courier** en DB: `close_margin_minutes = 0`, `default_prep_minutes = 5`, `delivery_radius_km = 15` y horarios `00:00-23:59` en Pollería El Buen Sabor — restaurar valores reales (margin 10, prep 25, radius 5, horarios 08:00-22:00) | **Alta** — al deployar |
+| **Quitar debug logs** en `useDeviceLocation.ts` y `CourierHomeScreen.tsx` (`[Location]`, `[Courier]`) — son útiles en dev pero generan ruido en producción | Media — al deployar |
+| **Restaurar `close_margin_minutes`** a 10 en todos los comercios — el filtro `SQL_COMERCIO_PEDIBLE` descarta comercios que ya no dan tiempo de cocinar, y con margin=0 acepta pedidos hasta el último minuto | **Alta** — al deployar |
 
 ---
 

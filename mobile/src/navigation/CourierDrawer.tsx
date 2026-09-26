@@ -1,0 +1,70 @@
+/**
+ * Módulo Courier — drawer sidebar sobre el stack de pantallas.
+ *
+ * El stack no tenía menú: el botón de hamburguesa de la portada saltaba
+ * directo a Mandados. Mismo icono que en el resto de la app, otro
+ * comportamiento, y sin forma de ver quién sos ni de cerrar sesión desde acá.
+ */
+
+import React, { useMemo } from 'react'
+import { createDrawerNavigator } from '@react-navigation/drawer'
+import { CommonActions } from '@react-navigation/native'
+import { CourierStack } from './CourierStack'
+import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
+import { useAuthStore } from '../store/authStore'
+import { Colors } from '../theme/colors'
+import { typography } from '../theme/claymorphism'
+
+const Drawer = createDrawerNavigator()
+
+export const CourierDrawer = () => {
+  const logout = useAuthStore((s) => s.logout)
+
+  const items = useMemo<DrawerItem[]>(
+    () => [
+      { route: 'CourierHome', label: 'Inicio', icon: 'home-outline' },
+      { route: 'Comercios', label: 'Comercios', icon: 'storefront-outline' },
+      { route: 'Promotions', label: 'Promociones', icon: 'pricetags-outline' },
+      { route: 'CourierOrders', label: 'Mis Pedidos', icon: 'receipt-outline' },
+      { route: 'Cart', label: 'Carrito', icon: 'cart-outline' },
+    ],
+    [],
+  )
+
+  return (
+    <Drawer.Navigator
+      drawerContent={(props) => (
+        <AppDrawerContent
+          navigation={props.navigation}
+          state={props.state}
+          items={[
+            ...items,
+            {
+              label: 'Volver a Mandados',
+              icon: 'swap-horizontal-outline',
+              dividerBefore: true,
+              tint: Colors.info,
+              onPress: () => {
+                props.navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))
+              },
+            },
+          ]}
+          onLogout={logout}
+        />
+      )}
+      screenOptions={{
+        headerShown: false,
+        drawerActiveTintColor: Colors.primary,
+        drawerInactiveTintColor: Colors.textSecondary,
+        drawerActiveBackgroundColor: Colors.surface,
+        drawerLabelStyle: { ...typography.bodyBold },
+      }}
+    >
+      <Drawer.Screen
+        name="Main"
+        component={CourierStack}
+        options={{ drawerItemStyle: { display: 'none' } }}
+      />
+    </Drawer.Navigator>
+  )
+}

@@ -4,9 +4,11 @@ import path from 'path'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { recorrido } from './pricing'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
 import { mapOrder, type OrderRow } from '../services/orderMapper'
+import { marcarRecogido } from '../services/merchantOrders'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
 import {
@@ -40,7 +42,7 @@ import {
   DELIVERY_CODE_TTL_MINUTES,
   generateDeliveryCode,
   hashDeliveryCode,
-  isDeliveryCodeActive,
+  SQL_CODIGO_ENTREGA_ACTIVO,
 } from '../config/deliveryCode'
 import { deliveryCodeLimiter, orderCreateLimiter } from '../middleware/rateLimit'
 import { PUBLISH_DELAY_SECONDS } from '../config/orderLifetime'
@@ -53,6 +55,8 @@ import {
   resolveReceiptPath,
   verificarArchivoSubido,
 } from '../config/uploads'
+import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
+import { TERMS_VERSION } from '../config/legal'
 
 const router = Router()
 
@@ -91,7 +95,8 @@ const upload = multer({
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
-        cu.first_name as client_first_name, cu.last_name as client_last_name`
+        cu.first_name as client_first_name, cu.last_name as client_last_name,
+        m.name as merchant_name`
 
 router.get('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -102,6 +107,7 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE o.client_id = $1
        ORDER BY o.created_at DESC`,
       [user.userId]
@@ -130,10 +136,22 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req:
     // El orden por tarifa lo hace la app (ciclo 30), que además tiene la
     // posición del repartidor para desempatar por distancia.
     const rows = await query<OrderRow>(
+      // El nombre del comercio venía fijo en NULL, así que el repartidor
+      // decidía si ofertar sin saber de qué local recoge. Es un negocio, no un
+      // dato personal, y la dirección de recojo ya viaja en esta misma
+      // respuesta: ocultarlo solo le quitaba contexto para decidir.
+      // Ciclo 63: `merchant_status` dice si el comercio todavía está
+      // preparando. Con despacho inmediato el pedido sale a la flota al
+      // confirmarse, así que el repartidor puede aceptarlo antes de que esté
+      // embolsado; sin este dato llegaría al local, pediría el código y no lo
+      // habría, y lo leería como un fallo de la app.
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
-              NULL::varchar as client_first_name, NULL::varchar as client_last_name
+              NULL::varchar as client_first_name, NULL::varchar as client_last_name,
+              m.name as merchant_name, mo.status as merchant_status
        FROM orders o
+       LEFT JOIN merchants m ON m.id = o.merchant_id
+       LEFT JOIN merchant_orders mo ON mo.order_id = o.id
        WHERE o.status = 'PENDING_ASSIGNMENT'
          AND o.published_at <= now()
        ORDER BY o.created_at DESC`
@@ -177,6 +195,7 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE o.id = $1`,
       [req.params.id]
     )
@@ -221,6 +240,8 @@ const createSchema = z.object({
   // se ignora— para que una app vieja no coma un 400 durante la transición.
   estimatedBudget: z.number().positive().max(100).optional(),
   deliveryFee: z.number().min(MIN_FEE),
+  /** Ciclo 73: kilómetros de la ruta que la app dibujó. El servidor los acota. */
+  routeKm: z.number().positive().max(200).optional(),
   paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA', 'EFECTIVO']).default('EFECTIVO'),
   // ── Detalles de la solicitud (ciclo 23) ──
   // Todos opcionales: pedir un mandado sin detallar nada tiene que seguir
@@ -278,6 +299,19 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
       return
     }
 
+    // Ciclo 70. Se calcula acá y no se acepta del cliente: es el número con el
+    // que se auditará si la tarifa fue justa, y el que el cliente ya vio en el
+    // badge — se lo devolvió este mismo servidor desde `/pricing/quote`.
+    const tramo =
+      data.pickupLat != null && data.pickupLng != null &&
+      data.deliveryLat != null && data.deliveryLng != null
+        ? recorrido(
+            { lat: Number(data.pickupLat), lng: Number(data.pickupLng) },
+            { lat: Number(data.deliveryLat), lng: Number(data.deliveryLng) },
+            data.routeKm,
+          )
+        : null
+
     // Un número que no se puede marcar no vale la pena guardarlo, y guardarlo
     // igual haría creer al repartidor que tiene con quién comunicarse.
     const phones: Record<'senderPhone' | 'recipientPhone', string | null> = {
@@ -307,9 +341,9 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
       `INSERT INTO orders (client_id, item_description, pickup_address, pickup_lat, pickup_lng,
         delivery_address, delivery_lat, delivery_lng, delivery_fee, payment_method,
         delivery_mode, item_category, sender_phone, recipient_phone, driver_notes,
-        recipient_type, recipient_name, published_at)
+        recipient_type, recipient_name, route_km, route_min, published_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-               now() + ($18 || ' seconds')::interval)
+               $19, $20, now() + ($18 || ' seconds')::interval)
        RETURNING *`,
       [req.user!.userId, data.itemDescription, data.pickupAddress,
        data.pickupLat, data.pickupLng, data.deliveryAddress,
@@ -320,7 +354,10 @@ router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res
        // datos ya viven en `users`. Copiarlos sería PII duplicada.
        data.recipientType,
        data.recipientType === 'OTHER' ? (data.recipientName?.trim() ?? null) : null,
-       String(PUBLISH_DELAY_SECONDS)]
+       String(PUBLISH_DELAY_SECONDS),
+       // Ciclo 70: la distancia con la que se sugirió el precio. Sin guardarla
+       // no hay forma de saber después si los parámetros quedaron cortos.
+       tramo?.km ?? null, tramo?.min ?? null]
     )
 
     if (!row) {
@@ -391,8 +428,8 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // El mismo agujero se cerró en su día en `POST /offline/sync`, que hace
     // exactamente esta comprobación antes de tocar nada; el camino online se
     // quedó sin ella.
-    const assigned = await queryOne<{ status: string }>(
-      `SELECT o.status
+    const assigned = await queryOne<{ status: string; order_kind: string }>(
+      `SELECT o.status, o.order_kind
          FROM deliveries d
          JOIN orders o ON o.id = d.order_id
         WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
@@ -423,11 +460,12 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       delivery_lat: string | null
       delivery_lng: string | null
       delivery_code_hash: string | null
-      delivery_code_expires_at: Date | null
-      delivery_code_verified_at: Date | null
+      delivery_code_activo: boolean
     }>(
-      `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng,
-              delivery_code_hash, delivery_code_expires_at, delivery_code_verified_at
+      // La vigencia del código la resuelve la base, que es quien escribió el
+      // vencimiento. Ver `SQL_CODIGO_ENTREGA_ACTIVO`.
+      `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng, delivery_code_hash,
+              ${SQL_CODIGO_ENTREGA_ACTIVO} AS delivery_code_activo
        FROM orders WHERE id = $1`,
       [req.params.id]
     )
@@ -451,13 +489,32 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // Ciclo 35: entregar un mandado con código de confirmación activo exige
     // haberlo presentado antes (`delivery-code/verify`). Sin código generado
     // por el cliente, el flujo es el de siempre.
-    const codeActive = isDeliveryCodeActive(orderForGate)
+    const codeActive = orderForGate.delivery_code_activo
     if (status === 'DELIVERED' && codeActive) {
       res.status(409).json({
         error: 'Este mandado tiene código de confirmación. Pídelo al cliente en persona e ingrésalo antes de entregar.',
         code: 'delivery_code_required',
       })
       return
+    }
+
+    // Ciclo 44: un pedido de comercio se recoge en el local presentando el
+    // código que el panel generó al marcar LISTO. Sin la verificación, pasar a
+    // PICKED_UP sería teatro: el repartidor diría que recogió algo que sigue en
+    // la vitrina. La verificación vive en `POST /orders/:id/pickup-code/verify`
+    // y solo se puede hacer mientras el pedido está ASSIGNED.
+    if (orderStatus === 'PICKED_UP' && assigned.order_kind === 'MERCHANT') {
+      const pickup = await queryOne<{ pickup_code_verified_at: Date | null }>(
+        `SELECT pickup_code_verified_at FROM merchant_orders WHERE order_id = $1`,
+        [req.params.id],
+      )
+      if (!pickup?.pickup_code_verified_at) {
+        res.status(409).json({
+          error: 'Este pedido tiene código de recojo. Preséntalo en el local para recogerlo.',
+          code: 'pickup_code_required',
+        })
+        return
+      }
     }
 
     await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
@@ -474,6 +531,11 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
         'UPDATE deliveries SET arrived_at = now() WHERE order_id = $1 AND driver_id = $2',
         [req.params.id, req.user!.userId]
       )
+      // Ciclo 44: el pedido de comercio se recoge de verdad al llegar al local,
+      // con el código ya verificado. `merchant_orders` refleja el momento.
+      if (assigned.order_kind === 'MERCHANT') {
+        await marcarRecogido(String(req.params.id))
+      }
     }
     if (status === 'IN_TRANSIT') {
       await query(
@@ -609,10 +671,10 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
     const order = await queryOne<{
       driver_id: string | null
       delivery_code_hash: string | null
-      delivery_code_expires_at: Date | null
-      delivery_code_verified_at: Date | null
+      delivery_code_activo: boolean
     }>(
-      `SELECT d.driver_id, o.delivery_code_hash, o.delivery_code_expires_at, o.delivery_code_verified_at
+      `SELECT d.driver_id, o.delivery_code_hash,
+              ${SQL_CODIGO_ENTREGA_ACTIVO} AS delivery_code_activo
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
@@ -626,7 +688,7 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
       res.status(403).json({ error: 'Not your delivery' })
       return
     }
-    if (!order.delivery_code_hash || !isDeliveryCodeActive(order)) {
+    if (!order.delivery_code_activo) {
       res.status(409).json({ error: 'Este mandado no tiene un código activo', code: 'no_active_code' })
       return
     }
@@ -654,15 +716,20 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // como estado del pedido. El cliente además solo decide dos cosas —dar la
     // entrega por buena o cancelar—; el resto del recorrido lo mueve el
     // repartidor por `delivery-status`.
-    const { status } = z
-      .object({ status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]) })
+    const { status, lateCancelAck } = z
+      .object({
+        status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]),
+        // Ciclo 77: el cliente confirmó el aviso de la cláusula 5. Solo se exige
+        // al cancelar con el encargo ya recogido; ver más abajo.
+        lateCancelAck: z.literal(true).optional(),
+      })
       .parse(req.body)
 
     const order = await queryOne<DbOrder & { driver_id?: string }>(
       // `item_description` la usa el texto de la notificación de cancelación.
       // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
       // siempre al texto genérico.
-      `SELECT o.client_id, o.status, o.item_description, d.driver_id
+      `SELECT o.client_id, o.status, o.item_description, o.order_kind, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
@@ -690,6 +757,16 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // Cancelar tiene su propia tabla de permisos (ciclo 38): el cliente puede
     // hacerlo también después del recojo, cosa que un repartidor no puede —lo
     // suyo es soltarlo—. Mismo estado de partida, permisos distintos.
+    //
+    // Ciclo 44: un pedido de comercio ya pagó y está en cocina. El cliente no
+    // lo cancela desde la app: lo cancela el local (incidente) o el admin.
+    if (status === 'CANCELLED' && order.order_kind === 'MERCHANT') {
+      res.status(409).json({
+        error: 'Un pedido de comercio no se cancela desde la app. Contacta al local.',
+        code: 'merchant_not_cancellable',
+      })
+      return
+    }
     if (status === 'CANCELLED' && !canClientCancel(order.status)) {
       res.status(409).json({ error: `No se puede cancelar un mandado en ${order.status}` })
       return
@@ -702,6 +779,19 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // alguien el viaje entero.
     const conEncargoEnMano = status === 'CANCELLED' && tieneEncargoEnMano(order.status)
     const cancelReason = conEncargoEnMano ? 'CLIENTE_DESISTIO_CON_ENCARGO' : 'CLIENTE_DESISTIO'
+
+    // Ciclo 77: perder el encargo exige haber aceptado el aviso en la pantalla
+    // que decide (cláusula 5). Sin `lateCancelAck` no se cancela: una app vieja,
+    // la cola offline o un cliente HTTP directo no pueden hacerle perder el
+    // encargo a nadie sin que quede constancia de que lo aceptó.
+    if (conEncargoEnMano && !lateCancelAck) {
+      res.status(409).json({
+        error:
+          'El repartidor ya recogió tu encargo. Para cancelar tienes que aceptar que la tarifa se cobra y el encargo queda para él.',
+        code: 'late_cancel_ack_required',
+      })
+      return
+    }
 
     // El motivo viaja en el MISMO UPDATE que el estado: el trigger del DW solo
     // ve `NEW`, y esta es la única forma de que el hecho sepa por qué murió sin
@@ -717,9 +807,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     }
 
     if (status === 'COMPLETED_CONFIRMED') {
-      // `PAID`, no `CAPTURED`: acá no se captura nada en Stripe —el checkout
-      // cobra de una— sino que se da por cobrado el mandado. Con la tarjeta en
-      // standby, el cobro fue en mano al entregar.
+      // `PAID`, no `CAPTURED`: un mandado no pasa por pasarela —se cobra en
+      // mano al entregar— así que esto no captura nada, solo lo da por cobrado.
+      // Los cobros con pasarela son del módulo Courier.
       await query(
         `UPDATE payments SET status = 'PAID', captured_at = now()
          WHERE order_id = $1`,
@@ -750,9 +840,20 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
         'SELECT * FROM orders WHERE id = $1', [req.params.id]
       )
       await query(
-        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by, reason_code)
-         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5, $6)`,
-        [req.params.id, order.client_id, order.driver_id ?? null, snap, req.user!.userId, cancelReason]
+        `INSERT INTO order_audit (order_id, client_id, driver_id, action, snapshot, cancelled_by, reason_code,
+                                  late_cancel_ack_at, late_cancel_terms_version)
+         VALUES ($1, $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5, $6, $7, $8)`,
+        [
+          req.params.id,
+          order.client_id,
+          order.driver_id ?? null,
+          snap,
+          req.user!.userId,
+          cancelReason,
+          // La constancia de la cláusula 5 vive acá porque el pedido se borra.
+          conEncargoEnMano ? new Date() : null,
+          conEncargoEnMano ? TERMS_VERSION : null,
+        ]
       )
       // Notificar la cancelación. Quien cancela no necesita que le avisen de
       // su propia acción — el cliente que ve cómo su mandado desaparece sin
@@ -792,7 +893,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId: String(req.params.id) })
       // Historial solo con pedidos completados: la cancelada se borra de la BD
       // (payments y deliveries caen por CASCADE).
-      await query('DELETE FROM orders WHERE id = $1', [req.params.id])
+      await borrarPedidoSiNoTieneDinero(String(req.params.id))
     }
 
     res.json({ success: true })
@@ -815,20 +916,39 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
     const { deliveryFee } = z.object({ deliveryFee: z.number().min(MIN_FEE) }).parse(req.body)
     const fee = roundFee(deliveryFee)
 
-    const order = await queryOne<{ client_id: string; status: string }>(
-      'SELECT client_id, status FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; status: string; cobrado: boolean }>(
+      `SELECT o.client_id, o.status,
+              EXISTS (
+                SELECT 1 FROM payments p
+                 WHERE p.order_id = o.id AND p.provider_payment_id IS NOT NULL
+              ) AS cobrado
+         FROM orders o WHERE o.id = $1`,
       [req.params.id]
     )
     if (!order) { res.status(404).json({ error: 'Order not found' }); return }
     if (order.client_id !== req.user!.userId) { res.status(403).json({ error: 'Not your order' }); return }
     if (order.status !== 'PENDING_ASSIGNMENT') { res.status(409).json({ error: 'Only pending orders can change the fee' }); return }
 
+    // El precio se congela cuando se emite el cargo. Un cambio posterior solo
+    // vale para pedidos nuevos, nunca para uno ya cobrado: reescribir el
+    // importe dejaría lo pagado y lo pactado diciendo cosas distintas.
+    //
+    // Antes esto era un `WHERE ... provider_payment_id IS NULL` que no hacía
+    // nada en silencio: la tarifa del pedido cambiaba, el registro de pago no,
+    // y el cliente veía un precio nuevo sobre un cobro viejo.
+    if (order.cobrado) {
+      res.status(409).json({
+        error: 'Este pedido ya tiene un cobro emitido: su precio no cambia.',
+        code: 'precio_congelado',
+      })
+      return
+    }
+
     await query('UPDATE orders SET delivery_fee = $1 WHERE id = $2', [fee, req.params.id])
-    // Mantener el registro de pago coherente con la nueva tarifa.
     const pricing = priceOrder(fee)
     await query(
       `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
-       WHERE order_id = $4 AND status = 'PENDING'`,
+       WHERE order_id = $4 AND provider_payment_id IS NULL`,
       [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, req.params.id]
     )
 
@@ -1265,6 +1385,7 @@ router.get('/orders/driver/active', requireAuth, requireRole('DRIVER'), async (r
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE d.driver_id = $1
          AND o.status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')
        ORDER BY o.created_at DESC

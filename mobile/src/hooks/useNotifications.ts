@@ -68,7 +68,7 @@ export function useNotificationNavigator() {
           break
         case 'status_change':
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
           } else {
             navigation.navigate('ClientTabs', {
               screen: 'Tracking',
@@ -78,16 +78,16 @@ export function useNotificationNavigator() {
           break
         case 'payment_received':
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'Earnings' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Earnings' } })
           }
           break
         case 'order_cancelled':
           // El mandado fue borrado del servidor. El repartidor vuelve a su
           // lista; el cliente a sus mandados, que ya no lo incluyen.
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'Home' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Home' } })
           } else {
-            navigation.navigate('ClientTabs', { screen: 'MyErrands' })
+            navigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'MyErrands' } })
           }
           break
         case 'chat_message':
@@ -99,12 +99,39 @@ export function useNotificationNavigator() {
         // va directo a la entrega a pedirlo en persona.
         case 'delivery_code':
           if (role === 'DRIVER' && data.orderId) {
-            navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
           }
           break
         case 'driver_review':
           if (role === 'DRIVER') {
-            navigation.navigate('DriverTabs', { screen: 'Profile' })
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Profile' } })
+          }
+          break
+        // Ciclo 69: hay una oferta esperando respuesta y vence en dos minutos.
+        // Va directo a donde se elige, que según el pedido es una pantalla u
+        // otra: el `orderKind` viene en la propia notificación.
+        case 'new_bid':
+          if (role === 'DRIVER' || !data.orderId) break
+          if (data.orderKind === 'MERCHANT') {
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
+            })
+          } else {
+            navigation.navigate('ClientTabs', {
+              screen: 'Tracking',
+              params: { orderId: data.orderId },
+            })
+          }
+          break
+        case 'courier_ready':
+          // Al seguimiento del pedido, no a la lista: el aviso dice "busca un
+          // repartidor" y es ahí donde están las ofertas para elegir.
+          if (data.orderId) {
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
+            })
           }
           break
       }
@@ -123,7 +150,7 @@ export function useNotificationNavigator() {
       if (useAuthStore.getState().user?.role !== 'DRIVER') return
       useBidStore.getState().clear(data.orderId)
       useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
-        if (ok) navigation.navigate('DriverTabs', { screen: 'ActiveDelivery' })
+        if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
       })
     }
     socket.on('bid:accepted', handleBidAccepted)

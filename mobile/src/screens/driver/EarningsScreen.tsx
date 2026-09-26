@@ -1,7 +1,8 @@
+import { useFocusEffect } from '@react-navigation/native'
 import React, { useEffect, useState, useCallback } from 'react'
 import { View, Text, ScrollView, StyleSheet, RefreshControl } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
@@ -10,7 +11,6 @@ import { notifyError } from '../../utils/errorMessage'
 import type { CompletedDelivery } from '../../services/orderService'
 
 export const EarningsScreen = () => {
-  const insets = useSafeAreaInsets()
   const [deliveries, setDeliveries] = useState<CompletedDelivery[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
 
@@ -26,9 +26,13 @@ export const EarningsScreen = () => {
     }
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
+  // Al entrar se relee: el estado lo mueven otros desde afuera y llegar con
+  // datos de la visita anterior es engañoso.
+  useFocusEffect(
+    useCallback(() => {
+      load()
+    }, [load]),
+  )
 
   const onRefresh = async () => {
     setIsRefreshing(true)
@@ -45,9 +49,7 @@ export const EarningsScreen = () => {
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
     >
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <Text style={styles.title}>Mis Ganancias</Text>
-      </View>
+      <AppHeader title="Mis Ganancias" />
 
       <View style={styles.summaryCard}>
         <View style={styles.summaryRow}>
@@ -93,14 +95,6 @@ const styles = StyleSheet.create({
   content: {
     paddingBottom: 40,
   },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
   title: {
     ...typography.headline,
   },
@@ -137,7 +131,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#FFB02012',
+    backgroundColor: Colors.warningBg,
     marginHorizontal: 16,
     marginTop: 12,
     padding: 14,

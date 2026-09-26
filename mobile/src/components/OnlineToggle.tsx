@@ -1,5 +1,6 @@
 import React from 'react'
-import { View, Text, Switch, StyleSheet } from 'react-native'
+import { View, Text, Switch, StyleSheet, TouchableOpacity } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { Colors, tint } from '../theme/colors'
 import { clay, clayShadow, radius } from '../theme/claymorphism'
 
@@ -8,9 +9,34 @@ interface OnlineToggleProps {
   onToggle: (value: boolean) => void
   /** Ponerse en línea pide la ubicación real: mientras tanto, no se toca. */
   busy?: boolean
+  /** Ciclo 60: si no tiene turno activo, se deshabilita con mensaje. */
+  shiftRequired?: boolean
+  onPressShiftRequired?: () => void
 }
 
-export const OnlineToggle = ({ isOnline, onToggle, busy = false }: OnlineToggleProps) => {
+export const OnlineToggle = ({
+  isOnline,
+  onToggle,
+  busy = false,
+  shiftRequired = false,
+  onPressShiftRequired,
+}: OnlineToggleProps) => {
+  if (shiftRequired) {
+    return (
+      <TouchableOpacity
+        style={[styles.container, styles.shiftRequiredBg]}
+        onPress={onPressShiftRequired}
+        activeOpacity={0.7}
+      >
+        <View style={styles.left}>
+          <Ionicons name="time-outline" size={20} color={Colors.warning} />
+          <Text style={styles.shiftRequiredText}>Activa tu turno para conectarte</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={Colors.warning} />
+      </TouchableOpacity>
+    )
+  }
+
   return (
     <View style={[styles.container, isOnline ? styles.onlineBg : styles.offlineBg]}>
       <View style={styles.left}>
@@ -62,5 +88,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: Colors.textPrimary,
+  },
+  shiftRequiredBg: {
+    backgroundColor: tint(Colors.warning, 0x15 / 255, Colors.background),
+  },
+  shiftRequiredText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.warning,
+    flex: 1,
   },
 })

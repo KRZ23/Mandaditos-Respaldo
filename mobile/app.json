@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.mandaditos",
+      "bundleIdentifier": "pe.mandaditos.app",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
@@ -18,23 +18,50 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#1B2430",
+        "backgroundColor": "#1A1853",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.mandaditos",
+      "package": "pe.mandaditos.app",
       "usesCleartextTraffic": true,
       "googleServicesFile": "./google-services.json",
       "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
-        "android.permission.POST_NOTIFICATIONS",
-        "android.permission.WAKE_LOCK",
+        "android.permission.WAKE_LOCK"
+      ],
+      "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "android.permission.READ_APP_BADGE",
+        "com.android.launcher.permission.INSTALL_SHORTCUT",
+        "com.android.launcher.permission.UNINSTALL_SHORTCUT",
+        "com.android.launcher.permission.READ_SETTINGS",
+        "com.android.launcher.permission.WRITE_SETTINGS",
+        "com.htc.launcher.permission.READ_SETTINGS",
+        "com.htc.launcher.permission.UPDATE_SHORTCUT",
+        "com.huawei.android.launcher.permission.CHANGE_BADGE",
+        "com.huawei.android.launcher.permission.READ_SETTINGS",
+        "com.huawei.android.launcher.permission.WRITE_SETTINGS",
+        "com.majeur.launcher.permission.UPDATE_BADGE",
+        "com.oppo.launcher.permission.READ_SETTINGS",
+        "com.oppo.launcher.permission.WRITE_SETTINGS",
+        "com.sec.android.provider.badge.permission.READ",
+        "com.sec.android.provider.badge.permission.WRITE",
+        "com.sonyericsson.home.permission.BROADCAST_BADGE",
+        "com.sonymobile.home.permission.PROVIDER_INSERT_BADGE",
+        "com.anddoes.launcher.permission.UPDATE_COUNT",
+        "me.everything.badger.permission.BADGE_COUNT_READ",
+        "me.everything.badger.permission.BADGE_COUNT_WRITE"
       ]
     },
     "web": {
@@ -47,37 +74,43 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1B2430"
+          "backgroundColor": "#1A1853"
         }
       ],
       [
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#FF6B40",
-          "defaultChannel": "default"
+          "color": "#F15A24",
+          "defaultChannel": "mandaditos",
+          "sounds": ["./assets/sounds/notificacion_mandaditos.wav"]
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Tu Encargo Ya usa tus fotos para enviarlas por el chat del mandado.",
-          "cameraPermission": "Tu Encargo Ya usa la cámara para fotografiar el encargo y tus documentos."
+          "photosPermission": "Tu Encargo Ya usa tus fotos para tu foto de perfil y para enviarlas por el chat del mandado.",
+          "cameraPermission": "Tu Encargo Ya usa la cámara para tu foto de perfil y para fotografiar el encargo y tus documentos."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Mandaditos usa tu ubicación para que los clientes sigan tu entrega en tiempo real."
+          "locationWhenInUsePermission": "Mandaditos usa tu ubicación para que los clientes sigan tu entrega en tiempo real.",
+          "locationAlwaysAndWhenInUsePermission": "Mandaditos necesita tu ubicación en segundo plano para seguir recibiendo pedidos mientras navegas con el mapa o la pantalla está apagada.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       "@maplibre/maplibre-react-native",
+      "expo-system-ui",
       "expo-dev-client",
       "expo-secure-store"
     ],
     "notification": {
       "icon": "./assets/android-icon-monochrome.png",
-      "color": "#FF6B40",
+      "color": "#F15A24",
       "androidMode": "default",
       "androidCollapsedTitle": "Tu Encargo Ya!"
     },

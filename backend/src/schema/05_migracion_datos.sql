@@ -218,8 +218,20 @@ BEGIN
             v_estado_pago_key,
             v_pedido.id,
             v_conductor_id,
-            v_pedido.estimated_budget,
-            v_pedido.actual_product_cost,
+            -- REPARACIÓN 2026-08-18 (ciclo 44). `fact_pedidos.presupuesto_estimado`
+            -- nace NOT NULL en el 02 y no se relaja hasta el 13, así que este
+            -- INSERT solo funcionaba mientras el pedido semilla del 00 traía
+            -- presupuesto. El ciclo 19 lo dejó en NULL —el repartidor ya no
+            -- compra— y con eso este archivo dejó de poder correr sobre una base
+            -- limpia: la secuencia entera se rompía acá, en el quinto paso.
+            --
+            -- COALESCE a 0 y no DROP NOT NULL antes de tiempo: mover la relajación
+            -- al 02 reescribiría el diseño original, y lo que había en un pedido
+            -- sin presupuesto era exactamente eso, cero. Los montos definitivos los
+            -- pisa `fn_sincronizar_pago` desde `payments`, así que este valor es de
+            -- carga inicial y nada lo lee entre medias.
+            COALESCE(v_pedido.estimated_budget, 0),
+            COALESCE(v_pedido.actual_product_cost, 0),
             COALESCE(v_pedido.delivery_fee, 0),
             v_monto_total,
             v_comision,

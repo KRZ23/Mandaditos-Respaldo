@@ -9,7 +9,6 @@ import { useEffect } from 'react'
 import { RootNavigator } from './src/navigation/RootNavigator'
 import { ErrorBoundary } from './src/components/ErrorBoundary'
 import { FeedbackOverlay } from './src/components/FeedbackOverlay'
-import { PaymentProvider } from './src/context/PaymentContext'
 import { useAutoQueueSync } from './src/hooks/useAutoQueueSync'
 import { installGlobalErrorHandler } from './src/lib/globalErrorHandler'
 import {
@@ -53,7 +52,7 @@ export default function App() {
           gestos. */}
       <SafeAreaProvider>
         <ErrorBoundary>
-          <PaymentProvider>
+          <>
             <StatusBar style="dark" />
             <RootNavigator />
             {/* Después del navegador y fuera de él: así se pinta por encima de
@@ -61,7 +60,7 @@ export default function App() {
                 inferiores. Dentro del ErrorBoundary porque si la app se cae del
                 todo, la pantalla de error manda. */}
             <FeedbackOverlay />
-          </PaymentProvider>
+          </>
         </ErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>

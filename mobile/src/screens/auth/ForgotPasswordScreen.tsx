@@ -1,18 +1,7 @@
 import React, { useState } from 'react'
-import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { Colors } from '../../theme/colors'
-import { clay, typography } from '../../theme/claymorphism'
+import { AuthScreen, AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
 import { authService } from '../../services'
 import { isValidEmail } from '../../utils'
 import type { AuthStackParamList } from '../../types/navigation'
@@ -28,7 +17,7 @@ export const ForgotPasswordScreen = () => {
   const handleSend = async () => {
     setError('')
     if (!isValidEmail(email.trim())) {
-      setError('Ingresa un email válido')
+      setError('Ingresa un email válido.')
       return
     }
     setIsSubmitting(true)
@@ -53,123 +42,36 @@ export const ForgotPasswordScreen = () => {
 
   if (sent) {
     return (
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <AuthScreen
+        showLogo={false}
+        title="Revisa tu correo"
+        subtitle={`Si existe una cuenta con ${email.trim()}, te enviamos un enlace para recuperar tu contraseña. Vence en 30 minutos.`}
+        footer={<AuthLink back label="Volver al inicio de sesión" onPress={() => navigate('Login')} />}
       >
-        <Text style={styles.title}>Revisa tu correo</Text>
-        <Text style={styles.description}>
-          Si existe una cuenta con {email.trim()}, te enviamos un enlace para
-          recuperar tu contraseña. Vence en 30 minutos.
-        </Text>
-        <TouchableOpacity
-          style={styles.button}
-          onPress={() => navigate('ResetPassword')}
-        >
-          <Text style={styles.buttonText}>Ya tengo el código</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.linkButton}
-          onPress={() => navigate('Login')}
-        >
-          <Text style={styles.linkText}>Volver al inicio de sesión</Text>
-        </TouchableOpacity>
-      </KeyboardAvoidingView>
+        <AuthButton label="Ya tengo el código" onPress={() => navigate('ResetPassword')} />
+      </AuthScreen>
     )
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <AuthScreen
+      title="Recuperar contraseña"
+      subtitle="Ingresa el correo de tu cuenta y te enviaremos un enlace para restablecerla."
+      footer={<AuthLink back label="Volver al inicio de sesión" onPress={() => navigate('Login')} />}
     >
-      <Text style={styles.title}>Recuperar contraseña</Text>
-      <Text style={styles.description}>
-        Ingresa el correo de tu cuenta y te enviaremos un enlace para
-        restablecerla.
-      </Text>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        placeholderTextColor={Colors.textDisabled}
+      <AuthField
+        label="Email"
         value={email}
         onChangeText={setEmail}
+        placeholder="tucorreo@ejemplo.com"
         keyboardType="email-address"
-        autoCapitalize="none"
-        autoCorrect={false}
+        autoComplete="email"
+        textContentType="emailAddress"
       />
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <FormMessage kind="error">{error}</FormMessage> : null}
 
-      <TouchableOpacity
-        style={[styles.button, isSubmitting && styles.buttonDisabled]}
-        onPress={handleSend}
-        disabled={isSubmitting}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color="#FFF" />
-        ) : (
-          <Text style={styles.buttonText}>Enviar enlace</Text>
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.linkButton} onPress={() => navigate('Login')}>
-        <Text style={styles.linkText}>Volver al inicio de sesión</Text>
-      </TouchableOpacity>
-    </KeyboardAvoidingView>
+      <AuthButton label="Enviar enlace" onPress={handleSend} loading={isSubmitting} />
+    </AuthScreen>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  title: {
-    ...typography.headline,
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  description: {
-    ...typography.caption,
-    marginBottom: 24,
-    textAlign: 'center',
-    color: Colors.textSecondary,
-  },
-  input: {
-    ...clay.input,
-    width: '100%',
-    marginBottom: 12,
-  },
-  button: {
-    ...clay.buttonPrimary,
-    width: '100%',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
-  },
-  errorText: {
-    fontSize: 14,
-    color: Colors.error,
-    marginBottom: 8,
-    alignSelf: 'flex-start',
-  },
-  linkButton: {
-    marginTop: 20,
-    padding: 12,
-  },
-  linkText: {
-    fontSize: 14,
-    color: Colors.primary,
-    fontWeight: '600',
-  },
-})

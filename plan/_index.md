@@ -30,7 +30,7 @@
 | 14 | Migración de mapas: Google Maps → MapLibre + OpenFreeMap | ⏳ Pendiente (falta dev-client build) |
 | 15 | Contacto (teléfono) y chat E2EE cliente ↔ repartidor | 📋 Planificado |
 | 16 | Pedido sobre el mapa (pin fijo estilo inDrive) | ⏳ Pendiente (falta dev-client build) |
-| 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 🔒 Standby (RUC 10 no pasa KYB) — solo se registra el método de pago |
+| 17 | Pagos Yape/Plin con TAYPI (QR interoperable CCE) | 📜 Histórico — TAYPI no pasó el KYB; lo reemplazó Culqi (ciclos 09 y 45) |
 | 18 | Historial solo completadas: cancelación audita y borra la orden | ✅ |
 | 19 | Modelo de recojo: el repartidor ya no compra, solo traslada | ✅ (8 de 8) — la fase 7 la desbloqueó el ciclo 41 |
 | 20 | Espera en el mapa estilo inDrive: ondas, repartidores cerca, sugerencia de tarifa | ✅ |
@@ -55,6 +55,10 @@
 | 41 | Fotos por el chat sin romper el cifrado de punta a punta | ✅ (6 de 6) |
 | 42 | Refresh token rotativo: el acceso se renueva solo sin volver a pedir la contraseña | ✅ |
 | 43 | Sanciones con plazo: cooldown al repartidor, suspensión temporal y push al admin | ✅ (8 de 8) |
+| 44 | Mandaditos Courier: pedido a comercios, panel web y pago partido en dos | 🚧 En implementación — esquema 37-42 aplicado; rutas de comercios y catálogo en pie |
+| 45 | El cliente compra en el comercio y paga en la app: catálogo real, carrito persistido, checkout y cobro con Culqi. Solo Courier cobra en la app | ✅ Implementado — falta la prueba de punta a punta contra Culqi y decidir cuándo avisar a la cocina |
+| 46 | Antes de publicar: identificadores irreversibles, permisos de Play, llaves de producción y las deudas del cobro | 📋 Checklist — nada bloqueante hoy, todo bloqueante el día del lanzamiento |
+| 47 | Saneamiento: un solo reloj (Postgres), un solo importe, un solo entorno por compilación, webhook idempotente | 🚧 Fases 0, 2.1 y 3.1 ✅; el resto espera decisiones (identificador, despliegue, Culqi) |
 | — | Requisitos legales para operar en Perú (no es un ciclo de código) | 📋 Investigado |
 
 ---
@@ -76,6 +80,8 @@
 | Servicios (apiService) | `mobile/src/services/` |
 | Esquema DB | `Mandaditos-SAC/AGENTS.md` (sección Base de Datos) |
 | Navegación | `mobile/src/navigation/RootNavigator.tsx` |
+| Carrito de Courier | `mobile/src/store/cartStore.ts` |
+| Cobros (Culqi) | `backend/src/routes/payments.ts` + `mobile/src/components/CulqiPayment.tsx` |
 | Login | `mobile/src/screens/auth/LoginScreen.tsx` |
 | Register | `mobile/src/screens/auth/RegisterScreen.tsx` |
 | Credenciales demo | `Mandaditos-SAC/AGENTS.md` (seed) |
@@ -108,6 +114,21 @@
 | Fotos por el chat E2EE: clave por archivo dentro del sobre cifrado, y por qué el servidor no puede validar el contenido | [`41-fotos-chat.md`](41-fotos-chat.md) |
 | Sanciones con plazo: cooldown al repartidor que abandona, suspensión temporal, push al admin y los dos rate limits rotos | [`43-sanciones-con-plazo.md`](43-sanciones-con-plazo.md) |
 | Qué hace falta para operar legalmente en Perú: empresa, datos personales, libro de reclamaciones, DS 006-2025-MTC | [`33-legal-peru.md`](33-legal-peru.md) |
+| Courier: la raya de la SBS, el pago partido en dos con float cero, el comercio que no puede rechazar, rubros regulados, reembolsos con comprobante e idempotencia del dinero | [`44-mandaditos-courier.md`](44-mandaditos-courier.md) |
+| Pedido rápido: el comercio sin cocina despacha a la flota al confirmarse, en vez de hacer esperar dos tramos en serie | [`63-pedido-rapido.md`](63-pedido-rapido.md) |
+| Foto de perfil: subida, caché local y el avatar en perfil, sidebar y portadas (el admin no) | [`64-foto-perfil.md`](64-foto-perfil.md) |
+| Inicio de sesión con Google: librerías, client IDs, las tres SHA-1, verificación del idToken y lo que exige Play Console | [`65-login-google.md`](65-login-google.md) |
+| Borrado de cuenta: la lápida en vez del DELETE, qué se conserva y por qué, la página pública que exige Play y la bandeja del panel | [`66-borrado-cuenta.md`](66-borrado-cuenta.md) |
+| Política de privacidad escrita contra lo que el código hace, y el rastro de ubicación que ahora caduca a los 90 días | [`67-privacidad-y-retencion.md`](67-privacidad-y-retencion.md) |
+| Las ofertas de Courier llegaban solo a quien tuviera abierta la pantalla de seguimiento; ahora el cliente sigue sus pedidos desde que arranca la app | [`68-ofertas-fuera-del-seguimiento.md`](68-ofertas-fuera-del-seguimiento.md) |
+| La oferta entrante se planta sobre cualquier pantalla y se puede elegir ahí mismo; la push lleva al seguimiento y la cuenta atrás deja de mentir | [`69-oferta-en-pantalla.md`](69-oferta-en-pantalla.md) |
+| Precio sugerido por distancia y hora, con piso, sugerido y aviso de "pagás de más", y el badge de S/ por km | [`70-precio-por-distancia.md`](70-precio-por-distancia.md) |
+| La aceptación de términos queda registrada con su versión, la cláusula de cancelación tardía se escribe, y la retención del GPS deja de prometer el triple de lo que guarda | [`71-aceptacion-y-retencion.md`](71-aceptacion-y-retencion.md) |
+| Repartidores y comercios aceptan sus propias addendas —custodia, traspaso, comisión— con una compuerta que no deja usar la app sin aceptar | [`72-terminos-repartidor-comercio.md`](72-terminos-repartidor-comercio.md) |
+| El precio usa la distancia real de la ruta en vez de la línea recta, acotada para que nadie la manipule, y los kilómetros se ven sobre el mapa | [`73-distancia-real.md`](73-distancia-real.md) |
+| La razón social no era una S.A.C.: marca y proveedor separados, y el nombre sale de una variable | [`74-razon-social.md`](74-razon-social.md) |
+| Sonidos propios de notificación y de cobro, con canal de Android nuevo | [`75-sonidos-de-marca.md`](75-sonidos-de-marca.md) |
+| Términos 2026-09-25: la cláusula de cancelación tardía se queda y se ve, con constancia al cancelar; Libro a 15 días, con apoderado y constancia por correo; registro MTC del repartidor | [`77-terminos-2026-09-25.md`](77-terminos-2026-09-25.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

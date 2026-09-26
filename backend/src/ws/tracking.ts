@@ -201,6 +201,31 @@ export function initTrackingWs(server: HttpServer) {
       })
     })
 
+    // ── Merchant: Join room (fase 3 — web dashboard) ──
+    socket.on('merchant:join', async (data, ack) => {
+      const { merchantId } = data
+      if (!merchantId || typeof merchantId !== 'string') {
+        ack?.({ ok: false, error: 'merchantId required' })
+        return
+      }
+
+      // Verify the user is a member of this merchant
+      const row = await query<{ merchant_id: string }>(
+        `SELECT merchant_id FROM merchant_users WHERE user_id = $1 AND merchant_id = $2`,
+        [userId, merchantId],
+      ).catch(() => [])
+
+      if (row.length === 0) {
+        console.warn(`[WS] ${userId} tried to join merchant:${merchantId} (denied)`)
+        ack?.({ ok: false, error: 'Not a member of this merchant' })
+        return
+      }
+
+      socket.join(`merchant:${merchantId}`)
+      console.log(`[WS] ${userId} joined room merchant:${merchantId}`)
+      ack?.({ ok: true })
+    })
+
     // ── Chat ──
     socket.on('chat:send', async (payload, ack) => {
       const parsed = chatSendSchema.safeParse(payload)

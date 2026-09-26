@@ -23,6 +23,9 @@ export type OrderRow = DbOrder & {
   delivery_code_hash?: string | null
   delivery_code_expires_at?: Date | string | null
   delivery_code_verified_at?: Date | string | null
+  merchant_name?: string
+  /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
+  merchant_status?: string | null
 }
 
 export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
@@ -120,5 +123,12 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     handoffAddress: esRelevo && puedeVerElPunto ? row.handoff_address ?? null : undefined,
     /** Veces que este mandado cambió de manos. La app avisa si son varias. */
     releasedCount: row.released_count ?? 0,
+    // ── Courier (ciclo 44) ──
+    // El comercio no es PII: es un negocio con dirección pública. El repartidor
+    // que decide si acepta un pedido de catálogo necesita saber a qué local va.
+    orderKind: row.order_kind ?? 'ERRAND',
+    merchantId: row.merchant_id ?? null,
+    merchantName: row.merchant_name ?? null,
+    merchantStatus: row.merchant_status ?? null,
   }
 }

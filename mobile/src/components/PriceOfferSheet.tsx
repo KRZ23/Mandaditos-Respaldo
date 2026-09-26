@@ -1,9 +1,11 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Switch, type TextInputProps, TextInput } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { useErrandDraftStore, MIN_FEE } from '../store/errandDraftStore'
+import { estadoDeOferta, porKm } from '../services'
+import type { BandaDeTarifa, EstadoDeOferta } from '../services'
 import type { PaymentMethod } from '../types'
 
 interface PriceOfferSheetProps {
@@ -18,6 +20,43 @@ const PAYMENT_METHODS: { value: PaymentMethod; label: string; icon: keyof typeof
   { value: 'PLIN', label: 'Plin', icon: 'phone-portrait' },
 ]
 
+/** Cómo se llama cada estado y de qué color se pinta. Nunca solo color. */
+const ESTADO: Record<EstadoDeOferta, { texto: string; color: string }> = {
+  bajo: { texto: 'Difícil que alguien lo tome', color: Colors.warning },
+  justo: { texto: 'Precio normal para esta distancia', color: Colors.success },
+  alto: { texto: 'Más de lo normal para esta distancia', color: Colors.info },
+}
+
+const RECARGO: Record<string, string> = {
+  NOCTURNO: 'tarifa nocturna',
+  MADRUGADA: 'tarifa de madrugada',
+}
+
+/**
+ * Lo que se está pagando por kilómetro, y si eso es mucho o poco (ciclo 70).
+ *
+ * El recargo horario se nombra en vez de esconderse dentro del número: un
+ * precio más alto que no se explica se siente inflado; explicado, es una regla.
+ */
+const BadgePorKm = ({ fee, banda }: { fee: number; banda: BandaDeTarifa | null }) => {
+  const km = porKm(fee, banda)
+  if (km == null) return null
+
+  const estado = ESTADO[estadoDeOferta(fee, banda)]
+  const recargo = banda && banda.factor > 1 ? RECARGO[banda.banda] : null
+
+  return (
+    <View style={styles.badgeRow}>
+      <Text style={styles.badgeKm}>
+        {banda ? <Text style={styles.badgeRecargo}>{banda.km.toFixed(1)} km · </Text> : null}
+        S/ {km.toFixed(2)} por km
+        {recargo ? <Text style={styles.badgeRecargo}> · {recargo}</Text> : null}
+      </Text>
+      <Text style={[styles.badgeEstado, { color: estado.color }]}>{estado.texto}</Text>
+    </View>
+  )
+}
+
 export const PriceOfferSheet = ({
   onDone,
   InputComponent = TextInput,
@@ -30,7 +69,18 @@ export const PriceOfferSheet = ({
   const recipientPays = useErrandDraftStore((s) => s.recipientPays)
   const setRecipientPays = useErrandDraftStore((s) => s.setRecipientPays)
 
+  const tarifa = useErrandDraftStore((s) => s.tarifa)
   const [feeInput, setFeeInput] = useState(() => (fee > 0 ? fee.toFixed(2) : ''))
+
+  // Ciclo 73: la sugerencia puede llegar con la hoja ya abierta. Sin esto el
+  // campo se quedaba con el número del primer render —normalmente el mínimo—
+  // aunque el borrador ya tuviera otro, y parecía que el precio no se movía.
+  const ultimoFee = useRef(fee)
+  useEffect(() => {
+    if (fee === ultimoFee.current) return
+    ultimoFee.current = fee
+    setFeeInput(fee > 0 ? fee.toFixed(2) : '')
+  }, [fee])
   const [showMethods, setShowMethods] = useState(false)
 
   const commitFee = () => {
@@ -105,16 +155,10 @@ export const PriceOfferSheet = ({
         </View>
       )}
 
-      <View style={styles.tagsRow}>
-        <View style={styles.tag}>
-          <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-          <Text style={styles.tagText}>Moto ~ S/ {MIN_FEE.toFixed(2)}</Text>
-        </View>
-        <View style={styles.tag}>
-          <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-          <Text style={styles.tagText}>Auto ~ S/ {(MIN_FEE * 2).toFixed(2)}</Text>
-        </View>
-      </View>
+      {/* Ciclo 70. Reemplaza a los dos chips de "Moto ~ S/ 3 / Auto ~ S/ 6",
+          que salían de multiplicar `MIN_FEE` y decían lo mismo para tres
+          cuadras que para medio pueblo. */}
+      <BadgePorKm fee={fee} banda={tarifa} />
 
       <View style={styles.toggleRow}>
         <View style={styles.toggleTextContainer}>
@@ -227,6 +271,22 @@ const styles = StyleSheet.create({
   },
   methodOptionTextActive: {
     color: '#FFFFFF',
+  },
+  badgeRow: {
+    gap: 2,
+    marginBottom: 4,
+  },
+  badgeKm: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  badgeRecargo: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    fontWeight: '400',
+  },
+  badgeEstado: {
+    ...typography.small,
   },
   tagsRow: {
     flexDirection: 'row',

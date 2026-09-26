@@ -1,0 +1,59 @@
+sequenceDiagram
+    autonumber
+    participant UI as CulqiPayment
+    participant Form as CulqiCardForm
+    participant Hook as useCulqi
+    participant CulqiAPI as Culqi API
+    participant Backend as Backend Express
+    participant WS as Culqi Webhook
+
+    Note over UI,WS: Flujo TARJETA — Tokenización + Cargo
+
+    UI->>Form: Renderiza formulario
+    Form->>Form: Usuario ingresa datos<br/>(tarjeta, CVV, vencimiento, email)
+    Form->>Hook: onSubmit(cardData)
+    Hook->>Hook: Validación local<br/>(formato, dígitos, email)
+    Hook->>CulqiAPI: POST /v2/tokens<br/>Authorization: Bearer pk_test_xxx<br/>{ card_number, cvv, exp_month, exp_year, email }
+    CulqiAPI-->>Hook: { id: 'tkn_test_xxx', card_number: '411111******1111' }
+    Hook->>UI: setStatus('processing')
+    Hook->>Backend: POST /payments/checkout<br/>Authorization: Bearer JWT<br/>{ orderId, method: 'TARJETA', token: 'tkn_test_xxx' }
+    Backend->>Backend: Valida que sea pedido de comercio<br/>y toma el monto (payments.total_amount × 100)
+    Backend->>CulqiAPI: POST /v2/charges<br/>Authorization: Bearer sk_test_xxx<br/>{ amount, currency_code: 'PEN', source_id: token }
+    CulqiAPI-->>Backend: { id: 'chr_test_xxx', outcome: { code: 'AUT0000' } }
+    Backend->>Backend: Adopta la fila de payments del pedido<br/>(provider_payment_id, status: 'PENDING')
+    Backend-->>Hook: { chargeId, status: 'pending' }
+    Hook->>UI: setStatus('polling')
+
+    Note over UI,WS: Webhook confirma el pago
+
+    WS->>Backend: POST /webhooks/culqi<br/>Authorization: Basic base64(user:pass)<br/>{ type: 'charge.creation.succeeded',<br/>data: { id: 'chr_test_xxx' } }
+    Backend->>Backend: Verifica Basic Auth
+    Backend->>Backend: UPDATE payments SET status = 'COMPLETED'<br/>UPDATE orders SET payment_status = 'paid'
+    Backend-->>WS: { received: true }
+
+    Note over UI,WS: Polling detecta confirmación
+
+    loop Cada 1s (máx 20 intentos)
+        UI->>Backend: GET /payments/:orderId/status
+        Backend-->>UI: { paymentStatus: 'paid' }
+    end
+    UI->>UI: setStatus('success')
+    UI-->>UI: Muestra ✓ Pago Exitoso
+
+    Note over UI,WS: Flujo YAPE / PLIN — Orden de pago con QR
+
+    UI->>Hook: Sin formulario: se pide el QR al montar
+    Hook->>Backend: POST /payments/checkout<br/>{ orderId, method: 'YAPE' } (sin token)
+    Backend->>Backend: Yape sin token cae a QR<br/>(el cargo directo exige la SDK de Yape)<br/>Rango de billetera: S/ 6 a S/ 500
+    Backend->>CulqiAPI: POST /v2/orders<br/>{ amount, currency_code: 'PEN', expiration_date }
+    CulqiAPI-->>Backend: { id: 'ord_test_xxx', qr_code, checkout_url }
+    Backend-->>Hook: { qrCode, checkoutUrl, expiresAt, paymentId }
+    Hook->>UI: setStatus('polling') + pinta el QR
+    UI-->>UI: QR + cuenta atrás de expiración
+    WS->>Backend: POST /webhooks/culqi<br/>{ type: 'order.status.changed' }
+    Backend->>Backend: UPDATE payments / orders.payment_status = 'paid'
+    loop Cada 1s (máx 300 intentos — lo paga una persona desde otra app)
+        UI->>Backend: GET /payments/:orderId/status
+        Backend-->>UI: { paymentStatus: 'paid' }
+    end
+    UI->>UI: setStatus('success')

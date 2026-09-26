@@ -13,6 +13,13 @@ export interface DbUser {
   token_version?: number;
   /** Ciclo 34: matrícula del vehículo. Solo repartidores; la edita el propio repartidor. */
   vehicle_plate?: string;
+  /** Ciclo 64. Archivo de la foto de perfil en uploads/. NULL = sin foto. */
+  photo_file_name?: string | null;
+  /** Ciclo 66. Cuenta borrada por su dueño: sin datos personales y sin acceso. */
+  deleted_at?: Date | null;
+  /** Ciclo 71. Qué versión de los términos aceptó, y cuándo. */
+  terms_version?: string | null;
+  terms_accepted_at?: Date | null;
   /**
    * Ciclo 39. ACTIVE opera normal; PENDING_REVIEW puede entrar pero no ponerse
    * en línea (le falta un documento o se le venció); SUSPENDED no entra.
@@ -60,6 +67,11 @@ export interface DbOrder {
   recipient_name?: string;
   driver_notes?: string;
   created_at: Date;
+  // ── Courier (ciclo 44) ──
+  /** ERRAND = mandado descrito por el cliente | MERCHANT = pedido de catálogo. */
+  order_kind?: string;
+  /** Comercio del pedido MERCHANT. NULL en ERRAND (CHECK `orders_comercio_coherente`). */
+  merchant_id?: string | null;
   // ── Ciclo de vida del mandado (ciclo 38) ──
   /** Desde cuándo es visible para la flota. Nace en el futuro: ventana de gracia. */
   published_at?: Date;
@@ -82,7 +94,7 @@ export interface DbOrder {
 export interface DbPayment {
   id: string;
   order_id: string;
-  stripe_payment_intent_id?: string;
+  provider_payment_id?: string;
   status: string;
   total_amount?: number;
   platform_commission?: number;

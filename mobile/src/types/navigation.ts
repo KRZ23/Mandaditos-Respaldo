@@ -1,18 +1,52 @@
 import type { NavigatorScreenParams } from '@react-navigation/native'
+import type { CompositeNavigationProp as CNP } from '@react-navigation/native'
+import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
+import type { DrawerNavigationProp } from '@react-navigation/drawer'
 
 export type RootStackParamList = {
   Splash: undefined
   AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
-  DriverTabs: NavigatorScreenParams<DriverTabParamList> | undefined
+  /**
+   * Módulo Courier: marketplace de comida y tiendas.
+   *
+   * Ciclo 69: los params son los del **drawer**, no los del stack. Estaba
+   * tipado con `CourierStackParamList` y no era cierto: la ruta que existe acá
+   * es `Main`, y navegar con `{ screen: 'CourierTracking' }` no coincidía con
+   * nada — el drawer caía en su pantalla inicial. Por eso tocar la
+   * notificación de "tu pedido está listo" no llevaba al seguimiento.
+   */
+  CourierModule: NavigatorScreenParams<CourierDrawerParamList> | undefined
+  DriverTabs: NavigatorScreenParams<DriverDrawerParamList> | undefined
   /** Ciclo 39: el panel. Solo para PLATFORM_ADMIN. */
-  AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined
-  Payment: undefined
+  AdminTabs: NavigatorScreenParams<AdminDrawerParamList> | undefined
+  /** Panel del comercio: cocina y estado del local. Solo para MERCHANT. */
+  MerchantDashboard: undefined
   Chat: { orderId: string; counterpartName?: string }
   /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
   DriverProfile: { driverId: string }
   /** Ciclo 39: mis papeles. Solo repartidores. */
   MisDocumentos: undefined
+}
+
+/** Módulo Courier: marketplace de comida y tiendas */
+export type CourierStackParamList = {
+  CourierHome: undefined
+  Comercios: undefined
+  CourierOrders: undefined
+  Promotions: undefined
+  Category: { type: string }
+  Merchant: { id: string }
+  Product: { merchantId: string; productId: string }
+  Cart: undefined
+  Checkout: undefined
+  /**
+   * `pagado` distingue el pedido cobrado del que llegó acá con el cobro
+   * cancelado (ciclo 75): las dos rutas terminan en esta pantalla, y solo una
+   * merece el sonido de pago.
+   */
+  OrderSuccess: { orderId: string; pagado?: boolean }
+  CourierTracking: { orderId: string }
 }
 
 export type AuthStackParamList = {
@@ -22,25 +56,63 @@ export type AuthStackParamList = {
   ResetPassword: { token?: string } | undefined
 }
 
+/** Drawer navigator: Main (tabs swipeables) + Tracking (oculto). */
 export type ClientTabParamList = {
-  /** Mapa a pantalla completa: es donde se pide un mandado. */
+  Main: NavigatorScreenParams<ClientScreensParamList>
+  Tracking: { orderId?: string } | undefined
+}
+
+/** Las tres pantallas swipeables dentro de Main. */
+export type ClientScreensParamList = {
   Home: undefined
   MyErrands: undefined
-  Tracking: { orderId?: string } | undefined
   Profile: undefined
 }
 
-export type DriverTabParamList = {
+/** Navegación compuesta para pantallas dentro de las tabs client.
+ *  Puede navegar a rutas de tabs (Home/MyErrands/Profile), drawer (Tracking)
+ *  y root stack (Chat, DriverProfile, CourierModule). */
+export type ClientScreenNav = CNP<
+  MaterialTopTabNavigationProp<ClientScreensParamList>,
+  DrawerNavigationProp<ClientTabParamList>
+>
+
+/** Drawer navigator: Main (tabs swipeables). Sidebar + logout. */
+/** Lo único que cuelga del drawer de Courier es el stack entero. */
+export type CourierDrawerParamList = {
+  Main: NavigatorScreenParams<CourierStackParamList> | undefined
+}
+
+export type DriverDrawerParamList = {
+  Main: NavigatorScreenParams<DriverScreensParamList>
+}
+
+/** Las cinco pantallas swipeables dentro de Main (driver). */
+export type DriverScreensParamList = {
   Home: undefined
   ActiveDelivery: undefined
   Earnings: undefined
+  ShiftSubscription: undefined
   Profile: undefined
 }
 
-/** Ciclo 39: las cuatro pestañas del panel de administración. */
-export type AdminTabParamList = {
+/** Navegación compuesta para pantallas dentro de las tabs driver. */
+export type DriverScreenNav = CNP<
+  MaterialTopTabNavigationProp<DriverScreensParamList>,
+  DrawerNavigationProp<DriverDrawerParamList>
+>
+
+/** Drawer navigator: Main (tabs swipeables). Sidebar + logout. */
+export type AdminDrawerParamList = {
+  Main: NavigatorScreenParams<AdminScreensParamList>
+}
+
+/** Las seis pantallas swipeables dentro de Main (admin). */
+export type AdminScreensParamList = {
   Resumen: undefined
   Mandados: undefined
   Personas: undefined
   Documentos: undefined
+  Turnos: undefined
+  Comercios: undefined
 }

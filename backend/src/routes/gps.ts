@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { withdrawBidsOfOfflineDrivers } from '../services/bidSweep'
+import { getCurrentShift, shiftCoversCurrent } from '../utils/shifts'
+import type { ShiftType } from '../config/shifts'
 import type { DbGpsTrack } from '../types/db'
 
 const router = Router()
@@ -36,6 +38,34 @@ router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Reque
               ? 'Tus documentos están en revisión o alguno venció. Revísalos en tu perfil.'
               : 'Tu cuenta está suspendida. Escríbenos para resolverlo.',
           code: cuenta.account_status === 'PENDING_REVIEW' ? 'pending_review' : 'account_suspended',
+        })
+        return
+      }
+
+      // Ciclo 60: ponerse en línea exige tener una suscripción de turno activa
+      // que cubra el turno actual. Compra externa por ahora.
+      const sub = await queryOne<{ shift_type: string }>(
+        `SELECT shift_type FROM driver_shift_subscriptions
+          WHERE driver_id = $1
+            AND status = 'ACTIVE'
+            AND starts_at <= now()
+            AND ends_at > now()
+          LIMIT 1`,
+        [req.user!.userId],
+      )
+      if (!sub) {
+        res.status(403).json({
+          error: 'Necesitas una suscripción de turno activa para ponerte en línea.',
+          code: 'shift_required',
+          currentShift: getCurrentShift(),
+        })
+        return
+      }
+      if (!shiftCoversCurrent(sub.shift_type as ShiftType)) {
+        res.status(403).json({
+          error: `Tu turno no cubre el horario actual. Tu turno: ${sub.shift_type}.`,
+          code: 'shift_mismatch',
+          currentShift: getCurrentShift(),
         })
         return
       }

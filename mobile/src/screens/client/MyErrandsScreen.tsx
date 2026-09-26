@@ -1,30 +1,26 @@
 import React, { useCallback } from 'react'
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
-import { useOrderStore, selectVisibleOrders, isTrackable } from '../../store/orderStore'
+import { useOrderStore, selectErrandOrders, isTrackable } from '../../store/orderStore'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useHiddenOrdersStore } from '../../store/hiddenOrdersStore'
 import { useChatStore } from '../../store/chatStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { OrderActionsSheet } from '../../components/OrderActionsSheet'
 import { EmptyState } from '../../components/EmptyState'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import type { Order } from '../../types'
-import type { ClientTabParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
-
-type MyErrandsNavProp = BottomTabNavigationProp<ClientTabParamList, 'MyErrands'>
 
 export const MyErrandsScreen = () => {
-  const insets = useSafeAreaInsets()
+  const navigation = useNavigation<any>()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
-  const allOrders = useOrderStore(useShallow(selectVisibleOrders))
+  const allOrders = useOrderStore(useShallow(selectErrandOrders))
   const hiddenIds = useHiddenOrdersStore(useShallow((s) => s.hiddenIds))
   const hide = useHiddenOrdersStore((s) => s.hide)
   const showAll = useHiddenOrdersStore((s) => s.showAll)
@@ -40,7 +36,6 @@ export const MyErrandsScreen = () => {
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
-  const navigation = useNavigation<MyErrandsNavProp>()
   // El objeto del store, no un derivado: `useShallow` compara sus claves y solo
   // re-renderiza cuando cambia algún contador.
   const unreadByOrder = useChatStore(useShallow((s) => s.unreadByOrder))
@@ -140,8 +135,9 @@ export const MyErrandsScreen = () => {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <Text style={styles.title}>Mis Mandados</Text>
+      <AppHeader title="Mis Mandados" />
+
+      <View style={styles.subheader}>
         {/* Un gesto que nadie anuncia es un gesto que nadie usa. Solo se
             muestra si hay algo sobre lo que mantener presionado. */}
         {orders.length > 0 && (
@@ -211,16 +207,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
-  header: {
+  subheader: {
     paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
-  title: {
-    ...typography.headline,
   },
   headerHint: {
     ...typography.small,

@@ -81,6 +81,18 @@ export function cooldownAbandonoMinutos(peso: number): number {
   return DRIVER_ABANDON_COOLDOWN_STEPS_MINUTES[idx]
 }
 
+// ── Falta de Courier ──
+
+/**
+ * Falta de Courier que alimenta el mismo contador de abandonos.
+ *
+ * Cuando un reembolso tiene fault = 'DRIVER', el repartidor arruina el pedido
+ * pero la plataforma paga (él no tiene dinero dentro del sistema). La
+ * consecuencia NO es un descuento sino una sanción, y esta es la vía por la
+ * que la culpa se convierte en peso en el escalón.
+ */
+export const COURIER_DRIVER_FAULT_PESO = 2  // Same as DRIVER_INACTIVO
+
 // ── Suspensión de cuentas por el admin ──
 
 /**

@@ -8,6 +8,20 @@ type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 let socket: TypedSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 
+/**
+ * Pedidos a cuya room estamos unidos (ciclo 68).
+ *
+ * El servidor manda `bid:new` y `bid:gone` SOLO a `order:<id>`, así que sin
+ * estar en la room no hay ofertas ni aviso de ofertas. Hasta acá la única que
+ * se unía era la pantalla de seguimiento, al montarse: quien pagaba y volvía a
+ * la portada no se enteraba de nada, y la oferta se vencía sola.
+ *
+ * El conjunto vive en el módulo y no en un componente a propósito: al
+ * reconectar, el servidor no recuerda en qué rooms estaba este socket —es otro
+ * socket—, y quien tiene que volver a pedirlas es el cliente.
+ */
+const pedidosSeguidos = new Set<string>()
+
 export function getTrackingSocket(): TypedSocket {
   if (socket && socket.connected) return socket
   if (socket) return socket
@@ -28,6 +42,10 @@ export function getTrackingSocket(): TypedSocket {
 
   socket.on('connect', () => {
     console.log('[SocketIO] Connected:', socket?.id)
+    // Rooms de nuevo: la conexión anterior se las llevó.
+    for (const orderId of pedidosSeguidos) {
+      socket?.emit('client:subscribe', { orderId })
+    }
   })
 
   socket.on('disconnect', (reason) => {
@@ -52,7 +70,30 @@ export function disconnectTrackingSocket(): void {
     socket.disconnect()
     socket = null
   }
+  // Se limpia acá y no al reconectar: esto lo llama el cierre de sesión, y las
+  // rooms del usuario que se fue no son del que entra. El servidor las
+  // rechazaría igual —comprueba que el pedido sea suyo—, pero pedirlas sería
+  // dejar en su log un intento de entrar a un pedido ajeno por cada uno.
+  pedidosSeguidos.clear()
   clearTimeout(reconnectTimer)
+}
+
+/**
+ * Empezar a recibir lo que pase en un pedido: ofertas, estado, ubicación.
+ *
+ * Es idempotente —`socket.join` del lado del servidor también lo es—, así que
+ * se puede llamar sin comprobar si ya estábamos.
+ */
+export function seguirPedido(orderId: string): void {
+  if (!orderId) return
+  pedidosSeguidos.add(orderId)
+  const s = getTrackingSocket()
+  if (s.connected) s.emit('client:subscribe', { orderId })
+}
+
+/** Dejar de seguirlo. Se usa cuando el pedido termina o se cancela. */
+export function dejarDePedido(orderId: string): void {
+  pedidosSeguidos.delete(orderId)
 }
 
 export function updateSocketToken(): void {

@@ -15,6 +15,8 @@ export interface RegisterInput {
   lastName: string
   phone: string
   role: 'CLIENT' | 'DRIVER'
+  /** Ciclo 71: la versión de términos que el usuario vio y marcó. Obligatoria. */
+  termsVersion: string
 }
 
 export interface LoginInput {
@@ -62,6 +64,36 @@ class AuthService {
     vehiclePlate?: string
   }): Promise<User> {
     return this.api.put<User>('/auth/me', data)
+  }
+
+  /**
+   * Ciclo 66: ¿puedo borrar mi cuenta ahora?
+   *
+   * Se pregunta antes de mostrar la confirmación. Enterarse de que hay un
+   * pedido en curso DESPUÉS de decidirse a borrar es hacerle vivir el susto
+   * para nada.
+   */
+  async deletionEligibility(): Promise<{
+    canDelete: boolean
+    reason: string | null
+    message: string | null
+  }> {
+    return this.api.get('/users/me/deletion')
+  }
+
+  /**
+   * Ciclo 72: dejar constancia de que aceptó esta versión.
+   *
+   * Existe aparte del registro porque las cuentas de repartidor y de comercio
+   * las crea el panel: nunca pasan por esa pantalla.
+   */
+  async acceptTerms(termsVersion: string): Promise<{ termsVersion: string }> {
+    return this.api.post('/auth/accept-terms', { termsVersion })
+  }
+
+  /** Ciclo 66: borrar mi cuenta. No tiene vuelta atrás. */
+  async deleteAccount(): Promise<{ success: boolean }> {
+    return this.api.delete<{ success: boolean }>('/users/me')
   }
 }
 

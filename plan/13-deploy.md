@@ -2,6 +2,11 @@
 
 **Depende de:** Ciclo 07 (backend Express), migración a Supabase, Ciclo 09 (pagos vía Supabase Edge Functions)
 
+> **Antes de la primera build de producción**, pasar por
+> [`46-antes-de-publicar.md`](46-antes-de-publicar.md): identificadores que no se
+> pueden cambiar después, las URLs que hoy son marcadores, los permisos del
+> manifiesto y las llaves de Culqi.
+
 ## Principio
 
 Ningún componente debe tener URLs de backend hardcodeadas en el código. Todo apunta a variables de entorno, así el mismo build funciona en LAN local, túnel de desarrollo, o un servicio de terceros (Railway, AWS, Render, etc.) sin tocar código.

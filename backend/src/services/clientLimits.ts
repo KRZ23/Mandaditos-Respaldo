@@ -22,7 +22,15 @@ import {
  * encargo ya llegó y lo único que falta es que el cliente lo confirme. Hacerle
  * esperar a eso para poder pedir otra cosa sería castigarlo por un trámite.
  */
-const ESTADOS_VIVOS_PARA_EL_CLIENTE = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
+const ESTADOS_VIVOS_PARA_EL_CLIENTE = [
+  // Ciclo 44 (Courier): un pedido MERCHANT en cocina le ocupa el hueco igual —
+  // sin esto el cliente haría dos checkouts mientras el primero se cocina.
+  'PREPARING',
+  'PENDING_ASSIGNMENT',
+  'ASSIGNED',
+  'PICKED_UP',
+  'IN_TRANSIT',
+]
 
 export type MotivoBloqueo = 'too_many_active' | 'cooldown'
 

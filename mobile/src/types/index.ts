@@ -1,4 +1,4 @@
-export type UserRole = 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN'
+export type UserRole = 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN' | 'MERCHANT'
 
 export interface User {
   id: string
@@ -15,9 +15,23 @@ export interface User {
    * acá — el login lo rechaza antes.
    */
   accountStatus?: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
+  /**
+   * Ciclo 64: archivo de la foto de perfil. `null` o ausente = sin foto, y se
+   * pintan las iniciales. El nombre cambia en cada subida, así que sirve de
+   * clave de caché para la imagen.
+   */
+  photoFileName?: string | null
+  /**
+   * Ciclo 71-72: versión de los términos que aceptó. `null` en las cuentas que
+   * crea el panel —repartidores y comercios— hasta que entran por primera vez.
+   */
+  termsVersion?: string | null
 }
 
 export type OrderStatus =
+  /** Ciclo 44: solo pedidos de comercio. La cocina lo está preparando y todavía
+   *  no se publicó a la flota — eso ocurre al marcar LISTO. */
+  | 'PREPARING'
   | 'PENDING_ASSIGNMENT'
   | 'ASSIGNED'
   | 'PICKED_UP'
@@ -86,6 +100,19 @@ export interface Order {
   handoffAddress?: string | null
   /** Veces que este mandado se le cayó a un repartidor. */
   releasedCount?: number
+  // ── Courier (ciclo 44) ──
+  /** ERRAND | MERCHANT. Define el tipo de pedido. */
+  orderKind?: string
+  /** ID del comercio (solo MERCHANT). */
+  merchantId?: string | null
+  /** Nombre del comercio (solo MERCHANT). */
+  merchantName?: string | null
+  /**
+   * Tramo del comercio: `PREPARING` mientras embolsa, `READY` cuando se puede
+   * recoger. Con despacho inmediato (ciclo 63) el pedido sale a la flota antes
+   * de estar listo, así que el repartidor necesita distinguirlo.
+   */
+  merchantStatus?: string | null
 }
 
 /**

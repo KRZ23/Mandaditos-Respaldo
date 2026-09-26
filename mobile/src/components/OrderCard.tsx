@@ -39,6 +39,28 @@ interface OrderCardProps {
   onDismissOutcome?: (orderId: string) => void
 }
 
+/**
+ * Cómo se distingue un pedido de Courier de un mandado, de un vistazo.
+ *
+ * Los dos llegaban con la misma tarjeta y el mismo rótulo fijo "Recojo y
+ * entrega": el repartidor no tenía forma de saber si iba a buscar comida a un
+ * local —con su código de recojo y su espera— o a hacer un encargo. El color
+ * sigue al que ya usa `ModuleSwitchFAB` para cada módulo, para no inventar una
+ * clave nueva.
+ */
+const TIPO_PEDIDO = {
+  MERCHANT: {
+    etiqueta: 'Courier',
+    icono: 'storefront-outline' as const,
+    color: Colors.primary,
+  },
+  MANDADO: {
+    etiqueta: 'Mandado',
+    icono: 'bicycle-outline' as const,
+    color: Colors.success,
+  },
+}
+
 /** Qué se le dice al repartidor cuando su oferta ya no está. */
 const OUTCOME_TEXT: Record<BidOutcome, string> = {
   other_driver: 'Eligieron a otro repartidor',
@@ -62,12 +84,18 @@ export const OrderCard = ({
   const categoryIcon =
     CATEGORY_LABELS[order.itemCategory as ErrandCategory]?.icon ?? 'pricetag-outline'
 
+  const esCourier = order.orderKind === 'MERCHANT'
+  const tipo = esCourier ? TIPO_PEDIDO.MERCHANT : TIPO_PEDIDO.MANDADO
+
   return (
     <View style={styles.container}>
+      {/* Franja lateral: lo que se ve primero al recorrer la lista, sin leer. */}
+      <View style={[styles.franjaTipo, { backgroundColor: tipo.color }]} />
+
       <View style={styles.header}>
-        <View style={styles.storeBadge}>
-          <Ionicons name="cube-outline" size={16} color={Colors.mapStore} />
-          <Text style={styles.badgeText}>Recojo y entrega</Text>
+        <View style={[styles.storeBadge, { backgroundColor: tipo.color + '20' }]}>
+          <Ionicons name={tipo.icono} size={16} color={tipo.color} />
+          <Text style={[styles.badgeText, { color: tipo.color }]}>{tipo.etiqueta}</Text>
         </View>
         {distance !== undefined && (
           <View style={styles.distanceBadge}>
@@ -84,6 +112,31 @@ export const OrderCard = ({
       {/* Ciclo 23: qué lleva y hasta dónde hay que subir, antes de aceptar. La
           categoría falta en los mandados anteriores al ciclo — se omite en vez
           de mostrar un valor inventado. */}
+      {/* En Courier el dato que decide es dónde se recoge: el local. Lo demás
+          —categoría, modo de entrega, destinatario— no lo eligió nadie; son
+          los valores por defecto de la columna, y mostrarlos los haría pasar
+          por decisiones del cliente. */}
+      {esCourier ? (
+        <View style={styles.tagRow}>
+          <View style={styles.tag}>
+            <Ionicons name="storefront-outline" size={12} color={Colors.textSecondary} />
+            <Text style={styles.tagText}>{order.merchantName || 'Comercio'}</Text>
+          </View>
+          <View style={styles.tag}>
+            <Ionicons name="fast-food-outline" size={12} color={Colors.textSecondary} />
+            <Text style={styles.tagText}>Comida pagada</Text>
+          </View>
+          {/* Con despacho inmediato el pedido sale a la flota antes de estar
+              embolsado. Decirlo evita que el repartidor llegue, pida el código
+              y crea que la app falló. */}
+          {order.merchantStatus === 'PREPARING' && (
+            <View style={[styles.tag, { backgroundColor: Colors.warningBg }]}>
+              <Ionicons name="time-outline" size={12} color={Colors.warning} />
+              <Text style={[styles.tagText, { color: Colors.warning }]}>Preparándose</Text>
+            </View>
+          )}
+        </View>
+      ) : (
       <View style={styles.tagRow}>
         {category && (
           <View style={styles.tag}>
@@ -109,6 +162,7 @@ export const OrderCard = ({
           </View>
         )}
       </View>
+      )}
 
       {order.driverNotes ? (
         <View style={styles.noteRow}>
@@ -242,8 +296,19 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderRadius: radius.lg,
     padding: spacing.md,
+    paddingLeft: spacing.md + 6,
     marginBottom: 12,
+    // La franja va pegada al borde, así que el contenido no puede quedar
+    // debajo: se recorta con el radio de la tarjeta.
+    overflow: 'hidden',
     ...clayShadow,
+  },
+  franjaTipo: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 5,
   },
   header: {
     flexDirection: 'row',
@@ -257,13 +322,11 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    backgroundColor: Colors.mapStore + '20',
     borderRadius: radius.sm,
   },
   badgeText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: Colors.mapStore,
+    fontWeight: '700',
   },
   distanceBadge: {
     flexDirection: 'row',

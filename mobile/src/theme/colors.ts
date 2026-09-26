@@ -1,9 +1,9 @@
 export const Colors = {
   // Brand
-  primary: '#FF6B40',        // Coral CTA
-  primaryDark: '#E85A30',    // Darker coral (pressed)
+  primary: '#F15A24',        // Vibrant orange CTA
+  primaryDark: '#D14A1A',    // Darker orange (pressed)
   success: '#00BFA6',        // Teal
-  warning: '#FFB020',        // Amber
+  warning: '#F7941D',        // Amber/Tertiary
   error: '#FF4757',
   info: '#3B82F6',
 
@@ -13,17 +13,23 @@ export const Colors = {
   surfaceElevated: '#FFFFFF',
   border: '#F0E6F6',         // Soft lavender border
 
-  // Text
-  textPrimary: '#2D1B4E',    // Deep purple
-  textSecondary: '#6B5B7B',  // Muted purple
-  textDisabled: '#A89BB5',   // Light purple
+  // Text (Secondary = Secondary color, Neutral = Neutral color)
+  textPrimary: '#1A1853',    // Dark navy (Secondary)
+  textSecondary: '#64748B',  // Slate gray (Neutral)
+  textDisabled: '#94A3B8',   // Lighter slate
 
   // Semantic
   online: '#00BFA6',
-  offline: '#6B7280',
-  mapRoute: '#FF6B40',
-  mapStore: '#FFB020',
+  offline: '#64748B',
+  mapRoute: '#F15A24',
+  mapStore: '#F7941D',
   mapDelivery: '#00BFA6',
+
+  // Fondo con opacidad baja (para badges/alertas sutiles)
+  errorBg: '#FF475710',      // ~6% error
+  warningBg: '#F7941D12',    // ~7% warning
+  successBg: '#00BFA618',    // ~9% success
+  chipBg: '#FEF0E8',         // Tint very light of primary
 };
 
 // React Navigation Theme — Light/Warm for Claymorphism

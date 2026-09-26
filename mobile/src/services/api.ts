@@ -1,6 +1,9 @@
 import { getQueueManager, shouldQueueRequest } from '../queue/syncProcessor'
 
-const REQUEST_TIMEOUT = 15000
+const REQUEST_TIMEOUT = 20_000
+/** Reintentos automáticos solo en errores de red (timeout, fetch canceled). */
+const MAX_RETRIES = 2
+const RETRY_BASE_MS = 1_000
 
 interface ApiConfig {
   baseURL: string
@@ -139,19 +142,10 @@ class ApiService {
       })
 
       if (!response.ok) {
-        // El servidor manda `{ error, code }` en sus rechazos, y hasta acá se
-        // tiraba a la basura: la app solo veía "HTTP 409" y tenía que inventar
-        // un texto genérico. Con las ofertas (ciclo 27) eso deja de servir —"esa
-        // oferta venció" y "ese repartidor ya tomó otro mandado" son dos cosas
-        // distintas para quien está eligiendo— así que el motivo viaja entero.
         const payload = (await response.json().catch(() => null)) as
           | { error?: string; code?: string; retryAfterMinutes?: number }
           | null
 
-        // Sesión vencida (ciclo 42): renovar con el refresh y repetir una vez.
-        // Solo en la primera pasada; un segundo 401 se devuelve tal cual. Se
-        // excluye el resto de `/auth/*`: login/register/reset tienen códigos
-        // propios que no son "sesión vencida", y reintentarlos no tiene sentido.
         if (response.status === 401 && intento === 0 && (path === '/auth/me' || !path.startsWith('/auth/'))) {
           if (await this.intentarRefresh()) {
             return this.request<T>(method, path, body, options, intento + 1)
@@ -162,14 +156,22 @@ class ApiService {
           status: response.status,
           message: payload?.error ?? `HTTP ${response.status}: ${response.statusText}`,
           code: payload?.code,
-          // Ciclo 38: cuánto falta para poder volver a pedir, cuando el
-          // servidor frena por haber cancelado demasiado.
           retryAfterMinutes: payload?.retryAfterMinutes,
         } as ApiError
       }
 
       return (await response.json()) as T
     } catch (err) {
+      // Retry solo en errores de red (timeout/abort), no en HTTP errors.
+      const isNetworkError = !(err && typeof err === 'object' && 'status' in err)
+      if (isNetworkError && intento < MAX_RETRIES) {
+        const delay = RETRY_BASE_MS * Math.pow(2, intento)
+        console.log(`[API] ${method} ${path} retry ${intento + 1}/${MAX_RETRIES} en ${delay}ms`)
+        clearTimeout(timeout)
+        await new Promise(r => setTimeout(r, delay))
+        return this.request<T>(method, path, body, options, intento + 1)
+      }
+
       const status = (err as { status?: number } | null)?.status
       if (status !== undefined && options?.silentStatuses?.includes(status)) {
         console.log(`[API] ${method} ${path} → ${status} (esperado)`)

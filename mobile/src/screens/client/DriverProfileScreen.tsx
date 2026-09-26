@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
     ...clayShadow,

@@ -1,11 +1,14 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useMemo } from 'react'
+import { View } from 'react-native'
 import { createDrawerNavigator } from '@react-navigation/drawer'
-import { Ionicons } from '@expo/vector-icons'
-import { HomeScreen } from '../screens/client/HomeScreen'
-import { MyErrandsScreen } from '../screens/client/MyErrandsScreen'
+import { CommonActions } from '@react-navigation/native'
+import { ClientMainTabs } from './ClientMainTabs'
+import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
-import { ProfileScreen } from '../screens/client/ProfileScreen'
+import { ModuleSwitchFAB } from '../components/ModuleSwitchFAB'
 import { useOrderStore } from '../store/orderStore'
+import { useAuthStore } from '../store/authStore'
+import { useErrandDraftStore } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
@@ -13,61 +16,71 @@ import type { ClientTabParamList } from '../types/navigation'
 const Drawer = createDrawerNavigator<ClientTabParamList>()
 
 export const ClientDrawer = () => {
+  const pasoMandado = useErrandDraftStore((st) => st.step)
+  const armandoMandado = pasoMandado !== 'pickup' && pasoMandado !== 'delivery'
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
+  const logout = useAuthStore((s) => s.logout)
+
   useEffect(() => {
     void fetchOrders()
   }, [fetchOrders])
 
+  const items = useMemo<DrawerItem[]>(
+    () => [
+      { route: 'Home', label: 'Pedir', icon: 'map-outline' },
+      { route: 'MyErrands', label: 'Mis Mandados', icon: 'list-outline' },
+      { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
+    ],
+    [],
+  )
+
   return (
-    <Drawer.Navigator
-      screenOptions={{
-        headerShown: false,
-        drawerActiveTintColor: Colors.primary,
-        drawerInactiveTintColor: Colors.textSecondary,
-        drawerActiveBackgroundColor: Colors.surface,
-        drawerLabelStyle: {
-          ...typography.bodyBold,
-        },
-      }}
-    >
-      <Drawer.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{
-          drawerLabel: 'Pedir',
-          drawerIcon: ({ color, size }) => (
-            <Ionicons name="map-outline" size={size} color={color} />
-          ),
+    <View style={{ flex: 1 }}>
+      <Drawer.Navigator
+        drawerContent={(props) => (
+          <AppDrawerContent
+            navigation={props.navigation}
+            state={props.state}
+            items={[
+              ...items,
+              {
+                label: 'Courier',
+                icon: 'storefront-outline',
+                dividerBefore: true,
+                tint: Colors.success,
+                onPress: () => {
+                  props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
+                },
+              },
+            ]}
+            onLogout={logout}
+          />
+        )}
+        screenOptions={{
+          headerShown: false,
+          drawerActiveTintColor: Colors.primary,
+          drawerInactiveTintColor: Colors.textSecondary,
+          drawerActiveBackgroundColor: Colors.surface,
+          drawerLabelStyle: { ...typography.bodyBold },
         }}
-      />
-      <Drawer.Screen
-        name="MyErrands"
-        component={MyErrandsScreen}
-        options={{
-          drawerLabel: 'Mis Mandados',
-          drawerIcon: ({ color, size }) => (
-            <Ionicons name="list-outline" size={size} color={color} />
-          ),
-        }}
-      />
-      <Drawer.Screen
-        name="Tracking"
-        component={TrackingScreen}
-        options={{
-          drawerLabel: 'Seguimiento',
-          drawerItemStyle: { display: 'none' },
-        }}
-      />
-      <Drawer.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{
-          drawerLabel: 'Perfil',
-          drawerIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
-          ),
-        }}
-      />
-    </Drawer.Navigator>
+      >
+        <Drawer.Screen
+          name="Main"
+          component={ClientMainTabs}
+          options={{ drawerItemStyle: { display: 'none' } }}
+        />
+        <Drawer.Screen
+          name="Tracking"
+          component={TrackingScreen}
+          options={{ drawerLabel: 'Seguimiento', drawerItemStyle: { display: 'none' } }}
+        />
+      </Drawer.Navigator>
+      {/*
+        Ciclo 77: con el mandado a medio armar, la hoja inferior ocupa la esquina
+        del botón, que tapaba el aviso de cancelación (cláusula 5) y el botón de
+        crear. Solo se muestra mientras se eligen recojo y entrega.
+      */}
+      {!armandoMandado && <ModuleSwitchFAB target="courier" />}
+    </View>
   )
 }

@@ -12,10 +12,21 @@ import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import adminActionRoutes from './routes/adminActions'
 import documentRoutes from './routes/documents'
+import profilePhotoRoutes from './routes/profilePhoto'
+import accountDeletionRoutes from './routes/accountDeletion'
+import pricingRoutes from './routes/pricing'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
+import merchantRoutes from './routes/merchants'
+import menuRoutes from './routes/menu'
+import merchantOrderRoutes from './routes/merchantOrders'
+import claimsRoutes from './routes/claims'
+import paymentRoutes from './routes/payments'
+import adminShiftRoutes from './routes/adminShifts'
+import driverShiftRoutes from './routes/driverShifts'
+import adminMerchantRoutes from './routes/adminMerchants'
 import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
@@ -23,6 +34,7 @@ import { startOrderSweep } from './services/orderSweep'
 import { startDocumentSweep } from './services/documentSweep'
 import { startAttachmentSweep } from './services/attachmentSweep'
 import { startSanctionSweep } from './services/sanctionSweep'
+import { startShiftSweep } from './services/shiftSweep'
 import { writeLimiter } from './middleware/rateLimit'
 
 const app = express()
@@ -55,6 +67,10 @@ app.use(cors({ origin: corsOrigins?.length ? corsOrigins : '*' }))
 // tamaño que le manden y basta con un puñado de peticiones grandes para
 // quedarse sin memoria. Ningún endpoint de esta API manda más de unos pocos KB;
 // las fotos van por multipart, que tiene su propio límite en multer.
+//
+// Para el webhook de Culqi necesitamos el body crudo para verificar la firma
+// HMAC. Express.raw() lo captura antes de express.json().
+app.use('/webhooks/culqi', express.raw({ type: 'application/json', limit: '64kb' }))
 app.use(express.json({ limit: '64kb' }))
 
 // `app.use('/uploads', express.static(...))` se retiró en el ciclo 28.
@@ -93,9 +109,28 @@ app.use(pushRoutes)
 app.use(adminRoutes)
 app.use(adminActionRoutes)
 app.use(documentRoutes)
+app.use(profilePhotoRoutes)
+// Ciclo 66: borrado de cuenta (app, página pública y bandeja del panel).
+app.use(accountDeletionRoutes)
+// Ciclo 70: precio sugerido por distancia y hora.
+app.use(pricingRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(driverRoutes)
+// Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
+// /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
+app.use(merchantRoutes)
+app.use(menuRoutes)
+// Pedidos de comercio: checkout, panel y código de recojo.
+app.use(merchantOrderRoutes)
+app.use(claimsRoutes)
+// Pagos con Culqi (tarjeta, Yape, Plin QR).
+app.use(paymentRoutes)
+// Ciclo 60: suscripciones de turnos para repartidores.
+app.use('/admin/driver-shifts', adminShiftRoutes)
+app.use('/driver/shifts', driverShiftRoutes)
+// Ciclo 44: administración de comercios/restaurantes.
+app.use('/admin', adminMerchantRoutes)
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })
@@ -115,6 +150,8 @@ startAttachmentSweep()
 // Levanta las suspensiones cumplidas y avisa al equipo de lo que lleva días
 // esperando en la bandeja (ciclo 43).
 startSanctionSweep()
+// Activa turnos PENDING que ya deberían estar activos, y expira los vencidos (ciclo 61).
+startShiftSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { formatDistance, formatDuration } from '../../utils'
 import {
   View,
   Text,
@@ -13,6 +14,7 @@ import BottomSheet, {
   BottomSheetScrollView,
   BottomSheetTextInput,
 } from '@gorhom/bottom-sheet'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
@@ -37,14 +39,14 @@ import { useChatStore } from '../../store/chatStore'
 import { notify } from '../../store/feedbackStore'
 import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
 import { orderService } from '../../services'
-import { usePayment, gatewayForMethod } from '../../context/PaymentContext'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
+import { useTarifaSugerida } from '../../hooks/useTarifaSugerida'
+import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
 import { useNavigation } from '@react-navigation/native'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
-import type { DrawerNavigationProp } from '@react-navigation/drawer'
-import type { ClientTabParamList } from '../../types/navigation'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { Coordinates, Order } from '../../types'
@@ -114,6 +116,8 @@ export const HomeScreen = () => {
   const pickupCoords = useErrandDraftStore((s) => s.pickupCoords)
   const deliveryAddress = useErrandDraftStore((s) => s.deliveryAddress)
   const deliveryCoords = useErrandDraftStore((s) => s.deliveryCoords)
+  const routeKm = useErrandDraftStore((s) => s.routeKm)
+
   const setStep = useErrandDraftStore((s) => s.setStep)
   const setPickup = useErrandDraftStore((s) => s.setPickup)
   const setDelivery = useErrandDraftStore((s) => s.setDelivery)
@@ -125,9 +129,9 @@ export const HomeScreen = () => {
   const updateDeliveryFee = useOrderStore((s) => s.updateDeliveryFee)
   const updateOrderStatus = useOrderStore((s) => s.updateOrderStatus)
   const navigation = useNavigation<any>()
+  const user = useAuthStore((s) => s.user)
 
   const { isLoading, createOrder } = useOrderStore()
-  const { onConfirm, paying, clearError } = usePayment()
 
   const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
@@ -148,6 +152,35 @@ export const HomeScreen = () => {
     }).start()
   }, [isMapMoving, fadeAnim])
 
+  // Swipe horizontal en la hoja inferior → navegar entre tabs.
+  // El mapa captura pan horizontal, así que el conflicto no existe:
+  // la hoja solo recibe toques que NO están sobre el mapa.
+  const TAB_ORDER = ['Home', 'MyErrands', 'Profile'] as const
+  const goToAdjacentTab = useCallback(
+    (dir: 'left' | 'right') => {
+      const idx = TAB_ORDER.indexOf('Home')
+      const next = dir === 'right' ? idx + 1 : idx - 1
+      if (next >= 0 && next < TAB_ORDER.length) navigation.navigate(TAB_ORDER[next])
+    },
+    [navigation],
+  )
+  const sheetSwipe = useMemo(
+    () =>
+      Gesture.Pan()
+        // `runOnJS`: con Reanimated instalado, RNGH convierte los callbacks en
+        // worklets y los corre en el hilo de UI. `goToAdjacentTab` navega, que
+        // es trabajo del hilo de JS.
+        .runOnJS(true)
+        // Horizontal manda a partir de 25 px; a los 15 px verticales esto se
+        // rinde y el gesto queda para la hoja o para el scroll de su contenido.
+        .activeOffsetX([-25, 25])
+        .failOffsetY([-15, 15])
+        .onEnd((e) => {
+          if (e.translationX < -50 || e.velocityX < -500) goToAdjacentTab('right')
+          else if (e.translationX > 50 || e.velocityX > 500) goToAdjacentTab('left')
+        }),
+    [goToAdjacentTab],
+  )
 
   // El mandado en curso, para ofrecer la vuelta a su seguimiento: sin pestaña
   // propia, este aviso y la lista de "Mis Mandados" son los dos caminos.
@@ -191,6 +224,14 @@ export const HomeScreen = () => {
     showsRoute ? pickupCoords : null,
     showsRoute ? deliveryCoords : null,
   )
+
+  // Ciclo 70: con los dos puntos puestos, el servidor dice cuánto debería
+  // costar. La hoja de precio arranca en ese número y el badge lo explica.
+  //
+  // Ciclo 73: va DESPUÉS de `useRoutePreview` porque le pasa su distancia. La
+  // línea recta por un factor se queda corta en Paita —el puerto y los cerros
+  // obligan a rodeos—, y el servidor la acota igual antes de usarla.
+  useTarifaSugerida(pickupCoords, deliveryCoords, info?.distanceMeters)
 
   const moveCameraTo = useCallback((coords: Coordinates) => {
     const camera = cameraRef.current
@@ -466,6 +507,8 @@ export const HomeScreen = () => {
   // La espera deja de ser pasiva: en vez de que el primer repartidor que toque
   // el botón se lleve el mandado, acá se eligen.
   const { bids, choose } = useOrderBids(searchingOrderId, isSearching)
+  // Mientras la hoja de búsqueda está arriba, las ofertas ya se ven ahí.
+  useSilenciarOfertas(searchingOrderId, isSearching)
   const [chooseError, setChooseError] = useState<string | null>(null)
 
   const handleChooseBid = useCallback(
@@ -526,6 +569,8 @@ export const HomeScreen = () => {
     }
 
     const orderId = await createOrder({
+      // Ciclo 73: la ruta que el mapa midió, no la línea recta.
+      routeKm: routeKm ?? undefined,
       itemDescription: draft.description.trim(),
       pickupAddress: draft.pickupAddress.trim(),
       pickupCoordinates: draft.pickupCoords ?? undefined,
@@ -543,18 +588,11 @@ export const HomeScreen = () => {
     })
 
     if (!orderId) return
+    // Un mandado no se cobra en la app: el método elegido queda registrado en el
+    // pedido y el cobro se acuerda con el repartidor. La pasarela es cosa del
+    // módulo Courier, donde lo que se paga es la compra en el comercio.
     draft.startSearching(orderId)
-
-    const gateway = gatewayForMethod(draft.paymentMethod)
-    if (!gateway) return
-    const opened = await onConfirm(orderId, gateway)
-    if (!opened) {
-      notify.warning('No se pudo iniciar el pago', 'Reintenta desde Mis Mandados.')
-      clearError()
-      return
-    }
-    navigation.navigate('Payment')
-  }, [createOrder, onConfirm, clearError, navigation])
+  }, [createOrder])
 
   const snapPoints = useMemo(
     () =>
@@ -769,6 +807,23 @@ export const HomeScreen = () => {
           <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>
+          {/* Ciclo 64: la cara del usuario donde antes no había nada suyo.
+              Lleva al perfil, que es donde se cambia. */}
+          <TouchableOpacity
+            style={styles.perfilButton}
+            onPress={() => navigation.navigate('Profile')}
+            accessibilityRole="button"
+            accessibilityLabel="Mi perfil"
+          >
+            <UserAvatar
+              userId={user?.id}
+              photoFileName={user?.photoFileName}
+              firstName={user?.firstName}
+              lastName={user?.lastName}
+              size={48}
+              background={Colors.surface}
+            />
+          </TouchableOpacity>
           <View style={styles.topCardInner}>
             {step !== 'pickup' && !isSearching && (
               <TouchableOpacity style={styles.backButton} onPress={handleBack}>
@@ -800,6 +855,18 @@ export const HomeScreen = () => {
             ))}
         </View>
 
+        {/* Ciclo 73: cuánto mide la ruta que se está dibujando.
+            El precio sale de estos kilómetros, así que verlos es lo que
+            explica por qué un mandado corto se queda en el mínimo. */}
+        {info && route.length > 0 && !isSearching ? (
+          <View style={styles.rutaPill}>
+            <Ionicons name="navigate-outline" size={14} color={Colors.primary} />
+            <Text style={styles.rutaPillText}>
+              {formatDistance(info.distanceMeters)} · {formatDuration(info.durationSeconds)}
+            </Text>
+          </View>
+        ) : null}
+
         {/* La vuelta al seguimiento, ahora que no es una pestaña. */}
         {trackableOrder && !isSearching && (
           <View style={styles.activeBanner}>
@@ -830,12 +897,26 @@ export const HomeScreen = () => {
       )}
 
       {MAPS_ENABLED ? (
+        <GestureDetector gesture={sheetSwipe}>
         <BottomSheet
           ref={sheetRef}
           index={0}
           snapPoints={snapPoints}
           // Nunca se cierra del todo: sin hoja no hay forma de seguir el flujo.
           enablePanDownToClose={false}
+          // Sin paneo desde el contenido, y por eso funciona `sheetSwipe`.
+          //
+          // El gesto de la hoja reclamaba el arrastre en cuanto el dedo tocaba
+          // su contenido: el nuestro recibía el `begin` y nunca llegaba a
+          // activarse, así que swipear sobre la hoja no hacía nada. Los dos
+          // querían el mismo dedo y ganaba el de dentro.
+          //
+          // Se pierde poder subir y bajar la hoja arrastrando su cuerpo; se
+          // sigue pudiendo desde el asa, que es donde la gente lo intenta, y
+          // los snap points son fijos. A cambio vuelve el único gesto que
+          // permite salir del Home sin tocar la hamburguesa — el pager está
+          // apagado acá porque el mapa se queda con el gesto horizontal.
+          enableContentPanningGesture={false}
           // Con snap points explícitos, el dimensionado automático solo añadiría
           // una posición extra que no controlamos.
           enableDynamicSizing={false}
@@ -896,9 +977,8 @@ export const HomeScreen = () => {
                 onOpenDetails={handleOpenExtras}
                 onOpenPrice={handleOpenPrice}
                 onSearchDriver={handleCreateAndSearch}
-                busy={searchBusy || isLoading || paying}
+                busy={searchBusy || isLoading}
                 isLoading={isLoading}
-                paying={paying}
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
@@ -907,6 +987,7 @@ export const HomeScreen = () => {
             <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
           )}
         </BottomSheet>
+        </GestureDetector>
       ) : (
         // Sin mapa (web) una hoja arrastrable no tiene sentido: no hay nada
         // debajo que despejar.
@@ -922,9 +1003,8 @@ export const HomeScreen = () => {
               onOpenDetails={handleOpenExtras}
               onOpenPrice={handleOpenPrice}
               onSearchDriver={handleCreateAndSearch}
-              busy={searchBusy || isLoading || paying}
+              busy={searchBusy || isLoading}
               isLoading={isLoading}
-              paying={paying}
               InputComponent={BottomSheetTextInput}
               onInputFocus={handleDetailsFocus}
             />
@@ -954,6 +1034,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  perfilButton: {
+    borderRadius: 24,
+    ...clayShadow,
+  },
   menuButton: {
     width: 48,
     height: 48,
@@ -977,6 +1061,24 @@ const styles = StyleSheet.create({
   stepsWrapper: {
     marginLeft: 60, // Align with topCardInner
     marginTop: 8,
+  },
+  rutaPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    marginLeft: 60, // a plomo con la tarjeta de arriba
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: Colors.surface,
+    ...clayShadow,
+  },
+  rutaPillText: {
+    ...typography.small,
+    color: Colors.textPrimary,
+    fontWeight: '600',
   },
   activeBanner: {
     marginTop: 10,

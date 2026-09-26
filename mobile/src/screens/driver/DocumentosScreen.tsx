@@ -1,6 +1,5 @@
 import React from 'react'
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useFocusEffect } from '@react-navigation/native'
@@ -8,6 +7,7 @@ import { orderService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -21,12 +21,14 @@ import { typography, radius, clayShadow } from '../../theme/claymorphism'
  * El DS 006-2025-MTC exige licencia y SOAT vigentes para repartir (`plan/33`).
  */
 
-const TIPOS = [
+const TIPOS: { kind: string; label: string; icono: keyof typeof Ionicons.glyphMap; vence: boolean }[] = [
   { kind: 'DNI', label: 'DNI', icono: 'card-outline', vence: false },
   { kind: 'LICENCIA', label: 'Licencia de conducir', icono: 'document-text-outline', vence: true },
   { kind: 'SOAT', label: 'SOAT', icono: 'shield-checkmark-outline', vence: true },
   { kind: 'TARJETA_PROPIEDAD', label: 'Tarjeta de propiedad', icono: 'bicycle-outline', vence: false },
-] as const
+  // Ciclo 77: constancia de inscripción en el registro de repartidores del D.S. 006-2025-MTC.
+  { kind: 'REGISTRO_MTC', label: 'Registro de repartidores (MTC)', icono: 'ribbon-outline', vence: false },
+]
 
 type Doc = {
   id: string
@@ -50,7 +52,6 @@ const ESTADO_COLOR: Record<Doc['status'], string> = {
 }
 
 export const DriverDocumentosScreen = () => {
-  const insets = useSafeAreaInsets()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<Doc[]>([])
   const [estado, setEstado] = React.useState<string>('ACTIVE')
@@ -131,11 +132,11 @@ export const DriverDocumentosScreen = () => {
   const porTipo = (kind: string) => docs.find((d) => d.kind === kind)
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[styles.contenido, { paddingTop: insets.top + 16 }]}
-    >
-      <Text style={styles.titulo}>Mis documentos</Text>
+    <View style={styles.pantalla}>
+      {/* Se llega con un push desde Perfil y se monta en el stack raíz, fuera
+          del drawer: corresponde volver, no abrir menú. */}
+      <AppHeader title="Mis documentos" leading="back" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.contenido}>
 
       {estado === 'PENDING_REVIEW' && (
         <View style={styles.aviso}>
@@ -147,8 +148,8 @@ export const DriverDocumentosScreen = () => {
       )}
 
       <Text style={styles.explicacion}>
-        La ley exige licencia y SOAT vigentes para repartir. Los revisamos a mano; te avisamos en
-        cuanto estén listos.
+        La ley exige licencia y SOAT vigentes, y la inscripción en el registro de repartidores del
+        MTC, para repartir. Los revisamos a mano; te avisamos en cuanto estén listos.
       </Text>
 
       {cargando && docs.length === 0 && <ActivityIndicator color={Colors.primary} />}
@@ -160,7 +161,7 @@ export const DriverDocumentosScreen = () => {
         return (
           <View key={t.kind} style={styles.tarjeta}>
             <View style={styles.cabecera}>
-              <Ionicons name={t.icono as never} size={20} color={Colors.textSecondary} />
+              <Ionicons name={t.icono} size={20} color={Colors.textSecondary} />
               <Text style={styles.tipoNombre}>{t.label}</Text>
               {doc && (
                 <Text style={[styles.estado, { color: ESTADO_COLOR[doc.status] }]}>
@@ -241,14 +242,15 @@ export const DriverDocumentosScreen = () => {
           </View>
         </View>
       </Modal>
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: { flex: 1, backgroundColor: Colors.background },
   contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
-  titulo: { ...typography.headline, color: Colors.textPrimary },
   aviso: {
     flexDirection: 'row',
     gap: 10,

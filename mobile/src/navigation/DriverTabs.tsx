@@ -1,72 +1,62 @@
-import React from 'react'
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { Ionicons } from '@expo/vector-icons'
-import { HomeScreen } from '../screens/driver/HomeScreen'
-import { ActiveDeliveryScreen } from '../screens/driver/ActiveDeliveryScreen'
-import { EarningsScreen } from '../screens/driver/EarningsScreen'
-import { ProfileScreen } from '../screens/driver/ProfileScreen'
-import { useChatStore } from '../store/chatStore'
-import { Colors } from '../theme/colors'
-import { clay } from '../theme/claymorphism'
-import type { DriverTabParamList } from '../types/navigation'
+/**
+ * Navegación del repartidor — drawer sidebar + 5 pantallas swipeables.
+ *
+ * La barra de tabs superior se eliminó: el sidebar navega y el `AppHeader` de
+ * cada pantalla abre el menú y muestra dónde estás.
+ */
 
-const Tab = createBottomTabNavigator<DriverTabParamList>()
+import React, { useMemo } from 'react'
+import { createDrawerNavigator } from '@react-navigation/drawer'
+import { DriverMainTabs } from './DriverMainTabs'
+import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
+import { useChatStore } from '../store/chatStore'
+import { useAuthStore } from '../store/authStore'
+import { Colors } from '../theme/colors'
+import { typography } from '../theme/claymorphism'
+import type { DriverDrawerParamList } from '../types/navigation'
+
+const Drawer = createDrawerNavigator<DriverDrawerParamList>()
 
 export const DriverTabs = () => {
+  const logout = useAuthStore((s) => s.logout)
   const unreadTotal = useChatStore((s) =>
     Object.values(s.unreadByOrder).reduce((a, b) => a + b, 0),
   )
 
+  const items = useMemo<DrawerItem[]>(
+    () => [
+      { route: 'Home', label: 'Inicio', icon: 'map-outline' },
+      { route: 'ActiveDelivery', label: 'Entrega', icon: 'bicycle-outline', badge: unreadTotal },
+      { route: 'Earnings', label: 'Ganancias', icon: 'wallet-outline' },
+      { route: 'ShiftSubscription', label: 'Turnos', icon: 'time-outline', dividerBefore: true },
+      { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
+    ],
+    [unreadTotal],
+  )
+
   return (
-    <Tab.Navigator
+    <Drawer.Navigator
+      drawerContent={(props) => (
+        <AppDrawerContent
+          navigation={props.navigation}
+          state={props.state}
+          items={items}
+          onLogout={logout}
+        />
+      )}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textSecondary,
-        tabBarStyle: clay.tabBar,
+        drawerActiveTintColor: Colors.primary,
+        drawerInactiveTintColor: Colors.textSecondary,
+        drawerActiveBackgroundColor: Colors.surface,
+        drawerLabelStyle: { ...typography.bodyBold },
       }}
     >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{
-          tabBarLabel: 'Inicio',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
-          ),
-        }}
+      <Drawer.Screen
+        name="Main"
+        component={DriverMainTabs}
+        options={{ drawerItemStyle: { display: 'none' } }}
       />
-      <Tab.Screen
-        name="ActiveDelivery"
-        component={ActiveDeliveryScreen}
-        options={{
-          tabBarLabel: 'Entrega',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bicycle-outline" size={size} color={color} />
-          ),
-          tabBarBadge: unreadTotal > 0 ? unreadTotal : undefined,
-        }}
-      />
-      <Tab.Screen
-        name="Earnings"
-        component={EarningsScreen}
-        options={{
-          tabBarLabel: 'Ganancias',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="wallet-outline" size={size} color={color} />
-          ),
-        }}
-      />
-      <Tab.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{
-          tabBarLabel: 'Perfil',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
-          ),
-        }}
-      />
-    </Tab.Navigator>
+    </Drawer.Navigator>
   )
 }

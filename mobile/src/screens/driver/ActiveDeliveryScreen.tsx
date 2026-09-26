@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, TextInput } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
@@ -18,6 +17,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import { usePickupProof } from '../../hooks/usePickupProof'
+import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
@@ -35,8 +35,8 @@ import {
   type DeliveryMode,
 } from '../../config/errandDetails'
 import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
-import type { DriverTabParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { DriverScreensParamList } from '../../types/navigation'
+import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 
 /** Mientras el mandado está en curso los teléfonos se muestran; después no. */
 const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
@@ -72,10 +72,9 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 }
 
 export const ActiveDeliveryScreen = () => {
-  const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
-  const navigation = useNavigation<BottomTabNavigationProp<DriverTabParamList, 'ActiveDelivery'>>()
+  const navigation = useNavigation<MaterialTopTabNavigationProp<DriverScreensParamList, 'ActiveDelivery'>>()
   const order = activeOrder
 
   const gpsActive = !!order && order.status !== 'DELIVERED' && order.status !== 'COMPLETED_CONFIRMED' && order.status !== 'CANCELLED'
@@ -83,15 +82,35 @@ export const ActiveDeliveryScreen = () => {
   // Fase 8 (R1): tras reiniciar la app el activeOrder del store está vacío —
   // recuperar la entrega en curso del backend para que el chat/teléfono sigan
   // disponibles. Sin esto el repartidor se quedaba sin acceso a la conversación.
-  useEffect(() => {
-    const state = useOrderStore.getState()
-    if (state.activeOrder || state.isLoading) return
-    orderService.getDriverActive()
-      .then((active) => {
-        if (active) useOrderStore.getState().setActiveOrder(active)
-      })
-      .catch(() => {})
-  }, [])
+  //
+  // Se consulta al ENTRAR a la pantalla, no solo al montarla. Quien adopta el
+  // pedido ganado es el evento `bid:accepted`, y un evento que no llega —app
+  // en segundo plano, cambio de red, socket reconectando— dejaba al repartidor
+  // con una entrega asignada en el servidor y "no hay entregas activas" en
+  // pantalla. Como las pantallas del pager quedan montadas, el efecto de
+  // montaje ya había corrido y no volvía a mirar: la única salida era
+  // reiniciar la app. El servidor es la fuente de verdad de en qué entrega
+  // estoy, así que se aplica lo que responda.
+  useFocusEffect(
+    useCallback(() => {
+      let vivo = true
+      orderService
+        .getDriverActive()
+        .then((active) => {
+          if (!vivo) return
+          const enStore = useOrderStore.getState().activeOrder
+          if (active && active.id !== enStore?.id) {
+            useOrderStore.getState().setActiveOrder(active)
+          } else if (!active && enStore) {
+            useOrderStore.getState().setActiveOrder(null)
+          }
+        })
+        .catch(() => {})
+      return () => {
+        vivo = false
+      }
+    }, []),
+  )
 
   const { reportLocation, reportStatus } = useTrackingSocket({
     orderId: order?.id,
@@ -187,9 +206,49 @@ export const ActiveDeliveryScreen = () => {
     routeToDelivery,
   }
 
+  // Marca la entrega como hecha y refresca el pedido del store. Se llama por
+  // el botón "Encargo entregado" o tras confirmar el código en el modal. El
+  // servidor responde 409 `delivery_code_required` si el cliente generó un
+  // código y todavía no se verificó — ahí se abre el modal en vez de fallar.
+  //
+  // Va ANTES del `return` de "sin entrega activa" aunque solo se use después:
+  // es el último hook del componente, y quedando debajo del return React
+  // contaba menos hooks en esa rama y reventaba con "Rendered fewer hooks than
+  // expected" justo al terminar una entrega, que es cuando `order` pasa a
+  // null.
+  const deliverOrder = useCallback(async () => {
+    const orderId = order?.id
+    if (!orderId) return
+    const coords = currentLocation ?? undefined
+    try {
+      await orderService.updateDeliveryStatus(orderId, {
+        deliveryStatus: 'DELIVERED',
+        latitude: coords?.latitude,
+        longitude: coords?.longitude,
+      })
+      const fresh = await orderService.getById(orderId)
+      useOrderStore.getState().setActiveOrder(fresh)
+      reportStatus('DELIVERED')
+    } catch (err) {
+      const code = (err as { code?: string })?.code
+      if (code === 'delivery_code_required') {
+        setCodeModalVisible(true)
+        return
+      }
+      notify.error(
+        'No se pudo marcar la entrega',
+        (err as { message?: string })?.message ?? 'Revisa tu conexión e inténtalo de nuevo',
+      )
+    }
+  }, [order?.id, currentLocation, reportStatus])
+
+  // La cabecera va también en esta rama. Sin pedido activo la pantalla se
+  // quedaba sin hamburguesa, y como el pager tenía el swipe desactivado acá,
+  // el repartidor no tenía ninguna forma de salir.
   if (!order) {
     return (
       <View style={styles.container}>
+        <AppHeader title="Entrega Activa" />
         <EmptyState
           icon="bicycle-outline"
           title="Sin entrega activa"
@@ -265,7 +324,7 @@ export const ActiveDeliveryScreen = () => {
       } else {
         notify.success('Mandado liberado', 'Ya está disponible para otro repartidor.')
       }
-      navigation.navigate('DriverHome' as never)
+      navigation.navigate('Home')
     } catch (err) {
       setReleaseError(errorMessage(err, 'No se pudo soltar el mandado'))
     } finally {
@@ -307,36 +366,6 @@ export const ActiveDeliveryScreen = () => {
       notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
     }
   }
-
-  // Marca la entrega como hecha y refresca el pedido del store. Se llama por
-  // el botón "Encargo entregado" o tras confirmar el código en el modal. El
-  // servidor responde 409 `delivery_code_required` si el cliente generó un
-  // código y todavía no se verificó — ahí se abre el modal en vez de fallar.
-  const deliverOrder = useCallback(async () => {
-    const orderId = order?.id
-    if (!orderId) return
-    const coords = currentLocation ?? undefined
-    try {
-      await orderService.updateDeliveryStatus(orderId, {
-        deliveryStatus: 'DELIVERED',
-        latitude: coords?.latitude,
-        longitude: coords?.longitude,
-      })
-      const fresh = await orderService.getById(orderId)
-      useOrderStore.getState().setActiveOrder(fresh)
-      reportStatus('DELIVERED')
-    } catch (err) {
-      const code = (err as { code?: string })?.code
-      if (code === 'delivery_code_required') {
-        setCodeModalVisible(true)
-        return
-      }
-      notify.error(
-        'No se pudo marcar la entrega',
-        (err as { message?: string })?.message ?? 'Revisa tu conexión e inténtalo de nuevo',
-      )
-    }
-  }, [order?.id, currentLocation, reportStatus])
 
   const handleConfirmHandoff = async () => {
     const clean = handoffCodeInput.trim()
@@ -422,10 +451,16 @@ export const ActiveDeliveryScreen = () => {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <Text style={styles.title}>Entrega Activa</Text>
-        <Text style={styles.subtitle}>{order.itemDescription}</Text>
-      </View>
+      {/* En Courier lo que ubica al repartidor es el local del que recoge, no
+          la descripción del encargo: el título lo dice antes de entrar. */}
+      <AppHeader
+        title={order.orderKind === 'MERCHANT' ? 'Pedido Courier' : 'Entrega Activa'}
+        subtitle={
+          order.orderKind === 'MERCHANT'
+            ? `${order.merchantName || 'Comercio'} · ${order.itemDescription}`
+            : order.itemDescription
+        }
+      />
 
       <OfflineBanner isConnected={isConnected} />
 
@@ -913,14 +948,6 @@ const styles = StyleSheet.create({
   content: {
     paddingBottom: 40,
   },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
   title: {
     ...typography.headline,
   },
@@ -1217,7 +1244,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#00BFA618',
+    backgroundColor: Colors.successBg,
     ...clayShadow,
   },
   completedText: {

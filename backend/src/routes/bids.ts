@@ -84,16 +84,22 @@ router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), bidLimiter, 
 
     // La push importa: el cliente puede tener la app en segundo plano mientras
     // espera, y el socket no le llega ahí.
-    const order = await queryOne<{ client_id: string }>(
-      'SELECT client_id FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; order_kind: string }>(
+      'SELECT client_id, order_kind FROM orders WHERE id = $1',
       [req.params.id],
     )
     if (order) {
+      // "pedido" y no "mandado" cuando viene de un comercio: el cliente de
+      // Courier pidió comida, y llamarlo mandado le suena a otra cosa.
+      const queEs = order.order_kind === 'MERCHANT' ? 'tu pedido' : 'tu mandado'
       notifyUser(
         order.client_id,
         'Tienes una oferta',
-        `${result.bid.driverName} ofrece hacer tu mandado por S/ ${result.bid.amount.toFixed(2)}`,
-        { type: 'new_bid', orderId: req.params.id },
+        `${result.bid.driverName} ofrece llevar ${queEs} por S/ ${result.bid.amount.toFixed(2)}`,
+        // `orderKind` viaja para que al tocar la notificación la app sepa a
+        // qué seguimiento ir: el de Courier y el de mandados son pantallas
+        // distintas, en ramas distintas del navegador.
+        { type: 'new_bid', orderId: req.params.id, orderKind: order.order_kind },
       ).catch(() => {})
     }
 
@@ -171,8 +177,8 @@ const ACCEPT_MESSAGES = {
 
 router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, res: Response) => {
   try {
-    const order = await queryOne<{ client_id: string }>(
-      'SELECT client_id FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; order_kind: string; merchant_id: string | null }>(
+      'SELECT client_id, order_kind, merchant_id FROM orders WHERE id = $1',
       [req.params.id],
     )
     if (!order) {
@@ -213,6 +219,47 @@ router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, 
       amount: result.amount,
       deliveryId: result.deliveryId,
     })
+
+    // Ciclo 5 — al comercio: quién va a recoger. Solo para pedidos MERCHANT.
+    if (order.order_kind === 'MERCHANT' && order.merchant_id) {
+      const driver = await queryOne<{ first_name: string; last_name: string; vehicle_plate: string | null }>(
+        `SELECT first_name, last_name, vehicle_plate FROM users WHERE id = $1`,
+        [result.driverId],
+      )
+      if (driver) {
+        // ETA aproximado: distancia del comercio al punto de recojo a 30 km/h.
+        // La consulta del comercio ya la tenemos en el order; si pickup_lat/lng
+        // están, usamos Haversine simplificado.
+        const pickupRow = await queryOne<{ pickup_lat: string | null; pickup_lng: string | null }>(
+          `SELECT pickup_lat, pickup_lng FROM orders WHERE id = $1`,
+          [orderId],
+        )
+        let etaMinutes: number | null = null
+        if (pickupRow?.pickup_lat && pickupRow?.pickup_lng) {
+          const merchantRow = await queryOne<{ lat: string; lng: string }>(
+            `SELECT lat, lng FROM merchants WHERE id = $1`,
+            [order.merchant_id],
+          )
+          if (merchantRow) {
+            const dlat = (Number(pickupRow.pickup_lat) - Number(merchantRow.lat)) * Math.PI / 180
+            const dlng = (Number(pickupRow.pickup_lng) - Number(merchantRow.lng)) * Math.PI / 180
+            const a = Math.sin(dlat / 2) ** 2 +
+              Math.cos(Number(merchantRow.lat) * Math.PI / 180) *
+              Math.cos(Number(pickupRow.pickup_lat) * Math.PI / 180) *
+              Math.sin(dlng / 2) ** 2
+            const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+            etaMinutes = Math.max(1, Math.round((distKm / 30) * 60))
+          }
+        }
+        getIo().to(`merchant:${order.merchant_id}`).emit('merchant:order:driver', {
+          orderId,
+          merchantId: order.merchant_id,
+          driverName: `${driver.first_name} ${driver.last_name.charAt(0)}.`,
+          driverPlate: driver.vehicle_plate,
+          etaMinutes,
+        })
+      }
+    }
     notifyUser(
       result.driverId,
       'Te eligieron',

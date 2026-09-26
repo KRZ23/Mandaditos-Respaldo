@@ -1,8 +1,14 @@
 # Ciclo 17 — Pagos Yape/Plin con TAYPI (QR interoperable)
 
-> **ESTADO: EN STANDBY.** El RUC 10 no pasa la validación KYB de TAYPI, así que la
-> integración no se puede activar en producción. El código queda implementado y
-> documentado acá, pero **no se expone en la app**.
+> **ESTADO: HISTÓRICO. Reemplazado por Culqi (ciclos 09 y 45).** TAYPI nunca pasó
+> el KYB con RUC 10, y Culqi cubre Yape y Plin por QR con la misma idea. En el
+> ciclo 45 se borraron del código y del esquema tanto TAYPI como Stripe: las
+> Edge Functions `taypi-*`/`stripe-*` ya no existen y
+> `payments.stripe_payment_intent_id` pasó a llamarse `provider_payment_id`.
+>
+> Este documento se conserva por el razonamiento sobre QR interoperable (CCE) y
+> el KYB peruano, que sigue siendo válido. Lo vigente está en
+> `plan/09-pagos.md` y `plan/45-cobros-en-app.md`.
 >
 > **Flujo activo (ciclo 17b, corregido en el ciclo 21):** el cliente elige método
 > de pago al crear el mandado. Hoy las opciones son `YAPE`, `PLIN` y `EFECTIVO`:

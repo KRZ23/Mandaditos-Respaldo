@@ -17,6 +17,8 @@ export interface CreateOrderInput {
   deliveryAddress: string
   deliveryCoordinates?: Coordinates
   deliveryFee: number
+  /** Ciclo 73: km de la ruta que dibujó el mapa. El servidor los acota. */
+  routeKm?: number
   paymentMethod: PaymentMethod
   // ── Detalles de la solicitud (ciclo 23) ──
   // Opcionales de punta a punta: el servidor pone el valor por defecto de la
@@ -33,6 +35,8 @@ export interface CreateOrderInput {
 
 export interface UpdateOrderStatusInput {
   status: OrderStatus
+  /** Ciclo 77: aceptó el aviso de cancelación tardía (cláusula 5). */
+  lateCancelAck?: true
 }
 
 export interface UpdateDeliveryStatusInput {
@@ -93,6 +97,7 @@ class OrderService {
       deliveryLat: data.deliveryCoordinates?.latitude,
       deliveryLng: data.deliveryCoordinates?.longitude,
       deliveryFee: data.deliveryFee,
+      routeKm: data.routeKm,
       paymentMethod: data.paymentMethod,
       deliveryMode: data.deliveryMode,
       itemCategory: data.itemCategory,

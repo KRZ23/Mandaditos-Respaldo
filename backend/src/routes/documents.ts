@@ -46,7 +46,8 @@ const upload = multer({
   },
 })
 
-const KINDS = ['DNI', 'LICENCIA', 'SOAT', 'TARJETA_PROPIEDAD'] as const
+// Ciclo 77: REGISTRO_MTC es la constancia de inscripción del D.S. 006-2025-MTC. No vence.
+const KINDS = ['DNI', 'LICENCIA', 'SOAT', 'TARJETA_PROPIEDAD', 'REGISTRO_MTC'] as const
 
 // ── Lado del repartidor ──
 

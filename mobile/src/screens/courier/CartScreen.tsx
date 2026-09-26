@@ -1,0 +1,261 @@
+import React from 'react'
+import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Colors } from '../../theme/colors'
+import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
+import type { CourierStackParamList } from '../../types/navigation'
+import { useCartStore, cartItemKey } from '../../store/cartStore'
+import type { CartItem } from '../../store/cartStore'
+
+type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
+
+export const CartScreen = () => {
+  const navigation = useNavigation<NavigationProp>()
+  const cartItems = useCartStore((s) => s.items)
+  const updateQuantity = useCartStore((s) => s.updateQuantity)
+  const removeItem = useCartStore((s) => s.removeItem)
+  const subtotal = useCartStore((s) => s.getSubtotal())
+  const clearCart = useCartStore((s) => s.clearCart)
+
+  const renderItem = ({ item }: { item: CartItem }) => {
+    // La clave —y no el `id`— identifica la línea: el mismo producto con otras
+    // opciones es otra línea del carrito, y borrar por `id` se llevaría las dos.
+    const key = cartItemKey(item)
+    const unitPrice = item.price + item.options.reduce((d, o) => d + o.priceDelta, 0)
+    const optionsLabel = [item.options.map((o) => o.optionName).join(', '), item.note]
+      .filter(Boolean)
+      .join(' · ')
+
+    return (
+      <View style={[styles.cartItem, clayShadow]}>
+        <View style={styles.itemImage}>
+          <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
+        </View>
+        <View style={styles.itemInfo}>
+          <Text style={styles.itemName}>{item.name}</Text>
+          <Text style={styles.itemDescription} numberOfLines={2}>
+            {optionsLabel || item.description}
+          </Text>
+          <Text style={styles.itemPrice}>S/ {(unitPrice * item.quantity).toFixed(2)}</Text>
+        </View>
+        <View style={styles.itemActions}>
+          <TouchableOpacity onPress={() => removeItem(key)} hitSlop={8}>
+            <Ionicons name="trash-outline" size={20} color={Colors.error} />
+          </TouchableOpacity>
+          <View style={styles.quantityContainer}>
+            <TouchableOpacity onPress={() => updateQuantity(key, item.quantity - 1)} hitSlop={8}>
+              <Ionicons name="remove-circle-outline" size={24} color={Colors.primary} />
+            </TouchableOpacity>
+            <Text style={styles.quantityText}>{item.quantity}</Text>
+            <TouchableOpacity onPress={() => updateQuantity(key, item.quantity + 1)} hitSlop={8}>
+              <Ionicons name="add-circle-outline" size={24} color={Colors.primary} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    )
+  }
+
+  if (cartItems.length === 0) {
+    return (
+      <View style={styles.emptyContainer}>
+        <Ionicons name="cart-outline" size={64} color={Colors.textDisabled} />
+        <Text style={styles.emptyTitle}>Tu carrito está vacío</Text>
+        <Text style={styles.emptySubtitle}>Agrega productos para continuar</Text>
+        <TouchableOpacity
+          style={[styles.shopButton, clayShadow]}
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.shopButtonText}>Ir a comprar</Text>
+        </TouchableOpacity>
+      </View>
+    )
+  }
+
+  return (
+    <View style={styles.container}>
+      <FlatList
+        data={cartItems}
+        renderItem={renderItem}
+        keyExtractor={cartItemKey}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <TouchableOpacity style={styles.clearRow} onPress={clearCart} hitSlop={8}>
+            <Ionicons name="close-circle-outline" size={16} color={Colors.textSecondary} />
+            <Text style={styles.clearText}>Vaciar carrito</Text>
+          </TouchableOpacity>
+        }
+      />
+
+      <View style={[styles.summaryCard, clayShadow]}>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Comida</Text>
+          <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
+        </View>
+        <View style={styles.divider} />
+        <View style={styles.summaryRow}>
+          <Text style={styles.totalLabel}>Pagas ahora</Text>
+          <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
+        </View>
+        {/* El pago va partido en dos: la comida se prepaga y el reparto se paga
+            en la puerta. El importe lo calcula el servidor por comercio, así que
+            acá —donde todavía se está armando el pedido— solo se anuncia que va
+            aparte; la cifra se muestra en el checkout. */}
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
+          <Text style={styles.summaryValue}>Aparte</Text>
+        </View>
+
+        <TouchableOpacity
+          style={[styles.checkoutButton, clayShadow]}
+          onPress={() => navigation.navigate('Checkout')}
+        >
+          <Text style={styles.checkoutButtonText}>Proceder al pago</Text>
+          <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  list: {
+    padding: spacing.margin,
+    paddingBottom: spacing.xxl,
+  },
+  clearRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 4,
+    marginBottom: spacing.sm,
+  },
+  clearText: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  cartItem: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    flexDirection: 'row',
+    marginBottom: spacing.md,
+  },
+  itemImage: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.md,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  itemInfo: {
+    flex: 1,
+  },
+  itemName: {
+    ...typography.bodyBold,
+    marginBottom: 2,
+  },
+  itemDescription: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginBottom: 4,
+  },
+  itemPrice: {
+    ...typography.bodyBold,
+    color: Colors.primary,
+  },
+  itemActions: {
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+  },
+  quantityContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  quantityText: {
+    ...typography.bodyBold,
+    minWidth: 24,
+    textAlign: 'center',
+  },
+  summaryCard: {
+    backgroundColor: Colors.surface,
+    margin: spacing.margin,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  summaryLabel: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  summaryValue: {
+    ...typography.body,
+    color: Colors.textPrimary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: spacing.sm,
+  },
+  totalLabel: {
+    ...typography.bodyBold,
+  },
+  totalValue: {
+    ...typography.title,
+    color: Colors.primary,
+  },
+  checkoutButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  checkoutButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  emptyContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  emptyTitle: {
+    ...typography.title,
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  emptySubtitle: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    marginBottom: spacing.lg,
+  },
+  shopButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+  },
+  shopButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+})

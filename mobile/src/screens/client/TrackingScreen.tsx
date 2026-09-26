@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
-import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet } from 'react-native'
+import React, { useCallback, useState } from 'react'
+import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet, RefreshControl } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
+import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -9,6 +9,7 @@ import { ContactCard } from '../../components/ContactCard'
 import { useOrderStore, isTrackable } from '../../store/orderStore'
 import { useClientTracking } from '../../hooks/useClientTracking'
 import { EmptyState } from '../../components/EmptyState'
+import { TermsModal } from '../../components/TermsModal'
 import { orderService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
@@ -17,20 +18,16 @@ import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../.
 import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
-import type { ClientTabParamList, RootStackParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import type { CompositeNavigationProp } from '@react-navigation/native'
+import type { ClientTabParamList } from '../../types/navigation'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
-type TrackingNavProp = CompositeNavigationProp<
-  BottomTabNavigationProp<ClientTabParamList, 'Tracking'>,
-  NativeStackNavigationProp<RootStackParamList>
->
 
 const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
 
 const STATUS_ORDER: Record<OrderStatus, number> = {
+  // Un pedido de comercio en cocina todavía no busca repartidor: se pinta antes
+  // del primer paso, no dentro de él.
+  PREPARING: 0,
   PENDING_ASSIGNMENT: 0,
   ASSIGNED: 1,
   PICKED_UP: 1,
@@ -57,9 +54,28 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
   const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
+  const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navRoute = useRoute<TrackingRouteProp>()
-  const navigation = useNavigation<TrackingNavProp>()
+  const navigation = useNavigation<any>()
   const requestedOrderId = navRoute.params?.orderId
+  const [refreshing, setRefreshing] = useState(false)
+
+  const refrescar = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await fetchOrders()
+    } finally {
+      setRefreshing(false)
+    }
+  }, [fetchOrders])
+
+  // El repartidor mueve el estado desde afuera: entrar tiene que traer lo
+  // último, no lo que quedó en el store de la visita anterior.
+  useFocusEffect(
+    useCallback(() => {
+      void fetchOrders()
+    }, [fetchOrders]),
+  )
   // Solo pedidos con repartidor asignado: seguir uno que nadie tomó no muestra
   // nada —no hay posición ni avance— y el mapa del inicio ya cubre la espera.
   // Sin este filtro, entrar acá durante la espera agarraba `orders[último]`, que
@@ -77,6 +93,7 @@ export const TrackingScreen = () => {
 
   const [mapExpanded, setMapExpanded] = useState(false)
   const [confirmCancelVisible, setConfirmCancelVisible] = useState(false)
+  const [clausulaVisible, setClausulaVisible] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
   // Ciclo 34: modal de calificación tras confirmar la entrega.
@@ -176,7 +193,13 @@ export const TrackingScreen = () => {
 
   const handleCancelOrder = async () => {
     setCancelError(null)
-    const ok = await updateOrderStatus(order.id, 'CANCELLED')
+    // Ciclo 77: con el encargo recogido, el servidor exige la constancia de que
+    // se aceptó este aviso. Solo se manda desde acá, que es donde se muestra.
+    const ok = await updateOrderStatus(
+      order.id,
+      'CANCELLED',
+      encargoYaRecogido ? { lateCancelAck: true } : undefined,
+    )
     if (ok) {
       setConfirmCancelVisible(false)
       // La orden se borró en el servidor: fuera de la pantalla.
@@ -205,9 +228,26 @@ export const TrackingScreen = () => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <Text style={styles.title}>Seguimiento</Text>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+      }
+    >
+      {/* Barra de navegación */}
+      <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.navButton}>
+          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={styles.navTitle}>Seguimiento</Text>
+        <TouchableOpacity onPress={() => navigation.openDrawer()} style={styles.navButton}>
+          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.header}>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
         {/* Ciclo 23: lo que se detalló al pedirlo, para poder comprobarlo sin
             volver a abrir el mandado. */}
@@ -469,6 +509,19 @@ export const TrackingScreen = () => {
                 ? 'El repartidor ya recogió tu encargo y podrá quedarse con él. La tarifa se cobra igual porque el viaje ya está hecho. Esta acción no se puede deshacer.'
                 : 'No se te cobrará nada. Esta acción no se puede deshacer.'}
             </Text>
+            {encargoYaRecogido && (
+              <TouchableOpacity
+                // Un Modal encima de otro no se presenta en iOS: se cierra este,
+                // se lee la cláusula y al cerrarla se vuelve a la confirmación.
+                onPress={() => {
+                  setConfirmCancelVisible(false)
+                  setClausulaVisible(true)
+                }}
+                accessibilityRole="link"
+              >
+                <Text style={styles.modalLink}>Ver cláusula 5 de los términos</Text>
+              </TouchableOpacity>
+            )}
             {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
             <View style={styles.modalButtons}>
               <TouchableOpacity
@@ -489,6 +542,15 @@ export const TrackingScreen = () => {
           </View>
         </View>
       </Modal>
+      {/* Ciclo 77: la cláusula completa, a un toque del botón que la dispara. */}
+      <TermsModal
+        visible={clausulaVisible}
+        onClose={() => {
+          setClausulaVisible(false)
+          setConfirmCancelVisible(true)
+        }}
+        irACancelacion
+      />
 
       <Modal
         visible={reviewVisible}
@@ -561,6 +623,22 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingBottom: 48,
+  },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: Colors.surface,
+  },
+  navButton: {
+    padding: 8,
+  },
+  navTitle: {
+    ...typography.title,
+    flex: 1,
+    textAlign: 'center',
   },
   header: {
     paddingHorizontal: 20,
@@ -843,7 +921,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#FF475710',
+    backgroundColor: Colors.errorBg,
     borderWidth: 1,
     borderColor: Colors.error,
   },
@@ -887,6 +965,12 @@ const styles = StyleSheet.create({
   modalBody: {
     ...typography.body,
     color: Colors.textSecondary,
+  },
+  modalLink: {
+    ...typography.small,
+    color: Colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   modalError: {
     ...typography.small,

@@ -19,6 +19,10 @@ export interface ServerToClientEvents {
   'bid:accepted': (data: BidAcceptedEvent) => void
   'bid:rejected': (data: BidRejectedEvent) => void
   'driver:offline': (data: DriverOfflineEvent) => void
+  'merchant:order:new': (data: MerchantOrderNewEvent) => void
+  'merchant:order:state': (data: MerchantOrderStateEvent) => void
+  'merchant:order:driver': (data: MerchantOrderDriverEvent) => void
+  'merchant:menu:updated': (data: MerchantMenuUpdatedEvent) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
   'chat:error': (data: ChatErrorEvent) => void
@@ -30,6 +34,7 @@ export interface ClientToServerEvents {
   'driver:gps': (data: DriverGpsPayload) => void
   'client:subscribe': (data: SubscribePayload, ack?: (res: { ok: boolean; error?: string }) => void) => void
   'driver:status': (data: DriverStatusPayload) => void
+  'merchant:join': (data: MerchantJoinPayload, ack?: (res: { ok: boolean; error?: string }) => void) => void
   'chat:send': (data: ChatSendPayload, ack?: (res: ChatSendAck) => void) => void
   'chat:read': (data: { orderId: string }) => void
   'chat:presence': (data: { orderId: string | null }) => void
@@ -209,6 +214,56 @@ export interface DriverOfflineEvent {
   timestamp: string
 }
 
+// ── CouRIER (ciclo 44) ──
+//
+// Contrato MÍNIMO: la web del panel todavía no se conecta (fase 3), pero el
+// backend emite desde ya — así el día que la web haga el join, los eventos ya
+// están trazados y la fase 3 solo agrega el cliente.
+
+/**
+ * Pedido nuevo entró a la cocina de un comercio. Va a quien escuche el room
+ * del comercio (o de sus miembros): lleva lo mínimo para refrescar el tablero.
+ */
+export interface MerchantOrderNewEvent {
+  orderId: string
+  merchantId: string
+  createdAt: string
+}
+
+/**
+ * El estado de cocina de un pedido cambió.
+ *
+ * `status` es el fino de `merchant_orders`: PREPARING | READY | PICKED_UP |
+ * FAILED | CANCELLED — no el de `orders`, que es el que ve el repartidor.
+ */
+export interface MerchantOrderStateEvent {
+  orderId: string
+  merchantId: string
+  status: string
+  timestamp: string
+}
+
+/**
+ * Un repartidor aceptó un pedido de comercio. Va al room del comercio para que
+ * el tablero de cocina sepa quién va a recoger.
+ */
+export interface MerchantOrderDriverEvent {
+  orderId: string
+  merchantId: string
+  driverName: string
+  driverPlate: string | null
+  etaMinutes: number | null
+}
+
+/**
+ * La carta de un comercio cambió. El panel web se refresca cuando recibe esto.
+ */
+export interface MerchantMenuUpdatedEvent {
+  merchantId: string
+  menuVersion: number
+  timestamp: string
+}
+
 export interface DriverGpsPayload {
   latitude: number
   longitude: number
@@ -222,6 +277,10 @@ export interface SubscribePayload {
 export interface DriverStatusPayload {
   orderId: string
   status: string
+}
+
+export interface MerchantJoinPayload {
+  merchantId: string
 }
 
 export interface ChatMessage {

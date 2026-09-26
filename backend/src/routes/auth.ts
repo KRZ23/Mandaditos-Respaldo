@@ -64,18 +64,39 @@ async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOG
   if (restante > 0) await new Promise((resolve) => setTimeout(resolve, restante))
 }
 
+/**
+ * El correo se normaliza SIEMPRE antes de tocar la base.
+ *
+ * `WHERE email = $1` es sensible a mayúsculas: quien escribía
+ * "Cliente@mandaditos.pe" —el autocompletado del teclado pone la primera en
+ * mayúscula— recibía un 401 "Invalid credentials" con la contraseña correcta.
+ * Y en el registro permitía que `Foo@x.com` y `foo@x.com` fueran dos cuentas
+ * distintas, porque el UNIQUE de la columna también distingue.
+ */
+const correo = z.string().trim().toLowerCase().pipe(z.string().email())
+
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: correo,
   password: z.string().min(1),
 })
 
 const registerSchema = z.object({
-  email: z.string().email(),
+  email: correo,
   password: z.string().min(8),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
   phone: z.string().min(1),
   role: z.enum(['CLIENT', 'DRIVER']),
+  /**
+   * Ciclo 71: la versión de términos que el usuario vio y aceptó.
+   *
+   * Obligatoria. Antes la casilla se comprobaba solo en la pantalla, así que
+   * registrarse por API la esquivaba y no quedaba constancia de nada. Se
+   * guarda junto con la fecha para poder acreditar qué aceptó y cuándo.
+   */
+  termsVersion: z
+    .string({ required_error: 'Hay que aceptar los términos para crear una cuenta' })
+    .min(1, 'Hay que aceptar los términos para crear una cuenta'),
 })
 
 /**
@@ -121,7 +142,9 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 
     // Sin `SELECT *`: traía el hash y todo lo demás para usar cinco columnas.
     const user = await queryOne<DbUser>(
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status FROM users WHERE email = $1',
+      // `lower(email)`, no `email`: cubre también las cuentas que se crearon
+      // antes de normalizar y quedaron guardadas con mayúsculas.
+      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name, terms_version FROM users WHERE lower(email) = $1 AND deleted_at IS NULL',
       [email],
     )
 
@@ -222,6 +245,8 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
         // que llevarlo a subir documentos y no a la lista de mandados, donde
         // solo encontraría un botón que le devuelve un 403.
         accountStatus: user.account_status,
+        photoFileName: user.photo_file_name ?? null,
+        termsVersion: user.terms_version ?? null,
       },
       token,
       refreshToken,
@@ -237,7 +262,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
 })
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email(),
+  email: correo,
 })
 
 const resetPasswordSchema = z.object({
@@ -254,7 +279,7 @@ router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request,
   try {
     const { email } = forgotPasswordSchema.parse(req.body)
 
-    const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE email = $1', [email])
+    const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE lower(email) = $1', [email])
 
     if (user) {
       const token = await createResetToken(user.id)
@@ -332,10 +357,16 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
     const accountStatus = estadoInicial(data.role)
 
     const user = await queryOne<DbUser>(
-      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, account_status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, email, first_name, last_name, phone, role, token_version, account_status`,
-      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role, accountStatus]
+      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+         account_status, terms_accepted_at, terms_version)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
+       RETURNING id, email, first_name, last_name, phone, role, token_version, account_status,
+                 terms_version`,
+      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role,
+       accountStatus,
+       // La que mandó la app, no `TERMS_VERSION`: si alguien tiene una versión
+       // vieja instalada, lo que aceptó es lo que esa versión le mostró.
+       data.termsVersion]
     )
 
     if (!user) {
@@ -363,6 +394,8 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
         // La app lo necesita para llevarlo a subir documentos en vez de a la
         // pantalla de mandados, donde no podría hacer nada.
         accountStatus: user.account_status,
+        photoFileName: user.photo_file_name ?? null,
+        termsVersion: user.terms_version ?? null,
       },
       token,
       refreshToken,
@@ -435,7 +468,7 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = await queryOne<DbUser>(
-      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status, photo_file_name, terms_version FROM users WHERE id = $1',
       [req.user!.userId]
     )
 
@@ -455,6 +488,9 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       publicKey: user.public_key,
       // Ciclo 34: matrícula del repartidor, para el perfil propio.
       vehiclePlate: user.vehicle_plate ?? null,
+      // Ciclo 64: la app pinta la foto si hay nombre, y la inicial si no.
+      photoFileName: user.photo_file_name ?? null,
+      termsVersion: user.terms_version ?? null,
       // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
       // un documento pudo vencérsele mientras la app estaba cerrada.
       accountStatus: user.account_status,
@@ -469,6 +505,48 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
 // El mobile guarda su par X25519 en expo-secure-store y sube la pública tras
 // login/register. Si el usuario regenera la clave, el destinatario verá que el
 // descifrado falla y re-encryptará con la nueva clave pública.
+/**
+ * Aceptar los términos desde dentro de la app (ciclo 72).
+ *
+ * El registro ya los exige, pero las cuentas de repartidor y de comercio las
+ * crea el panel: nunca pasan por esa pantalla, y hasta acá operaban sin haber
+ * aceptado nada. Lo mismo vale el día que cambie la versión — con esto no hace
+ * falta que nadie vuelva a registrarse.
+ *
+ * Se guarda la versión que mandó la app, por la misma razón que en el registro:
+ * lo que aceptó es lo que su versión le mostró.
+ */
+router.post('/auth/accept-terms', requireAuth, async (req: Request, res: Response) => {
+  const schema = z.object({
+    termsVersion: z
+      .string({ required_error: 'Falta la versión de los términos' })
+      .min(1, 'Falta la versión de los términos'),
+  })
+  const parsed = schema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.errors[0].message })
+    return
+  }
+
+  try {
+    const fila = await queryOne<{ terms_version: string; terms_accepted_at: Date }>(
+      `UPDATE users
+          SET terms_accepted_at = now(), terms_version = $2
+        WHERE id = $1
+        RETURNING terms_version, terms_accepted_at`,
+      [req.user!.userId, parsed.data.termsVersion],
+    )
+    if (!fila) {
+      res.status(404).json({ error: 'Usuario no encontrado' })
+      return
+    }
+    res.json({ termsVersion: fila.terms_version, termsAcceptedAt: fila.terms_accepted_at })
+  } catch (err) {
+    console.error('[Auth] accept-terms error:', err)
+    res.status(500).json({ error: 'No se pudo registrar la aceptación' })
+  }
+})
+
 router.put('/auth/public-key', requireAuth, async (req: Request, res: Response) => {
   try {
     const { publicKey } = publicKeySchema.parse(req.body)
@@ -546,6 +624,9 @@ router.put('/auth/me', requireAuth, async (req: Request, res: Response) => {
       phone: user.phone,
       role: user.role,
       vehiclePlate: user.vehicle_plate ?? null,
+      // Ciclo 64: la app pinta la foto si hay nombre, y la inicial si no.
+      photoFileName: user.photo_file_name ?? null,
+      termsVersion: user.terms_version ?? null,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {

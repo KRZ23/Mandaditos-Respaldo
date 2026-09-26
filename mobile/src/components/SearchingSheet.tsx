@@ -1,11 +1,11 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import { BidRow } from './BidRow'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, radius } from '../theme/claymorphism'
-import { formatCurrency, formatDistance } from '../utils'
+import { formatCurrency } from '../utils'
 import { MIN_FEE, FEE_STEP } from '../store/errandDraftStore'
-import { formatCountdown, secondsLeft } from '../config/bids'
 import type { FeeSuggestion } from '../services/orderService'
 import type { Bid } from '../services'
 
@@ -93,63 +93,6 @@ function describeSuggestion(
         raiseTo: null,
       }
   }
-}
-
-/**
- * Una oferta en la lista del cliente.
- *
- * Sin foto ni estrellas —ninguna de las dos existe en el esquema— y con
- * "mandados completados" en su lugar, que sí es un dato real. El nombre va
- * abreviado: identifica lo justo para elegir sin publicar el apellido de
- * alguien que todavía no tiene nada que ver con este pedido.
- */
-const BidRow = ({
-  bid,
-  onChoose,
-  busy,
-}: {
-  bid: Bid
-  onChoose: (bidId: string) => void
-  busy: boolean
-}) => {
-  const [left, setLeft] = React.useState(() => secondsLeft(bid.expiresAt))
-
-  React.useEffect(() => {
-    setLeft(secondsLeft(bid.expiresAt))
-    const id = setInterval(() => setLeft(secondsLeft(bid.expiresAt)), 1000)
-    return () => clearInterval(id)
-  }, [bid.expiresAt])
-
-  // Los últimos segundos la fila se apaga: elegir algo que está por vencer
-  // termina en un rechazo, y es mejor que se vea venir.
-  const expiring = left <= 10
-
-  return (
-    <View style={[styles.bidRow, expiring && styles.bidRowExpiring]}>
-      <Ionicons name="person-circle-outline" size={38} color={Colors.primary} />
-
-      <View style={styles.bidInfo}>
-        <Text style={styles.bidName} numberOfLines={1}>{bid.driverName}</Text>
-        <Text style={styles.bidMeta} numberOfLines={1}>
-          {bid.completedErrands} {bid.completedErrands === 1 ? 'mandado' : 'mandados'}
-          {bid.distanceKm != null ? ` · ${formatDistance(bid.distanceKm * 1000)}` : ''}
-          {bid.etaMinutes != null ? ` · ~${bid.etaMinutes} min` : ''}
-        </Text>
-        <Text style={styles.bidCountdown}>{formatCountdown(left)}</Text>
-      </View>
-
-      <View style={styles.bidAction}>
-        <Text style={styles.bidAmount}>{formatCurrency(bid.amount)}</Text>
-        <TouchableOpacity
-          style={styles.chooseButton}
-          onPress={() => onChoose(bid.id)}
-          disabled={busy || left <= 0}
-        >
-          <Text style={styles.chooseText}>Elegir</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
-  )
 }
 
 export const SearchingSheet = ({
@@ -363,54 +306,6 @@ const styles = StyleSheet.create({
   // ── Ofertas (ciclo 27) ──
   bidList: {
     gap: 8,
-  },
-  bidRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.background,
-    borderRadius: radius.lg,
-    padding: 12,
-  },
-  bidRowExpiring: {
-    opacity: 0.5,
-  },
-  bidInfo: {
-    flex: 1,
-  },
-  bidName: {
-    ...typography.bodyBold,
-  },
-  bidMeta: {
-    ...typography.small,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  bidCountdown: {
-    ...typography.small,
-    color: Colors.textDisabled,
-    fontVariant: ['tabular-nums'],
-    marginTop: 1,
-  },
-  bidAction: {
-    alignItems: 'flex-end',
-    gap: 6,
-  },
-  bidAmount: {
-    ...typography.bodyBold,
-    fontSize: 18,
-    color: Colors.success,
-  },
-  chooseButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-    backgroundColor: Colors.primary,
-  },
-  chooseText: {
-    ...typography.small,
-    fontWeight: '700',
-    color: '#FFFFFF',
   },
   errorCard: {
     flexDirection: 'row',

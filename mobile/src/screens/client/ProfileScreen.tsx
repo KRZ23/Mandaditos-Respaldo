@@ -1,18 +1,33 @@
 import React from 'react'
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  ActivityIndicator,
+  Linking,
+} from 'react-native'
+import { useNavigation } from '@react-navigation/native'
+import { API_BASE_URL } from '../../services'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
+import { AppHeader } from '../../components/AppHeader'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useProfilePhoto } from '../../hooks/useProfilePhoto'
+import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
 export const ProfileScreen = () => {
-  const insets = useSafeAreaInsets()
+  const navigation = useNavigation<any>()
   const { user, logout } = useAuthStore()
   const { orders } = useOrderStore()
+  const { ocupado, elegirOrigen } = useProfilePhoto()
+  const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
   // Historial solo con pedidos completados (y pagados): las canceladas se
   // borran de la BD y nunca aparecen acá.
   const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
@@ -20,11 +35,33 @@ export const ProfileScreen = () => {
   if (!user) return null
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
-        <View style={styles.avatar}>
-          <Ionicons name="person" size={40} color={Colors.primary} />
-        </View>
+    <View style={styles.pantalla}>
+      <AppHeader title="Perfil" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.avatarBoton}
+          onPress={elegirOrigen}
+          disabled={ocupado}
+          accessibilityRole="button"
+          accessibilityLabel={user.photoFileName ? 'Cambiar mi foto' : 'Agregar mi foto'}
+        >
+          <UserAvatar
+            userId={user.id}
+            photoFileName={user.photoFileName}
+            firstName={user.firstName}
+            lastName={user.lastName}
+            size={80}
+            style={styles.avatar}
+          />
+          <View style={styles.camara}>
+            {ocupado ? (
+              <ActivityIndicator size="small" color={Colors.surface} />
+            ) : (
+              <Ionicons name="camera" size={15} color={Colors.surface} />
+            )}
+          </View>
+        </TouchableOpacity>
         <Text style={styles.name}>{user.firstName} {user.lastName}</Text>
         <View style={styles.roleBadge}>
           <Ionicons name="person-outline" size={14} color={Colors.textSecondary} />
@@ -81,12 +118,46 @@ export const ProfileScreen = () => {
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
         </TouchableOpacity>
+
+        {/* Ciclo 66. Play exige un camino de borrado dentro de la app desde que
+            se puede crear una cuenta. Va debajo de "Cerrar sesión", en gris y
+            no en rojo: el rojo ya lo tiene la salida, y dos botones rojos
+            pegados es la forma de que alguien toque el que no era. */}
+        <TouchableOpacity
+          style={styles.borrarCuentaButton}
+          onPress={pedirBorrado}
+          disabled={borrando}
+          accessibilityRole="button"
+          accessibilityLabel="Eliminar mi cuenta"
+        >
+          {borrando ? (
+            <ActivityIndicator size="small" color={Colors.textSecondary} />
+          ) : (
+            <Ionicons name="trash-outline" size={18} color={Colors.textSecondary} />
+          )}
+          <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
+        </TouchableOpacity>
+
+        {/* Ciclo 67. Play espera que la política sea alcanzable desde la app y
+            no solo desde la ficha de la tienda. Abre la misma URL pública que
+            se declara en Play Console, así que nunca se desincronizan. */}
+        <TouchableOpacity
+          style={styles.enlaceLegal}
+          onPress={() => void Linking.openURL(`${API_BASE_URL}/privacidad`)}
+          accessibilityRole="link"
+          accessibilityLabel="Política de privacidad"
+        >
+          <Ionicons name="shield-checkmark-outline" size={16} color={Colors.textSecondary} />
+          <Text style={styles.enlaceLegalText}>Política de privacidad</Text>
+        </TouchableOpacity>
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -102,15 +173,24 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 24,
     ...clayShadow,
   },
+  avatarBoton: {
+    marginBottom: 12,
+  },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#FFF1ED',
+    ...clayShadow,
+  },
+  camara: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
-    ...clayShadow,
+    borderWidth: 2,
+    borderColor: Colors.surface,
   },
   name: {
     ...typography.title,
@@ -122,7 +202,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 14,
     paddingVertical: 6,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     borderRadius: radius.full,
     ...clayShadow,
   },
@@ -170,6 +250,31 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: Colors.border,
     marginLeft: 48,
+  },
+  enlaceLegal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+    paddingVertical: 12,
+  },
+  enlaceLegalText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  borrarCuentaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 12,
+  },
+  borrarCuentaText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    fontWeight: '500',
   },
   logoutButton: {
     flexDirection: 'row',

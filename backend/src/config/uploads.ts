@@ -201,3 +201,44 @@ export function resolveAttachmentPath(filename: string): string | null {
   if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
   return resolved
 }
+
+// ── Foto de perfil (ciclo 64) ──
+//
+// Mismo mecanismo, material distinto. La foto de perfil se ve entre las partes
+// de un mandado —el cliente ve a quién le va a abrir la puerta, el repartidor a
+// quién le entrega— así que es menos delicada que un DNI, pero sigue siendo la
+// cara de alguien: nombre aleatorio y servida detrás de autenticación, nunca
+// desde una carpeta pública.
+//
+// Sin PDF: una foto de perfil es una imagen.
+
+export const AVATAR_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+}
+
+/**
+ * Tope de 2 MB. La foto se muestra a 100 px de lado; más que esto es gastar
+ * datos del usuario y disco del servidor para píxeles que nadie va a ver. La
+ * app además la reescala antes de subirla.
+ */
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
+
+const AVATAR_NAME_RE = /^avatar_[0-9a-f]{32}\.(jpg|png|webp)$/
+
+export function generateAvatarFilename(mimetype: string): string | null {
+  const ext = AVATAR_MIME_TO_EXT[mimetype]
+  if (!ext) return null
+  return `avatar_${randomBytes(16).toString('hex')}${ext}`
+}
+
+/** Ruta absoluta de la foto, o `null` si el nombre no es de fiar. */
+export function resolveAvatarPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !AVATAR_NAME_RE.test(filename)) return null
+
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+
+  return resolved
+}

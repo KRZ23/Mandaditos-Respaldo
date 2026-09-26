@@ -1,24 +1,23 @@
 import React, { useState } from 'react'
-import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { Colors } from '../../theme/colors'
-import { clay, typography, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
+import {
+  AuthScreen,
+  AuthField,
+  AuthButton,
+  AuthLink,
+  FormMessage,
+  MIN_PASSWORD,
+} from './authUi'
 import { isValidEmail, isValidPeruPhone } from '../../utils'
 import { useAuthStore } from '../../store/authStore'
+import { TermsModal } from '../../components/TermsModal'
+import { TERMS_VERSION } from '../../config/legal'
+import { Colors } from '../../theme/colors'
+import { typography, spacing } from '../../theme/claymorphism'
 import type { AuthStackParamList } from '../../types/navigation'
-import type { UserRole } from '../../types'
-type RegisterRole = 'CLIENT' | 'DRIVER'
 
 function mapRegisterError(err: any): string {
   const status = err?.status
@@ -51,28 +50,39 @@ export const RegisterScreen = () => {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState<RegisterRole>('CLIENT')
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [showTermsModal, setShowTermsModal] = useState(false)
+  const [modalInitialTab, setModalInitialTab] = useState<'terms' | 'privacy'>('terms')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const openTerms = (tab: 'terms' | 'privacy') => {
+    setModalInitialTab(tab)
+    setShowTermsModal(true)
+  }
 
   const handleRegister = async () => {
     setError('')
     setSuccess(false)
     if (!firstName.trim() || !lastName.trim()) {
-      setError('Ingresa tus nombres y apellidos')
+      setError('Ingresa tus nombres y apellidos.')
       return
     }
     if (!isValidEmail(email.trim())) {
-      setError('Ingresa un email válido')
+      setError('Ingresa un email válido.')
       return
     }
     if (!isValidPeruPhone(phone.trim())) {
-      setError('Ingresa un teléfono peruano válido (9XXXXXXXX)')
+      setError('Ingresa un teléfono peruano válido (9XXXXXXXX).')
       return
     }
-    if (password.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres')
+    if (password.length < MIN_PASSWORD) {
+      setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`)
+      return
+    }
+    if (!acceptedTerms) {
+      setError('Debes aceptar los Términos y Condiciones para crear tu cuenta.')
       return
     }
     setIsSubmitting(true)
@@ -83,7 +93,13 @@ export const RegisterScreen = () => {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         phone: phone.trim(),
-        role,
+        // El alta de repartidores se hace de forma interna: desde acá solo
+        // se crean cuentas de cliente.
+        role: 'CLIENT',
+        // Ciclo 71: la casilla deja de vivir solo en la pantalla. Se manda lo
+        // que esta versión de la app le mostró, y el servidor lo guarda con la
+        // fecha — sin eso, "aceptó" no se puede probar ante un reclamo.
+        termsVersion: TERMS_VERSION,
       })
       setSuccess(true)
       setTimeout(() => {
@@ -97,174 +113,132 @@ export const RegisterScreen = () => {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <AuthScreen
+      title="Crear cuenta"
+      subtitle="Regístrate para empezar a pedir tus mandados"
+      footer={<AuthLink back label="Volver al inicio de sesión" onPress={() => navigate('Login')} />}
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={styles.title}>Crear Cuenta</Text>
-        <Text style={styles.subtitle}>Regístrate para empezar</Text>
+      <AuthField
+        label="Nombres"
+        value={firstName}
+        onChangeText={setFirstName}
+        placeholder="María"
+        autoCapitalize="words"
+        autoComplete="given-name"
+      />
+      <AuthField
+        label="Apellidos"
+        value={lastName}
+        onChangeText={setLastName}
+        placeholder="Rojas Díaz"
+        autoCapitalize="words"
+        autoComplete="family-name"
+      />
+      <AuthField
+        label="Email"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="tucorreo@ejemplo.com"
+        keyboardType="email-address"
+        autoComplete="email"
+        textContentType="emailAddress"
+      />
+      <AuthField
+        label="Teléfono"
+        value={phone}
+        onChangeText={setPhone}
+        placeholder="987654321"
+        hint="Nueve dígitos, empezando con 9."
+        keyboardType="phone-pad"
+        autoComplete="tel"
+      />
+      <AuthField
+        label="Contraseña"
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Crea una contraseña"
+        hint={`Mínimo ${MIN_PASSWORD} caracteres.`}
+        secure
+        autoComplete="new-password"
+        textContentType="newPassword"
+      />
 
-        <TextInput
-          style={styles.input}
-          placeholder="Nombres"
-          placeholderTextColor={Colors.textDisabled}
-          value={firstName}
-          onChangeText={setFirstName}
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Apellidos"
-          placeholderTextColor={Colors.textDisabled}
-          value={lastName}
-          onChangeText={setLastName}
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Email"
-          placeholderTextColor={Colors.textDisabled}
-          value={email}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Teléfono (+51 999 999 999)"
-          placeholderTextColor={Colors.textDisabled}
-          value={phone}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Contraseña (mín. 6 caracteres)"
-          placeholderTextColor={Colors.textDisabled}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
-
-        <Text style={styles.roleLabel}>Eres:</Text>
-        <View style={styles.roleContainer}>
-          <TouchableOpacity
-            style={[styles.roleButton, role === 'CLIENT' && styles.roleButtonActive]}
-            onPress={() => setRole('CLIENT')}
-          >
-            <Text style={[styles.roleText, role === 'CLIENT' && styles.roleTextActive]}>
-              Cliente
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.roleButton, role === 'DRIVER' && styles.roleButtonActive]}
-            onPress={() => setRole('DRIVER')}
-          >
-            <Text style={[styles.roleText, role === 'DRIVER' && styles.roleTextActive]}>
-              Repartidor
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        {success ? <Text style={styles.successText}>✅ Cuenta creada correctamente. Redirigiendo...</Text> : null}
-
+      {/* Casilla de Aceptación de Términos y Condiciones */}
+      <View style={styles.termsRow}>
         <TouchableOpacity
-          style={[styles.button, (isSubmitting || success) && styles.buttonDisabled]}
-          onPress={handleRegister}
-          disabled={isSubmitting || success}
+          style={styles.checkboxContainer}
+          onPress={() => setAcceptedTerms((prev) => !prev)}
+          activeOpacity={0.7}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: acceptedTerms }}
+          accessibilityLabel="Aceptar términos y condiciones"
         >
-          {isSubmitting ? (
-            <ActivityIndicator color="#FFF" />
-          ) : (
-            <Text style={styles.buttonText}>Crear Cuenta</Text>
-          )}
+          <Ionicons
+            name={acceptedTerms ? 'checkbox' : 'square-outline'}
+            size={22}
+            color={acceptedTerms ? Colors.primary : Colors.textDisabled}
+          />
         </TouchableOpacity>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+        <Text style={styles.termsText}>
+          He leído y acepto los{' '}
+          <Text style={styles.termsLink} onPress={() => openTerms('terms')}>
+            Términos y Condiciones
+          </Text>{' '}
+          y la{' '}
+          <Text style={styles.termsLink} onPress={() => openTerms('privacy')}>
+            Política de Privacidad
+          </Text>
+          .
+        </Text>
+      </View>
+
+      {error ? <FormMessage kind="error">{error}</FormMessage> : null}
+      {success ? (
+        <FormMessage kind="success">Cuenta creada. Entrando a tu cuenta…</FormMessage>
+      ) : null}
+
+      <AuthButton
+        label="Crear cuenta"
+        onPress={handleRegister}
+        loading={isSubmitting}
+        disabled={success}
+      />
+
+      <TermsModal
+        visible={showTermsModal}
+        initialTab={modalInitialTab}
+        onClose={() => setShowTermsModal(false)}
+        onAccept={() => {
+          setAcceptedTerms(true)
+          setShowTermsModal(false)
+        }}
+      />
+    </AuthScreen>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scrollContent: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    flexGrow: 1,
-  },
-  title: {
-    ...typography.headline,
-    marginBottom: 8,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginBottom: 32,
-  },
-  input: {
-    ...clay.input,
-    width: '100%',
-    marginBottom: 12,
-  },
-  roleLabel: {
-    ...typography.caption,
-    alignSelf: 'flex-start',
-    marginBottom: 8,
-  },
-  roleContainer: {
+  termsRow: {
     flexDirection: 'row',
-    width: '100%',
-    marginBottom: 16,
-    gap: 12,
+    alignItems: 'flex-start',
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.xs,
   },
-  roleButton: {
-    flex: 1,
-    ...clay.cardCompact,
-    alignItems: 'center',
-    padding: 14,
-    borderWidth: 0,
+  checkboxContainer: {
+    paddingRight: spacing.xs + 2,
+    paddingTop: 1,
   },
-  roleButtonActive: {
-    backgroundColor: Colors.primary,
-    ...clayPrimaryShadow,
-  },
-  roleText: {
-    fontSize: 15,
-    fontWeight: '600',
+  termsText: {
+    ...typography.caption,
     color: Colors.textSecondary,
+    flex: 1,
+    lineHeight: 20,
   },
-  roleTextActive: {
-    color: '#FFFFFF',
-  },
-  button: {
-    ...clay.buttonPrimary,
-    width: '100%',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    ...typography.bodyBold,
-    color: '#FFFFFF',
-  },
-  errorText: {
-    fontSize: 14,
-    color: Colors.error,
-    marginBottom: 8,
-    alignSelf: 'flex-start',
-  },
-  successText: {
-    fontSize: 14,
-    color: Colors.success,
-    marginBottom: 8,
-    alignSelf: 'flex-start',
-    fontWeight: '600',
+  termsLink: {
+    color: Colors.primary,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
 })

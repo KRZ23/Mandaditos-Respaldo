@@ -1,0 +1,518 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { ScreenState } from '../../components/ScreenState'
+import { Colors } from '../../theme/colors'
+import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
+import type { CourierStackParamList } from '../../types/navigation'
+import { useCourierStore } from '../../store/courierStore'
+import { getTrackingSocket } from '../../ws/trackingSocket'
+import type { Order, OrderStatus } from '../../types'
+
+type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
+type Tab = 'activos' | 'historial'
+
+// `PREPARING` faltaba, y es donde vive un pedido de comercio desde que se paga
+// hasta que la cocina marca LISTO: sin él, el pedido recién hecho aparecía en
+// "historial" justo mientras el cliente espera su comida.
+const ACTIVE_STATUSES: OrderStatus[] = [
+  'PREPARING',
+  'PENDING_ASSIGNMENT',
+  'ASSIGNED',
+  'PICKED_UP',
+  'IN_TRANSIT',
+  'DELIVERED',
+]
+
+const STATUS_LABELS: Record<string, string> = {
+  PREPARING: 'En preparación',
+  PENDING_ASSIGNMENT: 'Buscando repartidor',
+  ASSIGNED: 'Repartidor asignado',
+  PICKED_UP: 'Recogido',
+  IN_TRANSIT: 'En camino',
+  DELIVERED: 'Entregado',
+  COMPLETED_CONFIRMED: 'Completado',
+  CANCELLED: 'Cancelado',
+}
+
+/**
+ * El recorrido del ciclo 44, en el orden en que ocurre: se paga, la cocina
+ * prepara, al marcar LISTO se publica a la flota, el cliente elige oferta y el
+ * repartidor recoge y entrega.
+ *
+ * Cada paso se compara con la posición del estado actual, así no hay que
+ * enumerar casos: lo anterior está hecho, lo de ahora es lo actual, lo que
+ * viene está pendiente.
+ */
+const TIMELINE: Array<{ label: string; statuses: OrderStatus[] }> = [
+  { label: 'Pedido confirmado', statuses: [] },
+  { label: 'En preparación', statuses: ['PREPARING'] },
+  { label: 'Buscando repartidor', statuses: ['PENDING_ASSIGNMENT'] },
+  { label: 'Repartidor va al comercio', statuses: ['ASSIGNED'] },
+  { label: 'En camino a tu dirección', statuses: ['PICKED_UP', 'IN_TRANSIT'] },
+  { label: 'Entregado', statuses: ['DELIVERED', 'COMPLETED_CONFIRMED'] },
+]
+
+function buildSteps(order: Order): Array<{ label: string; state: 'done' | 'current' | 'pending' }> {
+  const actual = TIMELINE.findIndex((paso) => paso.statuses.includes(order.status))
+  // Un estado desconocido (o CANCELLED) no marca ningún paso como actual.
+  const posicion = actual === -1 ? 0 : actual
+
+  return TIMELINE.map((paso, index) => ({
+    label: paso.label,
+    state: index < posicion ? 'done' : index === posicion ? 'current' : 'pending',
+  }))
+}
+
+function formatDate(dateStr: string): string {
+  const d = new Date(dateStr)
+  const now = new Date()
+  const diffMs = now.getTime() - d.getTime()
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+
+  if (diffDays === 0) return 'Hoy'
+  if (diffDays === 1) return 'Ayer'
+  if (diffDays < 7) return `Hace ${diffDays} días`
+
+  return d.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })
+}
+
+export const CourierOrdersScreen = () => {
+  const navigation = useNavigation<NavigationProp>()
+  const [tab, setTab] = useState<Tab>('activos')
+  const [orders, setOrders] = useState<Order[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const refreshOrdersStore = useCourierStore((s) => s.refreshOrders)
+  const [refreshing, setRefreshing] = useState(false)
+
+  /**
+   * Única vía de carga. `conIndicador` distingue el gesto de arrastre —que
+   * pinta su propio spinner— de la lectura al enfocar.
+   *
+   * `loading` se apaga siempre en el `finally`: es el estado con el que nace
+   * la pantalla, y si una rama no lo apagaba el spinner quedaba girando para
+   * siempre y la lista no aparecía nunca.
+   */
+  const cargar = useCallback(
+    async (conIndicador = false) => {
+      if (conIndicador) setRefreshing(true)
+      setError(null)
+      try {
+        setOrders(await refreshOrdersStore())
+      } catch (err: any) {
+        setError(err?.message || 'No se pudieron cargar los pedidos')
+      } finally {
+        setRefreshing(false)
+        setLoading(false)
+      }
+    },
+    [refreshOrdersStore],
+  )
+
+  const refrescar = useCallback(() => cargar(true), [cargar])
+
+  // Al volver a la pantalla se relee de verdad. El estado lo cambia el
+  // comercio desde afuera: la caché de 5 minutos del store dejaba el pedido
+  // en "En preparación" aunque ya estuviera listo, y con él escondido el
+  // botón para elegir repartidor —justo lo único que había que hacer—.
+  // El socket solo cubre el caso de tener la pantalla abierta.
+  useFocusEffect(
+    useCallback(() => {
+      cargar()
+    }, [cargar]),
+  )
+
+  useEffect(() => {
+    const socket = getTrackingSocket()
+    const handler = (data: { orderId: string; status: string }) => {
+      setOrders(prev => prev.map(o =>
+        o.id === data.orderId ? { ...o, status: data.status as OrderStatus } : o
+      ))
+    }
+    socket.on('order:status', handler)
+    return () => { socket.off('order:status', handler) }
+  }, [])
+
+  const activeOrders = useMemo(
+    () => orders.filter((o) => ACTIVE_STATUSES.includes(o.status)),
+    [orders],
+  )
+  const historyOrders = useMemo(
+    () => orders.filter((o) => !ACTIVE_STATUSES.includes(o.status)),
+    [orders],
+  )
+
+  return (
+    <View style={styles.container}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
+      >
+        <View style={styles.tabsContainer}>
+          {(['activos', 'historial'] as Tab[]).map((t) => (
+            <TouchableOpacity
+              key={t}
+              style={[styles.tab, tab === t && styles.tabActive]}
+              onPress={() => setTab(t)}
+            >
+              <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
+                {t === 'activos' ? 'Activos' : 'Historial'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {loading || error ? (
+          <ScreenState
+            variant="inline"
+            loading={loading}
+            error={error}
+            onRetry={() => cargar()}
+          />
+        ) : tab === 'activos' ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Pedidos en Curso</Text>
+            {activeOrders.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="bag-check-outline" size={48} color={Colors.textDisabled} />
+                <Text style={styles.emptyText}>No tienes pedidos activos</Text>
+                <TouchableOpacity onPress={() => navigation.navigate('CourierHome')}>
+                  <Text style={styles.emptyAction}>Explorar comercios</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              activeOrders.map((order) => (
+                <View key={order.id} style={[styles.activeOrderCard, clayShadow]}>
+                  <View style={styles.orderHeader}>
+                    <View style={styles.orderInfo}>
+                      <Text style={styles.orderMerchant}>{order.merchantName || 'Comercio'}</Text>
+                      <Text style={styles.orderDetails}>
+                        Pedido #{order.id.slice(0, 8)} • {order.itemDescription || 'Pedido'}
+                      </Text>
+                    </View>
+                    <View style={styles.statusBadge}>
+                      <Ionicons name="bicycle-outline" size={12} color={Colors.primary} />
+                      <Text style={styles.statusText}>{STATUS_LABELS[order.status] || order.status}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.timeline}>
+                    {buildSteps(order).map((step, index) => (
+                      <View key={step.label} style={styles.stepContainer}>
+                        <View style={[
+                          styles.stepDot,
+                          step.state === 'done' && styles.stepDotDone,
+                          step.state === 'current' && styles.stepDotCurrent,
+                          step.state === 'pending' && styles.stepDotPending,
+                        ]} />
+                        {index < buildSteps(order).length - 1 && (
+                          <View style={[
+                            styles.stepLine,
+                            step.state === 'done' && styles.stepLineDone,
+                          ]} />
+                        )}
+                        <Text style={[
+                          styles.stepLabel,
+                          step.state === 'current' && styles.stepLabelCurrent,
+                          step.state === 'pending' && styles.stepLabelPending,
+                        ]}>
+                          {step.label}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* En PENDING_ASSIGNMENT hay algo que hacer —elegir entre las
+                      ofertas—, así que el botón lo dice. Antes no aparecía
+                      ninguno justo en ese estado: el pedido quedaba listo y la
+                      tarjeta solo informaba "Buscando repartidor". */}
+                  {(order.status === 'PENDING_ASSIGNMENT' ||
+                    order.status === 'ASSIGNED' ||
+                    order.status === 'IN_TRANSIT') && (
+                    <TouchableOpacity
+                      style={[styles.trackButton, clayShadow]}
+                      onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
+                    >
+                      <Ionicons
+                        name={
+                          order.status === 'PENDING_ASSIGNMENT'
+                            ? 'bicycle-outline'
+                            : 'location-outline'
+                        }
+                        size={16}
+                        color="#FFFFFF"
+                      />
+                      <Text style={styles.trackButtonText}>
+                        {order.status === 'PENDING_ASSIGNMENT'
+                          ? 'Elegir repartidor'
+                          : 'Ver seguimiento'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))
+            )}
+          </View>
+        ) : (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Pedidos Pasados</Text>
+            {historyOrders.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="receipt-outline" size={48} color={Colors.textDisabled} />
+                <Text style={styles.emptyText}>No tienes pedidos anteriores</Text>
+              </View>
+            ) : (
+              <View style={styles.historyList}>
+                {historyOrders.map((order) => (
+                  <View key={order.id} style={[styles.historyCard, clayShadow]}>
+                    <View style={styles.historyContent}>
+                      <View style={styles.historyImage}>
+                        <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
+                      </View>
+                      <View style={styles.historyInfo}>
+                        <Text style={styles.historyMerchant}>{order.merchantName || 'Comercio'}</Text>
+                        <Text style={styles.historyDate}>
+                          {formatDate(order.createdAt)} • {STATUS_LABELS[order.status] || order.status}
+                        </Text>
+                        <Text style={styles.historyTotal}>
+                          S/ {order.deliveryFee.toFixed(2)} • {order.itemDescription || 'Pedido'}
+                        </Text>
+                      </View>
+                    </View>
+                    {order.status === 'COMPLETED_CONFIRMED' && order.merchantId && (
+                      <TouchableOpacity
+                        style={[styles.reorderButton, clayShadow]}
+                        onPress={() => navigation.navigate('Merchant', { id: order.merchantId! })}
+                      >
+                        <Ionicons name="refresh-outline" size={14} color={Colors.primary} />
+                        <Text style={styles.reorderButtonText}>Comprar nuevamente</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  content: {
+    flex: 1,
+  },
+  tabsContainer: {
+    flexDirection: 'row',
+    margin: spacing.margin,
+    marginBottom: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    padding: 4,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+  },
+  tabActive: {
+    backgroundColor: Colors.primary,
+  },
+  tabText: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  tabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  section: {
+    paddingHorizontal: spacing.margin,
+    paddingBottom: spacing.xxl,
+  },
+  sectionTitle: {
+    ...typography.title,
+    marginBottom: spacing.md,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: spacing.xxl * 2,
+    gap: spacing.md,
+  },
+  emptyText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  emptyAction: {
+    ...typography.bodyBold,
+    color: Colors.primary,
+  },
+  activeOrderCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  orderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: spacing.lg,
+  },
+  orderInfo: {
+    flex: 1,
+  },
+  orderMerchant: {
+    ...typography.bodyBold,
+    marginBottom: 2,
+  },
+  orderDetails: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.chipBg,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  statusText: {
+    ...typography.small,
+    color: Colors.primary,
+    fontWeight: '700',
+    fontSize: 10,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  timeline: {
+    marginLeft: spacing.sm,
+    marginBottom: spacing.lg,
+    gap: spacing.md,
+  },
+  stepContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepDot: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Colors.textDisabled,
+    marginRight: spacing.md,
+  },
+  stepDotDone: {
+    backgroundColor: Colors.success,
+  },
+  stepDotCurrent: {
+    backgroundColor: Colors.primary,
+  },
+  stepDotPending: {
+    backgroundColor: Colors.border,
+  },
+  stepLine: {
+    position: 'absolute',
+    left: 7,
+    top: 20,
+    width: 2,
+    height: 24,
+    backgroundColor: Colors.border,
+  },
+  stepLineDone: {
+    backgroundColor: Colors.success,
+  },
+  stepLabel: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  stepLabelCurrent: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  stepLabelPending: {
+    opacity: 0.5,
+  },
+  trackButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  trackButtonText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  historyList: {
+    gap: spacing.md,
+  },
+  historyCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+  },
+  historyContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  historyImage: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.md,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  historyInfo: {
+    flex: 1,
+  },
+  historyMerchant: {
+    ...typography.bodyBold,
+    marginBottom: 2,
+  },
+  historyDate: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginBottom: 2,
+  },
+  historyTotal: {
+    ...typography.small,
+    color: Colors.primary,
+    fontWeight: '600',
+  },
+  reorderButton: {
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  reorderButtonText: {
+    ...typography.small,
+    color: Colors.primary,
+    fontWeight: '700',
+  },
+})

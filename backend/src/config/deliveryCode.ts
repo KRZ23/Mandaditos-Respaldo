@@ -29,11 +29,21 @@ export function hashDeliveryCode(orderId: string, code: string): string {
   return createHash('sha256').update(`${orderId}:${code}`).digest('hex')
 }
 
-/** ¿El código guardado sigue sirviendo? Expiración y un solo uso. */
-export function isDeliveryCodeActive(row: {
-  delivery_code_expires_at: Date | string | null
-  delivery_code_verified_at: Date | string | null
-}): boolean {
-  if (!row.delivery_code_expires_at || row.delivery_code_verified_at) return false
-  return new Date(row.delivery_code_expires_at).getTime() > Date.now()
-}
+/**
+ * El SQL que decide si un código sigue vigente.
+ *
+ * Va como fragmento y no como comparación en TypeScript a propósito: el
+ * vencimiento lo escribe Postgres con `now() + interval`, así que compararlo
+ * contra `Date.now()` mete un SEGUNDO reloj —el del proceso de la API— en una
+ * decisión de seguridad. Con la API y la base en máquinas distintas ese desfase
+ * existe siempre, y el resultado es un código que vence antes de sus 15 minutos
+ * o que sigue valiendo después. Un solo reloj: el de la base.
+ *
+ * Se interpola en la consulta, no se parametriza, porque es SQL literal sin
+ * ningún dato de fuera.
+ */
+export const SQL_CODIGO_ENTREGA_ACTIVO = `(
+  delivery_code_hash IS NOT NULL
+  AND delivery_code_verified_at IS NULL
+  AND delivery_code_expires_at > now()
+)`

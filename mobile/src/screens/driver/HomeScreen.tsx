@@ -1,6 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
@@ -8,7 +7,12 @@ import { useShallow } from 'zustand/react/shallow'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore, selectAvailableOrders } from '../../store/orderStore'
 import { useBidStore } from '../../store/bidStore'
+import { useShiftStore } from '../../store/shiftStore'
 import { notify } from '../../store/feedbackStore'
+import {
+  iniciarUbicacionSegundoPlano,
+  detenerUbicacionSegundoPlano,
+} from '../../tasks/backgroundLocation'
 import { notifyError } from '../../utils/errorMessage'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
@@ -24,6 +28,7 @@ import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
+import { AppHeader, HeaderAvatarButton } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { Order, Coordinates, Custody } from '../../types'
@@ -35,10 +40,10 @@ import type {
   OrderFeeEvent,
   OrderTakenEvent,
 } from '../../ws/types'
-import type { DriverTabParamList } from '../../types/navigation'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
+import type { DriverScreensParamList } from '../../types/navigation'
+import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 
-type HomeNavProp = BottomTabNavigationProp<DriverTabParamList, 'Home'>
+type HomeNavProp = MaterialTopTabNavigationProp<DriverScreensParamList, 'Home'>
 
 /** Cuánto hay que moverse para recalcular las distancias de la lista. */
 const DISTANCE_REFRESH_M = 100
@@ -97,7 +102,6 @@ async function getCurrentCoords(): Promise<Coordinates> {
 }
 
 export const HomeScreen = () => {
-  const insets = useSafeAreaInsets()
   const { user } = useAuthStore()
   // useShallow: selectAvailableOrders devuelve un array nuevo en cada llamada
   // (usa .filter()), y sin comparación shallow Zustand lo ve siempre distinto
@@ -105,6 +109,16 @@ export const HomeScreen = () => {
   const availableOrders = useOrderStore(useShallow(selectAvailableOrders))
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
+  const [refreshing, setRefreshing] = React.useState(false)
+
+  const refrescar = React.useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await fetchAvailableOrders()
+    } finally {
+      setRefreshing(false)
+    }
+  }, [fetchAvailableOrders])
   const applyRemoteFee = useOrderStore((s) => s.applyRemoteFee)
   const addAvailableOrder = useOrderStore((s) => s.addAvailableOrder)
   const removeAvailableOrder = useOrderStore((s) => s.removeAvailableOrder)
@@ -119,6 +133,7 @@ export const HomeScreen = () => {
   const navigation = useNavigation<HomeNavProp>()
   const { isConnected } = useNetworkStatus()
   const { pendingCount } = useOfflineSync()
+  const { canGoOnline, fetchActive: fetchShiftActive } = useShiftStore()
 
   const [isOnline, setIsOnline] = React.useState(false)
   const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
@@ -154,7 +169,9 @@ export const HomeScreen = () => {
       // única forma de saber qué tengo puesto es preguntárselo al servidor.
       refreshBids()
       refreshCustody()
-    }, [refreshCustody])
+      // Ciclo 60: verificar si tengo turno activo
+      fetchShiftActive()
+    }, [refreshCustody, fetchShiftActive])
   )
 
   // La disponibilidad vive en el servidor, no acá: al abrir la app el
@@ -258,6 +275,21 @@ export const HomeScreen = () => {
       // calcula el servidor no significaba nada.
       const coords = await getCurrentCoords()
       await gpsService.setOnlineStatus(online, coords)
+
+      // El rastreo en segundo plano sigue al interruptor. Sin él, salir de la
+      // app —navegar con el mapa, apagar la pantalla— cortaba los reportes y a
+      // los cinco minutos el barrido lo daba por desconectado.
+      if (online) {
+        const activo = await iniciarUbicacionSegundoPlano()
+        if (!activo) {
+          notify.warning(
+            'Solo te ubicamos con la app abierta',
+            'Sin permiso de ubicación en segundo plano vas a aparecer desconectado al salir de la app.',
+          )
+        }
+      } else {
+        await detenerUbicacionSegundoPlano()
+      }
     } catch (err) {
       // Ciclo 39: el 403 de `pending_review` llegaba acá y se tragaba con un
       // `console.error`, así que el interruptor volvía solo a apagado y el
@@ -361,24 +393,28 @@ export const HomeScreen = () => {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
-        <View>
-          <Text style={styles.greeting}>Hola, {user?.firstName}</Text>
-          <Text style={styles.subtitle}>Mandados, mejor pagados primero</Text>
-        </View>
-        <TouchableOpacity
-          style={styles.profileButton}
-          onPress={() => navigation.navigate('Profile')}
-        >
-          <Ionicons name="person-circle-outline" size={32} color={Colors.textPrimary} />
-        </TouchableOpacity>
-      </View>
+      <AppHeader
+        title={`Hola, ${user?.firstName ?? ''}`}
+        subtitle="Mandados, mejor pagados primero"
+        actions={
+          <HeaderAvatarButton onPress={() => navigation.navigate('Profile')} />
+        }
+      />
 
-      <OnlineToggle isOnline={isOnline} onToggle={handleToggleOnline} busy={isTogglingOnline} />
+      <OnlineToggle
+        isOnline={isOnline}
+        onToggle={handleToggleOnline}
+        busy={isTogglingOnline}
+        shiftRequired={!canGoOnline}
+        onPressShiftRequired={() => navigation.navigate('ShiftSubscription')}
+      />
 
       <OfflineBanner isConnected={isConnected} pendingCount={pendingCount} />
 
       <FlatList
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
+        }
         data={ordersWithDistance}
         keyExtractor={(item) => item.order.id}
         renderItem={renderOrder}
@@ -437,27 +473,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
-  greeting: {
-    ...typography.title,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginTop: 2,
-  },
-  profileButton: {
-    padding: 4,
   },
   custodyWrapper: {
     marginBottom: 16,

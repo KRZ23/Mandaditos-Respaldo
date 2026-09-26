@@ -1,0 +1,582 @@
+import { Router, Request, Response } from 'express'
+import { z } from 'zod'
+import { query, queryOne } from '../db'
+import { requireAuth } from '../middleware/auth'
+import { requireMerchantMember, requireMerchantOwner } from '../middleware/merchant'
+import { SQL_COMERCIO_PEDIBLE, comprobarDisponibilidad } from '../services/merchantAvailability'
+import { estimarFeeDelivery } from '../services/merchantOrders'
+import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE } from '../config/merchants'
+
+const router = Router()
+
+// ============================================================
+// MANDADITOS SAC - Comercios: catálogo y panel (ciclo 44)
+// ============================================================
+// Dos audiencias en un archivo, separadas por el prefijo de la ruta:
+//
+//   /merchants...            lo que ve el CLIENTE. Solo lectura.
+//   /merchant/:merchantId... lo que escribe el COMERCIO desde el panel web.
+//
+// El singular y el plural no son un capricho de estilo: hacen que la línea
+// `router.use('/merchant/:merchantId', requireAuth, requireMerchantMember)` no
+// pueda alcanzar por accidente a una ruta de catálogo. Una ruta nueva del panel
+// nace protegida; una del catálogo nace pública para autenticados.
+
+// ============================================================
+// CATÁLOGO — lo que ve el cliente
+// ============================================================
+
+/**
+ * Comercios a los que se les puede pedir AHORA, del más cercano al más lejano.
+ *
+ * Las cuatro comprobaciones de `SQL_COMERCIO_PEDIBLE` —activo, abierto, sin
+ * pausa, dentro del corte— van dentro de la consulta y no después, porque el
+ * orden por distancia tiene que aplicarse sobre lo que queda, no sobre todo.
+ *
+ * Y el radio lo pone CADA comercio (`delivery_radius_km`), no la plataforma:
+ * una pollería reparte a 3 km y una farmacia con moto propia a 8. Filtrar por
+ * un radio único mostraría comercios que después rechazan la dirección en el
+ * checkout, que es la peor forma de enterarse.
+ */
+const catalogoQuery = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  kind: z.enum(['RESTAURANTE', 'BODEGA', 'LICORERIA', 'FARMACIA', 'OTRO']).optional(),
+  q: z.string().trim().min(1).max(60).optional(),
+})
+
+router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
+  const parsed = catalogoQuery.safeParse(req.query)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Faltan las coordenadas de entrega' })
+    return
+  }
+  const { lat, lng, kind, q } = parsed.data
+
+  try {
+    const filas = await query<{
+      id: string
+      name: string
+      kind: string
+      logo_file_name: string | null
+      address: string
+      distancia_km: string
+      default_prep_minutes: number
+      promos: string
+    }>(
+      `SELECT m.id, m.name, m.kind, m.logo_file_name, m.address,
+              round(6371 * acos(LEAST(1, GREATEST(-1,
+                cos(radians($1)) * cos(radians(m.lat)) * cos(radians(m.lng) - radians($2))
+                + sin(radians($1)) * sin(radians(m.lat))
+              )))::numeric, 2) AS distancia_km,
+              m.default_prep_minutes,
+              (SELECT count(*) FROM menu_promotions p
+                WHERE p.merchant_id = m.id AND p.is_active = true
+                  AND (p.starts_at IS NULL OR p.starts_at <= now())
+                  AND (p.ends_at   IS NULL OR p.ends_at   >  now())) AS promos
+         FROM merchants m
+        WHERE ${SQL_COMERCIO_PEDIBLE}
+          AND ($3::text IS NULL OR m.kind = $3)
+          AND ($4::text IS NULL OR m.name ILIKE '%' || $4 || '%')
+          -- El comercio decide hasta dónde reparte.
+          AND 6371 * acos(LEAST(1, GREATEST(-1,
+                cos(radians($1)) * cos(radians(m.lat)) * cos(radians(m.lng) - radians($2))
+                + sin(radians($1)) * sin(radians(m.lat))
+              ))) <= m.delivery_radius_km
+        ORDER BY distancia_km ASC
+        LIMIT $5`,
+      [lat, lng, kind ?? null, q ?? null, CATALOG_PAGE_SIZE],
+    )
+
+    res.json({
+      merchants: filas.map((f) => ({
+        id: f.id,
+        name: f.name,
+        kind: f.kind,
+        logoFileName: f.logo_file_name,
+        address: f.address,
+        distanceKm: Number(f.distancia_km),
+        prepMinutes: f.default_prep_minutes,
+        promoCount: Number(f.promos),
+      })),
+    })
+  } catch (err) {
+    console.error('[Merchants] catálogo:', err)
+    res.status(500).json({ error: 'No pudimos cargar los comercios' })
+  }
+})
+
+/**
+ * Ficha de un comercio, con su disponibilidad explicada.
+ *
+ * Devuelve el comercio aunque esté cerrado —el cliente puede llegar por un
+ * enlace o por su historial— pero con `available.abierto = false` y el motivo.
+ * Ocultarlo entero haría que un local cerrado pareciera borrado.
+ */
+router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const m = await queryOne<{
+      id: string
+      name: string
+      kind: string
+      address: string
+      lat: string
+      lng: string
+      logo_file_name: string | null
+      default_prep_minutes: number
+      delivery_radius_km: string
+      menu_version: number
+      status: string
+      immediate_dispatch: boolean
+    }>(
+      `SELECT id, name, kind, address, lat, lng, logo_file_name,
+              default_prep_minutes, delivery_radius_km, menu_version, status,
+              immediate_dispatch
+         FROM merchants WHERE id = $1`,
+      [req.params.id],
+    )
+
+    // Un comercio en revisión o suspendido no existe para el cliente: enseñarlo
+    // con un cartel de "no disponible" es publicidad de algo que no se puede
+    // pedir, y en el caso del suspendido además es contarle a todo el mundo que
+    // lo sancionamos.
+    if (!m || m.status !== 'ACTIVE') {
+      res.status(404).json({ error: 'Comercio no encontrado' })
+      return
+    }
+
+    const disponibilidad = await comprobarDisponibilidad(m.id)
+
+    res.json({
+      id: m.id,
+      name: m.name,
+      kind: m.kind,
+      address: m.address,
+      latitude: Number(m.lat),
+      longitude: Number(m.lng),
+      logoFileName: m.logo_file_name,
+      prepMinutes: m.default_prep_minutes,
+      // Ciclo 63: el checkout lo usa para decir qué va a pasar. Prometer una
+      // preparación que no ocurre es peor que no decir nada.
+      immediateDispatch: m.immediate_dispatch,
+      deliveryRadiusKm: Number(m.delivery_radius_km),
+      // El carrito lo guarda y el checkout lo compara: si cambió y afecta a algo
+      // suyo, se responde 409 con el diff en vez de cobrar y avisar después.
+      menuVersion: m.menu_version,
+      available: disponibilidad,
+    })
+  } catch (err) {
+    console.error('[Merchants] ficha:', err)
+    res.status(500).json({ error: 'No pudimos cargar el comercio' })
+  }
+})
+
+/**
+ * Calificaciones públicas de un comercio (catálogo).
+ *
+ * Paginadas, con el mismo formato que las del panel. Solo comercios ACTIVE.
+ * Primer nombre + inicial del apellido —PII de un cliente que no participa en
+ * esta relación comercial.
+ */
+router.get('/merchants/:id/reviews', requireAuth, async (req: Request, res: Response) => {
+  const page = Math.max(1, Number(req.query.page) || 1)
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20))
+  const offset = (page - 1) * limit
+
+  try {
+    // Verificar que el comercio existe y está activo
+    const merchant = await queryOne<{ id: string; status: string }>(
+      `SELECT id, status FROM merchants WHERE id = $1`,
+      [req.params.id],
+    )
+    if (!merchant || merchant.status !== 'ACTIVE') {
+      res.status(404).json({ error: 'Comercio no encontrado' })
+      return
+    }
+
+    const totalRow = await queryOne<{ count: string }>(
+      `SELECT count(*)::text AS count
+         FROM merchant_reviews
+        WHERE merchant_id = $1`,
+      [req.params.id],
+    )
+    const total = Number(totalRow?.count ?? 0)
+
+    const filas = await query<{
+      rating: number
+      comment: string | null
+      created_at: string
+      first_name: string
+      last_name: string
+    }>(
+      `SELECT r.rating, r.comment, r.created_at,
+              u.first_name, u.last_name
+         FROM merchant_reviews r
+         JOIN users u ON u.id = r.client_id
+        WHERE r.merchant_id = $1
+        ORDER BY r.created_at DESC
+        LIMIT $2 OFFSET $3`,
+      [req.params.id, limit, offset],
+    )
+
+    res.json({
+      reviews: filas.map((f) => ({
+        rating: f.rating,
+        comment: f.comment,
+        createdAt: f.created_at,
+        clientName: `${f.first_name} ${f.last_name.charAt(0)}.`,
+      })),
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+    })
+  } catch (err) {
+    console.error('[Merchants] reviews:', err)
+    res.status(500).json({ error: 'No pudimos cargar las calificaciones' })
+  }
+})
+
+/**
+ * Tarifa de delivery estimada para un pedido de comercio.
+ *
+ * La usa la pantalla de confirmación del cliente para mostrar "Reparto
+ * estimado: S/5-7". La tarifa se calcula con el promedio de ofertas aceptadas
+ * en la zona, con piso MIN_FEE y respaldo DEFAULT_FEE cuando no hay muestra.
+ */
+router.get('/merchants/:id/fee-suggestion', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const m = await queryOne<{
+      id: string
+      lat: string
+      lng: string
+      delivery_radius_km: string
+      status: string
+    }>(
+      `SELECT id, lat, lng, delivery_radius_km, status
+         FROM merchants WHERE id = $1`,
+      [req.params.id],
+    )
+    if (!m || m.status !== 'ACTIVE') {
+      res.status(404).json({ error: 'Comercio no encontrado' })
+      return
+    }
+    // Ciclo 70: con la dirección de entrega ya elegida, la estimación sale de
+    // la distancia. El catálogo pregunta antes de elegirla, y ahí sigue
+    // cayendo al promedio de la zona.
+    const lat = Number(req.query.lat)
+    const lng = Number(req.query.lng)
+    const entrega =
+      Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined
+
+    const suggestedFee = await estimarFeeDelivery(
+      {
+        lat: Number(m.lat),
+        lng: Number(m.lng),
+        delivery_radius_km: Number(m.delivery_radius_km),
+      },
+      entrega,
+    )
+    res.json({ suggestedFee })
+  } catch (err) {
+    console.error('[Merchants] fee-suggestion:', err)
+    res.status(500).json({ error: 'No pudimos estimar la tarifa' })
+  }
+})
+
+// ============================================================
+// PANEL — lo que escribe el comercio
+// ============================================================
+// Una sola línea protege todo lo de abajo. Ver `middleware/merchant.ts`.
+router.use('/merchant/:merchantId', requireAuth, requireMerchantMember)
+
+/** Los comercios que maneja quien pregunta. El panel lo pide al entrar. */
+router.get('/my-merchants', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const filas = await query<{ id: string; name: string; merchant_role: string; status: string }>(
+      `SELECT m.id, m.name, mu.merchant_role, m.status
+         FROM merchant_users mu
+         JOIN merchants m ON m.id = mu.merchant_id
+        WHERE mu.user_id = $1
+        ORDER BY m.name`,
+      [req.user!.userId],
+    )
+    res.json({
+      merchants: filas.map((f) => ({
+        id: f.id,
+        name: f.name,
+        role: f.merchant_role,
+        status: f.status,
+      })),
+    })
+  } catch (err) {
+    console.error('[Merchants] mis comercios:', err)
+    res.status(500).json({ error: 'No pudimos cargar tus comercios' })
+  }
+})
+
+/** Ficha completa para el panel, con el corte de hoy ya calculado. */
+router.get('/merchant/:merchantId', async (req: Request, res: Response) => {
+  try {
+    const m = await queryOne<Record<string, any>>(
+      `SELECT id, name, kind, ruc, phone, address, lat, lng, logo_file_name, status,
+              is_open, paused_until, default_prep_minutes, close_margin_minutes,
+              delivery_radius_km, commission_rate, menu_version, yape_phone
+         FROM merchants WHERE id = $1`,
+      [req.merchant!.id],
+    )
+    if (!m) {
+      res.status(404).json({ error: 'Comercio no encontrado' })
+      return
+    }
+
+    const disponibilidad = await comprobarDisponibilidad(m.id)
+
+    res.json({
+      id: m.id,
+      name: m.name,
+      kind: m.kind,
+      ruc: m.ruc,
+      phone: m.phone,
+      address: m.address,
+      latitude: Number(m.lat),
+      longitude: Number(m.lng),
+      logoFileName: m.logo_file_name,
+      status: m.status,
+      isOpen: m.is_open,
+      pausedUntil: m.paused_until,
+      prepMinutes: m.default_prep_minutes,
+      closeMarginMinutes: m.close_margin_minutes,
+      deliveryRadiusKm: Number(m.delivery_radius_km),
+      commissionRate: Number(m.commission_rate),
+      menuVersion: m.menu_version,
+      yapePhone: m.yape_phone,
+      // El panel lo muestra tal cual: "Cierras 22:00 · Aceptas pedidos hasta
+      // 21:25". Que el comercio vea el número real en vez de descubrirlo con un
+      // pedido imposible encima.
+      available: disponibilidad,
+      myRole: req.merchant!.role,
+    })
+  } catch (err) {
+    console.error('[Merchants] panel:', err)
+    res.status(500).json({ error: 'No pudimos cargar el comercio' })
+  }
+})
+
+const datosSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  phone: z.string().trim().max(20).optional(),
+  ruc: z.string().trim().length(11).optional(),
+  address: z.string().trim().min(5).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  prepMinutes: z.number().int().min(1).max(180).optional(),
+  closeMarginMinutes: z.number().int().min(0).max(120).optional(),
+  deliveryRadiusKm: z.number().min(0.5).max(30).optional(),
+  yapePhone: z.string().trim().max(20).optional(),
+})
+
+/**
+ * Datos del comercio. Solo el dueño.
+ *
+ * Lo que NO se puede tocar desde acá, a propósito: `status` (lo decide el
+ * admin), `commission_rate` (se pacta en el contrato, no en un formulario) y
+ * `payout_ref` (la cuenta donde entra el dinero — cambiarla desde el panel
+ * sería el mejor objetivo posible para quien robe una sesión).
+ */
+router.put('/merchant/:merchantId', requireMerchantOwner, async (req: Request, res: Response) => {
+  const parsed = datosSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Datos inválidos' })
+    return
+  }
+  const d = parsed.data
+
+  const columnas: Record<string, unknown> = {
+    name: d.name,
+    phone: d.phone,
+    ruc: d.ruc,
+    address: d.address,
+    lat: d.latitude,
+    lng: d.longitude,
+    default_prep_minutes: d.prepMinutes,
+    close_margin_minutes: d.closeMarginMinutes,
+    delivery_radius_km: d.deliveryRadiusKm,
+    yape_phone: d.yapePhone,
+  }
+  const sets: string[] = []
+  const valores: unknown[] = [req.merchant!.id]
+  for (const [col, val] of Object.entries(columnas)) {
+    if (val === undefined) continue
+    valores.push(val)
+    sets.push(`${col} = $${valores.length}`)
+  }
+  if (sets.length === 0) {
+    res.status(400).json({ error: 'Nada que actualizar' })
+    return
+  }
+
+  try {
+    await query(`UPDATE merchants SET ${sets.join(', ')} WHERE id = $1`, valores)
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[Merchants] actualizar:', err)
+    res.status(500).json({ error: 'No pudimos guardar los cambios' })
+  }
+})
+
+/**
+ * Abrir y cerrar. Lo puede hacer quien atiende, no solo el dueño.
+ *
+ * Cerrar es la herramienta que evita el incumplimiento —"se me acabó todo",
+ * "me quedé sin gas"— y ponerla detrás del dueño haría que a las nueve de la
+ * noche no la use nadie y el local siga recibiendo pedidos que no puede
+ * preparar.
+ *
+ * Los pedidos ya en cocina NO se tocan: cerrar impide nuevos y nada más.
+ */
+router.put('/merchant/:merchantId/open', async (req: Request, res: Response) => {
+  const parsed = z.object({ isOpen: z.boolean() }).safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Falta el estado' })
+    return
+  }
+  try {
+    await query(
+      // Abrir limpia una pausa vigente: si alguien aprieta "abrir" es porque ya
+      // volvió, y dejar la pausa puesta lo mantendría invisible sin que se
+      // entienda por qué.
+      `UPDATE merchants
+          SET is_open = $2,
+              paused_until = CASE WHEN $2 THEN NULL ELSE paused_until END
+        WHERE id = $1`,
+      [req.merchant!.id, parsed.data.isOpen],
+    )
+    res.json({ ok: true, isOpen: parsed.data.isOpen })
+  } catch (err) {
+    console.error('[Merchants] abrir/cerrar:', err)
+    res.status(500).json({ error: 'No pudimos cambiar el estado' })
+  }
+})
+
+/**
+ * Pausa temporal: "vuelvo en 30 minutos".
+ *
+ * Con tope, porque una pausa sin final es un local cerrado que su dueño cree
+ * abierto. Vence sola al leerse —no hay barrido— y por eso `paused_until` solo
+ * se consulta en el catálogo y en el checkout: ninguna ruta que toque el estado
+ * de un pedido lo mira, y así pausarse con pedidos en cocina no puede
+ * romperlos.
+ */
+router.post('/merchant/:merchantId/pause', async (req: Request, res: Response) => {
+  const parsed = z
+    .object({ minutes: z.number().int().min(0).max(MAX_PAUSE_MINUTES) })
+    .safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: `La pausa va de 0 a ${MAX_PAUSE_MINUTES} minutos` })
+    return
+  }
+  const { minutes } = parsed.data
+  try {
+    const fila = await queryOne<{ paused_until: Date | null }>(
+      `UPDATE merchants
+          SET paused_until = CASE WHEN $2 = 0 THEN NULL
+                                  ELSE now() + make_interval(mins => $2) END
+        WHERE id = $1
+        RETURNING paused_until`,
+      [req.merchant!.id, minutes],
+    )
+    res.json({ ok: true, pausedUntil: fila?.paused_until ?? null })
+  } catch (err) {
+    console.error('[Merchants] pausa:', err)
+    res.status(500).json({ error: 'No pudimos pausar el comercio' })
+  }
+})
+
+// ============================================================
+// Horario
+// ============================================================
+
+router.get('/merchant/:merchantId/hours', async (req: Request, res: Response) => {
+  try {
+    const filas = await query<{ id: string; weekday: number; opens_at: string; closes_at: string }>(
+      `SELECT id, weekday, opens_at::text, closes_at::text
+         FROM merchant_hours WHERE merchant_id = $1
+        ORDER BY weekday, opens_at`,
+      [req.merchant!.id],
+    )
+    res.json({
+      timezone: BUSINESS_TIMEZONE,
+      hours: filas.map((f) => ({
+        id: f.id,
+        weekday: f.weekday,
+        opensAt: f.opens_at.slice(0, 5),
+        closesAt: f.closes_at.slice(0, 5),
+      })),
+    })
+  } catch (err) {
+    console.error('[Merchants] horario:', err)
+    res.status(500).json({ error: 'No pudimos cargar el horario' })
+  }
+})
+
+const HORA = /^([01]\d|2[0-3]):([0-5]\d)$/
+const horarioSchema = z.object({
+  hours: z
+    .array(
+      z.object({
+        weekday: z.number().int().min(0).max(6),
+        opensAt: z.string().regex(HORA),
+        closesAt: z.string().regex(HORA),
+      }),
+    )
+    .max(21), // hasta tres franjas por día; más que eso es un error de captura
+})
+
+/**
+ * El horario se reemplaza entero, no se parchea franja a franja.
+ *
+ * Editar un horario es mover varias franjas a la vez —"los domingos ahora
+ * abrimos de 9 a 2"— y hacerlo con altas y bajas sueltas deja estados
+ * intermedios donde el comercio aparece cerrado a media edición. Va en una
+ * transacción: o queda el horario nuevo, o queda el viejo.
+ */
+router.put('/merchant/:merchantId/hours', requireMerchantOwner, async (req: Request, res: Response) => {
+  const parsed = horarioSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Horario inválido' })
+    return
+  }
+  const { hours } = parsed.data
+
+  // El CHECK de la tabla lo rechazaría igual, pero un 400 explicado es mejor
+  // que un 500 con un error de Postgres: un horario que cruza medianoche se
+  // expresa con dos franjas, no con una invertida.
+  const invertida = hours.find((h) => h.closesAt <= h.opensAt)
+  if (invertida) {
+    res.status(400).json({
+      error: 'El cierre debe ser posterior a la apertura. Un horario que pasa de medianoche son dos franjas.',
+      code: 'franja_invertida',
+    })
+    return
+  }
+
+  try {
+    const { withTransaction } = await import('../db')
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM merchant_hours WHERE merchant_id = $1', [req.merchant!.id])
+      for (const h of hours) {
+        await client.query(
+          `INSERT INTO merchant_hours (merchant_id, weekday, opens_at, closes_at)
+           VALUES ($1, $2, $3, $4)`,
+          [req.merchant!.id, h.weekday, h.opensAt, h.closesAt],
+        )
+      }
+    })
+    res.json({ ok: true, count: hours.length })
+  } catch (err) {
+    console.error('[Merchants] guardar horario:', err)
+    res.status(500).json({ error: 'No pudimos guardar el horario' })
+  }
+})
+
+export default router

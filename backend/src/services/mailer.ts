@@ -72,3 +72,49 @@ export async function sendPasswordResetEmail({ to, token }: PasswordResetMail): 
   })
   if (error) console.error('[MAIL] error enviando correo de recuperación:', error)
 }
+
+// ============================================================
+// Constancia del Libro de Reclamaciones (ciclo 77)
+// ============================================================
+
+export interface ClaimReceiptMail {
+  to: string
+  code: string
+  kind: 'RECLAMO' | 'QUEJA'
+  proveedor: string
+  registradoEl: Date
+  respondeAntesDe: Date
+  resumen: [string, string][]
+}
+
+const fechaLima = (d: Date) =>
+  d.toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Lima' })
+
+/**
+ * Manda al reclamante la constancia con el código único.
+ *
+ * El reglamento del Libro obliga a entregarla; la web la muestra en pantalla,
+ * pero sin el correo no queda prueba de que llegó. No lanza, por lo mismo que
+ * la recuperación de contraseña: el reclamo ya está guardado y un fallo del
+ * correo no puede convertirlo en un error para quien reclamó.
+ */
+export async function sendClaimReceiptEmail(m: ClaimReceiptMail): Promise<void> {
+  const tipo = m.kind === 'RECLAMO' ? 'reclamo' : 'queja'
+  const subject = `Constancia de tu ${tipo} ${m.code} · Libro de Reclamaciones`
+  const body =
+    `Registramos tu ${tipo} en el Libro de Reclamaciones de ${m.proveedor}.\n\n` +
+    `Código: ${m.code}\n` +
+    `Fecha de registro: ${fechaLima(m.registradoEl)}\n` +
+    `Te respondemos a este correo a más tardar el ${m.respondeAntesDe.toLocaleDateString('es-PE', { dateStyle: 'long', timeZone: 'America/Lima' })}.\n\n` +
+    m.resumen.map(([k, v]) => `${k}: ${v}`).join('\n') +
+    `\n\nPresentar un reclamo no te impide acudir a otras vías de solución de controversias ` +
+    `ni es requisito previo para denunciar ante el INDECOPI.`
+
+  if (!client) {
+    logFallback(m.to, subject, body)
+    return
+  }
+
+  const { error } = await client.emails.send({ from: FROM, to: m.to, subject, text: body })
+  if (error) console.error('[MAIL] error enviando constancia de reclamo:', error)
+}

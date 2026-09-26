@@ -1,7 +1,16 @@
-import React, { useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation } from '@react-navigation/native'
+import React, { useCallback, useEffect, useState } from 'react'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  TextInput,
+  StyleSheet,
+  ActivityIndicator,
+  Linking,
+} from 'react-native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
+import { API_BASE_URL } from '../../services'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import {
   getPreferredNavApp,
@@ -14,6 +23,10 @@ import { useAuthStore } from '../../store/authStore'
 import { authService, driverService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { AppHeader } from '../../components/AppHeader'
+import { UserAvatar } from '../../components/UserAvatar'
+import { useProfilePhoto } from '../../hooks/useProfilePhoto'
+import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { RootStackParamList } from '../../types/navigation'
@@ -21,9 +34,10 @@ import type { RootStackParamList } from '../../types/navigation'
 type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'>
 
 export const ProfileScreen = () => {
-  const insets = useSafeAreaInsets()
   const { user, updateUser, logout } = useAuthStore()
   const navigation = useNavigation<ProfileNavProp>()
+  const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
+  const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
 
   // Ciclo 40: la app con la que navega. `null` = todavía no eligió.
   const [navApp, setNavApp] = React.useState<NavApp | null>(null)
@@ -37,7 +51,10 @@ export const ProfileScreen = () => {
   const [plate, setPlate] = useState(user?.vehiclePlate ?? '')
   const [savingPlate, setSavingPlate] = useState(false)
 
-  useEffect(() => {
+  // Entregas y calificación cambian con cada viaje: se releen al entrar, no
+  // una sola vez en la vida de la pantalla.
+  useFocusEffect(
+    useCallback(() => {
     let cancelled = false
     driverService
       .getMyStats()
@@ -50,10 +67,11 @@ export const ProfileScreen = () => {
       .catch((err) => {
         if (!cancelled) notifyError(err, 'No se pudieron cargar las estadísticas')
       })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+      return () => {
+        cancelled = true
+      }
+    }, []),
+  )
 
   if (!user) return null
 
@@ -71,11 +89,33 @@ export const ProfileScreen = () => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={[styles.header, { paddingTop: insets.top + 32 }]}>
-        <View style={styles.avatar}>
-          <Ionicons name="bicycle" size={32} color={Colors.primary} />
-        </View>
+    <View style={styles.pantalla}>
+      <AppHeader title="Perfil" />
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <View style={styles.header}>
+        <TouchableOpacity
+          style={styles.avatarBoton}
+          onPress={elegirOrigen}
+          disabled={subiendoFoto}
+          accessibilityRole="button"
+          accessibilityLabel={user.photoFileName ? 'Cambiar mi foto' : 'Agregar mi foto'}
+        >
+          <UserAvatar
+            userId={user.id}
+            photoFileName={user.photoFileName}
+            firstName={user.firstName}
+            lastName={user.lastName}
+            size={80}
+            style={styles.avatar}
+          />
+          <View style={styles.camara}>
+            {subiendoFoto ? (
+              <ActivityIndicator size="small" color={Colors.surface} />
+            ) : (
+              <Ionicons name="camera" size={15} color={Colors.surface} />
+            )}
+          </View>
+        </TouchableOpacity>
         <Text style={styles.name}>{user.firstName} {user.lastName}</Text>
         <View style={styles.roleBadge}>
           <Ionicons name="bicycle-outline" size={14} color={Colors.warning} />
@@ -194,6 +234,38 @@ export const ProfileScreen = () => {
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
         </TouchableOpacity>
+
+        {/* Ciclo 66. Play exige un camino de borrado dentro de la app desde que
+            se puede crear una cuenta. Va debajo de "Cerrar sesión", en gris y
+            no en rojo: el rojo ya lo tiene la salida, y dos botones rojos
+            pegados es la forma de que alguien toque el que no era. */}
+        <TouchableOpacity
+          style={styles.borrarCuentaButton}
+          onPress={pedirBorrado}
+          disabled={borrando}
+          accessibilityRole="button"
+          accessibilityLabel="Eliminar mi cuenta"
+        >
+          {borrando ? (
+            <ActivityIndicator size="small" color={Colors.textSecondary} />
+          ) : (
+            <Ionicons name="trash-outline" size={18} color={Colors.textSecondary} />
+          )}
+          <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
+        </TouchableOpacity>
+
+        {/* Ciclo 67. Play espera que la política sea alcanzable desde la app y
+            no solo desde la ficha de la tienda. Abre la misma URL pública que
+            se declara en Play Console, así que nunca se desincronizan. */}
+        <TouchableOpacity
+          style={styles.enlaceLegal}
+          onPress={() => void Linking.openURL(`${API_BASE_URL}/privacidad`)}
+          accessibilityRole="link"
+          accessibilityLabel="Política de privacidad"
+        >
+          <Ionicons name="shield-checkmark-outline" size={16} color={Colors.textSecondary} />
+          <Text style={styles.enlaceLegalText}>Política de privacidad</Text>
+        </TouchableOpacity>
       </View>
 
       <NavAppSheet
@@ -205,11 +277,13 @@ export const ProfileScreen = () => {
           setNavApp(app)
         }}
       />
-    </ScrollView>
+      </ScrollView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -225,15 +299,24 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 24,
     ...clayShadow,
   },
+  avatarBoton: {
+    marginBottom: 12,
+  },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#FFF1ED',
+    ...clayShadow,
+  },
+  camara: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
-    ...clayShadow,
+    borderWidth: 2,
+    borderColor: Colors.surface,
   },
   name: {
     ...typography.title,
@@ -245,7 +328,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 14,
     paddingVertical: 6,
-    backgroundColor: '#FFF1ED',
+    backgroundColor: Colors.chipBg,
     borderRadius: radius.full,
     ...clayShadow,
   },
@@ -309,6 +392,31 @@ const styles = StyleSheet.create({
   navActual: { ...typography.small, color: Colors.textSecondary },
   // Un punto ámbar cuando le falta algo: es lo que hace que entre a mirar.
   punto: { width: 9, height: 9, borderRadius: 5, backgroundColor: Colors.warning },
+  enlaceLegal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+    paddingVertical: 12,
+  },
+  enlaceLegalText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  borrarCuentaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 12,
+  },
+  borrarCuentaText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    fontWeight: '500',
+  },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',

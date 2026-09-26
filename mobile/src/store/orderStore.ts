@@ -1,9 +1,13 @@
 import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
 import { orderService } from '../services'
+import { seguirPedido } from '../ws/trackingSocket'
+import { useOfertasStore } from './ofertasStore'
 import { notifyError } from '../utils/errorMessage'
 
 interface CreateOrderInput {
+  /** Ciclo 73: km de la ruta que midió el mapa. El servidor los acota. */
+  routeKm?: number
   itemDescription: string
   pickupAddress: string
   pickupCoordinates?: Coordinates
@@ -33,7 +37,11 @@ interface OrderState {
   createOrder: (data: CreateOrderInput) => Promise<string | null>
   /** Ganó una oferta: trae el pedido entero y lo deja como entrega activa. */
   adoptWonOrder: (orderId: string) => Promise<boolean>
-  updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<boolean>
+  /**
+   * `lateCancelAck` (ciclo 77): el cliente aceptó el aviso de la cláusula 5. El
+   * servidor lo exige para cancelar con el encargo ya recogido.
+   */
+  updateOrderStatus: (orderId: string, status: OrderStatus, opts?: { lateCancelAck?: true }) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
   /** Mandado nuevo anunciado por socket: entra en la lista de disponibles. */
@@ -62,6 +70,18 @@ export const selectAvailableOrders = (state: OrderState) =>
  */
 export const selectVisibleOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status !== 'CANCELLED')
+
+/**
+ * Lo que se ve en "Mis Mandados": los mandados y nada más.
+ *
+ * `GET /orders` devuelve TODOS los pedidos del cliente, y desde el ciclo 44 eso
+ * incluye los de comercio. Sin este filtro un pedido de comida aparecía en la
+ * lista de mandados, con su tarjeta de recojo y entrega, en el otro módulo.
+ * El seguimiento sí los admite: una vez asignado, un pedido de comercio se
+ * sigue igual que un mandado.
+ */
+export const selectErrandOrders = (state: OrderState) =>
+  state.orders.filter((o) => o.status !== 'CANCELLED' && o.orderKind !== 'MERCHANT')
 
 /** Estados en los que ya hay un repartidor trabajando el pedido. */
 const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
@@ -141,6 +161,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         deliveryAddress: data.deliveryAddress,
         deliveryCoordinates: data.deliveryCoordinates,
         deliveryFee: data.deliveryFee,
+        routeKm: data.routeKm,
         paymentMethod: data.paymentMethod,
         deliveryMode: data.deliveryMode,
         itemCategory: data.itemCategory,
@@ -156,6 +177,11 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         activeOrder: order,
         isLoading: false,
       }))
+
+      // Ciclo 68: entrar ya a su room. Las ofertas van ahí, y esperar a que el
+      // cliente abra el seguimiento era perderse las primeras.
+      seguirPedido(order.id)
+      useOfertasStore.getState().registrarRubro(order.id, 'ERRAND')
 
       return order.id
     } catch (err) {
@@ -192,10 +218,10 @@ export const useOrderStore = create<OrderState>((set, get) => ({
     }
   },
 
-  updateOrderStatus: async (orderId, status) => {
+  updateOrderStatus: async (orderId, status, opts) => {
     set({ isLoading: true })
     try {
-      await orderService.updateStatus(orderId, { status })
+      await orderService.updateStatus(orderId, { status, ...opts })
 
       if (status === 'CANCELLED') {
         // El servidor borró la orden: se va del store para siempre.

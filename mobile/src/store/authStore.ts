@@ -32,7 +32,7 @@ interface AuthState {
   token: string | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER' }) => Promise<{ user: User; token: string; refreshToken: string }>
+  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<{ user: User; token: string; refreshToken: string }>
   completeRegistration: (user: User, token: string, refreshToken: string) => void
   updateUser: (patch: Partial<User>) => void
   logout: () => void
@@ -98,12 +98,17 @@ export const useAuthStore = create<AuthState>((set) => ({
     await AsyncStorage.multiRemove([TOKEN_KEY, REFRESH_TOKEN_KEY])
     // Chat: limpiar conversaciones del usuario anterior (R2 del plan) y
     // desconectar el socket — conservaría el token viejo si no.
-    const [{ useChatStore }, { disconnectTrackingSocket }] = await Promise.all([
-      import('./chatStore'),
-      import('../ws/trackingSocket'),
-    ])
+    const [{ useChatStore }, { disconnectTrackingSocket }, { detenerUbicacionSegundoPlano }] =
+      await Promise.all([
+        import('./chatStore'),
+        import('../ws/trackingSocket'),
+        import('../tasks/backgroundLocation'),
+      ])
     useChatStore.getState().reset()
     disconnectTrackingSocket()
+    // Seguir rastreando a quien cerró sesión sería recoger ubicación sin
+    // sesión que la justifique, y la notificación del servicio quedaría fija.
+    await detenerUbicacionSegundoPlano().catch(() => {})
     set({ user: null, token: null })
   },
 

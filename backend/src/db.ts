@@ -1,9 +1,20 @@
 import { Pool, PoolClient } from 'pg'
 
+// SSL con `DATABASE_URL`, salvo `DB_SSL=false` (ciclo 78).
+//
+// Supabase y el Postgres de Railway (imagen postgres-ssl) sirven SSL con un
+// certificado que no firma una CA pública, de ahí `rejectUnauthorized: false`.
+// La base de desarrollo (`mandaditos-pg-local`, misma imagen) también sirve SSL;
+// `DB_SSL=false` es para un Postgres sin SSL (el del sistema, la imagen oficial),
+// donde forzarlo falla con "The server does not support SSL connections".
+// Ojo: no agregar `?sslmode=require` a la URL — `pg` lo trata como
+// verify-full, pisa este objeto y rechaza el certificado autofirmado.
+const dbSsl = process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: false }
+
 export const pool = process.env.DATABASE_URL
   ? new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
+      ssl: dbSsl,
     })
   : new Pool({
       host: process.env.DB_HOST || 'localhost',
