@@ -45,7 +45,15 @@ const PORT = Number(process.env.PORT) || 3000
 // `X-Forwarded-For`. Se activa solo cuando se declara, porque confiar en esa
 // cabecera sin proxy delante deja que cualquiera se invente su IP y esquive los
 // límites escribiéndola a mano.
-if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1)
+//
+// `true` confía en un salto (ngrok). Un número, en esa cantidad: Railway pone
+// dos (su borde agrega su IP al `X-Forwarded-For` y la conexión llega de su
+// proxy interno), así que allá va `TRUST_PROXY=2`; con 1, `req.ip` era la del
+// borde y el límite de login se compartía entre todos (medido en el ciclo 78).
+// Railway descarta el `X-Forwarded-For` que manda el cliente, no se puede falsear.
+const trustProxy = process.env.TRUST_PROXY
+if (trustProxy === 'true') app.set('trust proxy', 1)
+else if (trustProxy && /^\d+$/.test(trustProxy)) app.set('trust proxy', Number(trustProxy))
 
 // Cabeceras de seguridad: CSP, HSTS, X-Content-Type-Options, sin X-Powered-By.
 // Con los valores por defecto: ya no hay estáticos que servir a otro origen.
