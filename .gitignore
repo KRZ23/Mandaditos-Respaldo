@@ -2,6 +2,7 @@ node_modules/
 dist/
 .expo/
 .env
+.env.docker
 *.log
 .DS_Store
 supabase/.temp/

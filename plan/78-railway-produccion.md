@@ -151,3 +151,11 @@ Sin tocar Railway ni escribir en Supabase: solo lecturas contra Supabase.
 - **Parte 3:** build limpio con Node 22; `engines` fijado; `DB_SSL=false` para un Postgres sin SSL;
   4 PDF de documentos de repartidor que estaban versionados salen del índice de git.
   Variables nuevas: `TRUST_PROXY`, `CORS_ORIGINS`, `DRIVER_REQUIRES_REVIEW`, `LEGAL_*`, `TZ=America/Lima`.
+- **Partes 4-5 (2026-09-26):** proyecto `Mandaditos` (`36506fe8…`) con `Postgres` (volumen
+  `postgres-data`) y `backend` (volumen `backend-uploads` en `/app/uploads`), ambos desde `main`.
+  Restore en Railway: exit 0, conteos idénticos a Supabase, 2 jobs de pg_cron. Proxy TCP de la base
+  borrado después. Smoke test en `backend-production-19e4.up.railway.app`: `/health`, `/privacidad`,
+  login contra la base, Socket.IO y CORS de la landing, todo bien.
+- **Parte 6:** dominio `api.mandaditos.codigma.pe` agregado; falta el CNAME a `9wuiduhj.up.railway.app`.
+- **Pendientes:** copiar los 5 uploads al volumen; `RESEND_API_KEY` vacía (los correos van al log);
+  activar backups del volumen de Postgres en el panel.
