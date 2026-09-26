@@ -36,12 +36,28 @@ arranca sobre el volumen viejo. Para una base con pagos no vale la pena.
 ## Migrar los datos desde Supabase
 
 ```bash
-# Solo el esquema public: auth, storage y el resto son de Supabase.
-pg_dump "$SUPABASE_URL" --schema=public --no-owner --no-privileges -Fc -f mandaditos.dump
-pg_restore -d "$RAILWAY_PUBLIC_URL" --no-owner --no-privileges mandaditos.dump
+# 1) Solo el esquema public: auth, storage y el resto son de Supabase. Con el pg_dump 17 de la
+#    imagen (el 18 del sistema genera un dump que un servidor 17 no lee); --entrypoint evita el
+#    arranque propio de la imagen.
+docker run --rm --network host --entrypoint bash -e SRC="$SUPABASE_URL" -v "$PWD":/w \
+  mandaditos-postgres-cron:17 \
+  -c 'pg_dump "$SRC" --schema=public --no-owner --no-privileges -Fc -f /w/mandaditos.dump'
+
+# 2) En Supabase uuid-ossp vive en el esquema `extensions` y los ids usan
+#    DEFAULT extensions.uuid_generate_v4(). El dump no trae ese esquema: se crea antes.
+psql "$RAILWAY_PUBLIC_URL" -v ON_ERROR_STOP=1 \
+  -c 'CREATE SCHEMA IF NOT EXISTS extensions' \
+  -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions' \
+  -c 'ALTER DATABASE railway SET search_path = "$user", public, extensions'
+
+# 3) Restore sin la entrada "SCHEMA public" (ya existe; es el único error, inofensivo).
+pg_restore -l mandaditos.dump | grep -v 'SCHEMA - public pg_database_owner$' > toc.list
+pg_restore -d "$RAILWAY_PUBLIC_URL" --no-owner --no-privileges -L toc.list mandaditos.dump
 ```
 
-Tiene que restaurar **sin errores**. Las tres políticas con `auth.uid()` que lo rompían se borraron
+Tiene que restaurar **sin errores** (exit 0). Sin el paso 2 fallan 326 sentencias y 33 tablas no
+se crean; lo encontró el ensayo del ciclo 78, porque `replay_schema.sh` compara el tipo de las
+columnas y no sus defaults. Las tres políticas con `auth.uid()` que lo rompían se borraron
 en producción con el `70` (2026-09-25), y el esquema completo se probó sobre esta misma imagen:
 `scripts/replay_schema.sh` reconstruye producción con 0 fallos y 665 objetos idénticos —columnas,
 funciones, triggers y políticas—. Para repetir la prueba:

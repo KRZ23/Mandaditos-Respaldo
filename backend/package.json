@@ -2,6 +2,9 @@
   "name": "mandaditos-backend",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "dev:tunnel": "concurrently -k -n API,NGROK -c blue,green \"tsx watch src/index.ts\" \"ngrok http --url=https://transcrystalline-leadingly-pamela.ngrok-free.dev 3000\"",
