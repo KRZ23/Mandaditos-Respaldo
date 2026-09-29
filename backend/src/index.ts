@@ -17,6 +17,7 @@ import accountDeletionRoutes from './routes/accountDeletion'
 import pricingRoutes from './routes/pricing'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
+import chatSafetyRoutes from './routes/chatSafety'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
@@ -124,6 +125,7 @@ app.use(accountDeletionRoutes)
 app.use(pricingRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
+app.use(chatSafetyRoutes)
 app.use(driverRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.

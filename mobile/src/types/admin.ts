@@ -230,3 +230,31 @@ export const MERCHANT_DOC_STATUS_LABELS: Record<AdminMerchantDocument['status'],
   APPROVED: 'Aprobado',
   REJECTED: 'Rechazado',
 }
+
+// ── Reportes del chat (ciclo 79) ──
+
+export type ChatReportReason = 'ACOSO' | 'CONTENIDO_SEXUAL' | 'VIOLENCIA' | 'ESTAFA' | 'SPAM' | 'OTRO'
+
+export const CHAT_REPORT_LABELS: Record<ChatReportReason, string> = {
+  ACOSO: 'Acoso o insultos',
+  CONTENIDO_SEXUAL: 'Contenido sexual',
+  VIOLENCIA: 'Violencia o amenazas',
+  ESTAFA: 'Estafa o fraude',
+  SPAM: 'Spam',
+  OTRO: 'Otro motivo',
+}
+
+export interface ChatReport {
+  id: string
+  orderId: string | null
+  reason: ChatReportReason
+  details: string | null
+  /** Mensajes que quien reportó descifró y decidió adjuntar. */
+  messageExcerpt: string | null
+  status: 'OPEN' | 'RESOLVED' | 'DISMISSED'
+  resolutionNote: string | null
+  createdAt: string
+  reviewedAt: string | null
+  reporter: { id: string; name: string; role: string }
+  reported: { id: string; name: string; role: string; accountStatus: string; totalReports: number }
+}

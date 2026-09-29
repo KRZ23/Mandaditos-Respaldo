@@ -609,6 +609,23 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | POST | /orders/:id/attachments | JWT (participante) | Sube el blob **ya cifrado**. Mismas reglas que escribir un mensaje |
 | GET | /attachments/:id | JWT (participante) | Lo sirve como `octet-stream`. A diferencia de subir, funciona con el pedido ya cerrado |
 
+### Reportar y bloquear (ciclo 79)
+Lo exige la política de contenido generado por usuarios de Google Play. Reportar y bloquear cuelgan
+del pedido: el servidor decide quién es la otra persona. Un bloqueo corta **en los dos sentidos**:
+chat (`ChatError 'BLOCKED'`), `GET /orders/available`, `POST /orders/:id/bids` y el anuncio de
+mandados nuevos (socket y push). Tablas en `72_reportes_y_bloqueos_chat.sql`.
+
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /orders/:id/report | JWT (participante) | `{ reason, details?, messageExcerpt?, alsoBlock? }`. El chat es E2EE: `messageExcerpt` es texto que el teléfono descifró y el usuario decidió mandar. Máx. 10 reportes en 24 h |
+| POST | /orders/:id/block | JWT (participante) | Bloquea a la contraparte del pedido |
+| DELETE | /users/:id/block | JWT | Deshace un bloqueo **propio** |
+| GET | /me/blocks | JWT | A quién bloqueé. Quién me bloqueó no se expone |
+| GET | /admin/chat-reports | PLATFORM_ADMIN | Abiertos; `?status=ALL` para todos |
+| POST | /admin/chat-reports/:id/resolve | PLATFORM_ADMIN | `{ outcome: RESOLVED\|DISMISSED, note }`. Queda en `admin_audit`. No sanciona: suspender va por `/admin/users/:id/suspend` |
+
+`GET /orders/:id/contact` devuelve además `blocked` y `blockedByMe`.
+
 ### Documentos del repartidor (ciclo 39)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|

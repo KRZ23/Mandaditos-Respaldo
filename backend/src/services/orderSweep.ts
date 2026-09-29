@@ -15,6 +15,7 @@ import { releaseDelivery, expireOrder } from './orderRelease'
 import { mapOrder } from './orderMapper'
 import type { DbOrder } from '../types/db'
 import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
+import { bloqueadosCon } from './blocks'
 
 // ============================================================
 // MANDADITOS SAC - Barrido del ciclo de vida del mandado (ciclo 38)
@@ -68,12 +69,20 @@ export async function publicarPendientes(): Promise<number> {
   const destinatarios = enLinea.map((d) => d.driver_id)
 
   for (const orden of listos) {
-    // Sin `viewer`: esto va a toda la flota, así que nada de teléfonos.
-    getIo().to(DRIVERS_ROOM).emit('order:new', mapOrder(orden))
+    // Ciclo 79: quien tiene un bloqueo con este cliente, en cualquier sentido,
+    // no se entera del mandado —ni por el socket ni por la push—.
+    const excluidos = await bloqueadosCon(orden.client_id)
+    const aNotificar = destinatarios.filter((id) => !excluidos.includes(id))
 
-    if (destinatarios.length > 0) {
+    // Sin `viewer`: esto va a toda la flota, así que nada de teléfonos.
+    getIo()
+      .to(DRIVERS_ROOM)
+      .except(excluidos.map((id) => `user:${id}`))
+      .emit('order:new', mapOrder(orden))
+
+    if (aNotificar.length > 0) {
       notifyUsers(
-        destinatarios,
+        aNotificar,
         'Nuevo mandado disponible',
         `${(orden.item_description ?? '').slice(0, 50)} — Tarifa S/ ${Number(orden.delivery_fee).toFixed(2)}`,
         { type: 'new_order', orderId: orden.id },

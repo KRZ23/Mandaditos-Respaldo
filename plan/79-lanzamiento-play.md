@@ -59,8 +59,8 @@ Responsables: **C** = Claude (código), **D** = dueño (paneles, cuentas, decisi
 
 | # | Qué | Quién | Por qué |
 |---|---|---|---|
-| 1.1 | **Reportar y bloquear en el chat** | C | La política de contenido generado por usuarios exige ambos dentro de la app. Hoy no existen y así está declarado |
-| 1.2 | **Pedir `POST_NOTIFICATIONS` al ponerse En Línea** | C | Sin ese permiso, en Android 13+ la notificación del servicio de ubicación no se ve, y Google exige que se vea. En el video se concedió a mano con `adb` |
+| 1.1 | ~~Reportar y bloquear en el chat~~ **Implementado (PR #7)**: menú ⋮ en el chat, reporte con motivo, detalle y mensajes adjuntos opcionales, bloqueo que corta chat, ofertas y anuncios, y bandeja "Reportes" en el panel admin. Falta: aplicar el schema 72 en producción, build, y actualizar en Play Console la clasificación ("bloquear" y "denunciar": **Sí**) | C → D | La política de contenido generado por usuarios exige ambos dentro de la app |
+| 1.2 | ~~Pedir `POST_NOTIFICATIONS` al ponerse En Línea~~ **Implementado (PR #7)**. Llega con la próxima build | C | Sin ese permiso, en Android 13+ la notificación del servicio de ubicación no se ve |
 | 1.3 | **Turno vigente para la cuenta de repartidor de los revisores** | D (+C) | Los turnos duran 24 h y una revisión puede tardar días. Sin turno, el revisor no puede ponerse En Línea |
 
 ### 2. El requisito de los 14 días

@@ -141,6 +141,10 @@ export interface OrderContact {
   name: string
   phone: string
   canCall: boolean
+  /** Ciclo 79: hay un bloqueo entre los dos, en cualquier sentido. */
+  blocked?: boolean
+  /** Ciclo 79: el bloqueo lo puse yo (y lo puedo deshacer). */
+  blockedByMe?: boolean
 }
 
 export type DeliveryStatus =

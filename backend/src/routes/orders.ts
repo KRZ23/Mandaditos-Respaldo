@@ -57,6 +57,7 @@ import {
 } from '../config/uploads'
 import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
 import { TERMS_VERSION } from '../config/legal'
+import { sinBloqueoConCliente } from '../services/blocks'
 
 const router = Router()
 
@@ -126,7 +127,7 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
 // La bolsa de trabajo de los repartidores. Sin `requireRole` cualquier cliente
 // con sesión podía listar los pedidos pendientes de todos los demás, con sus
 // direcciones de recojo y entrega. Solo la pantalla del repartidor la consume.
-router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req: Request, res: Response) => {
+router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
     // `published_at <= now()` es la ventana de gracia del ciclo 38: un mandado
     // recién creado todavía no existe para la flota. Sin este filtro, un
@@ -154,7 +155,10 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (_req:
        LEFT JOIN merchant_orders mo ON mo.order_id = o.id
        WHERE o.status = 'PENDING_ASSIGNMENT'
          AND o.published_at <= now()
-       ORDER BY o.created_at DESC`
+         -- Ciclo 79: nada de clientes con los que hay un bloqueo, en ningún sentido.
+         AND ${sinBloqueoConCliente('o', '$1')}
+       ORDER BY o.created_at DESC`,
+      [req.user!.userId],
     )
     res.json(rows.map((r) => mapOrder(r)))
   } catch (err) {
@@ -1366,8 +1370,23 @@ router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Respons
           phone: row.client_phone,
         }
 
+    // Ciclo 79: el chat esconde el campo de texto si hay un bloqueo. Se dice
+    // si fui yo quien bloqueó —para ofrecer desbloquear— pero no si fue el
+    // otro: eso sería avisarle al bloqueado.
+    const bloqueo = await queryOne<{ mio: boolean; alguno: boolean }>(
+      `SELECT bool_or(blocker_id = $1) AS mio, count(*) > 0 AS alguno
+         FROM user_blocks
+        WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)`,
+      [user.userId, counterpart.counterpartId],
+    )
+
     // Nunca loguear phone en estos handlers.
-    res.json({ ...counterpart, canCall: counterpart.phone.length > 0 })
+    res.json({
+      ...counterpart,
+      canCall: counterpart.phone.length > 0,
+      blocked: bloqueo?.alguno ?? false,
+      blockedByMe: bloqueo?.mio ?? false,
+    })
   } catch (err) {
     console.error('[Orders] contact error:', err)
     res.status(500).json({ error: 'Internal server error' })

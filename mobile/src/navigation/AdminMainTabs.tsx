@@ -7,13 +7,14 @@ import { PersonasScreen } from '../screens/admin/PersonasScreen'
 import { DocumentosScreen } from '../screens/admin/DocumentosScreen'
 import { DriverShiftsScreen } from '../screens/admin/DriverShiftsScreen'
 import { MerchantsScreen } from '../screens/admin/MerchantsScreen'
+import { ReportesScreen } from '../screens/admin/ReportesScreen'
 import { hiddenTabBar, pagerStyles } from './pagerConfig'
 import type { AdminScreensParamList } from '../types/navigation'
 
 const Tab = createMaterialTopTabNavigator<AdminScreensParamList>()
 
 /**
- * Las seis pantallas del panel admin en un pager swipeable, sin barra de tabs.
+ * Las pantallas del panel admin en un pager swipeable, sin barra de tabs.
  * Ninguna pinta mapa, así que el swipe queda activo en todas.
  */
 export const AdminMainTabs = () => (
@@ -25,6 +26,7 @@ export const AdminMainTabs = () => (
       <Tab.Screen name="Documentos" component={DocumentosScreen} />
       <Tab.Screen name="Turnos" component={DriverShiftsScreen} />
       <Tab.Screen name="Comercios" component={MerchantsScreen} />
+      <Tab.Screen name="Reportes" component={ReportesScreen} />
     </Tab.Navigator>
   </View>
 )
