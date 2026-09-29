@@ -82,7 +82,7 @@ prueba interna → prueba cerrada.
 | 3.1 | **Culqi en vivo — app**: la llave pública está fija en `mobile/src/hooks/useCulqi.ts` y es `pk_test`. Pasarla a `eas.json` | C | Ningún pago con tarjeta cobra dinero real hoy |
 | 3.2 | **Culqi en vivo — backend**: `CULQI_SECRET_KEY` con la `sk_live` en Railway | D | Hoy es `sk_test` |
 | 3.3 | **Webhook de Culqi**: `https://api.mandaditos.codigma.pe/webhooks/culqi` en el panel de Culqi | D | Sin confirmar |
-| 3.4 | **Correo**: `RESEND_API_KEY` en Railway | D | Vacía: recuperar la contraseña no envía nada, el correo queda en el log |
+| 3.4 | ~~Correo~~ **Implementado (PR #7)**: envío por Zoho CPaaS desde `no-reply@codigma.pe`. Probado el 2026-09-29: llegó a la bandeja principal de Gmail. Falta pegar la clave en `ZEPTOMAIL_TOKEN` de Railway (hoy tiene el marcador) | D | Hasta que se mergee y tenga la clave, recuperar la contraseña no envía nada |
 | 3.5 | **Backups**: Postgres y volumen `backend-uploads`, diarios, semanales y mensuales | D o Eduardo | La API responde "Not Authorized": hace falta rol admin en el workspace |
 | 3.6 | Contraseña fuerte para `driver@mandaditos.pe` | D | Hoy es débil |
 | 3.7 | Cancelar el pedido de prueba "1x Pollo entero" (Pollería El Buen Sabor) | D | Aparece a los repartidores |
