@@ -1,7 +1,8 @@
 # Ciclo 78 — Producción en Railway: backend, Postgres propio y adiós a Supabase
 
-> **Estado: en ejecución (2026-09-26).** El backend todavía no atiende usuarios reales, así que el
-> corte (parte 5) se hace en este mismo ciclo, sin ventana especial.
+> **Estado: completado (2026-09-27).** Base y backend corren en Railway detrás de
+> `https://api.mandaditos.codigma.pe`; la landing y las builds de EAS ya apuntan ahí. Lo que quedó
+> pendiente —backups, correo, Culqi en vivo— pasó al [plan 79](79-lanzamiento-play.md).
 
 ## Decisiones del dueño
 
@@ -123,11 +124,12 @@ Sin tocar Railway ni escribir en Supabase: solo lecturas contra Supabase.
 - Desarrollo local: `backend/.env` apunta al contenedor `mandaditos-pg-local` (Docker, puerto
   55432), que se refresca con un dump de producción cuando haga falta.
 
-### Parte 8 — Retiro de Supabase (D, dos semanas después)
+### Parte 8 — Retiro de Supabase
 
-- Supabase queda **intacto y sin uso** dos semanas como respaldo. Nada se borra en este ciclo.
-- Después: pausar el proyecto `wdxfknrrsguhlbavdjai`, sacar `SUPABASE_*` de los `.env` y de
-  `mobile/src/config/supabase.ts`, actualizar `AGENTS.md` (la sección de base de datos habla de Supabase).
+- Supabase queda **intacto y sin uso** como respaldo. Nada se borra.
+- Decisión del dueño (2026-09-29): **se deja que se pause solo** por inactividad; no se pausa a mano.
+- `AGENTS.md` ya describe las bases nuevas. Quedan restos a limpiar: `SUPABASE_*` en los `.env` y
+  `mobile/src/config/supabase.ts`.
 
 ## Riesgos y cómo se cubren
 
@@ -156,6 +158,18 @@ Sin tocar Railway ni escribir en Supabase: solo lecturas contra Supabase.
   Restore en Railway: exit 0, conteos idénticos a Supabase, 2 jobs de pg_cron. Proxy TCP de la base
   borrado después. Smoke test en `backend-production-19e4.up.railway.app`: `/health`, `/privacidad`,
   login contra la base, Socket.IO y CORS de la landing, todo bien.
-- **Parte 6:** dominio `api.mandaditos.codigma.pe` agregado; falta el CNAME a `9wuiduhj.up.railway.app`.
-- **Pendientes:** copiar los 5 uploads al volumen; `RESEND_API_KEY` vacía (los correos van al log);
-  activar backups del volumen de Postgres en el panel.
+- **Parte 6:** `api.mandaditos.codigma.pe` con certificado de Let's Encrypt (vence 2026-12-25,
+  Railway lo renueva), `/health`, `/privacidad`, Socket.IO y CORS de la landing verificados por el
+  dominio. CNAME en gris a `9wuiduhj.up.railway.app`.
+- **Parte 7:** landing con `VITE_API_URL=https://api.mandaditos.codigma.pe`; `eas.json` apuntando al
+  dominio; builds `production` (versión 2) y `preview` hechas en EAS.
+- **IP real del cliente (PR #5):** en Railway `req.ip` salía con la IP del borde (46.151.194.x) y el
+  límite de login se compartía entre todos. Medido con un servicio de eco: la cadena es
+  `cliente, borde`. `TRUST_PROXY` acepta ahora un número; Railway usa `2`. Verificado con la IP real.
+- **Servicio sobrante:** el proyecto se creó desde el repo y Railway agregó un servicio
+  `Mandaditos-SAC` que construía la raíz y fallaba. El dueño lo borró.
+- **Base de desarrollo:** `mandaditos-pg-local` en `127.0.0.1:55432`, credenciales en
+  `backend/.env.docker` (fuera de git). Ver `AGENTS.md` → Base de Datos.
+- **Pendientes** (siguen en el [plan 79](79-lanzamiento-play.md)): backups de los volúmenes (piden rol
+  admin en el workspace), `RESEND_API_KEY` vacía, `backend/.env` todavía apunta a Supabase. Los 5
+  uploads de prueba no se copian al volumen, por decisión del dueño.

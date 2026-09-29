@@ -129,6 +129,8 @@
 | La razón social no era una S.A.C.: marca y proveedor separados, y el nombre sale de una variable | [`74-razon-social.md`](74-razon-social.md) |
 | Sonidos propios de notificación y de cobro, con canal de Android nuevo | [`75-sonidos-de-marca.md`](75-sonidos-de-marca.md) |
 | Términos 2026-09-25: la cláusula de cancelación tardía se queda y se ve, con constancia al cancelar; Libro a 15 días, con apoderado y constancia por correo; registro MTC del repartidor | [`77-terminos-2026-09-25.md`](77-terminos-2026-09-25.md) |
+| Producción en Railway: backend y Postgres propios, migración desde Supabase sin pérdidas y dominio `api.mandaditos.codigma.pe` | [`78-railway-produccion.md`](78-railway-produccion.md) |
+| Lanzamiento en Google Play: prueba cerrada publicada, lo que falta para los 14 días y el acceso a producción | [`79-lanzamiento-play.md`](79-lanzamiento-play.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
