@@ -88,6 +88,14 @@ prueba interna → prueba cerrada.
 | 3.7 | Cancelar el pedido de prueba "1x Pollo entero" (Pollería El Buen Sabor) | D | Aparece a los repartidores |
 | 3.8 | Comprobar que `soporte.mandaditos@codigma.pe` **recibe** correos | D | Está en la ficha pública; ZeptoMail solo envía |
 
+### 3b. Verificación de correo (plan 76, fase B)
+
+**Implementada (PR #8).** El registro manda un código de 6 dígitos y la sesión se abre al
+confirmarlo. Las cuentas existentes no cambian. Probado contra una base desechable: todos los casos
+del plan 76 y los bordes (reuso de cuentas sin verificar, aviso al dueño real, reset que verifica,
+barrido de 7 días, tiempos parejos). Falta: aplicar el schema 73 en producción antes de mergear, y
+la build. Es la base de la fase C (Google).
+
 ### 4. Desarrollo local
 
 | # | Qué | Quién |

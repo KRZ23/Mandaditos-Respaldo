@@ -20,6 +20,8 @@ interface ApiError {
   queued?: boolean
   /** Minutos de espera que impone el servidor (ciclo 38). */
   retryAfterMinutes?: number
+  /** Ciclo 76: segundos para poder pedir otro código de verificación. */
+  retryAfter?: number
 }
 
 interface RequestOptions {
@@ -143,7 +145,7 @@ class ApiService {
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as
-          | { error?: string; code?: string; retryAfterMinutes?: number }
+          | { error?: string; code?: string; retryAfterMinutes?: number; retryAfter?: number }
           | null
 
         if (response.status === 401 && intento === 0 && (path === '/auth/me' || !path.startsWith('/auth/'))) {
@@ -157,6 +159,7 @@ class ApiService {
           message: payload?.error ?? `HTTP ${response.status}: ${response.statusText}`,
           code: payload?.code,
           retryAfterMinutes: payload?.retryAfterMinutes,
+          retryAfter: payload?.retryAfter,
         } as ApiError
       }
 

@@ -12,12 +12,19 @@ import {
 import {
   authLimiter,
   registerLimiter,
+  verifyEmailLimiter,
   forgotPasswordLimiter,
   resetPasswordLimiter,
   refreshLimiter,
 } from '../middleware/rateLimit'
 import { estadoInicial } from '../config/accounts'
-import { sendPasswordResetEmail } from '../services/mailer'
+import { sendPasswordResetEmail, sendAccountExistsEmail } from '../services/mailer'
+import {
+  emitirCodigo,
+  cuentaSinVerificar,
+  verificarCodigo,
+  REENVIO_SEGUNDOS,
+} from '../services/emailVerification'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
 import { createRefreshToken, consumeRefreshToken } from '../services/refreshTokens'
 import type { DbUser } from '../types/db'
@@ -62,6 +69,49 @@ const MIN_FAILED_LOGIN_MS = 600
 async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOGIN_MS): Promise<void> {
   const restante = minMs - (Date.now() - startedAt)
   if (restante > 0) await new Promise((resolve) => setTimeout(resolve, restante))
+}
+
+/** Columnas de `users` que arman una sesión. Mismas para login y verificación. */
+const COLUMNAS_SESION =
+  'id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name, terms_version, email_verification_required, email_verified_at'
+
+/**
+ * Lo que devuelve abrir una sesión.
+ *
+ * Ciclo 76: la verificación de correo abre la sesión igual que el login, con
+ * el mismo payload, así la app no distingue de dónde vino.
+ */
+async function payloadDeSesion(user: DbUser) {
+  const token = generateToken({
+    userId: user.id,
+    email: user.email,
+    role: user.role as 'CLIENT' | 'DRIVER',
+    tokenVersion: user.token_version,
+  })
+
+  // Ciclo 42: el acceso dura 7 días; el refresh lo renueva sin volver a
+  // pedir la contraseña. Se emite en cada login y en cada uso del refresh
+  // (rotación).
+  const refreshToken = await createRefreshToken(user.id)
+
+  return {
+    user: {
+      id: user.id,
+      email: user.email,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      phone: user.phone,
+      role: user.role,
+      // Ciclo 39: un repartidor en revisión entra igual, pero la app tiene
+      // que llevarlo a subir documentos y no a la lista de mandados, donde
+      // solo encontraría un botón que le devuelve un 403.
+      accountStatus: user.account_status,
+      photoFileName: user.photo_file_name ?? null,
+      termsVersion: user.terms_version ?? null,
+    },
+    token,
+    refreshToken,
+  }
 }
 
 /**
@@ -144,7 +194,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     const user = await queryOne<DbUser>(
       // `lower(email)`, no `email`: cubre también las cuentas que se crearon
       // antes de normalizar y quedaron guardadas con mayúsculas.
-      'SELECT id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name, terms_version FROM users WHERE lower(email) = $1 AND deleted_at IS NULL',
+      `SELECT ${COLUMNAS_SESION} FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
       [email],
     )
 
@@ -206,6 +256,22 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       user.account_status = 'ACTIVE'
     }
 
+    // Ciclo 76: una cuenta que tiene que verificar su correo no recibe sesión.
+    // Igual que la suspensión, va DESPUÉS de comprobar la contraseña: antes
+    // sería una forma de saber qué cuentas están sin verificar. Se manda un
+    // código si el reenvío lo permite, para que pueda terminar ahí mismo.
+    if (user.email_verification_required && !user.email_verified_at) {
+      const retryAfter = await emitirCodigo(user.id, user.email)
+      await padResponseTime(startedAt)
+      res.status(403).json({
+        error: 'Confirma tu correo para entrar. Te enviamos un código.',
+        code: 'email_not_verified',
+        email: user.email,
+        retryAfter,
+      })
+      return
+    }
+
     // Hash antiguo: se rehace con el coste actual, ahora que la contraseña está
     // acá en claro y ya se comprobó que es la correcta. Las cuentas creadas con
     // coste 10 se ponen al día solas, sin pedirle nada al usuario.
@@ -221,36 +287,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       ]).catch((err) => console.error('[Auth] no se pudo actualizar el hash:', err))
     }
 
-    const token = generateToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role as 'CLIENT' | 'DRIVER',
-      tokenVersion: user.token_version,
-    })
-
-    // Ciclo 42: el acceso dura 7 días; el refresh lo renueva sin volver a
-    // pedir la contraseña. Se emite en cada login y en cada uso del refresh
-    // (rotación).
-    const refreshToken = await createRefreshToken(user.id)
-
-    res.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        phone: user.phone,
-        role: user.role,
-        // Ciclo 39: un repartidor en revisión entra igual, pero la app tiene
-        // que llevarlo a subir documentos y no a la lista de mandados, donde
-        // solo encontraría un botón que le devuelve un 403.
-        accountStatus: user.account_status,
-        photoFileName: user.photo_file_name ?? null,
-        termsVersion: user.terms_version ?? null,
-      },
-      token,
-      refreshToken,
-    })
+    res.json(await payloadDeSesion(user))
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -338,7 +375,15 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
   }
 })
 
+/**
+ * Piso de tiempo del registro (ciclo 76). Los tres caminos —cuenta nueva,
+ * cuenta sin verificar que se reusa, cuenta que ya existe— mandan correos
+ * distintos o ninguno, y sin el piso la demora delataría cuál fue.
+ */
+const MIN_REGISTRO_MS = 1500
+
 router.post('/auth/register', registerLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
   try {
     const data = registerSchema.parse(req.body)
 
@@ -348,6 +393,7 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
       return
     }
 
+    // Se hashea en los tres caminos, se use o no: iguala el trabajo.
     const password_hash = await bcrypt.hash(data.password, SALT_ROUNDS)
 
     // Ciclo 39: en producción un repartidor nace en revisión y no puede
@@ -356,64 +402,130 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
     // pública. Ver `config/accounts.ts`.
     const accountStatus = estadoInicial(data.role)
 
-    const user = await queryOne<DbUser>(
-      `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
-         account_status, terms_accepted_at, terms_version)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
-       RETURNING id, email, first_name, last_name, phone, role, token_version, account_status,
-                 terms_version`,
-      [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role,
-       accountStatus,
-       // La que mandó la app, no `TERMS_VERSION`: si alguien tiene una versión
-       // vieja instalada, lo que aceptó es lo que esa versión le mostró.
-       data.termsVersion]
+    // Ciclo 76: el registro ya no abre sesión; manda un código al correo.
+    const existente = await queryOne<{
+      id: string
+      email_verification_required: boolean
+      email_verified_at: string | null
+    }>(
+      `SELECT id, email_verification_required, email_verified_at
+         FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
+      [data.email],
     )
 
-    if (!user) {
-      res.status(500).json({ error: 'Failed to create user' })
-      return
+    let retryAfter = REENVIO_SEGUNDOS
+    if (!existente) {
+      const creado = await queryOne<{ id: string }>(
+        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+           account_status, terms_accepted_at, terms_version, email_verification_required)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, true)
+         RETURNING id`,
+        [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role,
+         accountStatus,
+         // La que mandó la app, no `TERMS_VERSION`: si alguien tiene una versión
+         // vieja instalada, lo que aceptó es lo que esa versión le mostró.
+         data.termsVersion],
+      )
+      if (!creado) throw new Error('INSERT sin fila')
+      retryAfter = await emitirCodigo(creado.id, data.email)
+    } else if (existente.email_verification_required && !existente.email_verified_at) {
+      // Registrarse de nuevo con un correo sin verificar: se reusa la fila con
+      // los datos nuevos. Es seguro porque una cuenta sin verificar nunca tuvo
+      // sesión, así que no tiene nada que robar, y solo quien lee el buzón
+      // termina el registro. Sin esto, un correo mal tipeado por otra persona
+      // quedaría tomado hasta el barrido de 7 días.
+      await queryOne(
+        `UPDATE users
+            SET password_hash = $2, first_name = $3, last_name = $4, phone = $5, role = $6,
+                account_status = $7, terms_accepted_at = now(), terms_version = $8
+          WHERE id = $1
+          RETURNING id`,
+        [existente.id, password_hash, data.firstName, data.lastName, data.phone, data.role,
+         accountStatus, data.termsVersion],
+      )
+      retryAfter = await emitirCodigo(existente.id, data.email)
+    } else {
+      // Ya tiene cuenta. La respuesta es la misma que la de un registro nuevo
+      // —así el registro deja de revelar qué correos existen—, y al dueño real
+      // le llega un aviso, no un código.
+      await sendAccountExistsEmail(data.email)
     }
 
-    const token = generateToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role as 'CLIENT' | 'DRIVER',
-      tokenVersion: user.token_version,
-    })
-
-    const refreshToken = await createRefreshToken(user.id)
-
-    res.status(201).json({
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        phone: user.phone,
-        role: user.role,
-        // La app lo necesita para llevarlo a subir documentos en vez de a la
-        // pantalla de mandados, donde no podría hacer nada.
-        accountStatus: user.account_status,
-        photoFileName: user.photo_file_name ?? null,
-        termsVersion: user.terms_version ?? null,
-      },
-      token,
-      refreshToken,
-    })
+    await padResponseTime(startedAt, MIN_REGISTRO_MS)
+    res.status(201).json({ requiresVerification: true, email: data.email, retryAfter })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
       return
     }
-    // UNIQUE de `users.email` (23505). Antes había un 409 con pre-chequeo, y
-    // ese mensaje —y su velocidad— delataban qué correos tienen cuenta. Ahora
-    // el INSERT choca con el mismo 400 genérico que cualquier otro fallo, y el
-    // `bcrypt.hash` de arriba ya igualó el tiempo de los dos caminos.
+    // Carrera: dos registros simultáneos con el mismo correo. El UNIQUE de
+    // `users.email` corta al segundo; se responde como cualquier registro.
     if ((err as { code?: string }).code === '23505') {
-      res.status(400).json({ error: 'No se pudo crear la cuenta.' })
+      await padResponseTime(startedAt, MIN_REGISTRO_MS)
+      res.status(201).json({ requiresVerification: true, email: req.body?.email, retryAfter: REENVIO_SEGUNDOS })
       return
     }
     console.error('[Auth] register error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+const verifyEmailSchema = z.object({
+  email: correo,
+  code: z.string().trim().regex(/^\d{6}$/, 'El código tiene 6 dígitos'),
+})
+
+/**
+ * Ciclo 76. El código correcto abre la sesión, con el mismo payload que el
+ * login. Cualquier fallo —correo inexistente, código equivocado, vencido o sin
+ * intentos— es el mismo 400, para no revelar nada.
+ */
+router.post('/auth/verify-email', verifyEmailLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
+  try {
+    const { email, code } = verifyEmailSchema.parse(req.body)
+    const userId = await verificarCodigo(email, code)
+    if (!userId) {
+      await padResponseTime(startedAt)
+      res.status(400).json({
+        error: 'Código incorrecto o vencido. Si fallaste varias veces, pide uno nuevo.',
+        code: 'invalid_code',
+      })
+      return
+    }
+    const user = await queryOne<DbUser>(`SELECT ${COLUMNAS_SESION} FROM users WHERE id = $1`, [userId])
+    if (!user) throw new Error('Usuario verificado que no existe')
+    res.json(await payloadDeSesion(user))
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] verify-email error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Ciclo 76. Siempre 200. Filtración residual aceptada (plan 76 §B5): una
+ * cuenta sin verificar en período de espera devuelve el tiempo que le queda y
+ * no 120; eso solo revela que existe una cuenta sin verificar, que sin el
+ * buzón no sirve para nada.
+ */
+router.post('/auth/resend-verification', verifyEmailLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
+  try {
+    const { email } = forgotPasswordSchema.parse(req.body)
+    const cuenta = await cuentaSinVerificar(email)
+    const retryAfter = cuenta ? await emitirCodigo(cuenta.id, cuenta.email) : REENVIO_SEGUNDOS
+    await padResponseTime(startedAt, MIN_REGISTRO_MS)
+    res.json({ retryAfter })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] resend-verification error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

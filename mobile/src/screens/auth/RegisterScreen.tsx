@@ -43,7 +43,6 @@ function mapRegisterError(err: any): string {
 export const RegisterScreen = () => {
   const { navigate } = useNavigation<NativeStackNavigationProp<AuthStackParamList>>()
   const register = useAuthStore((s) => s.register)
-  const completeRegistration = useAuthStore((s) => s.completeRegistration)
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -54,7 +53,6 @@ export const RegisterScreen = () => {
   const [showTermsModal, setShowTermsModal] = useState(false)
   const [modalInitialTab, setModalInitialTab] = useState<'terms' | 'privacy'>('terms')
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const openTerms = (tab: 'terms' | 'privacy') => {
@@ -64,7 +62,6 @@ export const RegisterScreen = () => {
 
   const handleRegister = async () => {
     setError('')
-    setSuccess(false)
     if (!firstName.trim() || !lastName.trim()) {
       setError('Ingresa tus nombres y apellidos.')
       return
@@ -101,10 +98,9 @@ export const RegisterScreen = () => {
         // fecha — sin eso, "aceptó" no se puede probar ante un reclamo.
         termsVersion: TERMS_VERSION,
       })
-      setSuccess(true)
-      setTimeout(() => {
-        completeRegistration(res.user, res.token, res.refreshToken)
-      }, 1500)
+      // Ciclo 76: el registro ya no abre sesión. Llega un código al correo, y
+      // la sesión se abre al confirmarlo.
+      navigate('VerifyEmail', { email: res.email, retryAfter: res.retryAfter })
     } catch (err: any) {
       setError(mapRegisterError(err))
     } finally {
@@ -194,15 +190,11 @@ export const RegisterScreen = () => {
       </View>
 
       {error ? <FormMessage kind="error">{error}</FormMessage> : null}
-      {success ? (
-        <FormMessage kind="success">Cuenta creada. Entrando a tu cuenta…</FormMessage>
-      ) : null}
 
       <AuthButton
         label="Crear cuenta"
         onPress={handleRegister}
         loading={isSubmitting}
-        disabled={success}
       />
 
       <TermsModal
