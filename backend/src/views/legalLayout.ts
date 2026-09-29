@@ -97,7 +97,7 @@ export function envolverPagina({ titulo, contenido, actualizado }: Pagina): stri
 <body>
 <main>
   <h1>${escapar(titulo)}</h1>
-  <p class="marca">${APP}, de ${EMPRESA}${DOMICILIO ? ` · ${DOMICILIO}` : ''}${actualizado ? ` · Actualizada el ${escapar(actualizado)}` : ''}</p>
+  <p class="marca">${EMPRESA}${DOMICILIO ? ` · ${DOMICILIO}` : ''}${actualizado ? ` · Actualizada el ${escapar(actualizado)}` : ''}</p>
   ${contenido}
   <footer>
     ¿Dudas? <a href="mailto:${SOPORTE}">${SOPORTE}</a>
