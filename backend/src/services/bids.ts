@@ -171,6 +171,7 @@ export async function listMyBids(driverId: string): Promise<BidView[]> {
 
 export type PlaceBidError =
   | 'order_gone'      // no existe o ya no espera repartidor
+  | 'own_order'       // el mandado es suyo: nadie se asigna a sí mismo
   | 'driver_offline'  // sin GPS fresco: no habría ni distancia ni ETA que mostrar
   | 'driver_busy'     // ya tiene una entrega en curso
   | 'amount_low'
@@ -193,11 +194,15 @@ export async function placeBid(
   driverId: string,
   rawAmount: number,
 ): Promise<PlaceBidResult> {
-  const order = await queryOne<{ delivery_fee: string | null }>(
-    `SELECT delivery_fee FROM orders WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'`,
+  const order = await queryOne<{ delivery_fee: string | null; client_id: string }>(
+    `SELECT delivery_fee, client_id FROM orders WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'`,
     [orderId],
   )
   if (!order) return { ok: false, error: 'order_gone' }
+  // Defensa en profundidad: `POST /orders` ya exige rol CLIENT, pero una cuenta
+  // que cambie de rol, o un mandado anterior al cambio, no debe poder
+  // asignarse a sí misma.
+  if (order.client_id === driverId) return { ok: false, error: 'own_order' }
 
   const publishedFee = Number(order.delivery_fee ?? 0)
   const amount = roundFee(rawAmount)

@@ -34,6 +34,7 @@ const router = Router()
 /** Mensajes de rechazo al ofertar. El repartidor tiene que saber qué arreglar. */
 const PLACE_BID_MESSAGES: Record<PlaceBidError, { status: number; error: string }> = {
   order_gone: { status: 409, error: 'Este mandado ya no está disponible' },
+  own_order: { status: 403, error: 'No puedes ofertar por un mandado tuyo' },
   driver_offline: { status: 409, error: 'Actívate y espera a que tomemos tu ubicación para ofertar' },
   driver_busy: { status: 409, error: 'Termina tu entrega en curso antes de ofertar por otra' },
   amount_low: { status: 400, error: 'La oferta está por debajo del mínimo' },
