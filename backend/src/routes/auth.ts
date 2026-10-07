@@ -1,5 +1,11 @@
 import { Router, Request, Response } from 'express'
-import bcrypt from 'bcryptjs'
+// `bcrypt` nativo y no `bcryptjs` (2026-10-07). El de JavaScript puro hashea en
+// el mismo hilo que atiende todas las peticiones: con k6, 290 logins en 10 s
+// dejaron 201 sin respuesta en 60 s y subieron a 14 s el p95 de TODA la API.
+// El nativo hace el trabajo en el pool de hilos de libuv y el hilo principal
+// sigue atendiendo. Mismo formato `$2b$`: los hashes existentes siguen valiendo.
+// Ver docs/03-pruebas-rendimiento.md §3.5.
+import bcrypt from 'bcrypt'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { queryOne } from '../db'

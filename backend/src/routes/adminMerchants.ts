@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express'
 import multer from 'multer'
 import fs from 'fs/promises'
-import bcrypt from 'bcryptjs'
+import bcrypt from 'bcrypt'
 import { z } from 'zod'
 import { despachoInmediatoPorRubro } from '../config/merchants'
 import { query, queryOne, withTransaction } from '../db'
