@@ -5,9 +5,6 @@
     "id": "d41d8cd98f00b204e9800998ecf8427e",
     "groups": [
       {
-        "name": "1. Autenticación (JWT)",
-        "path": "::1. Autenticación (JWT)",
-        "id": "26c3e06a2786165999bf977e526cd44e",
         "groups": [],
         "checks": [
             {
@@ -18,46 +15,50 @@
               "fails": 0
             },
             {
-              "passes": 1,
-              "fails": 0,
               "name": "token basura → 401",
               "path": "::1. Autenticación (JWT)::token basura → 401",
-              "id": "1078dd48a670ce6c0b04425c7fe83853"
+              "id": "1078dd48a670ce6c0b04425c7fe83853",
+              "passes": 1,
+              "fails": 0
             },
             {
-              "fails": 0,
-              "name": "firma con otro secreto → 401",
-              "path": "::1. Autenticación (JWT)::firma con otro secreto → 401",
               "id": "2e9c932fe280850d96bd08a0a7175da6",
-              "passes": 1
-            },
-            {
               "passes": 1,
               "fails": 0,
-              "name": "alg none + rol admin → 401",
-              "path": "::1. Autenticación (JWT)::alg none + rol admin → 401",
-              "id": "83d14a36c6bc6b3e1c7421e0f1dd5237"
+              "name": "firma con otro secreto → 401",
+              "path": "::1. Autenticación (JWT)::firma con otro secreto → 401"
             },
             {
+              "path": "::1. Autenticación (JWT)::alg none + rol admin → 401",
+              "id": "83d14a36c6bc6b3e1c7421e0f1dd5237",
+              "passes": 1,
+              "fails": 0,
+              "name": "alg none + rol admin → 401"
+            },
+            {
+              "name": "error sin detalle del motivo",
               "path": "::1. Autenticación (JWT)::error sin detalle del motivo",
               "id": "76dbff71ea542ba0c93beda3e279b72b",
               "passes": 1,
-              "fails": 0,
-              "name": "error sin detalle del motivo"
+              "fails": 0
             }
-          ]
+          ],
+        "name": "1. Autenticación (JWT)",
+        "path": "::1. Autenticación (JWT)",
+        "id": "26c3e06a2786165999bf977e526cd44e"
       },
       {
+        "name": "2. Autorización (roles y propiedad)",
         "path": "::2. Autorización (roles y propiedad)",
         "id": "ca9d56bc5876cfdded2fa7f8e5b277e2",
         "groups": [],
         "checks": [
             {
+              "fails": 0,
               "name": "cliente pide ruta de repartidor → 403",
               "path": "::2. Autorización (roles y propiedad)::cliente pide ruta de repartidor → 403",
               "id": "d62d47ebafb807474f3f9182bd2f31e4",
-              "passes": 1,
-              "fails": 0
+              "passes": 1
             },
             {
               "path": "::2. Autorización (roles y propiedad)::repartidor pide ruta de admin → 403",
@@ -67,18 +68,18 @@
               "name": "repartidor pide ruta de admin → 403"
             },
             {
-              "passes": 1,
-              "fails": 0,
               "name": "cliente crea su mandado → 201",
               "path": "::2. Autorización (roles y propiedad)::cliente crea su mandado → 201",
-              "id": "2d2f548b534cdc8ac54f6e4a8821384d"
+              "id": "2d2f548b534cdc8ac54f6e4a8821384d",
+              "passes": 1,
+              "fails": 0
             },
             {
-              "fails": 0,
               "name": "otro cliente lee el mandado ajeno → 403",
               "path": "::2. Autorización (roles y propiedad)::otro cliente lee el mandado ajeno → 403",
               "id": "0e9ff3de7fb264590fbc3551f3f4fbe1",
-              "passes": 1
+              "passes": 1,
+              "fails": 0
             },
             {
               "name": "otro cliente pide teléfonos ajenos → 403/404",
@@ -94,8 +95,7 @@
               "passes": 1,
               "fails": 0
             }
-          ],
-        "name": "2. Autorización (roles y propiedad)"
+          ]
       },
       {
         "name": "3. Validación de entrada",
@@ -111,72 +111,73 @@
               "fails": 0
             },
             {
-              "fails": 0,
               "name": "coordenada fuera de rango → 400 (zod)",
               "path": "::3. Validación de entrada::coordenada fuera de rango → 400 (zod)",
               "id": "83e49a4dd27e84c39f92e10e3c070a8b",
-              "passes": 1
+              "passes": 1,
+              "fails": 0
             },
             {
-              "name": "tarifa bajo el mínimo (S/1) → 400",
               "path": "::3. Validación de entrada::tarifa bajo el mínimo (S/1) → 400",
               "id": "b0047a193d7f232601e0f140eba045f5",
               "passes": 1,
-              "fails": 0
+              "fails": 0,
+              "name": "tarifa bajo el mínimo (S/1) → 400"
             },
             {
+              "name": "cuerpo de 100 KB → 413",
               "path": "::3. Validación de entrada::cuerpo de 100 KB → 413",
               "id": "6d91ff08ab5f703bca9926c4af8278da",
               "passes": 1,
-              "fails": 0,
-              "name": "cuerpo de 100 KB → 413"
+              "fails": 0
             }
           ]
       },
       {
+        "checks": [
+          {
+            "passes": 1,
+            "fails": 0,
+            "name": "X-Content-Type-Options: nosniff",
+            "path": "::4. Cabeceras HTTP (helmet)::X-Content-Type-Options: nosniff",
+            "id": "2dbeb43943d78032c9b0b74f5fe072d7"
+          },
+          {
+            "name": "Strict-Transport-Security presente",
+            "path": "::4. Cabeceras HTTP (helmet)::Strict-Transport-Security presente",
+            "id": "f9c236041e30a3ea17599d93082f0dbf",
+            "passes": 1,
+            "fails": 0
+          },
+          {
+            "name": "Content-Security-Policy presente",
+            "path": "::4. Cabeceras HTTP (helmet)::Content-Security-Policy presente",
+            "id": "1e20774f03ef86870379f4374768e574",
+            "passes": 1,
+            "fails": 0
+          },
+          {
+            "name": "X-Frame-Options presente",
+            "path": "::4. Cabeceras HTTP (helmet)::X-Frame-Options presente",
+            "id": "796272b2a09a8481a9ec5891f1a202d8",
+            "passes": 1,
+            "fails": 0
+          },
+          {
+            "path": "::4. Cabeceras HTTP (helmet)::sin X-Powered-By (no delata Express)",
+            "id": "dda24dd64bae30e2832a2a959b094c23",
+            "passes": 1,
+            "fails": 0,
+            "name": "sin X-Powered-By (no delata Express)"
+          }
+        ],
         "name": "4. Cabeceras HTTP (helmet)",
         "path": "::4. Cabeceras HTTP (helmet)",
         "id": "89a297e372c7746458d38f2fadf5b2e9",
-        "groups": [],
-        "checks": [
-            {
-              "path": "::4. Cabeceras HTTP (helmet)::X-Content-Type-Options: nosniff",
-              "id": "2dbeb43943d78032c9b0b74f5fe072d7",
-              "passes": 1,
-              "fails": 0,
-              "name": "X-Content-Type-Options: nosniff"
-            },
-            {
-              "name": "Strict-Transport-Security presente",
-              "path": "::4. Cabeceras HTTP (helmet)::Strict-Transport-Security presente",
-              "id": "f9c236041e30a3ea17599d93082f0dbf",
-              "passes": 1,
-              "fails": 0
-            },
-            {
-              "passes": 1,
-              "fails": 0,
-              "name": "Content-Security-Policy presente",
-              "path": "::4. Cabeceras HTTP (helmet)::Content-Security-Policy presente",
-              "id": "1e20774f03ef86870379f4374768e574"
-            },
-            {
-              "path": "::4. Cabeceras HTTP (helmet)::X-Frame-Options presente",
-              "id": "796272b2a09a8481a9ec5891f1a202d8",
-              "passes": 1,
-              "fails": 0,
-              "name": "X-Frame-Options presente"
-            },
-            {
-              "name": "sin X-Powered-By (no delata Express)",
-              "path": "::4. Cabeceras HTTP (helmet)::sin X-Powered-By (no delata Express)",
-              "id": "dda24dd64bae30e2832a2a959b094c23",
-              "passes": 1,
-              "fails": 0
-            }
-          ]
+        "groups": []
       },
       {
+        "name": "5. Archivos privados",
         "path": "::5. Archivos privados",
         "id": "dd975c6e4421e94fed01a10c026cb882",
         "groups": [],
@@ -188,13 +189,9 @@
               "name": "/uploads no se sirve estático → 404",
               "path": "::5. Archivos privados::/uploads no se sirve estático → 404"
             }
-          ],
-        "name": "5. Archivos privados"
+          ]
       },
       {
-        "name": "6. Login sin pistas (enumeración de cuentas)",
-        "path": "::6. Login sin pistas (enumeración de cuentas)",
-        "id": "ebd690afbfcc3657b12ab0b3e45545a6",
         "groups": [],
         "checks": [
             {
@@ -205,15 +202,19 @@
               "fails": 0
             },
             {
+              "name": "tiempos parecidos (< 2x)",
               "path": "::6. Login sin pistas (enumeración de cuentas)::tiempos parecidos (< 2x)",
               "id": "7f691844029d7510dcff207dc2dc63a8",
               "passes": 1,
-              "fails": 0,
-              "name": "tiempos parecidos (< 2x)"
+              "fails": 0
             }
-          ]
+          ],
+        "name": "6. Login sin pistas (enumeración de cuentas)",
+        "path": "::6. Login sin pistas (enumeración de cuentas)",
+        "id": "ebd690afbfcc3657b12ab0b3e45545a6"
       },
       {
+        "name": "7. Límites de peticiones (fuerza bruta)",
         "path": "::7. Límites de peticiones (fuerza bruta)",
         "id": "d30c6f153ccd6a137b11dca453d01e75",
         "groups": [],
@@ -226,44 +227,43 @@
               "fails": 0
             },
             {
-              "fails": 0,
               "name": "intento 11 → 429",
               "path": "::7. Límites de peticiones (fuerza bruta)::intento 11 → 429",
               "id": "887d61a01240afd057209e85141a34d5",
-              "passes": 1
+              "passes": 1,
+              "fails": 0
             },
             {
-              "name": "IP bloqueada: ni con la clave correcta → 429",
               "path": "::7. Límites de peticiones (fuerza bruta)::IP bloqueada: ni con la clave correcta → 429",
               "id": "95d16dffce78d5a9ff2c8502f58264ca",
+              "passes": 1,
+              "fails": 0,
+              "name": "IP bloqueada: ni con la clave correcta → 429"
+            },
+            {
+              "name": "cabecera RateLimit-Reset presente",
+              "path": "::7. Límites de peticiones (fuerza bruta)::cabecera RateLimit-Reset presente",
+              "id": "3960a72a6322c28f448854341c736a78",
               "passes": 1,
               "fails": 0
             },
             {
               "fails": 0,
-              "name": "cabecera RateLimit-Reset presente",
-              "path": "::7. Límites de peticiones (fuerza bruta)::cabecera RateLimit-Reset presente",
-              "id": "3960a72a6322c28f448854341c736a78",
-              "passes": 1
-            },
-            {
+              "name": "ráfaga de 250 escrituras → ~240 pasan, el resto 429",
               "path": "::7. Límites de peticiones (fuerza bruta)::ráfaga de 250 escrituras → ~240 pasan, el resto 429",
               "id": "1ce5e113c403c3d38e34828cef8884c6",
-              "passes": 1,
-              "fails": 0,
-              "name": "ráfaga de 250 escrituras → ~240 pasan, el resto 429"
+              "passes": 1
             }
-          ],
-        "name": "7. Límites de peticiones (fuerza bruta)"
+          ]
       }
     ],
     "checks": [
       {
-        "passes": 3,
-        "fails": 0,
         "name": "login 200",
         "path": "::login 200",
-        "id": "48b06dc5cde7f6ebb606ad7da726a2a5"
+        "id": "48b06dc5cde7f6ebb606ad7da726a2a5",
+        "passes": 3,
+        "fails": 0
       }
     ]
   },
@@ -280,20 +280,77 @@
     "noColor": true
   },
   "state": {
-    "isStdOutTTY": false,
     "isStdErrTTY": false,
-    "testRunDurationMs": 8481.979695
+    "testRunDurationMs": 8188.225333,
+    "isStdOutTTY": false
   },
   "metrics": {
-    "data_received": {
-      "values": {
-        "rate": 36669.74116707079,
-        "count": 311032
-      },
+    "http_reqs": {
       "type": "counter",
-      "contains": "data"
+      "contains": "default",
+      "values": {
+        "count": 284,
+        "rate": 34.68395023955064
+      }
     },
-    "vus": {
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.004420580985915488,
+        "min": 0.00155,
+        "med": 0.0023150000000000002,
+        "max": 0.126122,
+        "p(90)": 0.0032251000000000003,
+        "p(95)": 0.003649849999999999
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 8188.163808,
+        "min": 8188.163808,
+        "med": 8188.163808,
+        "max": 8188.163808,
+        "p(90)": 8188.163808,
+        "p(95)": 8188.163808
+      }
+    },
+    "http_req_tls_handshaking": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0,
+        "min": 0,
+        "med": 0,
+        "max": 0,
+        "p(90)": 0,
+        "p(95)": 0
+      }
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0.13380281690140844,
+        "passes": 38,
+        "fails": 246
+      }
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 32.543439943661966,
+        "min": 0.359223,
+        "med": 4.550015,
+        "max": 601.483689,
+        "p(90)": 6.918894600000002,
+        "p(95)": 194.1022366499935
+      }
+    },
+    "vus_max": {
       "type": "gauge",
       "contains": "default",
       "values": {
@@ -302,7 +359,35 @@
         "max": 1
       }
     },
-    "vus_max": {
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 311032,
+        "rate": 37985.27609474618
+      }
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 1,
+        "rate": 0.12212658535053043
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "max": 257.06897,
+        "p(90)": 6.8031225,
+        "p(95)": 7.1370255,
+        "avg": 8.162311199186991,
+        "min": 0.503909,
+        "med": 4.6439520000000005
+      }
+    },
+    "vus": {
       "type": "gauge",
       "contains": "default",
       "values": {
@@ -312,49 +397,48 @@
       }
     },
     "http_req_duration": {
-      "type": "trend",
-      "contains": "time",
       "values": {
-        "avg": 34.647687651408454,
-        "min": 0.478953,
-        "med": 5.42692,
-        "max": 601.441397,
-        "p(90)": 8.3550205,
-        "p(95)": 224.495832099993
-      }
-    },
-    "http_req_failed": {
-      "type": "rate",
-      "contains": "default",
-      "values": {
-        "passes": 38,
-        "fails": 246,
-        "rate": 0.13380281690140844
-      }
-    },
-    "http_req_duration{expected_response:true}": {
-      "type": "trend",
-      "contains": "time",
-      "values": {
-        "min": 0.759493,
-        "med": 5.488524,
-        "max": 398.500497,
-        "p(90)": 8.097884,
-        "p(95)": 9.097262,
-        "avg": 10.474428621951226
-      }
-    },
-    "http_req_blocked": {
-      "values": {
-        "avg": 0.005061116197183096,
-        "min": 0.001803,
-        "med": 0.002578,
-        "max": 0.154375,
-        "p(90)": 0.0037775000000000005,
-        "p(95)": 0.004493649999999998
+        "max": 601.559797,
+        "p(90)": 6.961639700000002,
+        "p(95)": 194.16758369999351,
+        "avg": 32.592037584507096,
+        "min": 0.409648,
+        "med": 4.590427999999999
       },
       "type": "trend",
       "contains": "time"
+    },
+    "http_req_receiving": {
+      "contains": "time",
+      "values": {
+        "avg": 0.03669770070422535,
+        "min": 0.022825,
+        "med": 0.0333645,
+        "max": 0.209834,
+        "p(90)": 0.04663310000000002,
+        "p(95)": 0.05490624999999999
+      },
+      "type": "trend"
+    },
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 0.010148,
+        "max": 0.119148,
+        "p(90)": 0.014657400000000004,
+        "p(95)": 0.017417099999999998,
+        "avg": 0.011899940140845066,
+        "min": 0.006659
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 265962,
+        "rate": 32481.030892997776
+      }
     },
     "checks": {
       "type": "rate",
@@ -370,112 +454,28 @@
         }
       }
     },
-    "http_req_tls_handshaking": {
+    "group_duration": {
       "type": "trend",
       "contains": "time",
       "values": {
-        "p(90)": 0,
-        "p(95)": 0,
-        "avg": 0,
-        "min": 0,
-        "med": 0,
-        "max": 0
-      }
-    },
-    "http_req_receiving": {
-      "type": "trend",
-      "contains": "time",
-      "values": {
-        "max": 0.448658,
-        "p(90)": 0.05467050000000001,
-        "p(95)": 0.06647949999999997,
-        "avg": 0.04171570774647889,
-        "min": 0.023944,
-        "med": 0.03677950000000001
+        "min": 0.520836,
+        "med": 7.247459,
+        "max": 6232.470393,
+        "p(90)": 3214.4380476000015,
+        "p(95)": 4723.454220299996,
+        "avg": 1066.5031404285714
       }
     },
     "http_req_connecting": {
       "type": "trend",
       "contains": "time",
       "values": {
+        "med": 0,
+        "max": 0.086147,
         "p(90)": 0,
         "p(95)": 0,
-        "avg": 0.00148668661971831,
-        "min": 0,
-        "med": 0,
-        "max": 0.086394
-      }
-    },
-    "iteration_duration": {
-      "type": "trend",
-      "contains": "time",
-      "values": {
-        "avg": 8481.826895,
-        "min": 8481.826895,
-        "med": 8481.826895,
-        "max": 8481.826895,
-        "p(90)": 8481.826895,
-        "p(95)": 8481.826895
-      }
-    },
-    "iterations": {
-      "type": "counter",
-      "contains": "default",
-      "values": {
-        "count": 1,
-        "rate": 0.11789700470392367
-      }
-    },
-    "http_reqs": {
-      "type": "counter",
-      "contains": "default",
-      "values": {
-        "count": 284,
-        "rate": 33.48274933591432
-      }
-    },
-    "group_duration": {
-      "type": "trend",
-      "contains": "time",
-      "values": {
-        "avg": 1078.2192637142857,
-        "min": 0.782247,
-        "med": 10.319317,
-        "max": 6294.108389,
-        "p(90)": 3238.6607270000018,
-        "p(95)": 4766.384557999996
-      }
-    },
-    "http_req_waiting": {
-      "type": "trend",
-      "contains": "time",
-      "values": {
-        "med": 5.380054,
-        "max": 601.36019,
-        "p(90)": 8.3055965,
-        "p(95)": 224.412276499993,
-        "avg": 34.59340309507041,
-        "min": 0.423601
-      }
-    },
-    "data_sent": {
-      "values": {
-        "count": 265962,
-        "rate": 31356.123165064946
-      },
-      "type": "counter",
-      "contains": "data"
-    },
-    "http_req_sending": {
-      "type": "trend",
-      "contains": "time",
-      "values": {
-        "p(95)": 0.020740199999999983,
-        "avg": 0.012568848591549294,
-        "min": 0.008285,
-        "med": 0.011161500000000001,
-        "max": 0.104325,
-        "p(90)": 0.015520100000000002
+        "avg": 0.0013151408450704223,
+        "min": 0
       }
     }
   }

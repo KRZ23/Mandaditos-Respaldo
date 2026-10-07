@@ -1,0 +1,192 @@
+---
+title: "Courier: comercios, carta y pedidos de comercio"
+---
+erDiagram
+    merchants ||--o{ menu_categories : "merchant_id"
+    menu_categories |o--o{ menu_items : "category_id"
+    merchants ||--o{ menu_items : "merchant_id"
+    menu_items ||--o{ menu_option_groups : "item_id"
+    menu_option_groups ||--o{ menu_options : "group_id"
+    merchants ||--o{ menu_promotions : "merchant_id"
+    orders ||--|o merchant_charges : "order_id"
+    merchants ||--o{ merchant_documents : "merchant_id"
+    users |o--o{ merchant_documents : "reviewed_by"
+    merchants ||--o{ merchant_hours : "merchant_id"
+    merchants ||--o{ merchant_incidents : "merchant_id"
+    orders ||--o{ merchant_incidents : "order_id"
+    users ||--o{ merchant_incidents : "reported_by"
+    menu_items |o--o{ merchant_order_items : "menu_item_id"
+    orders ||--o{ merchant_order_items : "order_id"
+    merchants ||--o{ merchant_orders : "merchant_id"
+    orders ||--|o merchant_orders : "order_id"
+    users ||--o{ merchant_reviews : "client_id"
+    merchants ||--o{ merchant_reviews : "merchant_id"
+    orders ||--|o merchant_reviews : "order_id"
+    merchants ||--o{ merchant_users : "merchant_id"
+    users ||--o{ merchant_users : "user_id"
+    users ||--o{ orders : "client_id"
+    users |o--o{ orders : "handoff_from_driver_id"
+    merchants |o--o{ orders : "merchant_id"
+    orders ||--o{ promo_redemptions : "order_id"
+    menu_promotions ||--o{ promo_redemptions : "promotion_id"
+    users |o--o{ refunds : "executed_by"
+    orders ||--o{ refunds : "order_id"
+    users ||--o{ refunds : "requested_by"
+    users |o--o{ users : "suspended_by"
+    merchants {
+        uuid id PK
+        varchar name
+        varchar kind
+        varchar ruc
+        varchar phone
+        text address
+    }
+    merchant_users {
+        uuid merchant_id PK,FK
+        uuid user_id PK,FK
+        varchar merchant_role
+        boolean is_on_call
+    }
+    merchant_hours {
+        uuid id PK
+        uuid merchant_id FK
+        smallint weekday
+        time_without_time_zone opens_at
+        time_without_time_zone closes_at
+    }
+    merchant_documents {
+        uuid id PK
+        uuid merchant_id FK
+        varchar kind
+        varchar file_name
+        date expires_at
+        varchar status
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+    }
+    menu_categories {
+        uuid id PK
+        uuid merchant_id FK
+        varchar name
+        smallint sort_order
+        boolean is_visible
+    }
+    menu_items {
+        uuid id PK
+        uuid merchant_id FK
+        uuid category_id FK
+        varchar name
+        text description
+        numeric price
+        text photo_url
+        boolean is_available
+    }
+    menu_option_groups {
+        uuid id PK
+        uuid item_id FK
+        varchar name
+        smallint min_select
+        smallint max_select
+        smallint sort_order
+    }
+    menu_options {
+        uuid id PK
+        uuid group_id FK
+        varchar name
+        numeric price_delta
+        boolean is_available
+        smallint sort_order
+    }
+    menu_promotions {
+        uuid id PK
+        uuid merchant_id FK
+        varchar name
+        varchar kind
+        numeric value
+        smallint buy_qty
+        smallint pay_qty
+    }
+    promo_redemptions {
+        uuid promotion_id PK,FK
+        uuid order_id PK,FK
+        timestamptz created_at
+    }
+    merchant_orders {
+        uuid order_id PK,FK
+        uuid merchant_id FK
+        varchar status
+        smallint prep_minutes
+        timestamptz ready_eta_at
+        timestamptz ready_at
+        timestamptz picked_up_at
+    }
+    merchant_order_items {
+        uuid id PK
+        uuid order_id FK
+        uuid menu_item_id FK
+        varchar name_snapshot
+        numeric unit_price_snapshot
+        smallint quantity
+        jsonb options_snapshot
+        jsonb promo_snapshot
+    }
+    merchant_charges {
+        uuid order_id PK,FK
+        numeric items_subtotal
+        numeric discount_amount
+        numeric charged_amount
+        numeric commission
+        numeric paid_to_merchant
+        varchar provider_ref UK
+    }
+    merchant_reviews {
+        uuid id PK
+        uuid order_id FK,UK
+        uuid merchant_id FK
+        uuid client_id FK
+        smallint rating
+        text comment
+        timestamptz created_at
+    }
+    merchant_incidents {
+        uuid id PK
+        uuid order_id FK
+        uuid merchant_id FK
+        varchar kind
+        text notes
+        uuid reported_by FK
+        timestamptz created_at
+    }
+    refunds {
+        uuid id PK
+        uuid order_id FK
+        numeric amount
+        varchar kind
+        varchar reason
+        text notes
+        varchar fault
+        uuid requested_by FK
+        uuid executed_by FK
+        varchar provider_ref UK
+    }
+    orders {
+        uuid id PK
+        uuid client_id FK
+        varchar status
+        text item_description
+        text pickup_address
+        numeric pickup_lat
+        numeric pickup_lng
+        uuid handoff_from_driver_id FK
+        uuid merchant_id FK
+    }
+    users {
+        uuid id PK
+        varchar email UK
+        varchar password_hash
+        varchar first_name
+        varchar last_name
+        varchar phone
+        varchar role
+        uuid suspended_by FK
+    }

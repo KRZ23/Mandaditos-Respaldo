@@ -26,6 +26,9 @@ export TZ=America/Lima
 export RESEND_API_KEY=""
 export DRIVER_REQUIRES_REVIEW=false
 export GEOFENCE_ENABLED=false
+# Sin la ventana de gracia de 30 s: los casos funcionales (07) crean un mandado
+# y el repartidor tiene que verlo en la bolsa enseguida.
+export PUBLISH_DELAY_SECONDS=0
 
 npm run build --silent
 exec node dist/index.js

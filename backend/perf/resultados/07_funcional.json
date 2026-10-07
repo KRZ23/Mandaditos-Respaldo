@@ -1,0 +1,518 @@
+{
+  "root_group": {
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [],
+    "checks": [
+        {
+          "name": "CP-01 Registro de un cliente nuevo",
+          "path": "::CP-01 Registro de un cliente nuevo",
+          "id": "ff3882d840e250111c301bef5231fa7b",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "CP-02 Registro con un correo ya usado",
+          "path": "::CP-02 Registro con un correo ya usado",
+          "id": "64290bbdce453c637e7fdd9e392c9263",
+          "passes": 1
+        },
+        {
+          "name": "CP-03 Registro con contraseña de menos de 8 caracteres",
+          "path": "::CP-03 Registro con contraseña de menos de 8 caracteres",
+          "id": "29ce62065ad76387e753c630cfdade03",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "id": "30e3576658b2afbaec70c7da2d22551b",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-04 Inicio de sesión correcto",
+          "path": "::CP-04 Inicio de sesión correcto"
+        },
+        {
+          "path": "::CP-05 Inicio de sesión con contraseña errada",
+          "id": "0b440b1f406895985541a37522610c67",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-05 Inicio de sesión con contraseña errada"
+        },
+        {
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-06 Consultar el perfil propio",
+          "path": "::CP-06 Consultar el perfil propio",
+          "id": "841a1c9b207922be9328ae6a1dd02eb2"
+        },
+        {
+          "name": "CP-07 Renovar la sesión con el refresh token",
+          "path": "::CP-07 Renovar la sesión con el refresh token",
+          "id": "a09dd14c30de3a6bc529c9f1ad0a061c",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-08 Reusar un refresh token ya rotado",
+          "path": "::CP-08 Reusar un refresh token ya rotado",
+          "id": "2175d077c0abab7423420f8409c21c62",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "id": "3d30360d415d79ad0dee94d7fd7b0e2c",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-09 Cotizar la tarifa sugerida del recorrido",
+          "path": "::CP-09 Cotizar la tarifa sugerida del recorrido"
+        },
+        {
+          "path": "::CP-10 Crear un mandado con tarifa menor al mínimo (S/2)",
+          "id": "93843acbc625da388343e90734583e48",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-10 Crear un mandado con tarifa menor al mínimo (S/2)"
+        },
+        {
+          "id": "251744648717acba66b9a0d29727e661",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-11 Crear un mandado (Create)",
+          "path": "::CP-11 Crear un mandado (Create)"
+        },
+        {
+          "path": "::CP-12 Crear un segundo mandado con uno activo",
+          "id": "d79d358587e5565823f446da1e5c6c1a",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-12 Crear un segundo mandado con uno activo"
+        },
+        {
+          "name": "CP-13 Leer el mandado propio (Read)",
+          "path": "::CP-13 Leer el mandado propio (Read)",
+          "id": "82aa5bee5013b028ddc8412b5a0b8a4b",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "id": "115ab220edeec666cb401c8586e39ddb",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-14 Listar los mandados propios",
+          "path": "::CP-14 Listar los mandados propios"
+        },
+        {
+          "id": "1a8832e0135a0ba43c9485209953bc56",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-15 Subir la tarifa del mandado (Update)",
+          "path": "::CP-15 Subir la tarifa del mandado (Update)"
+        },
+        {
+          "fails": 0,
+          "name": "CP-16 Ponerse en línea sin turno contratado",
+          "path": "::CP-16 Ponerse en línea sin turno contratado",
+          "id": "be4305651b7ecabaac9924ecd5eb3e29",
+          "passes": 1
+        },
+        {
+          "id": "e27e667202062595ddc28ce47b18400f",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-17 Ponerse en línea con turno activo",
+          "path": "::CP-17 Ponerse en línea con turno activo"
+        },
+        {
+          "name": "CP-18 Ver la bolsa de mandados disponibles",
+          "path": "::CP-18 Ver la bolsa de mandados disponibles",
+          "id": "87993d69945b269174441d3528c52182",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "CP-19 Un cliente intenta ver la bolsa de repartidores",
+          "path": "::CP-19 Un cliente intenta ver la bolsa de repartidores",
+          "id": "d676eef622e4a2c3adc76814692cf158",
+          "passes": 1
+        },
+        {
+          "path": "::CP-20 El repartidor oferta por el mandado",
+          "id": "d405d1ab733f5767bd90e5f92d5ca4d0",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-20 El repartidor oferta por el mandado"
+        },
+        {
+          "path": "::CP-21 El cliente ve las ofertas de su mandado",
+          "id": "b8c6fd7a2137d04cf18f7983a77ab5c4",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-21 El cliente ve las ofertas de su mandado"
+        },
+        {
+          "name": "CP-22 El cliente acepta la oferta",
+          "path": "::CP-22 El cliente acepta la oferta",
+          "id": "4f447011a0c8636bec9f663325f876ee",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-23 Otro repartidor intenta mover el mandado",
+          "path": "::CP-23 Otro repartidor intenta mover el mandado",
+          "id": "3ee05623ad3eddd1e4513615946d8bfe",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "CP-24 Saltar de ASSIGNED a DELIVERED",
+          "path": "::CP-24 Saltar de ASSIGNED a DELIVERED",
+          "id": "603517c79bba2e736b18daf5f22b98d0",
+          "passes": 1
+        },
+        {
+          "id": "a47a334bcb39beddc55b8394dfa74407",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-25 Llegar al punto de recojo",
+          "path": "::CP-25 Llegar al punto de recojo"
+        },
+        {
+          "name": "CP-26 Salir hacia la entrega",
+          "path": "::CP-26 Salir hacia la entrega",
+          "id": "595f87c58cbdb29820ff6ebadcbebe03",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-27 El cliente genera el código de entrega",
+          "path": "::CP-27 El cliente genera el código de entrega",
+          "id": "e80b31108aae1171e3ec1d090c6be221",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "CP-28 Marcar entregado sin presentar el código",
+          "path": "::CP-28 Marcar entregado sin presentar el código",
+          "id": "a0b3fd435c5a82c37e96abccc29a69dd",
+          "passes": 1
+        },
+        {
+          "name": "CP-29 Presentar un código incorrecto",
+          "path": "::CP-29 Presentar un código incorrecto",
+          "id": "261c6b5cfcc93f7e4a0f8dbda7f2f126",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-30 Presentar el código correcto",
+          "path": "::CP-30 Presentar el código correcto",
+          "id": "b56bcbac62851b172f1262790ea6ee2e",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "path": "::CP-31 Marcar el mandado como entregado",
+          "id": "ac6b68f82a1faaf20c49dffff22eb304",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-31 Marcar el mandado como entregado"
+        },
+        {
+          "id": "9c505866c529906e913ca43908c403cb",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-32 Calificar antes de confirmar la recepción",
+          "path": "::CP-32 Calificar antes de confirmar la recepción"
+        },
+        {
+          "name": "CP-33 El cliente confirma que recibió el encargo",
+          "path": "::CP-33 El cliente confirma que recibió el encargo",
+          "id": "812ce194992551b570e1ccef4b1c66cc",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-34 El cliente califica al repartidor",
+          "path": "::CP-34 El cliente califica al repartidor",
+          "id": "2c94f18556efd79403f3b1a174095748",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-35 Cancelar un mandado sin asignar (Delete)",
+          "path": "::CP-35 Cancelar un mandado sin asignar (Delete)",
+          "id": "fe3590186c07aeeebf8e2172dba56c50",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-36 El administrador lista usuarios",
+          "path": "::CP-36 El administrador lista usuarios",
+          "id": "2494325406330b621a0c641564bc7c28",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-37 Suspender una cuenta corta su sesión al instante",
+          "path": "::CP-37 Suspender una cuenta corta su sesión al instante",
+          "id": "e53b8b71c9fb7f2b321a0996732f0263",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-38 El comercio crea una categoría de su carta (Create)",
+          "path": "::CP-38 El comercio crea una categoría de su carta (Create)",
+          "id": "dd2a1273359137219db76e9378b206db",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-39 El comercio renombra la categoría (Update)",
+          "path": "::CP-39 El comercio renombra la categoría (Update)",
+          "id": "63313ecee5ce5ed8e56845987647f7d2",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "name": "CP-40 El comercio elimina la categoría (Delete)",
+          "path": "::CP-40 El comercio elimina la categoría (Delete)",
+          "id": "a60a6d0779d16894efb7f463d1d24761",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "path": "::CP-41 Un cliente intenta editar la carta del comercio",
+          "id": "8d9d5e302cddeac5d604189b11110a34",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-41 Un cliente intenta editar la carta del comercio"
+        },
+        {
+          "fails": 0,
+          "name": "CP-43 Un repartidor intenta crear un mandado",
+          "path": "::CP-43 Un repartidor intenta crear un mandado",
+          "id": "b8b83a4de889b2d3e3de4f6f98090716",
+          "passes": 1
+        },
+        {
+          "name": "CP-44 Un comercio intenta crear un mandado",
+          "path": "::CP-44 Un comercio intenta crear un mandado",
+          "id": "7f42a24ac4b7231f612f2207d44b03a4",
+          "passes": 1,
+          "fails": 0
+        },
+        {
+          "path": "::CP-42 El cliente ve los comercios cercanos (Read)",
+          "id": "4744b2f72eb65db86b3f4acc6b13569f",
+          "passes": 1,
+          "fails": 0,
+          "name": "CP-42 El cliente ve los comercios cercanos (Read)"
+        }
+      ],
+    "name": "",
+    "path": ""
+  },
+  "options": {
+    "summaryTimeUnit": "",
+    "noColor": true,
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "max",
+      "p(90)",
+      "p(95)"
+    ]
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 4264.090874
+  },
+  "metrics": {
+    "http_reqs": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 63,
+        "rate": 14.774544413238976
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 32226,
+        "rate": 7557.531242238718
+      }
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0.30158730158730157,
+        "passes": 19,
+        "fails": 44
+      }
+    },
+    "iterations": {
+      "values": {
+        "count": 1,
+        "rate": 0.23451657798792025
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "http_req_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 254.77604620000002,
+        "p(95)": 271.26624059999995,
+        "avg": 67.51173468253965,
+        "min": 0.762797,
+        "med": 4.146511,
+        "max": 602.011188
+      }
+    },
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.007849396825396825,
+        "min": 0.002126,
+        "med": 0.003067,
+        "max": 0.27684,
+        "p(90)": 0.004646800000000002,
+        "p(95)": 0.006659699999999999
+      }
+    },
+    "vus": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 1,
+        "min": 1,
+        "max": 1
+      }
+    },
+    "http_req_tls_handshaking": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 0,
+        "p(95)": 0,
+        "avg": 0,
+        "min": 0,
+        "med": 0,
+        "max": 0
+      }
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 4.092165,
+        "max": 601.949998,
+        "p(90)": 254.69688260000004,
+        "p(95)": 271.1960934,
+        "avg": 67.44848304761904,
+        "min": 0.725919
+      }
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 95365,
+        "rate": 22364.673459818016
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 6.951878000000001,
+        "max": 275.85258,
+        "p(90)": 253.37057330000002,
+        "p(95)": 270.9733839,
+        "avg": 63.04907420454545,
+        "min": 1.587335
+      }
+    },
+    "checks": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 1,
+        "passes": 44,
+        "fails": 0
+      },
+      "thresholds": {
+        "rate==1": {
+          "ok": true
+        }
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 1,
+        "min": 1,
+        "max": 1
+      }
+    },
+    "iteration_duration": {
+      "values": {
+        "min": 4263.994965,
+        "med": 4263.994965,
+        "max": 4263.994965,
+        "p(90)": 4263.994965,
+        "p(95)": 4263.994965,
+        "avg": 4263.994965
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_receiving": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.04921344444444445,
+        "min": 0.027974,
+        "med": 0.046419,
+        "max": 0.096345,
+        "p(90)": 0.0662718,
+        "p(95)": 0.08283309999999999
+      }
+    },
+    "http_req_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 0,
+        "p(95)": 0,
+        "avg": 0.002225936507936508,
+        "min": 0,
+        "med": 0,
+        "max": 0.140234
+      }
+    },
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.014038190476190473,
+        "min": 0.007861,
+        "med": 0.012234,
+        "max": 0.058501,
+        "p(90)": 0.0184408,
+        "p(95)": 0.020614999999999998
+      }
+    }
+  }
+}

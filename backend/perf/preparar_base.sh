@@ -43,6 +43,7 @@ done
 echo "schema: $(ls src/schema/*.sql | wc -l) archivos, $fallos fallo(s)"
 
 # Usuarios de prueba. Contraseña común: K6-Prueba-2026 (hash bcrypt, 12 rondas).
+# 20 clientes, 10 repartidores, 1 administrador y 1 dueño de comercio.
 HASH="$(node -e "console.log(require('bcrypt').hashSync('K6-Prueba-2026', 12))")"
 "${PGL[@]}" -d "$DB" -q -v hash="$HASH" <<'SQL'
 INSERT INTO users (email, password_hash, first_name, last_name, phone, role, terms_accepted_at)
@@ -51,5 +52,22 @@ SELECT 'cliente' || i || '@k6.test', :'hash', 'Cliente', 'K6 ' || i, '9000000' |
 INSERT INTO users (email, password_hash, first_name, last_name, phone, role, vehicle_plate, terms_accepted_at)
 SELECT 'repartidor' || i || '@k6.test', :'hash', 'Repartidor', 'K6 ' || i, '9100000' || lpad(i::text, 2, '0'), 'DRIVER', 'K6-' || i, now()
   FROM generate_series(1, 10) i;
+-- Para los casos funcionales (07): administrador, dueño del comercio sembrado
+-- por el schema 42, y turno activo para cinco repartidores (sin turno no se
+-- pueden poner en línea, ciclo 60). Los repartidores 6-10 quedan sin turno a
+-- propósito: el caso CP-15 comprueba que el backend se lo impide.
+INSERT INTO users (email, password_hash, first_name, last_name, phone, role, terms_accepted_at)
+VALUES ('admin@k6.test', :'hash', 'Admin', 'K6', '920000001', 'PLATFORM_ADMIN', now()),
+       ('comercio@k6.test', :'hash', 'Comercio', 'K6', '920000002', 'MERCHANT', now());
+INSERT INTO merchant_users (merchant_id, user_id, merchant_role)
+SELECT '44000000-0000-4000-8000-000000000001', id, 'OWNER' FROM users WHERE email = 'comercio@k6.test';
+-- El comercio de prueba atiende todo el día: si no, CP-42 dependería de la
+-- hora a la que se corra la batería (fuera de horario no aparece, y está bien).
+UPDATE merchant_hours SET opens_at = '00:00', closes_at = '23:59'
+ WHERE merchant_id = '44000000-0000-4000-8000-000000000001';
+INSERT INTO driver_shift_subscriptions (driver_id, shift_type, status, paid_amount, starts_at, ends_at)
+SELECT id, 'BOTH', 'ACTIVE', 0, now() - interval '1 hour', now() + interval '30 days'
+  FROM users WHERE email IN ('repartidor1@k6.test','repartidor2@k6.test','repartidor3@k6.test',
+                             'repartidor4@k6.test','repartidor5@k6.test');
 SQL
 "${PGL[@]}" -d "$DB" -Atc "select role, count(*) from users group by role order by 1; select 'comercios', count(*) from merchants;"

@@ -29,7 +29,7 @@ PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$POSTGRES_USE
   -d mandaditos_k6 -f verificar_bd.sql > resultados/bd_mandaditos_k6.txt
 
 puerto=5665
-for esc in 05_seguridad 01_humo 02_carga 03_estres 04_picos 04b_picos_con_sesion; do
+for esc in 07_funcional 05_seguridad 01_humo 02_carga 03_estres 04_picos 04b_picos_con_sesion; do
   echo "── $esc"
   levantar
   K6_WEB_DASHBOARD=true K6_WEB_DASHBOARD_PORT=$puerto \

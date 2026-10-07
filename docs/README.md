@@ -5,6 +5,7 @@
 
 | Documento | Contenido |
 |---|---|
+| [**Informe APF2 (PDF)**](informe-apf2.pdf) | Los 6 contenidos de la consigna del APF2, con ER, matriz de roles, casos de prueba, defectos, ficha técnica y rollback. Fuentes en [`apf2/`](apf2/README.md) |
 | [1. Despliegue](01-despliegue.md) | Arquitectura en Railway, entrega continua, migración desde Supabase, estado medido de producción, pendientes |
 | [2. Seguridad](02-seguridad.md) | Las 8 capas (transporte, red, HTTP, identidad, autorización, validación, base de datos, dispositivo), con evidencia de cada control y hallazgos |
 | [3. Pruebas de rendimiento](03-pruebas-rendimiento.md) | k6: humo, carga, estrés, picos y producción; tiempos de respuesta, throughput, punto de quiebre |

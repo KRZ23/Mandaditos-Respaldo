@@ -68,7 +68,7 @@ flowchart LR
 | Flujo de trabajo | Rama de feature → Pull Request → merge a `main` → Railway construye y despliega |
 | Healthcheck | `GET /health`, 120 s de margen. Si la versión nueva no responde, Railway no corta el tráfico a la anterior (despliegue sin caída) |
 | Reinicio | Política `ON_FAILURE` (configurada en el ciclo 78) |
-| Rollback | Desde el panel o la API de Railway: cada deploy exitoso queda con `canRollback: true` |
+| Rollback | `git revert` del merge y PR a `main`; o el botón Rollback de Railway cuando la versión anterior lo permite (ver plan de rollback en `apf2/6-despliegue.md`) |
 
 Historial real del servicio `backend` (API de Railway, 2026-10-07):
 

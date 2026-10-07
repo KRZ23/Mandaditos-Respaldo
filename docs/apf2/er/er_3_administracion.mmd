@@ -1,0 +1,137 @@
+---
+title: "Administración, cumplimiento y auditoría"
+---
+erDiagram
+    users |o--o{ account_deletion_requests : "handled_by"
+    users ||--o{ admin_audit : "admin_id"
+    orders |o--o{ chat_reports : "order_id"
+    users ||--o{ chat_reports : "reported_id"
+    users ||--o{ chat_reports : "reporter_id"
+    users |o--o{ chat_reports : "reviewed_by"
+    claims ||--o{ claim_attachments : "claim_id"
+    orders |o--o{ claims : "order_id"
+    users |o--o{ claims : "resolved_by"
+    users |o--o{ claims : "user_id"
+    users |o--o{ driver_shift_subscriptions : "cancelled_by"
+    users ||--o{ driver_shift_subscriptions : "driver_id"
+    users ||--o{ orders : "client_id"
+    users |o--o{ orders : "handoff_from_driver_id"
+    users ||--o{ sanction_log : "user_id"
+    users ||--o{ user_blocks : "blocked_id"
+    users ||--o{ user_blocks : "blocker_id"
+    orders |o--o{ user_blocks : "order_id"
+    users |o--o{ users : "suspended_by"
+    users {
+        uuid id PK
+        varchar email UK
+        varchar password_hash
+        varchar first_name
+        varchar last_name
+        varchar phone
+        varchar role
+        uuid suspended_by FK
+    }
+    orders {
+        uuid id PK
+        uuid client_id FK
+        varchar status
+        text item_description
+        text pickup_address
+        numeric pickup_lat
+        numeric pickup_lng
+        uuid handoff_from_driver_id FK
+        uuid merchant_id FK
+    }
+    admin_audit {
+        uuid id PK
+        uuid admin_id FK
+        varchar action
+        varchar target_type
+        uuid target_id
+        text reason
+        jsonb snapshot
+    }
+    order_audit {
+        uuid id PK
+        uuid order_id
+        uuid client_id
+        uuid driver_id
+        varchar action
+        jsonb snapshot
+    }
+    claims {
+        uuid id PK
+        varchar code UK
+        varchar kind
+        uuid user_id FK
+        uuid order_id FK
+        varchar claimant_name
+        varchar claimant_doc
+        varchar claimant_email
+        varchar claimant_phone
+        uuid resolved_by FK
+    }
+    claim_attachments {
+        uuid id PK
+        uuid claim_id FK
+        varchar file_name
+        timestamptz created_at
+    }
+    claim_codes {
+        integer year PK
+        integer counter
+    }
+    account_deletion_requests {
+        uuid id PK
+        varchar email
+        text notes
+        timestamptz requested_at
+        varchar requester_ip
+        timestamptz handled_at
+        uuid handled_by FK
+    }
+    driver_shift_subscriptions {
+        uuid id PK
+        uuid driver_id FK
+        varchar shift_type
+        varchar status
+        numeric paid_amount
+        varchar payment_method
+        varchar provider_payment_id
+        uuid cancelled_by FK
+    }
+    sanction_log {
+        uuid id PK
+        uuid user_id FK
+        varchar kind
+        integer wait_minutes
+        integer strikes
+        text detail
+        timestamptz created_at
+    }
+    chat_reports {
+        uuid id PK
+        uuid reporter_id FK
+        uuid reported_id FK
+        uuid order_id FK
+        varchar reason
+        text details
+        text message_excerpt
+        varchar status
+        text resolution_note
+        uuid reviewed_by FK
+    }
+    user_blocks {
+        uuid blocker_id PK,FK
+        uuid blocked_id PK,FK
+        uuid order_id FK
+        timestamptz created_at
+    }
+    payment_events {
+        uuid id PK
+        varchar provider
+        varchar event_id
+        jsonb payload
+        boolean processed
+        timestamptz created_at
+    }
