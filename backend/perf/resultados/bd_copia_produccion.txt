@@ -1,0 +1,82 @@
+== 1. Tablas de public SIN Row Level Security (debe salir vacío) ==
+           tabla            
+----------------------------
+ account_deletion_requests
+ driver_shift_subscriptions
+
+== 2. Tablas con RLS activado / total ==
+ con_rls | total 
+---------+-------
+      50 |    52
+
+== 3. Políticas RLS (0 = deny-all para cualquier rol que no sea el dueño) ==
+ politicas 
+-----------
+         0
+
+== 4. Vistas de reportes: security_invoker (respetan el RLS de sus tablas) ==
+           vista            |       opciones        
+----------------------------+-----------------------
+ v_abandonos_por_repartidor | security_invoker=true
+ v_analisis_ubicaciones     | security_invoker=true
+ v_auditoria_pedidos        | security_invoker=true
+ v_categorias_populares     | security_invoker=true
+ v_demanda_perdida          | security_invoker=true
+ v_destinatario_resumen     | security_invoker=true
+ v_flujo_financiero         | security_invoker=true
+ v_hora_pico                | security_invoker=true
+ v_ofertas_resumen          | security_invoker=true
+ v_rendimiento_conductores  | security_invoker=true
+ v_resumen_diario           | security_invoker=true
+
+== 5. Funciones internas que PUBLIC no puede ejecutar ==
+           funcion            | public_puede_ejecutar 
+------------------------------+-----------------------
+ fn_pago_a_pedido             | t
+ fn_pedido_a_pago             | t
+ fn_purgar_chat               | t
+ fn_purgar_gps_history        | t
+ fn_sincronizar_entrega       | t
+ fn_sincronizar_merchant_data | t
+ fn_sincronizar_pago          | t
+ fn_sincronizar_pedido        | t
+ fn_sincronizar_usuario       | t
+ fn_subir_menu_version        | t
+ fn_sync_dim_menu_item        | t
+ fn_sync_dim_merchant         | t
+
+== 6. Funciones SECURITY DEFINER sin search_path fijo (debe salir vacío) ==
+ proname 
+---------
+
+== 7. Contraseñas: todas con bcrypt ($2a/$2b), costo >= 10 ==
+ algoritmo | costo | usuarios 
+-----------+-------+----------
+ $2b$      |    12 |       18
+
+== 8. Secretos guardados como hash SHA-256 (64 hex), nunca en claro ==
+           columna            | hash_ok | total 
+------------------------------+---------+-------
+ refresh_tokens.token_hash    |     185 |   185
+ password_resets.token_hash   |       2 |     2
+ deliveries.handoff_code_hash |       0 |     0
+
+== 9. Integridad: restricciones CHECK, claves foráneas y únicas ==
+    tipo     | count 
+-------------+-------
+ CHECK       |    82
+ FOREIGN KEY |    80
+ PRIMARY KEY |    52
+ UNIQUE      |    18
+
+== 10. Retención automática de datos personales (pg_cron) ==
+      jobname      |  schedule  |                command                 
+-------------------+------------+----------------------------------------
+ purge-chat        | 0 4 * * *  | SELECT count(*) FROM fn_purgar_chat(7)
+ purge-gps-history | 30 3 * * * | SELECT fn_purgar_gps_history(30)
+
+== 11. Conexiones: SSL del servidor ==
+ ssl 
+-----
+ on
+

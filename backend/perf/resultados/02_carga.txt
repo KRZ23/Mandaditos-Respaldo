@@ -1,0 +1,53 @@
+     ✓ login 200
+     ✓ GET /health 200
+
+     █ cliente
+
+       ✓ GET /auth/me 200
+       ✓ GET /orders 200
+       ✓ GET /merchants 200
+       ✓ GET /merchants/:id 200
+       ✓ POST /pricing/quote 200
+
+     █ repartidor
+
+       ✓ GET /auth/me 200
+       ✓ GET /orders/available 200
+       ✓ GET /orders/driver/active 200
+       ✓ GET /orders/driver/earnings 200
+       ✓ GET /drivers/me/stats 200
+
+   ✓ checks...................................: 100.00% ✓ 18860     ✗ 0    
+     data_received............................: 21 MB   75 kB/s
+     data_sent................................: 9.8 MB  36 kB/s
+     group_duration...........................: avg=1.62s    min=1s       med=2s       max=2.03s    p(90)=2.01s    p(95)=2.01s   
+     http_req_blocked.........................: avg=3.72µs   min=1.32µs   med=2.93µs   max=285.46µs p(90)=4.73µs   p(95)=5.4µs   
+     http_req_connecting......................: avg=309ns    min=0s       med=0s       max=236.45µs p(90)=0s       p(95)=0s      
+     http_req_duration........................: avg=2.15ms   min=164.2µs  med=1.36ms   max=390.57ms p(90)=2.03ms   p(95)=2.29ms  
+       { expected_response:true }.............: avg=2.15ms   min=164.2µs  med=1.36ms   max=390.57ms p(90)=2.03ms   p(95)=2.29ms  
+     ✓ { name:GET /auth/me }..................: avg=1.23ms   min=552.04µs med=1.19ms   max=23.18ms  p(90)=1.55ms   p(95)=1.74ms  
+     ✓ { name:GET /drivers/me/stats }.........: avg=1.4ms    min=819.84µs med=1.29ms   max=4.32ms   p(90)=1.85ms   p(95)=2.03ms  
+     ✓ { name:GET /health }...................: avg=477.58µs min=164.2µs  med=477.15µs max=8.12ms   p(90)=617.05µs p(95)=689.86µs
+     ✓ { name:GET /merchants }................: avg=1.95ms   min=949.59µs med=1.92ms   max=12.17ms  p(90)=2.44ms   p(95)=2.72ms  
+     ✓ { name:GET /merchants/:id }............: avg=1.82ms   min=1ms      med=1.7ms    max=5.68ms   p(90)=2.36ms   p(95)=2.66ms  
+     ✓ { name:GET /orders }...................: avg=1.52ms   min=865.79µs med=1.42ms   max=10.64ms  p(90)=1.96ms   p(95)=2.16ms  
+     ✓ { name:GET /orders/available }.........: avg=1.34ms   min=815.48µs med=1.23ms   max=3.69ms   p(90)=1.77ms   p(95)=1.96ms  
+     ✓ { name:GET /orders/driver/active }.....: avg=1.57ms   min=937.89µs med=1.47ms   max=3.95ms   p(90)=2.08ms   p(95)=2.31ms  
+     ✓ { name:GET /orders/driver/earnings }...: avg=1.53ms   min=706.77µs med=1.54ms   max=3.65ms   p(90)=1.95ms   p(95)=2.13ms  
+     ✓ { name:POST /auth/login }..............: avg=301.37ms min=232.05ms med=307.11ms max=390.57ms p(90)=336.68ms p(95)=350.01ms
+     ✓ { name:POST /pricing/quote }...........: avg=1.49ms   min=708.32µs med=1.47ms   max=19.33ms  p(90)=1.87ms   p(95)=2.06ms  
+     ✓ { tipo:api }...........................: avg=1.35ms   min=164.2µs  med=1.36ms   max=23.18ms  p(90)=2.02ms   p(95)=2.27ms  
+     ✓ { tipo:login }.........................: avg=301.37ms min=232.05ms med=307.11ms max=390.57ms p(90)=336.68ms p(95)=350.01ms
+   ✓ http_req_failed..........................: 0.00%   ✓ 0         ✗ 18860
+     http_req_receiving.......................: avg=38.77µs  min=15.51µs  med=35.26µs  max=554.67µs p(90)=57µs     p(95)=64.91µs 
+     http_req_sending.........................: avg=11.62µs  min=4.5µs    med=10.33µs  max=606.94µs p(90)=17.4µs   p(95)=21.57µs 
+     http_req_tls_handshaking.................: avg=0s       min=0s       med=0s       max=0s       p(90)=0s       p(95)=0s      
+     http_req_waiting.........................: avg=2.1ms    min=139.5µs  med=1.31ms   max=390.46ms p(90)=1.96ms   p(95)=2.21ms  
+     http_reqs................................: 18860   69.157173/s
+     iteration_duration.......................: avg=3.62s    min=2.01s    med=3.62s    max=5.32s    p(90)=4.68s    p(95)=4.84s   
+     iterations...............................: 3135    11.495638/s
+     t_cliente_lectura........................: avg=1.63ms   min=552.04µs med=1.54ms   max=23.18ms  p(90)=2.23ms   p(95)=2.46ms  
+     t_cotizar................................: avg=1.49ms   min=708.32µs med=1.47ms   max=19.33ms  p(90)=1.87ms   p(95)=2.06ms  
+     t_repartidor_lectura.....................: avg=1.42ms   min=573.86µs med=1.34ms   max=15.25ms  p(90)=1.88ms   p(95)=2.1ms   
+     vus......................................: 1       min=1       max=50 
+     vus_max..................................: 50      min=50      max=50 

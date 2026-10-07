@@ -1,0 +1,55 @@
+     ✓ GET /health 200
+
+     █ setup
+
+       ✓ login 200
+
+     █ repartidor
+
+       ✓ GET /auth/me 200
+       ✓ GET /orders/available 200
+       ✓ GET /orders/driver/active 200
+       ✓ GET /orders/driver/earnings 200
+       ✓ GET /drivers/me/stats 200
+
+     █ cliente
+
+       ✓ GET /auth/me 200
+       ✓ GET /orders 200
+       ✓ GET /merchants 200
+       ✓ GET /merchants/:id 200
+       ✓ POST /pricing/quote 200
+
+     checks...................................: 100.00% ✓ 35766      ✗ 0    
+     data_received............................: 37 MB   181 kB/s
+     data_sent................................: 19 MB   92 kB/s
+     group_duration...........................: avg=1.76s   min=1.01s    med=2.05s    max=2.53s    p(90)=2.3s     p(95)=2.38s   
+     http_req_blocked.........................: avg=14.69µs min=3.84µs   med=10.02µs  max=4.27ms   p(90)=14.11µs  p(95)=16.22µs 
+     http_req_connecting......................: avg=2.37µs  min=0s       med=0s       max=4.14ms   p(90)=0s       p(95)=0s      
+     http_req_duration........................: avg=28.74ms min=533.89µs med=13.75ms  max=764.08ms p(90)=75.5ms   p(95)=109.73ms
+       { expected_response:true }.............: avg=28.74ms min=533.89µs med=13.75ms  max=764.08ms p(90)=75.5ms   p(95)=109.73ms
+     ✓ { name:GET /auth/me }..................: avg=29.23ms min=1.67ms   med=13.23ms  max=235.76ms p(90)=83.69ms  p(95)=117.51ms
+     ✓ { name:GET /drivers/me/stats }.........: avg=33.7ms  min=2.22ms   med=17.95ms  max=235.01ms p(90)=89.89ms  p(95)=122.91ms
+     ✓ { name:GET /health }...................: avg=8.63ms  min=533.89µs med=5.81ms   max=84.65ms  p(90)=19.56ms  p(95)=23.41ms 
+     ✓ { name:GET /merchants }................: avg=33.2ms  min=2.47ms   med=17.75ms  max=233.64ms p(90)=87.95ms  p(95)=111.87ms
+     ✓ { name:GET /merchants/:id }............: avg=44.17ms min=2.2ms    med=21.61ms  max=322.46ms p(90)=121.25ms p(95)=155.7ms 
+     ✓ { name:GET /orders }...................: avg=32.89ms min=2.54ms   med=17.53ms  max=229.78ms p(90)=88.44ms  p(95)=121.33ms
+     ✓ { name:GET /orders/available }.........: avg=31.97ms min=1.99ms   med=16.95ms  max=235.89ms p(90)=88.06ms  p(95)=112.33ms
+     ✓ { name:GET /orders/driver/active }.....: avg=32.06ms min=2.55ms   med=18.41ms  max=208.66ms p(90)=80.68ms  p(95)=110.92ms
+     ✓ { name:GET /orders/driver/earnings }...: avg=32.92ms min=2.29ms   med=16.82ms  max=234.91ms p(90)=89.54ms  p(95)=119.22ms
+     ✓ { name:POST /auth/login }..............: avg=658.3ms min=574.8ms  med=667.47ms max=764.08ms p(90)=700.16ms p(95)=716.2ms 
+     ✓ { name:POST /pricing/quote }...........: avg=21.64ms min=1.77ms   med=12.28ms  max=208.18ms p(90)=54.82ms  p(95)=71.41ms 
+     ✓ { tipo:api }...........................: avg=28.21ms min=533.89µs med=13.73ms  max=322.46ms p(90)=75.02ms  p(95)=108.88ms
+   ✓ http_req_failed..........................: 0.00%   ✓ 0          ✗ 35766
+     http_req_receiving.......................: avg=134.9µs min=51.63µs  med=126.25µs max=6ms      p(90)=175.8µs  p(95)=198.08µs
+     http_req_sending.........................: avg=41.78µs min=13.92µs  med=37.21µs  max=7.6ms    p(90)=56.35µs  p(95)=65.55µs 
+     http_req_tls_handshaking.................: avg=0s      min=0s       med=0s       max=0s       p(90)=0s       p(95)=0s      
+     http_req_waiting.........................: avg=28.56ms min=446.14µs med=13.57ms  max=763.95ms p(90)=75.33ms  p(95)=109.54ms
+     http_reqs................................: 35766   176.873249/s
+     iteration_duration.......................: avg=3.77s   min=2.02s    med=3.77s    max=5.48s    p(90)=4.82s    p(95)=4.99s   
+     iterations...............................: 5956    29.454148/s
+     t_cliente_lectura........................: avg=34.88ms min=1.67ms   med=17.37ms  max=322.46ms p(90)=92.96ms  p(95)=133.83ms
+     t_cotizar................................: avg=21.64ms min=1.77ms   med=12.28ms  max=208.18ms p(90)=54.82ms  p(95)=71.41ms 
+     t_repartidor_lectura.....................: avg=31.97ms min=1.89ms   med=16.62ms  max=235.89ms p(90)=87.22ms  p(95)=115.2ms 
+     vus......................................: 1       min=0        max=300
+     vus_max..................................: 300     min=300      max=300

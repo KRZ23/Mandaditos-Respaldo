@@ -1,0 +1,11 @@
+# Ensayo de src/schema/74_rls_y_privilegios_post_railway.sql — 2026-10-07T01:08:24-05:00
+# Sobre un clon (ensayo_74) de la copia local de producción; el clon se borró al terminar.
+# pg_restore: 6 errores ignorados, todos del esquema cron (pg_cron solo existe en la base "railway").
+
+                                               antes   después
+Tablas de public sin RLS                         2        0
+Funciones fn_* ejecutables por PUBLIC           12        0
+
+- Aplicado dos veces seguidas sin error: idempotente.
+- SELECT fn_purgar_gps_history(30) como postgres después del 74: OK (0 filas borradas).
+- Verificación completa después del 74: bd_copia_produccion_con_74.txt
