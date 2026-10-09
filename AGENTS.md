@@ -466,14 +466,21 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 ### Auth
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /auth/login | No | Login, retorna JWT + user |
-| POST | /auth/register | No | Registro, retorna JWT + user |
+| POST | /auth/login | No | Login, retorna JWT + user. Ciclo 76: con la contraseña correcta y el correo sin verificar, `403 { code: 'email_not_verified', email, retryAfter }` y manda un código si el reenvío lo permite |
+| POST | /auth/register | No | Ciclo 76: **ya no abre sesión**. `201 { requiresVerification, email, retryAfter }` y manda un código de 6 dígitos. Misma respuesta y mismo tiempo (piso de 1,5 s) si el correo ya tenía cuenta: al dueño le llega un aviso, no un código. Un correo sin verificar se reusa con los datos nuevos |
+| POST | /auth/verify-email | No | Ciclo 76. `{ email, code }`: el código correcto devuelve **el mismo payload que el login**. Cualquier fallo, el mismo `400 invalid_code`. HMAC en `email_verifications`, 10 min, 5 intentos, 20/15 min por IP |
+| POST | /auth/resend-verification | No | Ciclo 76. Siempre `200 { retryAfter }`; un código nuevo como mucho cada 2 minutos (reemplaza al anterior) |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
 | PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
 | POST | /auth/accept-terms | JWT | Ciclo 72: deja constancia de que aceptó `termsVersion`. Las cuentas de repartidor y comercio las crea el panel y nunca pasan por el registro |
-| POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
-| POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. 10/15 min por IP |
+| POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `ZEPTOMAIL_TOKEN` lo imprime en consola. 5/15 min por IP |
+| POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. Ciclo 76: una cuenta sin verificar queda verificada (el enlace llegó a su buzón). 10/15 min por IP |
 | POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
+
+Verificación de correo (ciclo 76, `73_verificacion_de_correo.sql`): solo las cuentas del registro
+público nacen con `email_verification_required = true`. Las anteriores al ciclo 76 y las altas de
+comercios del admin quedan exentas. Las que no verifican en 7 días las borra el barrido
+(`startUnverifiedSweep`).
 
 ### Orders
 | Método | Ruta | Auth | Descripción |
@@ -608,6 +615,23 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 |---|---|---|---|
 | POST | /orders/:id/attachments | JWT (participante) | Sube el blob **ya cifrado**. Mismas reglas que escribir un mensaje |
 | GET | /attachments/:id | JWT (participante) | Lo sirve como `octet-stream`. A diferencia de subir, funciona con el pedido ya cerrado |
+
+### Reportar y bloquear (ciclo 79)
+Lo exige la política de contenido generado por usuarios de Google Play. Reportar y bloquear cuelgan
+del pedido: el servidor decide quién es la otra persona. Un bloqueo corta **en los dos sentidos**:
+chat (`ChatError 'BLOCKED'`), `GET /orders/available`, `POST /orders/:id/bids` y el anuncio de
+mandados nuevos (socket y push). Tablas en `72_reportes_y_bloqueos_chat.sql`.
+
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| POST | /orders/:id/report | JWT (participante) | `{ reason, details?, messageExcerpt?, alsoBlock? }`. El chat es E2EE: `messageExcerpt` es texto que el teléfono descifró y el usuario decidió mandar. Máx. 10 reportes en 24 h |
+| POST | /orders/:id/block | JWT (participante) | Bloquea a la contraparte del pedido |
+| DELETE | /users/:id/block | JWT | Deshace un bloqueo **propio** |
+| GET | /me/blocks | JWT | A quién bloqueé. Quién me bloqueó no se expone |
+| GET | /admin/chat-reports | PLATFORM_ADMIN | Abiertos; `?status=ALL` para todos |
+| POST | /admin/chat-reports/:id/resolve | PLATFORM_ADMIN | `{ outcome: RESOLVED\|DISMISSED, note }`. Queda en `admin_audit`. No sanciona: suspender va por `/admin/users/:id/suspend` |
+
+`GET /orders/:id/contact` devuelve además `blocked` y `blockedByMe`.
 
 ### Documentos del repartidor (ciclo 39)
 | Método | Ruta | Auth | Descripción |

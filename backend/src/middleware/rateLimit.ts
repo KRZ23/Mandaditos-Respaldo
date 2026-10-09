@@ -74,6 +74,22 @@ export const registerLimiter = rateLimit({
 })
 
 /**
+ * Verificar el código de correo y pedir otro: 20 cada 15 minutos por IP
+ * (ciclo 76).
+ *
+ * El código ya tiene su propio tope —5 intentos y uno nuevo cada 2 minutos—;
+ * esto frena a quien rota correos para probar códigos contra muchas cuentas a
+ * la vez, o para usar el reenvío como cañón de correos contra buzones ajenos.
+ */
+export const verifyEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
  * Pedir correo de recuperación: 5 cada 15 minutos por IP.
  *
  * Sin límite, este endpoint es una máquina de mandar correos a los usuarios de

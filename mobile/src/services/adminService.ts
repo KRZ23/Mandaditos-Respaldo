@@ -9,6 +9,7 @@ import type {
   SuspensionDuration,
   AdminMerchant,
   AdminMerchantDocument,
+  ChatReport,
 } from '../types/admin'
 
 /**
@@ -170,5 +171,15 @@ export class AdminService {
 
   async rejectMerchantDocument(merchantId: string, docId: string, reason: string): Promise<void> {
     return this.api.post(`/admin/merchants/${merchantId}/documents/${docId}/reject`, { reason })
+  }
+
+  // ── Reportes del chat (ciclo 79) ──
+
+  async chatReports(todos = false): Promise<ChatReport[]> {
+    return this.api.get(`/admin/chat-reports${todos ? '?status=ALL' : ''}`)
+  }
+
+  async resolveChatReport(id: string, outcome: 'RESOLVED' | 'DISMISSED', note: string): Promise<void> {
+    return this.api.post(`/admin/chat-reports/${id}/resolve`, { outcome, note })
   }
 }

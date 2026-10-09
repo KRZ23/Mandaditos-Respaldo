@@ -6,6 +6,7 @@ import { LoginScreen } from '../screens/auth/LoginScreen'
 import { RegisterScreen } from '../screens/auth/RegisterScreen'
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen'
 import { ResetPasswordScreen } from '../screens/auth/ResetPasswordScreen'
+import { VerifyEmailScreen } from '../screens/auth/VerifyEmailScreen'
 import { extractResetToken } from '../utils/deepLink'
 import type { AuthStackParamList, RootStackParamList } from '../types/navigation'
 
@@ -47,6 +48,7 @@ export const AuthStack = () => {
       <Stack.Screen name="Register" component={RegisterScreen} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+      <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
     </Stack.Navigator>
   )
 }

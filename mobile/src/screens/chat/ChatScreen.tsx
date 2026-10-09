@@ -5,6 +5,7 @@
 //   DELIVERED            → solo lectura (input deshabilitado)
 //   COMPLETED/CANCELLED  → solo lectura + banner "Conversación cerrada"
 //   Sin clave pública    → hint "Chat no disponible todavía" (precondición E2EE)
+//   Bloqueo (ciclo 79)   → sin campo de texto + banner; desbloquea solo quien bloqueó
 
 import React, { useEffect, useMemo, useState } from 'react'
 import {
@@ -12,6 +13,7 @@ import {
   Text,
   FlatList,
   StyleSheet,
+  TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   type ListRenderItem,
@@ -28,9 +30,11 @@ import { parseAttachmentRef } from '../../lib/e2ee'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { ChatDateSeparator } from '../../components/chat/ChatDateSeparator'
+import { ChatSafetySheet } from '../../components/chat/ChatSafetySheet'
 import { UnreadBadge } from '../../components/chat/UnreadBadge'
 import { useOrderChat } from '../../hooks/useOrderChat'
-import { orderService } from '../../services'
+import { chatService, orderService } from '../../services'
+import type { ChatReportPayload } from '../../services/chatService'
 import { useOrderStore } from '../../store/orderStore'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
@@ -80,9 +84,26 @@ export const ChatScreen = () => {
   const counterpartId = contact?.counterpartId ?? null
   const counterpartName = nameParam ?? contact?.name ?? ''
 
+  // Ciclo 79: reportar y bloquear. El botón aparece cuando ya se sabe quién es
+  // la otra persona; antes no hay a quién reportar.
+  const [seguridadAbierta, setSeguridadAbierta] = useState(false)
+
   useEffect(() => {
-    navigation.setOptions({ title: counterpartName })
-  }, [counterpartName, navigation])
+    navigation.setOptions({
+      title: counterpartName,
+      headerRight: counterpartId
+        ? () => (
+            <TouchableOpacity
+              onPress={() => setSeguridadAbierta(true)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityLabel="Reportar o bloquear"
+            >
+              <Ionicons name="ellipsis-vertical" size={22} color={Colors.primary} />
+            </TouchableOpacity>
+          )
+        : undefined,
+    })
+  }, [counterpartName, counterpartId, navigation])
 
   const {
     messages,
@@ -102,7 +123,8 @@ export const ChatScreen = () => {
   const isReadOnly = orderStatus !== null && READ_ONLY_STATUSES.includes(orderStatus)
   const chatNotOpen = orderStatus !== null && !CHAT_OPEN_STATUSES.includes(orderStatus) && !isReadOnly
   const noKeysYet = counterpartId !== null && !peerPublicKey
-  const inputDisabled = isReadOnly || chatNotOpen || noKeysYet
+  const bloqueado = contact?.blocked === true
+  const inputDisabled = isReadOnly || chatNotOpen || noKeysYet || bloqueado
 
   const showClosedBanner = orderStatus === 'COMPLETED_CONFIRMED' || orderStatus === 'CANCELLED'
 
@@ -159,6 +181,48 @@ export const ChatScreen = () => {
     }
   }
 
+  /**
+   * Los últimos mensajes en claro, para adjuntar al reporte si el usuario
+   * quiere. Solo lo que este teléfono ya descifró; una foto va como "[foto]"
+   * porque la imagen no viaja con el reporte.
+   */
+  const extracto = useMemo(() => {
+    const lineas: string[] = []
+    for (const m of messages.slice(-10)) {
+      const texto = plaintextByMsg[m.id]
+      if (!texto) continue
+      const quien = m.senderId === me ? 'Yo' : counterpartName || 'Contraparte'
+      lineas.push(`${quien}: ${parseAttachmentRef(texto) ? '[foto]' : texto}`)
+    }
+    return lineas.join('\n').slice(-4000)
+  }, [messages, plaintextByMsg, me, counterpartName])
+
+  const reportar = async (payload: ChatReportPayload) => {
+    const r = await chatService.report(orderId, payload)
+    setSeguridadAbierta(false)
+    if (r.blocked) setContact((c) => (c ? { ...c, blocked: true, blockedByMe: true } : c))
+    notify.success(
+      'Reporte enviado',
+      r.blocked ? 'Lo revisaremos. Además, ya no podrán escribirse.' : 'Lo revisaremos lo antes posible.',
+    )
+  }
+
+  const bloquear = async () => {
+    await chatService.block(orderId)
+    setSeguridadAbierta(false)
+    setContact((c) => (c ? { ...c, blocked: true, blockedByMe: true } : c))
+    notify.success('Bloqueado', 'Ya no podrán escribirse ni coincidir en otro mandado.')
+  }
+
+  const desbloquear = async () => {
+    if (!counterpartId) return
+    await chatService.unblock(counterpartId)
+    setSeguridadAbierta(false)
+    // El otro pudo bloquearme también: se relee en vez de suponer.
+    orderService.getContact(orderId).then(setContact).catch(() => {})
+    notify.success('Desbloqueado')
+  }
+
   const renderItem: ListRenderItem<ChatItem> = ({ item }) => {
     if (item.kind === 'separator') {
       return <ChatDateSeparator date={item.date} />
@@ -196,7 +260,17 @@ export const ChatScreen = () => {
           <Text style={styles.closedBannerText}>Conversación cerrada</Text>
         </View>
       )}
-      {noKeysYet && !isReadOnly && (
+      {bloqueado && (
+        <View style={styles.closedBanner}>
+          <Ionicons name="ban-outline" size={14} color={Colors.textSecondary} />
+          <Text style={styles.closedBannerText}>
+            {contact?.blockedByMe
+              ? 'Bloqueaste esta conversación'
+              : 'No puedes escribir en esta conversación'}
+          </Text>
+        </View>
+      )}
+      {noKeysYet && !isReadOnly && !bloqueado && (
         <View style={styles.closedBanner}>
           <Ionicons name="key-outline" size={14} color={Colors.textSecondary} />
           <Text style={styles.closedBannerText}>Chat no disponible todavía</Text>
@@ -233,6 +307,16 @@ export const ChatScreen = () => {
         />
       )}
       <ChatInput disabled={inputDisabled} onSend={sendMessage} onSendPhoto={handleSendPhoto} />
+      <ChatSafetySheet
+        visible={seguridadAbierta}
+        counterpartName={counterpartName}
+        blockedByMe={contact?.blockedByMe === true}
+        excerpt={extracto}
+        onClose={() => setSeguridadAbierta(false)}
+        onReport={reportar}
+        onBlock={bloquear}
+        onUnblock={desbloquear}
+      />
     </KeyboardAvoidingView>
   )
 }

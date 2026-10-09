@@ -54,6 +54,8 @@ export type AuthStackParamList = {
   Register: undefined
   ForgotPassword: undefined
   ResetPassword: { token?: string } | undefined
+  /** Ciclo 76: el código que llegó al correo al registrarse o al entrar sin verificar. */
+  VerifyEmail: { email: string; retryAfter: number }
 }
 
 /** Drawer navigator: Main (tabs swipeables) + Tracking (oculto). */
@@ -107,7 +109,7 @@ export type AdminDrawerParamList = {
   Main: NavigatorScreenParams<AdminScreensParamList>
 }
 
-/** Las seis pantallas swipeables dentro de Main (admin). */
+/** Las pantallas swipeables dentro de Main (admin). */
 export type AdminScreensParamList = {
   Resumen: undefined
   Mandados: undefined
@@ -115,4 +117,6 @@ export type AdminScreensParamList = {
   Documentos: undefined
   Turnos: undefined
   Comercios: undefined
+  /** Ciclo 79: reportes hechos desde el chat. */
+  Reportes: undefined
 }

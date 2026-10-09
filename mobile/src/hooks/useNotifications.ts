@@ -90,6 +90,12 @@ export function useNotificationNavigator() {
             navigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'MyErrands' } })
           }
           break
+        // Ciclo 79: alguien reportó a otra persona desde el chat.
+        case 'chat_report':
+          if (role === 'PLATFORM_ADMIN') {
+            navigation.navigate('AdminTabs', { screen: 'Main', params: { screen: 'Reportes' } })
+          }
+          break
         case 'chat_message':
           if (data.orderId) {
             navigation.navigate('Chat', { orderId: data.orderId })

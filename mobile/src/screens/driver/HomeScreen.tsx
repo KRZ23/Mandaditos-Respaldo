@@ -11,6 +11,7 @@ import { useShiftStore } from '../../store/shiftStore'
 import { notify } from '../../store/feedbackStore'
 import {
   iniciarUbicacionSegundoPlano,
+  pedirPermisoNotificaciones,
   detenerUbicacionSegundoPlano,
 } from '../../tasks/backgroundLocation'
 import { notifyError } from '../../utils/errorMessage'
@@ -280,6 +281,15 @@ export const HomeScreen = () => {
       // app —navegar con el mapa, apagar la pantalla— cortaba los reportes y a
       // los cinco minutos el barrido lo daba por desconectado.
       if (online) {
+        // Antes que la ubicación: el aviso fijo del servicio necesita este
+        // permiso para verse (ciclo 79). No frena el rastreo si lo niega.
+        const avisoVisible = await pedirPermisoNotificaciones()
+        if (!avisoVisible) {
+          notify.info(
+            'Activa las notificaciones',
+            'Sin ellas no verás el aviso de que compartes tu ubicación ni los mandados nuevos.',
+          )
+        }
         const activo = await iniciarUbicacionSegundoPlano()
         if (!activo) {
           notify.warning(

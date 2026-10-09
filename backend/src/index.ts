@@ -17,6 +17,7 @@ import accountDeletionRoutes from './routes/accountDeletion'
 import pricingRoutes from './routes/pricing'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
+import chatSafetyRoutes from './routes/chatSafety'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
@@ -35,6 +36,7 @@ import { startDocumentSweep } from './services/documentSweep'
 import { startAttachmentSweep } from './services/attachmentSweep'
 import { startSanctionSweep } from './services/sanctionSweep'
 import { startShiftSweep } from './services/shiftSweep'
+import { startUnverifiedSweep } from './services/emailVerification'
 import { writeLimiter } from './middleware/rateLimit'
 
 const app = express()
@@ -124,6 +126,7 @@ app.use(accountDeletionRoutes)
 app.use(pricingRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
+app.use(chatSafetyRoutes)
 app.use(driverRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
@@ -160,6 +163,8 @@ startAttachmentSweep()
 startSanctionSweep()
 // Activa turnos PENDING que ya deberían estar activos, y expira los vencidos (ciclo 61).
 startShiftSweep()
+// Ciclo 76: cuentas que no verificaron su correo en 7 días.
+startUnverifiedSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

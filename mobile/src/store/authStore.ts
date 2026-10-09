@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { User } from '../types'
 import { authService } from '../services'
+import type { AuthResponse, RegisterResponse } from '../services/authService'
 import { apiService } from '../services'
 import { notificationService } from '../services/notifications'
 import { publishPublicKey } from '../services/keyService'
@@ -32,11 +33,35 @@ interface AuthState {
   token: string | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<{ user: User; token: string; refreshToken: string }>
-  completeRegistration: (user: User, token: string, refreshToken: string) => void
+  /** Ciclo 76: no abre sesión; manda un código al correo. */
+  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<RegisterResponse>
+  /** Ciclo 76: el código correcto abre la sesión, exactamente como el login. */
+  verifyEmail: (email: string, code: string) => Promise<void>
+  /** @returns segundos para poder pedir otro. */
+  resendVerification: (email: string) => Promise<number>
   updateUser: (patch: Partial<User>) => void
   logout: () => void
   restoreSession: () => Promise<void>
+}
+
+/**
+ * Abre la sesión con la respuesta del servidor. Login y verificación de correo
+ * (ciclo 76) pasan por acá, así no se duplica nada de lo que hay que encender
+ * al entrar.
+ */
+async function abrirSesion(res: AuthResponse): Promise<void> {
+  apiService.setTokens(res.token, res.refreshToken)
+  await AsyncStorage.multiSet([
+    [TOKEN_KEY, res.token],
+    [REFRESH_TOKEN_KEY, res.refreshToken],
+  ])
+  useAuthStore.setState({ user: res.user, token: res.token, isLoading: false })
+  // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
+  publishPublicKey()
+  refreshSocketToken()
+  // T1 (ciclo 35): el token push pudo quedar sin registrar si la app
+  // arrancó sin sesión. Ahora que hay token de auth, se registra.
+  notificationService.registerCurrentToken()
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -46,19 +71,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   login: async (email, password) => {
     try {
-      const res = await authService.login({ email, password })
-      apiService.setTokens(res.token, res.refreshToken)
-      await AsyncStorage.multiSet([
-        [TOKEN_KEY, res.token],
-        [REFRESH_TOKEN_KEY, res.refreshToken],
-      ])
-      set({ user: res.user, token: res.token })
-      // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
-      publishPublicKey()
-      refreshSocketToken()
-      // T1 (ciclo 35): el token push pudo quedar sin registrar si la app
-      // arrancó sin sesión. Ahora que hay token de auth, se registra.
-      notificationService.registerCurrentToken()
+      await abrirSesion(await authService.login({ email, password }))
     } catch (err) {
       // El error se relanza tal cual. Antes se sustituía por un
       // `new Error('Invalid credentials')` fijo, así que la pantalla no podía
@@ -71,22 +84,13 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  register: async (data) => {
-    const res = await authService.register(data)
-    apiService.setTokens(res.token, res.refreshToken)
-    await AsyncStorage.multiSet([
-      [TOKEN_KEY, res.token],
-      [REFRESH_TOKEN_KEY, res.refreshToken],
-    ])
-    return res
+  register: (data) => authService.register(data),
+
+  verifyEmail: async (email, code) => {
+    await abrirSesion(await authService.verifyEmail(email, code))
   },
 
-  completeRegistration: (user, token, refreshToken) => {
-    set({ user, token, isLoading: false })
-    publishPublicKey()
-    refreshSocketToken()
-    notificationService.registerCurrentToken()
-  },
+  resendVerification: async (email) => (await authService.resendVerification(email)).retryAfter,
 
   updateUser: (patch) => {
     set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }))

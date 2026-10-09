@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from '../middleware/auth'
 import { bidLimiter } from '../middleware/rateLimit'
 import { notifyUser } from '../services/notifications'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
+import { hayBloqueo } from '../services/blocks'
 import {
   puedeOfertar,
   mensajeDeBloqueoDriver,
@@ -69,6 +70,18 @@ router.post('/orders/:id/bids', requireAuth, requireRole('DRIVER'), bidLimiter, 
         code: limite.motivo,
         retryAfterMinutes: limite.esperaMinutos,
       })
+      return
+    }
+
+    // Ciclo 79: con un bloqueo de por medio no se ofertan. La lista ya no se
+    // lo muestra, pero un anuncio viejo o una notificación todavía podían
+    // traerlo hasta acá.
+    const orden = await queryOne<{ client_id: string }>(
+      'SELECT client_id FROM orders WHERE id = $1',
+      [String(req.params.id)],
+    )
+    if (orden && (await hayBloqueo(req.user!.userId, orden.client_id))) {
+      res.status(403).json({ error: 'No puedes ofertar en este mandado.', code: 'BLOCKED' })
       return
     }
 

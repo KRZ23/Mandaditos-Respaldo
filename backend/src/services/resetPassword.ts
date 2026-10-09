@@ -74,9 +74,15 @@ export async function resetPassword(token: string, newPassword: string): Promise
     }
 
     const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS)
+    // Ciclo 76: completar un reset demuestra el buzón —el enlace llegó ahí—,
+    // así que una cuenta sin verificar queda verificada en la misma
+    // transacción. Las exentas no se tocan.
     const updated = await client.query(
       `UPDATE users
-         SET password_hash = $2, token_version = token_version + 1
+         SET password_hash = $2, token_version = token_version + 1,
+             email_verified_at = CASE
+               WHEN email_verification_required AND email_verified_at IS NULL THEN now()
+               ELSE email_verified_at END
        WHERE id = $1
        RETURNING id`,
       [reset.user_id, passwordHash],

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { getIo, isUserOnline } from '../ws/io'
 import { notifyUser } from './notifications'
+import { hayBloqueo } from './blocks'
 import type { DbOrderMessage } from '../types/db'
 import type { ChatMessage } from '../ws/events'
 
@@ -13,6 +14,8 @@ export type ChatErrorCode =
   | 'INVALID'
   | 'RATE_LIMITED'
   | 'NOT_FOUND'
+  /** Ciclo 79: uno de los dos bloqueó al otro. */
+  | 'BLOCKED'
 
 export class ChatError extends Error {
   constructor(
@@ -83,6 +86,11 @@ export async function assertCanChat(orderId: string, userId: string): Promise<Ch
   if (status === 'PENDING_ASSIGNMENT') throw new ChatError('ORDER_CLOSED', 'Order not assigned yet')
 
   const recipientId = userId === clientId ? driverId : clientId
+
+  // Ciclo 79. Antes que la clave pública: bloqueado no es "todavía no", es no.
+  if (await hayBloqueo(userId, recipientId)) {
+    throw new ChatError('BLOCKED', 'Conversation blocked')
+  }
 
   const recipient = await queryOne<{ public_key: string | null }>(
     'SELECT public_key FROM users WHERE id = $1',
