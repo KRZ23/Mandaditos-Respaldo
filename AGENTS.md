@@ -35,7 +35,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | UI/Design | Claymorphism (NunitoSans, warm cream palette) | ✅ Implementado |
 | Hoja inferior | @gorhom/bottom-sheet v5 + gesture-handler + Reanimated 4 | ✅ Implementado (requiere dev-client) |
 | **Backend** | **Express 5 + TypeScript (NO NestJS)** | ✅ Implementado |
-| **DB principal** | **Supabase Postgres** (sesión pooler, SSL) | ✅ Creada con tablas + seed + DW |
+| **DB principal** | **Postgres 17 + pg_cron** — local en Docker para pruebas, Railway en producción (ver "Base de Datos") | ✅ Migrada desde Supabase (ciclo 78) |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
 | **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta, Yape o Plin — sin efectivo: un comercio no recibe pedidos sin pagar (ciclo 47). La tarifa de reparto se paga en la puerta, igual que un mandado entero | ✅ Implementado |
@@ -43,7 +43,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
 | Conectividad | @react-native-community/netinfo | ✅ Implementado |
-| Despliegue | Local (pendiente producción) | ❌ Pendiente |
+| Despliegue | Railway: backend + Postgres (`api.mandaditos.codigma.pe`); app por EAS a Play (prueba cerrada) | ✅ Ciclo 78 |
 
 ---
 
@@ -188,43 +188,51 @@ Mandaditos-SAC/
 
 ## Base de Datos
 
-### Conexión
-- **Motor:** Supabase Postgres (sesión pooler, SSL)
-- **Pool config:** `DATABASE_URL` en `backend/.env` (`postgresql://…@aws-0-sa-east-1.pooler.supabase.com:5432/postgres`, `ssl: { rejectUnauthorized: false }`)
-- **Proyecto Supabase:** `wdxfknrrsguhlbavdjai` (`SUPABASE_URL` en `.env`)
-- **Fallback local** (solo si `DATABASE_URL` no está seteado): `{ host: 'localhost', port: 5432, database: 'mandaditos', user: 'postgres' }`
+### Conexión (ciclo 78)
 
-> **No hay ninguna base de datos local en uso.** La hubo, y puede quedar una `mandaditos` en el
-> `localhost:5432` de alguna máquina —comprobado: existe, con residuos viejos y **sin los schemas
-> del 20 en adelante**—. El backend no la toca mientras `DATABASE_URL` esté puesta, y lo está.
+Hay **dos bases** y cada una tiene un solo uso:
+
+| | Desarrollo y pruebas | Producción |
+|---|---|---|
+| Dónde | Docker local `mandaditos-pg-local` (`127.0.0.1:55432`, volumen `mandaditos-pg-local-data`) | Railway, proyecto **Mandaditos** (`36506fe8-1cbb-4807-8d7a-1debd03e62fb`), servicio **Postgres** |
+| Imagen | `mandaditos-postgres-cron:17` (la misma que producción: Postgres 17 + pg_cron, sirve SSL) | `infra/postgres` desde `main` |
+| Credenciales | `backend/.env.docker` (fuera de git) | Variables del servicio en Railway; no hay copia local |
+| Acceso | Directo | Solo por la red privada de Railway. Sin proxy TCP público |
+| Quién la usa | El backend local (`npm run dev` / `dev:tunnel`) y todo lo que corra un agente | El backend de Railway (`api.mandaditos.codigma.pe`) |
+
+**Toda prueba va contra la base local.** Consultas, `psql -f` de schemas nuevos, `replay_schema.sh`,
+smoke tests del backend, datos de prueba: siempre `mandaditos-pg-local`. Para eso `DATABASE_URL`
+de `backend/.env` tiene que ser la de `backend/.env.docker`; si apunta a otra base, no correr nada
+y avisar.
+
+**Producción se toca solo al hacer una build.** Las builds `preview` y `production` de EAS apuntan a
+`https://api.mandaditos.codigma.pe` (`mobile/eas.json`), que es el backend de Railway con su base.
+Ningún agente escribe en la base de producción. Un schema nuevo que tenga que llegar a producción se
+aplica a propósito, con el dueño de acuerdo: proxy TCP temporal en el servicio Postgres, `psql -f`,
+y se borra el proxy apenas termina. El procedimiento completo está en `infra/postgres/README.md`.
+
+> **Ojo con la copia local: tiene datos reales.** Se restauró de producción el 2026-09-26, incluidos
+> los `push_tokens`. Los barridos del backend (`orderSweep`, `documentSweep`, `sanctionSweep`)
+> mandan notificaciones push por Expo sin clave, así que un backend local contra esa copia **puede
+> notificar a teléfonos reales**. Antes de levantarlo, vaciar `push_tokens` en la base local.
 >
-> **`psql` va a Supabase.** Correr `psql "$DATABASE_URL"` usa el cliente psql local contra
-> `aws-0-sa-east-1.pooler.supabase.com`, que es el proyecto `wdxfknrrsguhlbavdjai`. "Lo hice con
-> psql" y "lo hice en Supabase" son la misma frase; lo local es el binario, no los datos.
+> **Refrescar la copia local desde producción** es el mismo procedimiento del README (dump con el
+> cliente 17 de la imagen, esquema `extensions` con `uuid-ossp` antes del restore, jobs de pg_cron),
+> con un proxy temporal que se borra al terminar.
 >
-> **Las herramientas MCP de Supabase también apuntan a `wdxfknrrsguhlbavdjai`** — lo que decía antes
-> esta nota (que iban a `ccclgqscmytwujknlxvo`, pausado) dejó de ser cierto y confundió a quien la
-> leyó. Las dos vías llegan a la misma base; se puede aplicar por cualquiera y comprobar por la otra,
-> que es lo más fiable cuando algo no cuadra.
+> **Supabase quedó sin uso** desde el corte del 2026-09-26 (proyecto `wdxfknrrsguhlbavdjai`). Se
+> deja que se pause solo por inactividad; no se escribe ni se lee de ahí. `SUPABASE_*` en los `.env`
+> y `mobile/src/config/supabase.ts` son restos a limpiar.
+
+> **La historia de migraciones se deriva de los archivos (ciclo 44).** Los archivos de
+> `src/schema/` son la fuente de verdad. Dos scripts lo comprueban, contra la base local:
 >
-> **La historia de migraciones se derivó de los archivos (ciclo 44).** `psql` no escribe en
-> `supabase_migrations.schema_migrations`, así que esa tabla se quedó atrás: 29 filas para 43
-> archivos, más 4 migraciones que solo existían ahí y en ningún archivo (`07_fix_search_path`,
-> `08_enable_rls`, `order_audit_enable_rls`, `rls_deny_all_newer_tables` — recuperadas ya como
-> `43`–`46`). Una historia incompleta no rompe nada hasta el día que haya que restaurar.
->
-> Dos scripts lo mantienen alineado, y hay que correrlos **después de cada `psql -f`**:
->
-> - `backend/scripts/replay_schema.sh` — corre toda la secuencia sobre una base local vacía y
->   compara la estructura contra producción, columna por columna. Es la prueba de que "los archivos
->   son la fuente de verdad" es cierto y no una intención.
+> - `backend/scripts/replay_schema.sh` — corre toda la secuencia sobre una base vacía y compara la
+>   estructura, columna por columna.
 > - `backend/scripts/sincronizar_migraciones.sh` — reconstruye la tabla de migraciones desde los
 >   archivos. No ejecuta SQL: solo registra lo que ya está aplicado.
 >
 > Respaldo de la historia anterior: `backend/scripts/migraciones_backup_20260818.tsv`.
-
-> **Aun así, los schemas se aplican por `psql -f`**, no por MCP: los archivos de `src/schema/` son la
-> fuente de verdad y así queda registro de qué se corrió. El MCP es para consultar y verificar.
 
 ### Tablas OLTP (6)
 

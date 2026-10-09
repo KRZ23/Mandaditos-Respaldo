@@ -76,9 +76,9 @@ const CONTENIDO = `
 </table>
 
 <h2>Datos de terceros</h2>
-<p>Cuando mandás un encargo a otra persona nos das su nombre, teléfono y
+<p>Cuando mandas un encargo a otra persona nos das su nombre, teléfono y
    dirección. Los usamos solo para esa entrega y no para contactarla por otro
-   motivo. Al escribirlos, confirmás que tenés su permiso para dárnoslos.</p>
+   motivo. Al escribirlos, confirmas que tienes su permiso para dárnoslos.</p>
 
 <h2>Pagos</h2>
 <p>Los pagos con tarjeta, Yape y Plin los procesa <strong>Culqi</strong>.
@@ -128,11 +128,11 @@ const CONTENIDO = `
 </table>
 
 <h2>Tus derechos</h2>
-<p>Podés pedirnos acceder a tus datos, corregirlos, borrarlos u oponerte a
+<p>Puedes pedirnos acceder a tus datos, corregirlos, borrarlos u oponerte a
    ciertos tratamientos, según la Ley 29733 de Protección de Datos Personales.
-   Varias cosas las podés hacer vos mismo desde la app: cambiar tu nombre y
+   Varias cosas las puedes hacer tú mismo desde la app: cambiar tu nombre y
    teléfono, poner o quitar tu foto y
-   <a href="/borrar-cuenta">borrar tu cuenta</a>. Para lo demás, escribinos a
+   <a href="/borrar-cuenta">borrar tu cuenta</a>. Para lo demás, escríbenos a
    <a href="mailto:${SOPORTE}">${SOPORTE}</a>.</p>
 
 <h2>Seguridad</h2>

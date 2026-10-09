@@ -17,7 +17,7 @@ const QUE_PASA = `
   <h2>Qué se borra</h2>
   <ul>
     <li>Tu nombre, correo, teléfono y foto de perfil.</li>
-    <li>Tus documentos (DNI, licencia, SOAT) si sos repartidor.</li>
+    <li>Tus documentos (DNI, licencia, SOAT) si eres repartidor.</li>
     <li>El historial de ubicaciones de tus entregas.</li>
     <li>Tus sesiones abiertas y las notificaciones a tu teléfono.</li>
   </ul>
@@ -29,13 +29,13 @@ const QUE_PASA = `
     <li>Los reclamos del Libro de Reclamaciones, que la ley obliga a guardar
         con los datos con los que se presentaron.</li>
   </ul>
-  <p>Nada de eso vuelve a estar asociado a vos dentro de la app: la cuenta
+  <p>Nada de eso vuelve a estar asociado a ti dentro de la app: la cuenta
      queda sin datos personales y no puede volver a iniciar sesión. El detalle
      completo está en la <a href="/privacidad">política de privacidad</a>.</p>
 
   <h2>Antes de pedirlo</h2>
   <p>No podemos borrar una cuenta con un pedido o una entrega en curso, un
-     reembolso en trámite o un reclamo abierto. Si tenés alguno, se resuelve
+     reembolso en trámite o un reclamo abierto. Si tienes alguno, se resuelve
      primero.</p>
 `
 
@@ -49,12 +49,12 @@ export function paginaBorrado(vista: Estado): string {
     vista.estado === 'recibido'
       ? `<p class="aviso ok">Recibimos tu solicitud. Vamos a escribirte a ese correo para
            confirmar que la cuenta es tuya antes de borrarla.</p>
-         <p>Si no tenés noticias en 72 horas, escribinos a
+         <p>Si no tienes noticias en 72 horas, escríbenos a
            <a href="mailto:${SOPORTE}">${SOPORTE}</a>.</p>`
       : `${aviso}
-         <p>Si todavía tenés la app instalada, es más rápido desde
+         <p>Si todavía tienes la app instalada, es más rápido desde
             <strong>Perfil → Eliminar mi cuenta</strong>. Si ya la desinstalaste,
-            dejanos tu correo acá.</p>
+            déjanos tu correo aquí.</p>
          <form method="post" action="/borrar-cuenta">
            <label for="email">Correo de tu cuenta</label>
            <input id="email" name="email" type="email" required
