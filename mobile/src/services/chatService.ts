@@ -10,6 +10,23 @@ export interface UnreadSummary {
   lastMessageAt: string
 }
 
+/** Ciclo 79. Motivos de reporte; los mismos que acepta el servidor. */
+export type ChatReportReason = 'ACOSO' | 'CONTENIDO_SEXUAL' | 'VIOLENCIA' | 'ESTAFA' | 'SPAM' | 'OTRO'
+
+export interface ChatReportPayload {
+  reason: ChatReportReason
+  details?: string
+  /** Texto ya descifrado en este teléfono que el usuario decidió adjuntar. */
+  messageExcerpt?: string
+  alsoBlock?: boolean
+}
+
+export interface BlockedUser {
+  userId: string
+  name: string
+  createdAt: string
+}
+
 export interface ChatSendPayload {
   orderId: string
   clientMsgId: string
@@ -56,6 +73,26 @@ class ChatService {
 
   async getUnreadSummary(): Promise<UnreadSummary[]> {
     return this.api.get<UnreadSummary[]>('/messages/unread')
+  }
+
+  // ── Reportar y bloquear (ciclo 79) ──
+  // Cuelgan del pedido: el servidor resuelve quién es la otra persona, así la
+  // app nunca manda un id de usuario ajeno para reportar o bloquear.
+
+  async report(orderId: string, payload: ChatReportPayload): Promise<{ id: string; blocked: boolean }> {
+    return this.api.post(`/orders/${orderId}/report`, payload)
+  }
+
+  async block(orderId: string): Promise<void> {
+    await this.api.post(`/orders/${orderId}/block`, {})
+  }
+
+  async unblock(userId: string): Promise<void> {
+    await this.api.delete(`/users/${userId}/block`)
+  }
+
+  async myBlocks(): Promise<BlockedUser[]> {
+    return this.api.get<BlockedUser[]>('/me/blocks')
   }
 }
 

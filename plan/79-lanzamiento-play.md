@@ -59,8 +59,8 @@ Responsables: **C** = Claude (código), **D** = dueño (paneles, cuentas, decisi
 
 | # | Qué | Quién | Por qué |
 |---|---|---|---|
-| 1.1 | **Reportar y bloquear en el chat** | C | La política de contenido generado por usuarios exige ambos dentro de la app. Hoy no existen y así está declarado |
-| 1.2 | **Pedir `POST_NOTIFICATIONS` al ponerse En Línea** | C | Sin ese permiso, en Android 13+ la notificación del servicio de ubicación no se ve, y Google exige que se vea. En el video se concedió a mano con `adb` |
+| 1.1 | ~~Reportar y bloquear en el chat~~ **Implementado (PR #7)**: menú ⋮ en el chat, reporte con motivo, detalle y mensajes adjuntos opcionales, bloqueo que corta chat, ofertas y anuncios, y bandeja "Reportes" en el panel admin. Schema 72 aplicado en producción el 2026-09-29 (con autorización del dueño: la base es provisional para la prueba). Falta: build, y actualizar en Play Console la clasificación ("bloquear" y "denunciar": **Sí**) | C → D | La política de contenido generado por usuarios exige ambos dentro de la app |
+| 1.2 | ~~Pedir `POST_NOTIFICATIONS` al ponerse En Línea~~ **Implementado (PR #7)**. Llega con la próxima build | C | Sin ese permiso, en Android 13+ la notificación del servicio de ubicación no se ve |
 | 1.3 | **Turno vigente para la cuenta de repartidor de los revisores** | D (+C) | Los turnos duran 24 h y una revisión puede tardar días. Sin turno, el revisor no puede ponerse En Línea |
 
 ### 2. El requisito de los 14 días
@@ -82,7 +82,7 @@ prueba interna → prueba cerrada.
 | 3.1 | **Culqi en vivo — app**: la llave pública está fija en `mobile/src/hooks/useCulqi.ts` y es `pk_test`. Pasarla a `eas.json` | C | Ningún pago con tarjeta cobra dinero real hoy |
 | 3.2 | **Culqi en vivo — backend**: `CULQI_SECRET_KEY` con la `sk_live` en Railway | D | Hoy es `sk_test` |
 | 3.3 | **Webhook de Culqi**: `https://api.mandaditos.codigma.pe/webhooks/culqi` en el panel de Culqi | D | Sin confirmar |
-| 3.4 | **Correo**: `RESEND_API_KEY` en Railway | D | Vacía: recuperar la contraseña no envía nada, el correo queda en el log |
+| 3.4 | ~~Correo~~ **Implementado (PR #7)**: envío por Zoho CPaaS desde `no-reply@codigma.pe`. Probado el 2026-09-29: llegó a la bandeja principal de Gmail. Falta pegar la clave en `ZEPTOMAIL_TOKEN` de Railway (hoy tiene el marcador) | D | Hasta que se mergee y tenga la clave, recuperar la contraseña no envía nada |
 | 3.5 | **Backups**: Postgres y volumen `backend-uploads`, diarios, semanales y mensuales | D o Eduardo | La API responde "Not Authorized": hace falta rol admin en el workspace |
 | 3.6 | Contraseña fuerte para `driver@mandaditos.pe` | D | Hoy es débil |
 | 3.7 | Cancelar el pedido de prueba "1x Pollo entero" (Pollería El Buen Sabor) | D | Aparece a los repartidores |

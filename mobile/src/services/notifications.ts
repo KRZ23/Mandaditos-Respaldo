@@ -60,6 +60,8 @@ export interface PushNotificationData {
     | 'courier_ready'
     /** Ciclo 69: un repartidor ofertó por un pedido del cliente. */
     | 'new_bid'
+    /** Ciclo 79: reporte nuevo desde el chat (solo admins). */
+    | 'chat_report'
   orderId?: string
   /** Ciclo 69. `MERCHANT` o `ERRAND`: el seguimiento de cada uno es otra pantalla. */
   orderKind?: string

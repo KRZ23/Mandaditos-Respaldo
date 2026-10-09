@@ -107,7 +107,7 @@ export type AdminDrawerParamList = {
   Main: NavigatorScreenParams<AdminScreensParamList>
 }
 
-/** Las seis pantallas swipeables dentro de Main (admin). */
+/** Las pantallas swipeables dentro de Main (admin). */
 export type AdminScreensParamList = {
   Resumen: undefined
   Mandados: undefined
@@ -115,4 +115,6 @@ export type AdminScreensParamList = {
   Documentos: undefined
   Turnos: undefined
   Comercios: undefined
+  /** Ciclo 79: reportes hechos desde el chat. */
+  Reportes: undefined
 }

@@ -288,7 +288,7 @@ router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request,
       await sendPasswordResetEmail({ to: email, token })
     }
 
-    // Piso de tiempo común a los dos caminos. Con RESEND_API_KEY el envío
+    // Piso de tiempo común a los dos caminos. Con ZEPTOMAIL_TOKEN el envío
     // tarda del orden de un segundo y suma encima de esto; en desarrollo sin
     // la clave el correo se imprime en consola al instante, y este piso es lo
     // único que impide que responder más rápido delate la existencia del correo.

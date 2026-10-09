@@ -61,7 +61,7 @@ export interface ChatSendPayload {
 
 export type ChatSendAck =
   | { ok: true; message: ChatMessage }
-  | { ok: false; code: 'NOT_PARTICIPANT' | 'ORDER_CLOSED' | 'NO_PUBLIC_KEY' | 'INVALID' | 'RATE_LIMITED'; message: string }
+  | { ok: false; code: 'NOT_PARTICIPANT' | 'ORDER_CLOSED' | 'NO_PUBLIC_KEY' | 'INVALID' | 'RATE_LIMITED' | 'BLOCKED'; message: string }
 
 export interface ChatReceiptEvent {
   orderId: string

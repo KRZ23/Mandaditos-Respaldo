@@ -1,6 +1,7 @@
 import { Alert } from 'react-native'
 import * as Location from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
+import * as Notifications from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { API_BASE_URL } from '../config/api'
 
@@ -103,6 +104,26 @@ export async function pedirPermisoSegundoPlano(): Promise<boolean> {
 
   const pedido = await Location.requestBackgroundPermissionsAsync()
   return pedido.status === 'granted'
+}
+
+/**
+ * Permiso de notificaciones para el aviso fijo "Mandaditos — en línea" (ciclo 79).
+ *
+ * En Android 13+ el servicio en primer plano corre igual sin este permiso,
+ * pero su notificación no aparece: el repartidor comparte su ubicación sin
+ * nada en pantalla que se lo recuerde, y Google Play exige que ese aviso se
+ * vea. Se pide acá y no solo al registrar las push porque aquel camino se
+ * salta los emuladores y, si el usuario lo negó entonces, no volvía a
+ * preguntar en el momento en que importa.
+ *
+ * @returns `true` si quedó concedido.
+ */
+export async function pedirPermisoNotificaciones(): Promise<boolean> {
+  const actual = await Notifications.getPermissionsAsync()
+  if (actual.granted) return true
+  if (!actual.canAskAgain) return false
+  const pedido = await Notifications.requestPermissionsAsync()
+  return pedido.granted
 }
 
 /**
