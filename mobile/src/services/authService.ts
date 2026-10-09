@@ -72,6 +72,11 @@ class AuthService {
     return this.api.post<{ token: string; refreshToken: string }>('/auth/refresh', { refreshToken })
   }
 
+  /** Ciclo 80: revoca el refresh en el servidor al cerrar sesión. */
+  async logout(refreshToken: string): Promise<void> {
+    await this.api.post<void>('/auth/logout', { refreshToken })
+  }
+
   async me(): Promise<User> {
     return this.api.get<User>('/auth/me')
   }

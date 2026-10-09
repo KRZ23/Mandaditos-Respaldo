@@ -1,12 +1,14 @@
 import { io, Socket } from 'socket.io-client'
 import type { ServerToClientEvents, ClientToServerEvents } from './types'
 import { useAuthStore } from '../store/authStore'
-import { API_BASE_URL } from '../services'
+import { API_BASE_URL, apiService } from '../services'
 
 type TypedSocket = Socket<ServerToClientEvents, ClientToServerEvents>
 
 let socket: TypedSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+/** Evita encadenar renovaciones si el servidor rechaza el token varias veces seguidas. */
+let renovandoPorRechazo = false
 
 /**
  * Pedidos a cuya room estamos unidos (ciclo 68).
@@ -29,7 +31,10 @@ export function getTrackingSocket(): TypedSocket {
   const token = useAuthStore.getState().token
 
   socket = io(API_BASE_URL, {
-    auth: { token: token || '' },
+    // Ciclo 80: función y no objeto. Con un objeto, cada reconexión mandaba el
+    // token que había al crear el socket; con un acceso de 15 minutos, al caerse
+    // la red en una entrega larga el servidor lo rechazaba y no se reconectaba.
+    auth: (cb) => cb({ token: useAuthStore.getState().token || '' }),
     autoConnect: false,
     reconnection: true,
     reconnectionAttempts: Infinity,
@@ -53,7 +58,21 @@ export function getTrackingSocket(): TypedSocket {
   })
 
   socket.on('connect_error', (err) => {
-    if (err.message.includes('Authentication')) {
+    if (err.message === 'Invalid token') {
+      // El handshake rechazó el token —casi siempre porque venció— y tras un
+      // rechazo del servidor Socket.IO no reintenta solo. Se renueva con el
+      // refresh compartido y se vuelve a conectar una vez (ciclo 80).
+      if (renovandoPorRechazo) return
+      renovandoPorRechazo = true
+      apiService
+        .refreshSession()
+        .then((ok) => {
+          if (ok) socket?.connect()
+        })
+        .finally(() => {
+          renovandoPorRechazo = false
+        })
+    } else if (err.message.includes('Authentication')) {
       console.warn('[SocketIO] Auth required, will retry with token:', err.message)
     } else {
       console.error('[SocketIO] Connection error:', err.message)
@@ -96,10 +115,13 @@ export function dejarDePedido(orderId: string): void {
   pedidosSeguidos.delete(orderId)
 }
 
+/**
+ * Reconectar con el token nuevo. El `auth` del socket ya lee el token del
+ * store en cada conexión; acá solo se fuerza la reconexión para que el
+ * servidor vea al usuario actual (login, o un refresh tras un rechazo).
+ */
 export function updateSocketToken(): void {
-  const token = useAuthStore.getState().token
   if (socket) {
-    socket.auth = { token: token || '' }
     socket.disconnect()
     socket.connect()
   }

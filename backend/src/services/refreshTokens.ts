@@ -50,6 +50,20 @@ export async function createRefreshToken(userId: string): Promise<string> {
  * La comparación de `token_version` mata en el consumo los refresh emitidos
  * antes de un reset de contraseña o de una suspensión.
  */
+/**
+ * Revoca un token de refresco al cerrar sesión (ciclo 80).
+ *
+ * Antes el logout solo borraba los tokens del teléfono: un refresh copiado
+ * seguía sirviendo hasta 30 días. No dice si el token existía: quien llama no
+ * tiene por qué saberlo, y la respuesta es la misma en los dos casos.
+ */
+export async function revokeRefreshToken(raw: string): Promise<void> {
+  await query(
+    'UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL',
+    [sha256(raw)],
+  )
+}
+
 export async function consumeRefreshToken(raw: string): Promise<RefreshSession | null> {
   const row = await queryOne<RefreshSession>(
     `UPDATE refresh_tokens rt SET revoked_at = now()

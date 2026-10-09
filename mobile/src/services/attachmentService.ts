@@ -102,9 +102,13 @@ export function bytesToBase64(bytes: Uint8Array): string {
  * de un túnel. En producción es una cabecera inventada que viaja en cada
  * petición sin que nadie la lea.
  */
-function cabeceras(token: string): Record<string, string> {
+async function cabeceras(token: string): Promise<Record<string, string>> {
+  // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
+  // Import diferido porque `services/index` importa servicios que llegan acá.
+  const { apiService } = await import('./index')
+  const vigente = (await apiService.getValidToken()) ?? token
   return {
-    Authorization: `Bearer ${token}`,
+    Authorization: `Bearer ${vigente}`,
     ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
   }
 }
@@ -170,7 +174,7 @@ export async function subirFotoCifrada(input: {
 
     const res = await fetch(`${API_BASE_URL}/orders/${input.orderId}/attachments`, {
       method: 'POST',
-      headers: cabeceras(input.token),
+      headers: await cabeceras(input.token),
       body: form,
     })
     if (!res.ok) {
@@ -213,7 +217,7 @@ export async function bajarFotoDescifrada(input: {
   if (cacheado.exists) return cacheado.uri
 
   const res = await fetch(`${API_BASE_URL}/attachments/${input.ref.id}`, {
-    headers: cabeceras(input.token),
+    headers: await cabeceras(input.token),
   })
   if (!res.ok) throw new Error('No se pudo descargar la foto')
 

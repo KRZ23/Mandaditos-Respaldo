@@ -32,7 +32,7 @@ import {
   REENVIO_SEGUNDOS,
 } from '../services/emailVerification'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
-import { createRefreshToken, consumeRefreshToken } from '../services/refreshTokens'
+import { createRefreshToken, consumeRefreshToken, revokeRefreshToken } from '../services/refreshTokens'
 import type { DbUser } from '../types/db'
 
 const router = Router()
@@ -579,6 +579,24 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
       return
     }
     console.error('[Auth] refresh error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Ciclo 80: cerrar sesión revoca el refresh en el servidor. Sin `requireAuth`:
+// el acceso puede estar vencido justo al salir, y tener el refresh ya es la
+// prueba. Responde 204 exista o no el token, para no confirmar nada.
+router.post('/auth/logout', refreshLimiter, async (req: Request, res: Response) => {
+  try {
+    const { refreshToken } = refreshSchema.parse(req.body)
+    await revokeRefreshToken(refreshToken)
+    res.status(204).end()
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] logout error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

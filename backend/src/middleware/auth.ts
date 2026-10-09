@@ -50,11 +50,14 @@ const JWT_ISSUER = 'mandaditos'
 const JWT_AUDIENCE = 'mandaditos-app'
 
 /**
- * 7 días para el acceso; el refresh token (ciclo 42) lo renueva antes de que
- * venza y sin volver a pedir la contraseña. Con eso en pie se podría acortar
- * este plazo —un token de acceso robado vale menos rato— sin molestar a nadie.
+ * 15 minutos para el acceso (ciclo 80; antes 7 días). El refresh token
+ * (ciclo 42) lo renueva sin volver a pedir la contraseña, así que acortarlo no
+ * molesta a nadie y un token de acceso robado vale poco rato.
+ *
+ * `JWT_EXPIRES_IN` en el entorno solo sirve para probar en local con plazos
+ * cortos (`2m`) que la app renueva bien; en producción no se define.
  */
-const JWT_EXPIRES_IN = '7d'
+const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '15m') as jwt.SignOptions['expiresIn']
 
 export interface AuthPayload {
   userId: string
