@@ -8,6 +8,17 @@ export interface AuthResponse {
   refreshToken: string
 }
 
+/**
+ * Ciclo 76: el registro ya no abre sesión. Manda un código al correo, y la
+ * sesión llega al verificarlo (`verifyEmail`).
+ */
+export interface RegisterResponse {
+  requiresVerification: true
+  email: string
+  /** Segundos para poder pedir otro código. */
+  retryAfter: number
+}
+
 export interface RegisterInput {
   email: string
   password: string
@@ -35,8 +46,17 @@ class AuthService {
     return this.api.post<AuthResponse>('/auth/login', data)
   }
 
-  async register(data: RegisterInput): Promise<AuthResponse> {
-    return this.api.post<AuthResponse>('/auth/register', data)
+  async register(data: RegisterInput): Promise<RegisterResponse> {
+    return this.api.post<RegisterResponse>('/auth/register', data)
+  }
+
+  /** Ciclo 76: el código correcto abre la sesión, igual que el login. */
+  async verifyEmail(email: string, code: string): Promise<AuthResponse> {
+    return this.api.post<AuthResponse>('/auth/verify-email', { email, code })
+  }
+
+  async resendVerification(email: string): Promise<{ retryAfter: number }> {
+    return this.api.post<{ retryAfter: number }>('/auth/resend-verification', { email })
   }
 
   async forgotPassword(email: string): Promise<{ ok: boolean }> {

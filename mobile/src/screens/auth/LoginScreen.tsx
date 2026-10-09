@@ -26,7 +26,11 @@ export const LoginScreen = () => {
     } catch (err: any) {
       const status = err?.status
       const msg = err?.message || ''
-      if (msg.includes('Network error') || msg.includes('queued') || status === 0) {
+      if (status === 403 && err?.code === 'email_not_verified') {
+        // Ciclo 76: contraseña correcta pero el correo sin confirmar. El
+        // servidor ya mandó un código (si el reenvío lo permitía).
+        navigate('VerifyEmail', { email: email.trim().toLowerCase(), retryAfter: err?.retryAfter ?? 120 })
+      } else if (msg.includes('Network error') || msg.includes('queued') || status === 0) {
         setError('Sin conexión a internet. Verifica tu red.')
       } else if (status === 429) {
         // El servidor explica cuánto esperar; repetirle "credenciales

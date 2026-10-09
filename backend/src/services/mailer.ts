@@ -154,3 +154,37 @@ export async function sendClaimReceiptEmail(m: ClaimReceiptMail): Promise<void> 
 
   await enviarCorreo(m.to, subject, body, 'constancia de reclamo')
 }
+
+// ============================================================
+// Verificación de correo (ciclo 76)
+// ============================================================
+
+/** El código de 6 dígitos que confirma que el buzón es de quien se registra. */
+export async function sendVerificationCodeEmail(to: string, codigo: string): Promise<void> {
+  const subject = `Tu código de Mandaditos: ${codigo}`
+  const body =
+    `Hola,\n\n` +
+    `Tu código para confirmar tu correo en Mandaditos es:\n\n` +
+    `${codigo}\n\n` +
+    `Vence en 10 minutos. Si no fuiste tú quien creó la cuenta, ignora este correo: ` +
+    `sin el código nadie puede usarla.`
+  await enviarCorreo(to, subject, body, 'código de verificación')
+}
+
+/**
+ * Alguien intentó registrarse con un correo que ya tiene cuenta.
+ *
+ * El registro responde igual que si fuera nuevo —para no revelar qué correos
+ * existen—, así que la única forma de que el dueño real sepa qué pasó es
+ * decírselo a él. No lleva código: la cuenta ya es suya.
+ */
+export async function sendAccountExistsEmail(to: string): Promise<void> {
+  const subject = 'Ya tienes una cuenta en Mandaditos'
+  const body =
+    `Hola,\n\n` +
+    `Alguien intentó crear una cuenta en Mandaditos con este correo, pero ya tienes una.\n\n` +
+    `Si fuiste tú, inicia sesión en la app. Si no recuerdas tu contraseña, usa ` +
+    `"¿Olvidaste tu contraseña?" en la pantalla de inicio.\n\n` +
+    `Si no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.`
+  await enviarCorreo(to, subject, body, 'aviso de cuenta existente')
+}

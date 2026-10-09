@@ -19,6 +19,10 @@ export interface DbUser {
   deleted_at?: Date | null;
   /** Ciclo 71. Qué versión de los términos aceptó, y cuándo. */
   terms_version?: string | null;
+  /** Ciclo 76: cuándo demostró el buzón. */
+  email_verified_at?: string | null;
+  /** Ciclo 76: true = no recibe sesión hasta verificar. */
+  email_verification_required?: boolean;
   terms_accepted_at?: Date | null;
   /**
    * Ciclo 39. ACTIVE opera normal; PENDING_REVIEW puede entrar pero no ponerse

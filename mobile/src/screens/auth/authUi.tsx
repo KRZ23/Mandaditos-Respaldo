@@ -98,6 +98,7 @@ interface AuthFieldProps {
   autoComplete?: TextInputProps['autoComplete']
   textContentType?: TextInputProps['textContentType']
   editable?: boolean
+  maxLength?: number
 }
 
 /**
@@ -119,6 +120,7 @@ export const AuthField = ({
   autoComplete,
   textContentType,
   editable = true,
+  maxLength,
 }: AuthFieldProps) => {
   const [visible, setVisible] = useState(false)
 
@@ -139,6 +141,7 @@ export const AuthField = ({
           textContentType={textContentType}
           autoCorrect={false}
           editable={editable}
+          maxLength={maxLength}
           accessibilityLabel={label}
         />
         {secure && (

@@ -54,6 +54,8 @@ export type AuthStackParamList = {
   Register: undefined
   ForgotPassword: undefined
   ResetPassword: { token?: string } | undefined
+  /** Ciclo 76: el código que llegó al correo al registrarse o al entrar sin verificar. */
+  VerifyEmail: { email: string; retryAfter: number }
 }
 
 /** Drawer navigator: Main (tabs swipeables) + Tracking (oculto). */
