@@ -194,6 +194,39 @@ seguimiento).
   la sesión). Es buena práctica; se evalúa después de la fase 1.
 - **FlashList.** Solo si `FlatList` no alcanza tras la fase 4.
 
+## Transición en producción (pendiente de cerrar)
+
+Los builds de la prueba cerrada anteriores al ciclo 80 **no aguantan un acceso de 15 minutos**:
+
+| Parte del build viejo | Qué pasa con 15 min |
+|---|---|
+| Ubicación en segundo plano | Manda el token guardado sin renovarlo: 401 a los 15 min, y a los 5 min más el barrido deja al repartidor desconectado en plena entrega |
+| Socket | Reconecta en cada refresh; si cae la red y vuelve sin una petición REST de por medio, queda caído hasta la siguiente |
+| Subidas (fotos, documentos) | Pueden fallar con 401 si el token del momento venció |
+| Pantallas REST | Bien: el refresh en 401 existe desde el ciclo 42 |
+
+Por eso el código dice 15 minutos pero **producción sigue con 7 días** mientras dure la transición.
+
+**Hecho (2026-10-09):**
+
+- Railway, servicio `backend`: `JWT_EXPIRES_IN=7d` (sin redesplegar; toma efecto con el
+  despliegue del PR #10).
+- Build `production` nuevo en EAS con el código del ciclo 80, para subir a la prueba cerrada.
+
+**Cuando todos los testers tengan el build nuevo** (Play Console → Estadísticas / versiones
+instaladas: ninguna instalación activa con un versionCode anterior al del build del ciclo 80):
+
+1. Railway → servicio `backend` → Variables: **borrar `JWT_EXPIRES_IN`**. Se redespliega solo
+   y el acceso pasa a 15 minutos.
+2. Comprobar: login en el teléfono, decodificar el token (`exp - iat` = 900 s) y un repartidor
+   En Línea con la pantalla apagada más de 15 minutos que no quede desconectado.
+3. Cambiar el comentario de `JWT_EXPIRES_IN` en `backend/src/middleware/auth.ts`: quitar el uso
+   de transición y dejar solo el de pruebas locales.
+4. Marcar esta sección como cerrada.
+
+Si alguien sigue con un build viejo cuando se borra la variable, lo único que le falla es lo de
+la tabla de arriba; se arregla actualizando la app.
+
 ## Decisiones del dueño (2026-10-09)
 
 1. **Access token de 15 minutos.** El refresh se queda como está: **con `fetch` en `apiService`**,
@@ -201,5 +234,5 @@ seguimiento).
 2. **El CI corre en cada PR** y es **obligatorio para mergear a `main`**: los checks de la fase 2
    se marcan como requeridos en la protección de la rama `main` (lo configura D en GitHub).
 3. **Los cambios salen en un build de desarrollo** (`npx expo run:android` / perfil `development`).
-   La actualización de la **prueba cerrada** del plan 79 queda **fuera de este ciclo**: se hace
-   después, en su propio paso.
+   *Actualizado el mismo día:* también se sube un build `production` a la prueba cerrada, con
+   la transición de arriba para no dejar sin servicio a quien siga con el build viejo.

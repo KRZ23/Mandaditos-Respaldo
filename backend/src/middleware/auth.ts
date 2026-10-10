@@ -54,8 +54,13 @@ const JWT_AUDIENCE = 'mandaditos-app'
  * (ciclo 42) lo renueva sin volver a pedir la contraseña, así que acortarlo no
  * molesta a nadie y un token de acceso robado vale poco rato.
  *
- * `JWT_EXPIRES_IN` en el entorno solo sirve para probar en local con plazos
- * cortos (`2m`) que la app renueva bien; en producción no se define.
+ * `JWT_EXPIRES_IN` en el entorno pisa el plazo. Dos usos:
+ *  - en local, plazos cortos (`2m`) para probar que la app renueva bien;
+ *  - en producción, **transición**: Railway tiene `JWT_EXPIRES_IN=7d` mientras
+ *    la prueba cerrada siga con builds anteriores al ciclo 80, cuya ubicación
+ *    en segundo plano no renueva el token y con 15 minutos dejaría al
+ *    repartidor desconectado. Se borra cuando todos actualicen: plan 80,
+ *    "Transición en producción".
  */
 const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '15m') as jwt.SignOptions['expiresIn']
 
