@@ -49,6 +49,18 @@ export class QueueManager {
     return id
   }
 
+  /**
+   * Vacía las dos colas (ciclo 80). Lo llama el logout: lo encolado es del
+   * usuario que se fue, y al sincronizar saldría con el token del que entra,
+   * en su nombre.
+   */
+  async clear(): Promise<void> {
+    this.restQueue = []
+    this.socketQueue = []
+    await this.saveQueue()
+    this.notifyStatus()
+  }
+
   // ── Socket Queue ──
 
   enqueueSocket(event: string, payload: Record<string, unknown>): void {

@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { API_BASE_URL } from '../../config/api'
-import { adminService } from '../../services'
+import { adminService, apiService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
@@ -34,6 +34,14 @@ export const DocumentosScreen = () => {
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [viendo, setViendo] = React.useState<PendingDocument | null>(null)
+
+  // Ciclo 80: el `<Image>` del visor manda el token del store en la cabecera, y
+  // con un acceso de 15 minutos puede estar vencido. Se renueva antes de abrir;
+  // el store recibe el nuevo y el visor se pinta ya con él.
+  const abrirVisor = React.useCallback(async (doc: PendingDocument) => {
+    await apiService.getValidToken().catch(() => null)
+    setViendo(doc)
+  }, [])
 
   const cargar = React.useCallback(async () => {
     setCargando(true)
@@ -98,7 +106,7 @@ export const DocumentosScreen = () => {
         {item.vehicle_plate && <Text style={styles.meta}>{item.vehicle_plate}</Text>}
       </View>
 
-      <TouchableOpacity style={styles.verArchivo} onPress={() => setViendo(item)}>
+      <TouchableOpacity style={styles.verArchivo} onPress={() => abrirVisor(item)}>
         <Ionicons name="eye-outline" size={16} color={Colors.textPrimary} />
         <Text style={styles.verArchivoTexto}>Ver el documento</Text>
       </TouchableOpacity>

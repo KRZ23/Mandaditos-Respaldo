@@ -257,7 +257,8 @@ class OrderService {
     const response = await fetch(`${API_BASE_URL}/documents`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
+        Authorization: `Bearer ${(await this.api.getValidToken()) ?? token}`,
         'ngrok-skip-browser-warning': 'true',
       },
       body: formData,
@@ -337,7 +338,8 @@ class OrderService {
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/receipt`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
+        Authorization: `Bearer ${(await this.api.getValidToken()) ?? token}`,
         'ngrok-skip-browser-warning': 'true',
       },
       body: formData,

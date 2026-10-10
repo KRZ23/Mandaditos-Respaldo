@@ -5,6 +5,27 @@ const REQUEST_TIMEOUT = 20_000
 const MAX_RETRIES = 2
 const RETRY_BASE_MS = 1_000
 
+/** Con menos de esto por delante, `getValidToken` renueva antes de entregar el token. */
+const MARGEN_VENCIMIENTO_S = 60
+
+/**
+ * Segundos que le quedan a un JWT según su `exp`, sin verificar la firma: solo
+ * decide si conviene renovar, la validez la sigue juzgando el servidor. Si no
+ * se puede leer, se trata como vigente y el servidor dirá.
+ */
+function segundosHastaVencer(jwt: string): number {
+  try {
+    const payload = jwt.split('.')[1]
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const { exp } = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))) as {
+      exp?: number
+    }
+    return typeof exp === 'number' ? exp - Date.now() / 1000 : Infinity
+  } catch {
+    return Infinity
+  }
+}
+
 interface ApiConfig {
   baseURL: string
   token?: string
@@ -63,6 +84,10 @@ class ApiService {
     return this.token
   }
 
+  getRefreshToken(): string | null {
+    return this.refreshToken
+  }
+
   setRefreshToken(token: string | null) {
     this.refreshToken = token
   }
@@ -82,6 +107,30 @@ class ApiService {
    * Devuelve false si el refresh murió (venció, ya se usó o la sesión se
    * invalidó): en ese caso la app vuelve al login, no hay nada que renovar.
    */
+  /**
+   * El token de acceso, renovado antes si vence en menos de un minuto (ciclo 80).
+   *
+   * Es para quien hace `fetch` por su cuenta —subidas multipart, descargas de
+   * archivos, `<Image>` con cabecera— y por eso no pasa por el reintento de
+   * `request` ante un 401. Con un acceso de 15 minutos, el token que una
+   * pantalla tenía guardado puede estar vencido cuando el usuario sube la foto.
+   */
+  async getValidToken(): Promise<string | null> {
+    if (!this.token || segundosHastaVencer(this.token) < MARGEN_VENCIMIENTO_S) {
+      if (this.refreshToken) await this.intentarRefresh()
+    }
+    return this.token
+  }
+
+  /**
+   * Renovar la sesión desde fuera de una petición (ciclo 80): el socket cuando
+   * el servidor rechaza su token y la tarea de ubicación en segundo plano. Es
+   * el mismo refresh compartido, así que no compite con las peticiones.
+   */
+  refreshSession(): Promise<boolean> {
+    return this.intentarRefresh()
+  }
+
   private async intentarRefresh(): Promise<boolean> {
     if (!this.refreshToken) return false
     if (!this.refreshEnVuelo) {
@@ -163,6 +212,9 @@ class ApiService {
         } as ApiError
       }
 
+      // 204 no trae cuerpo: `json()` lanzaría y el catch lo tomaría por un
+      // error de red, con reintentos incluidos (ciclo 80, `/auth/logout`).
+      if (response.status === 204) return undefined as T
       return (await response.json()) as T
     } catch (err) {
       // Retry solo en errores de red (timeout/abort), no en HTTP errors.
@@ -186,11 +238,14 @@ class ApiService {
       }
       // Timeout or network error — queue if applicable
       if (shouldQueueRequest(path, method)) {
+        // Sin `Authorization`: la cola se guarda en disco sin cifrar, y al
+        // sincronizar se usa el token del momento, no este (ciclo 80).
+        const { Authorization: _sinToken, ...headersSinToken } = headers
         getQueueManager().enqueueRest({
           url: path,
           method: method as 'POST' | 'PUT' | 'DELETE',
           body: (body ?? {}) as Record<string, unknown>,
-          headers,
+          headers: headersSinToken,
         })
         throw { status: 0, message: 'Request queued for sync', queued: true } as ApiError
       }

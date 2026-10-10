@@ -2,8 +2,14 @@ import { Alert } from 'react-native'
 import * as Location from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
 import * as Notifications from 'expo-notifications'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { API_BASE_URL } from '../config/api'
+import { apiService } from '../services'
+import { getTokens } from '../lib/tokenStorage'
+// Registra el handler que guarda los tokens nuevos tras un refresh (ciclo 80).
+// Si la tarea despierta con la app cerrada, este es el primer módulo que corre:
+// sin el handler, un refresh rotaría el token sin guardarlo y la próxima vez
+// que se abriera la app la sesión estaría muerta.
+import '../store/authStore'
 
 /**
  * Rastreo de ubicación mientras la app no está en pantalla.
@@ -14,13 +20,39 @@ import { API_BASE_URL } from '../config/api'
  * justo mientras hacía la entrega.
  *
  * La tarea vive fuera de React: cuando se dispara, el store puede estar recién
- * creado y el socket caído. Por eso lee el token de `AsyncStorage` y reporta
- * por HTTP, que no depende de una conexión viva.
+ * creado y el socket caído. Por eso lee el token del almacenamiento seguro y
+ * reporta por HTTP, que no depende de una conexión viva.
+ *
+ * Ciclo 80: el acceso dura 15 minutos, y un repartidor en segundo plano los
+ * supera en cada entrega. Antes del envío se renueva si hace falta y, si aun
+ * así el servidor responde 401, se renueva una vez y se reintenta.
  */
 export const BACKGROUND_LOCATION_TASK = 'mandaditos-ubicacion-segundo-plano'
 
-/** Misma clave con la que `authStore` guarda la sesión. */
-const TOKEN_KEY = 'mandaditos_token'
+/**
+ * Token de acceso vigente. Si la tarea despertó con la app cerrada, el
+ * `apiService` de este proceso está vacío y se carga desde el almacenamiento.
+ */
+async function tokenVigente(): Promise<string | null> {
+  if (!apiService.getRefreshToken()) {
+    const { token, refreshToken } = await getTokens()
+    if (!refreshToken) return null
+    apiService.setTokens(token, refreshToken)
+  }
+  return apiService.getValidToken()
+}
+
+function reportar(token: string, latitude: number, longitude: number): Promise<Response> {
+  return fetch(`${API_BASE_URL}/gps/online`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      'ngrok-skip-browser-warning': 'true',
+    },
+    body: JSON.stringify({ isOnline: true, latitude, longitude }),
+  })
+}
 
 interface DatosUbicacion {
   locations: Location.LocationObject[]
@@ -36,18 +68,16 @@ TaskManager.defineTask<DatosUbicacion>(BACKGROUND_LOCATION_TASK, async ({ data, 
   const { latitude, longitude } = ultima.coords
 
   try {
-    const token = await AsyncStorage.getItem(TOKEN_KEY)
+    const token = await tokenVigente()
     if (!token) return
 
-    await fetch(`${API_BASE_URL}/gps/online`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        'ngrok-skip-browser-warning': 'true',
-      },
-      body: JSON.stringify({ isOnline: true, latitude, longitude }),
-    })
+    const res = await reportar(token, latitude, longitude)
+    // Sin cola ni reintentos de red a propósito: un punto viejo reenviado más
+    // tarde pisaría la posición actual. Solo se reintenta el 401, una vez.
+    if (res.status === 401 && (await apiService.refreshSession())) {
+      const nuevo = apiService.getToken()
+      if (nuevo) await reportar(nuevo, latitude, longitude)
+    }
   } catch {
     // Sin red se pierde este punto y llegará el siguiente. Que la tarea reviente
     // sería peor: el sistema penaliza a quien falla y deja de despertarla.

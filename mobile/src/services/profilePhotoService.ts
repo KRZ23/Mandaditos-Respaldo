@@ -31,10 +31,12 @@ export class ProfilePhotoService {
     // servidor inventa el suyo.
     formData.append('file', new File(fileUri) as unknown as Blob)
 
+    // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
+    const vigente = (await this.api.getValidToken()) ?? token
     const res = await fetch(`${API_BASE_URL}/users/me/photo`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${vigente}`,
         'ngrok-skip-browser-warning': 'true',
       },
       body: formData,
@@ -112,9 +114,12 @@ export async function archivoLocalDeFoto(
 
   const tarea = (async () => {
     try {
+      // Ciclo 80: import diferido porque `services/index` importa este archivo.
+      const { apiService } = await import('./index')
+      const vigente = (await apiService.getValidToken()) ?? token
       await File.downloadFileAsync(url, destino, {
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${vigente}`,
           'ngrok-skip-browser-warning': 'true',
         },
         idempotent: true,

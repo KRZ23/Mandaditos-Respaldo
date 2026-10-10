@@ -71,6 +71,15 @@ export async function markAsSynced(eventIds: string[]): Promise<void> {
   await writeQueue(queue)
 }
 
+/**
+ * Borra todos los eventos, sincronizados o no (ciclo 80). Lo llama el logout:
+ * los pendientes son del usuario que se fue —mensajes del chat incluidos— y no
+ * deben salir con la sesión del siguiente.
+ */
+export async function clearAll(): Promise<void> {
+  await writeQueue([])
+}
+
 export async function clearSynced(): Promise<void> {
   const queue = await readQueue()
   const unsynced = queue.filter((e) => !e.synced)

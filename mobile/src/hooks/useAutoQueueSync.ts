@@ -3,7 +3,7 @@ import { useNetworkStatus } from './useNetworkStatus'
 import { useOfflineSync } from './useOfflineSync'
 import { processQueueOnReconnect } from '../queue/syncProcessor'
 import { useAuthStore } from '../store/authStore'
-import { API_BASE_URL } from '../services'
+import { API_BASE_URL, apiService } from '../services'
 
 export function useAutoQueueSync() {
   const { isConnected } = useNetworkStatus()
@@ -21,7 +21,11 @@ export function useAutoQueueSync() {
     }
     if (wasOffline.current) {
       wasOffline.current = false
-      processQueueOnReconnect(API_BASE_URL, () => useAuthStore.getState().token)
+      processQueueOnReconnect(
+        API_BASE_URL,
+        () => useAuthStore.getState().token,
+        () => apiService.refreshSession(),
+      )
     }
   }, [isConnected])
 }
