@@ -282,7 +282,11 @@ const createSchema = z.object({
     }
   })
 
-router.post('/orders', requireAuth, orderCreateLimiter, async (req: Request, res: Response) => {
+// Solo un cliente pide mandados (2026-10-07). Sin `requireRole` lo podía crear
+// cualquier sesión: un repartidor creaba su propio mandado, ofertaba, se
+// aceptaba y quedaba asignado a sí mismo —y podía calificarse—. Lo encontró la
+// validación del APF2 (docs/apf2/5-validacion.md, D-04).
+router.post('/orders', requireAuth, requireRole('CLIENT'), orderCreateLimiter, async (req: Request, res: Response) => {
   try {
     const data = createSchema.parse(req.body)
     const fee = roundFee(data.deliveryFee)

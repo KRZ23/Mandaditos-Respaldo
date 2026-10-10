@@ -1,0 +1,22 @@
+     ✓ health 200
+     ✓ privacidad 200
+
+     checks.........................: 100.00% ✓ 74       ✗ 0  
+     data_received..................: 308 kB  5.0 kB/s
+     data_sent......................: 5.8 kB  94 B/s
+     http_req_blocked...............: avg=16.34ms  min=380ns    med=808ns    max=605.4ms  p(90)=1.18µs   p(95)=1.26µs  
+     http_req_connecting............: avg=4.84ms   min=0s       med=0s       max=179.24ms p(90)=0s       p(95)=0s      
+     http_req_duration..............: avg=658.95ms min=329.44ms med=432.54ms max=2.15s    p(90)=1.28s    p(95)=1.42s   
+       { expected_response:true }...: avg=658.95ms min=329.44ms med=432.54ms max=2.15s    p(90)=1.28s    p(95)=1.42s   
+     ✗ { name:GET /health }.........: avg=664.66ms min=329.44ms med=444.46ms max=2.15s    p(90)=1.26s    p(95)=1.42s   
+     ✗ { name:GET /privacidad }.....: avg=653.25ms min=351.65ms med=422.04ms max=1.83s    p(90)=1.34s    p(95)=1.43s   
+   ✓ http_req_failed................: 0.00%   ✓ 0        ✗ 74 
+     http_req_receiving.............: avg=9.83ms   min=56.27µs  med=184.45µs max=209.48ms p(90)=24.34ms  p(95)=29.06ms 
+     http_req_sending...............: avg=162.39µs min=43.65µs  med=121.15µs max=2.7ms    p(90)=159.41µs p(95)=177.24µs
+     http_req_tls_handshaking.......: avg=4.39ms   min=0s       med=0s       max=162.82ms p(90)=0s       p(95)=0s      
+     http_req_waiting...............: avg=648.96ms min=326.29ms med=428.61ms max=2.15s    p(90)=1.28s    p(95)=1.42s   
+     http_reqs......................: 74      1.190599/s
+     iteration_duration.............: avg=3.35s    min=2.68s    med=3.29s    max=4.55s    p(90)=4.02s    p(95)=4.27s   
+     iterations.....................: 37      0.595299/s
+     vus............................: 1       min=1      max=2
+     vus_max........................: 2       min=2      max=2

@@ -1,0 +1,69 @@
+     ✓ login 200
+
+     █ 1. Autenticación (JWT)
+
+       ✓ sin token → 401
+       ✓ token basura → 401
+       ✓ firma con otro secreto → 401
+       ✓ alg none + rol admin → 401
+       ✓ error sin detalle del motivo
+
+     █ 2. Autorización (roles y propiedad)
+
+       ✓ cliente pide ruta de repartidor → 403
+       ✓ repartidor pide ruta de admin → 403
+       ✓ cliente crea su mandado → 201
+       ✓ otro cliente lee el mandado ajeno → 403
+       ✓ otro cliente pide teléfonos ajenos → 403/404
+       ✓ el dueño sí lo lee → 200
+
+     █ 3. Validación de entrada
+
+       ✓ inyección SQL en login → 400/401, nunca 200 ni 500
+       ✓ coordenada fuera de rango → 400 (zod)
+       ✓ tarifa bajo el mínimo (S/1) → 400
+       ✓ cuerpo de 100 KB → 413
+
+     █ 4. Cabeceras HTTP (helmet)
+
+       ✓ X-Content-Type-Options: nosniff
+       ✓ Strict-Transport-Security presente
+       ✓ Content-Security-Policy presente
+       ✓ X-Frame-Options presente
+       ✓ sin X-Powered-By (no delata Express)
+
+     █ 5. Archivos privados
+
+       ✓ /uploads no se sirve estático → 404
+
+     █ 6. Login sin pistas (enumeración de cuentas)
+
+       ✓ correo inexistente y clave errada → mismo 401
+       ✓ tiempos parecidos (< 2x)
+
+     █ 7. Límites de peticiones (fuerza bruta)
+
+       ✓ intentos 1-10 → 401
+       ✓ intento 11 → 429
+       ✓ IP bloqueada: ni con la clave correcta → 429
+       ✓ cabecera RateLimit-Reset presente
+       ✓ ráfaga de 250 escrituras → ~240 pasan, el resto 429
+
+   ✓ checks.........................: 100.00% ✓ 31       ✗ 0  
+     data_received..................: 311 kB  35 kB/s
+     data_sent......................: 266 kB  30 kB/s
+     group_duration.................: avg=1.07s   min=607.09µs med=7.08ms  max=6.31s    p(90)=3.24s   p(95)=4.78s   
+     http_req_blocked...............: avg=7.67µs  min=1.47µs   med=2.81µs  max=320.35µs p(90)=4µs     p(95)=4.53µs  
+     http_req_connecting............: avg=3.61µs  min=0s       med=0s      max=264.95µs p(90)=0s      p(95)=0s      
+     http_req_duration..............: avg=36.12ms min=511.27µs med=5.75ms  max=601.97ms p(90)=9.86ms  p(95)=359.49ms
+       { expected_response:true }...: avg=12.19ms min=511.27µs med=5.87ms  max=421.77ms p(90)=8.84ms  p(95)=11.26ms 
+     http_req_failed................: 13.38%  ✓ 38       ✗ 246
+     http_req_receiving.............: avg=42.31µs min=23.47µs  med=39.09µs max=163.94µs p(90)=59.78µs p(95)=70.99µs 
+     http_req_sending...............: avg=13.44µs min=5.85µs   med=11.93µs max=92.92µs  p(90)=17.36µs p(95)=22.99µs 
+     http_req_tls_handshaking.......: avg=0s      min=0s       med=0s      max=0s       p(90)=0s      p(95)=0s      
+     http_req_waiting...............: avg=36.06ms min=447.37µs med=5.68ms  max=601.91ms p(90)=9.8ms   p(95)=359.31ms
+     http_reqs......................: 284     32.25407/s
+     iteration_duration.............: avg=8.8s    min=8.8s     med=8.8s    max=8.8s     p(90)=8.8s    p(95)=8.8s    
+     iterations.....................: 1       0.113571/s
+     vus............................: 1       min=1      max=1
+     vus_max........................: 1       min=1      max=1

@@ -36,7 +36,7 @@ reg() {
 }
 
 echo "════ Preparando ════"
-HASH=$(node -e "console.log(require('bcryptjs').hashSync('Verif62!', 12))")
+HASH=$(node -e "console.log(require('bcrypt').hashSync('Verif62!', 12))")
 sql "INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
      VALUES ('admin@v62.test', '$HASH', 'Admin', 'V62', '986200001', 'PLATFORM_ADMIN')
      ON CONFLICT (email) DO NOTHING" > /dev/null

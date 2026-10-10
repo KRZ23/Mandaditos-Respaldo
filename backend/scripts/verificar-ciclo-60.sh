@@ -50,7 +50,7 @@ fi
 
 echo "════ Preparando ════"
 echo "Hora Peru: ${CURRENT_HOUR_PERU}:00 → turno actual: $CURRENT_SHIFT"
-HASH=$(node -e "console.log(require('bcryptjs').hashSync('Verif60!', 12))")
+HASH=$(node -e "console.log(require('bcrypt').hashSync('Verif60!', 12))")
 sql "INSERT INTO users (email, password_hash, first_name, last_name, phone, role)
      VALUES ('admin@v60.test', '$HASH', 'Admin', 'V60', '986000001', 'PLATFORM_ADMIN')
      ON CONFLICT (email) DO NOTHING" > /dev/null

@@ -22,3 +22,6 @@ legal/*_completado*.docx
 # repositorio — se sirven desde el disco del servidor, no desde git.
 backend/uploads/*
 !backend/uploads/.gitkeep
+
+# Caché de Python de los generadores de informes
+__pycache__/

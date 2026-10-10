@@ -1,0 +1,162 @@
+---
+title: "Mandados: usuarios, pedidos, entregas, ofertas y pagos"
+---
+erDiagram
+    users ||--o{ deliveries : "driver_id"
+    orders ||--o{ deliveries : "order_id"
+    users ||--o{ driver_documents : "driver_id"
+    users |o--o{ driver_documents : "reviewed_by"
+    users ||--o{ driver_gps_history : "driver_id"
+    users ||--|o driver_gps_track : "driver_id"
+    users ||--o{ driver_reviews : "client_id"
+    users ||--o{ driver_reviews : "driver_id"
+    orders ||--|o driver_reviews : "order_id"
+    users ||--|o email_verifications : "user_id"
+    orders ||--o{ order_attachments : "order_id"
+    users ||--o{ order_attachments : "sender_id"
+    users ||--o{ order_bids : "driver_id"
+    orders ||--o{ order_bids : "order_id"
+    orders ||--o{ order_messages : "order_id"
+    users ||--o{ order_messages : "recipient_id"
+    users ||--o{ order_messages : "sender_id"
+    users ||--o{ orders : "client_id"
+    users |o--o{ orders : "handoff_from_driver_id"
+    users ||--o{ password_resets : "user_id"
+    orders ||--o{ payments : "order_id"
+    users ||--o{ push_tokens : "user_id"
+    users ||--o{ refresh_tokens : "user_id"
+    users |o--o{ users : "suspended_by"
+    users {
+        uuid id PK
+        varchar email UK
+        varchar password_hash
+        varchar first_name
+        varchar last_name
+        varchar phone
+        varchar role
+        uuid suspended_by FK
+    }
+    orders {
+        uuid id PK
+        uuid client_id FK
+        varchar status
+        text item_description
+        text pickup_address
+        numeric pickup_lat
+        numeric pickup_lng
+        uuid handoff_from_driver_id FK
+        uuid merchant_id FK
+    }
+    deliveries {
+        uuid id PK
+        uuid order_id FK
+        uuid driver_id FK
+        varchar status
+        timestamp assigned_at
+        timestamp picked_up_at
+        timestamp delivered_at
+        timestamp arrived_at
+    }
+    order_bids {
+        uuid id PK
+        uuid order_id FK
+        uuid driver_id FK
+        numeric amount
+        numeric published_fee
+        varchar status
+        timestamptz created_at
+        timestamptz expires_at
+    }
+    payments {
+        uuid id PK
+        uuid order_id FK
+        varchar status
+        numeric total_amount
+        numeric platform_commission
+        numeric driver_earnings
+        timestamp created_at
+    }
+    driver_reviews {
+        uuid id PK
+        uuid order_id FK,UK
+        uuid driver_id FK
+        uuid client_id FK
+        smallint rating
+        text comment
+        timestamp created_at
+    }
+    driver_documents {
+        uuid id PK
+        uuid driver_id FK
+        varchar kind
+        varchar file_name
+        date expires_at
+        varchar status
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+    }
+    order_messages {
+        uuid id PK
+        uuid order_id FK
+        uuid sender_id FK
+        uuid recipient_id FK
+        text ciphertext
+        varchar nonce
+        varchar sender_public_key
+        varchar client_msg_id
+        timestamptz created_at
+    }
+    order_attachments {
+        uuid id PK
+        uuid order_id FK
+        uuid sender_id FK
+        varchar file_name
+        integer byte_size
+        timestamptz created_at
+    }
+    driver_gps_track {
+        uuid driver_id PK,FK
+        numeric last_lat
+        numeric last_lng
+        boolean is_online
+        timestamp updated_at
+    }
+    driver_gps_history {
+        uuid id PK
+        uuid driver_id FK
+        numeric latitude
+        numeric longitude
+        timestamp recorded_at
+    }
+    push_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar token UK
+        varchar platform
+        timestamp created_at
+        timestamp updated_at
+    }
+    refresh_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar token_hash UK
+        integer token_version
+        timestamptz expires_at
+        timestamptz created_at
+        timestamptz revoked_at
+    }
+    password_resets {
+        uuid id PK
+        uuid user_id FK
+        text token_hash UK
+        timestamp expires_at
+        timestamp used_at
+        timestamp created_at
+    }
+    email_verifications {
+        uuid user_id PK,FK
+        text code_hash
+        timestamptz expires_at
+        integer attempts
+        timestamptz last_sent_at
+    }

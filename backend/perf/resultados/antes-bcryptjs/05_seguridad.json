@@ -1,0 +1,482 @@
+{
+  "root_group": {
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [
+      {
+        "id": "26c3e06a2786165999bf977e526cd44e",
+        "groups": [],
+        "checks": [
+            {
+              "fails": 0,
+              "name": "sin token → 401",
+              "path": "::1. Autenticación (JWT)::sin token → 401",
+              "id": "1aad236c9eedb826f331d6120656fbd5",
+              "passes": 1
+            },
+            {
+              "passes": 1,
+              "fails": 0,
+              "name": "token basura → 401",
+              "path": "::1. Autenticación (JWT)::token basura → 401",
+              "id": "1078dd48a670ce6c0b04425c7fe83853"
+            },
+            {
+              "name": "firma con otro secreto → 401",
+              "path": "::1. Autenticación (JWT)::firma con otro secreto → 401",
+              "id": "2e9c932fe280850d96bd08a0a7175da6",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "fails": 0,
+              "name": "alg none + rol admin → 401",
+              "path": "::1. Autenticación (JWT)::alg none + rol admin → 401",
+              "id": "83d14a36c6bc6b3e1c7421e0f1dd5237",
+              "passes": 1
+            },
+            {
+              "name": "error sin detalle del motivo",
+              "path": "::1. Autenticación (JWT)::error sin detalle del motivo",
+              "id": "76dbff71ea542ba0c93beda3e279b72b",
+              "passes": 1,
+              "fails": 0
+            }
+          ],
+        "name": "1. Autenticación (JWT)",
+        "path": "::1. Autenticación (JWT)"
+      },
+      {
+        "id": "ca9d56bc5876cfdded2fa7f8e5b277e2",
+        "groups": [],
+        "checks": [
+            {
+              "path": "::2. Autorización (roles y propiedad)::cliente pide ruta de repartidor → 403",
+              "id": "d62d47ebafb807474f3f9182bd2f31e4",
+              "passes": 1,
+              "fails": 0,
+              "name": "cliente pide ruta de repartidor → 403"
+            },
+            {
+              "name": "repartidor pide ruta de admin → 403",
+              "path": "::2. Autorización (roles y propiedad)::repartidor pide ruta de admin → 403",
+              "id": "a159c47ca614827bc6d475c9c6b1627a",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "name": "cliente crea su mandado → 201",
+              "path": "::2. Autorización (roles y propiedad)::cliente crea su mandado → 201",
+              "id": "2d2f548b534cdc8ac54f6e4a8821384d",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "id": "0e9ff3de7fb264590fbc3551f3f4fbe1",
+              "passes": 1,
+              "fails": 0,
+              "name": "otro cliente lee el mandado ajeno → 403",
+              "path": "::2. Autorización (roles y propiedad)::otro cliente lee el mandado ajeno → 403"
+            },
+            {
+              "path": "::2. Autorización (roles y propiedad)::otro cliente pide teléfonos ajenos → 403/404",
+              "id": "44d2d888a45af25662cea36e54b1cb75",
+              "passes": 1,
+              "fails": 0,
+              "name": "otro cliente pide teléfonos ajenos → 403/404"
+            },
+            {
+              "id": "f3dbc484b4e53a7a0f72cb7af7821860",
+              "passes": 1,
+              "fails": 0,
+              "name": "el dueño sí lo lee → 200",
+              "path": "::2. Autorización (roles y propiedad)::el dueño sí lo lee → 200"
+            }
+          ],
+        "name": "2. Autorización (roles y propiedad)",
+        "path": "::2. Autorización (roles y propiedad)"
+      },
+      {
+        "path": "::3. Validación de entrada",
+        "id": "31726b0e7ffaece544b4770a20f74a4b",
+        "groups": [],
+        "checks": [
+            {
+              "name": "inyección SQL en login → 400/401, nunca 200 ni 500",
+              "path": "::3. Validación de entrada::inyección SQL en login → 400/401, nunca 200 ni 500",
+              "id": "1752d9050ea0c1b43b404b69b919d7c0",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "name": "coordenada fuera de rango → 400 (zod)",
+              "path": "::3. Validación de entrada::coordenada fuera de rango → 400 (zod)",
+              "id": "83e49a4dd27e84c39f92e10e3c070a8b",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "path": "::3. Validación de entrada::tarifa bajo el mínimo (S/1) → 400",
+              "id": "b0047a193d7f232601e0f140eba045f5",
+              "passes": 1,
+              "fails": 0,
+              "name": "tarifa bajo el mínimo (S/1) → 400"
+            },
+            {
+              "fails": 0,
+              "name": "cuerpo de 100 KB → 413",
+              "path": "::3. Validación de entrada::cuerpo de 100 KB → 413",
+              "id": "6d91ff08ab5f703bca9926c4af8278da",
+              "passes": 1
+            }
+          ],
+        "name": "3. Validación de entrada"
+      },
+      {
+        "path": "::4. Cabeceras HTTP (helmet)",
+        "id": "89a297e372c7746458d38f2fadf5b2e9",
+        "groups": [],
+        "checks": [
+            {
+              "path": "::4. Cabeceras HTTP (helmet)::X-Content-Type-Options: nosniff",
+              "id": "2dbeb43943d78032c9b0b74f5fe072d7",
+              "passes": 1,
+              "fails": 0,
+              "name": "X-Content-Type-Options: nosniff"
+            },
+            {
+              "name": "Strict-Transport-Security presente",
+              "path": "::4. Cabeceras HTTP (helmet)::Strict-Transport-Security presente",
+              "id": "f9c236041e30a3ea17599d93082f0dbf",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "id": "1e20774f03ef86870379f4374768e574",
+              "passes": 1,
+              "fails": 0,
+              "name": "Content-Security-Policy presente",
+              "path": "::4. Cabeceras HTTP (helmet)::Content-Security-Policy presente"
+            },
+            {
+              "path": "::4. Cabeceras HTTP (helmet)::X-Frame-Options presente",
+              "id": "796272b2a09a8481a9ec5891f1a202d8",
+              "passes": 1,
+              "fails": 0,
+              "name": "X-Frame-Options presente"
+            },
+            {
+              "path": "::4. Cabeceras HTTP (helmet)::sin X-Powered-By (no delata Express)",
+              "id": "dda24dd64bae30e2832a2a959b094c23",
+              "passes": 1,
+              "fails": 0,
+              "name": "sin X-Powered-By (no delata Express)"
+            }
+          ],
+        "name": "4. Cabeceras HTTP (helmet)"
+      },
+      {
+        "name": "5. Archivos privados",
+        "path": "::5. Archivos privados",
+        "id": "dd975c6e4421e94fed01a10c026cb882",
+        "groups": [],
+        "checks": [
+            {
+              "name": "/uploads no se sirve estático → 404",
+              "path": "::5. Archivos privados::/uploads no se sirve estático → 404",
+              "id": "34429fdc11d5a8664df202eb7b918bf8",
+              "passes": 1,
+              "fails": 0
+            }
+          ]
+      },
+      {
+        "name": "6. Login sin pistas (enumeración de cuentas)",
+        "path": "::6. Login sin pistas (enumeración de cuentas)",
+        "id": "ebd690afbfcc3657b12ab0b3e45545a6",
+        "groups": [],
+        "checks": [
+            {
+              "name": "correo inexistente y clave errada → mismo 401",
+              "path": "::6. Login sin pistas (enumeración de cuentas)::correo inexistente y clave errada → mismo 401",
+              "id": "99c441c2a7fffc20dbfb5b7983df49af",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "id": "7f691844029d7510dcff207dc2dc63a8",
+              "passes": 1,
+              "fails": 0,
+              "name": "tiempos parecidos (< 2x)",
+              "path": "::6. Login sin pistas (enumeración de cuentas)::tiempos parecidos (< 2x)"
+            }
+          ]
+      },
+      {
+        "path": "::7. Límites de peticiones (fuerza bruta)",
+        "id": "d30c6f153ccd6a137b11dca453d01e75",
+        "groups": [],
+        "checks": [
+            {
+              "path": "::7. Límites de peticiones (fuerza bruta)::intentos 1-10 → 401",
+              "id": "a773c5123aa543dcf0bdeef194b9541c",
+              "passes": 1,
+              "fails": 0,
+              "name": "intentos 1-10 → 401"
+            },
+            {
+              "path": "::7. Límites de peticiones (fuerza bruta)::intento 11 → 429",
+              "id": "887d61a01240afd057209e85141a34d5",
+              "passes": 1,
+              "fails": 0,
+              "name": "intento 11 → 429"
+            },
+            {
+              "passes": 1,
+              "fails": 0,
+              "name": "IP bloqueada: ni con la clave correcta → 429",
+              "path": "::7. Límites de peticiones (fuerza bruta)::IP bloqueada: ni con la clave correcta → 429",
+              "id": "95d16dffce78d5a9ff2c8502f58264ca"
+            },
+            {
+              "name": "cabecera RateLimit-Reset presente",
+              "path": "::7. Límites de peticiones (fuerza bruta)::cabecera RateLimit-Reset presente",
+              "id": "3960a72a6322c28f448854341c736a78",
+              "passes": 1,
+              "fails": 0
+            },
+            {
+              "name": "ráfaga de 250 escrituras → ~240 pasan, el resto 429",
+              "path": "::7. Límites de peticiones (fuerza bruta)::ráfaga de 250 escrituras → ~240 pasan, el resto 429",
+              "id": "1ce5e113c403c3d38e34828cef8884c6",
+              "passes": 1,
+              "fails": 0
+            }
+          ],
+        "name": "7. Límites de peticiones (fuerza bruta)"
+      }
+    ],
+    "checks": [
+      {
+        "name": "login 200",
+        "path": "::login 200",
+        "id": "48b06dc5cde7f6ebb606ad7da726a2a5",
+        "passes": 3,
+        "fails": 0
+      }
+    ],
+    "name": "",
+    "path": ""
+  },
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "max",
+      "p(90)",
+      "p(95)"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": true
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 8805.090258
+  },
+  "metrics": {
+    "http_req_duration": {
+      "values": {
+        "avg": 36.12515780633799,
+        "min": 0.511272,
+        "med": 5.7511295,
+        "max": 601.979801,
+        "p(90)": 9.8604494,
+        "p(95)": 359.49750989998813
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 0.0028174999999999997,
+        "max": 0.320358,
+        "p(90)": 0.0040063,
+        "p(95)": 0.004531949999999999,
+        "avg": 0.0076742147887324,
+        "min": 0.001472
+      }
+    },
+    "http_reqs": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 284,
+        "rate": 32.25407027962802
+      }
+    },
+    "checks": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 1,
+        "passes": 31,
+        "fails": 0
+      },
+      "thresholds": {
+        "rate==1": {
+          "ok": true
+        }
+      }
+    },
+    "http_req_sending": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "max": 0.09292,
+        "p(90)": 0.0173684,
+        "p(95)": 0.022994349999999962,
+        "avg": 0.013447461267605633,
+        "min": 0.005857,
+        "med": 0.011938500000000001
+      }
+    },
+    "iterations": {
+      "contains": "default",
+      "values": {
+        "count": 1,
+        "rate": 0.11357066999869021
+      },
+      "type": "counter"
+    },
+    "data_sent": {
+      "values": {
+        "count": 265962,
+        "rate": 30205.482534191644
+      },
+      "type": "counter",
+      "contains": "data"
+    },
+    "http_req_tls_handshaking": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0,
+        "min": 0,
+        "med": 0,
+        "max": 0,
+        "p(90)": 0,
+        "p(95)": 0
+      }
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 36.06939874999998,
+        "min": 0.447375,
+        "med": 5.687276000000001,
+        "max": 601.919881,
+        "p(90)": 9.8029113,
+        "p(95)": 359.3194471499881
+      }
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0.13380281690140844,
+        "passes": 38,
+        "fails": 246
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "values": {
+        "p(90)": 8.844180999999999,
+        "p(95)": 11.269600749999999,
+        "avg": 12.19497935365854,
+        "min": 0.511272,
+        "med": 5.876494,
+        "max": 421.772764
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(95)": 0,
+        "avg": 0.003615919014084508,
+        "min": 0,
+        "med": 0,
+        "max": 0.264954,
+        "p(90)": 0
+      }
+    },
+    "http_req_receiving": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 0.0390915,
+        "max": 0.163948,
+        "p(90)": 0.059781500000000036,
+        "p(95)": 0.07099979999999993,
+        "avg": 0.042311595070422536,
+        "min": 0.023473
+      }
+    },
+    "group_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 3247.8908736000017,
+        "p(95)": 4780.9627367999965,
+        "avg": 1079.6588252857143,
+        "min": 0.607095,
+        "med": 7.080309,
+        "max": 6314.0346
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 8804.958354,
+        "min": 8804.958354,
+        "med": 8804.958354,
+        "max": 8804.958354,
+        "p(90)": 8804.958354,
+        "p(95)": 8804.958354
+      }
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 311032,
+        "rate": 35324.112631032614
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "min": 1,
+        "max": 1,
+        "value": 1
+      }
+    },
+    "vus": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 1,
+        "min": 1,
+        "max": 1
+      }
+    }
+  }
+}
