@@ -22,6 +22,7 @@ import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
 import menuRoutes from './routes/menu'
+import merchantImageRoutes from './routes/merchantImages'
 import merchantOrderRoutes from './routes/merchantOrders'
 import claimsRoutes from './routes/claims'
 import paymentRoutes from './routes/payments'
@@ -132,6 +133,7 @@ app.use(driverRoutes)
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
 app.use(merchantRoutes)
 app.use(menuRoutes)
+app.use(merchantImageRoutes)
 // Pedidos de comercio: checkout, panel y código de recojo.
 app.use(merchantOrderRoutes)
 app.use(claimsRoutes)

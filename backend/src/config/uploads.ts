@@ -242,3 +242,50 @@ export function resolveAvatarPath(filename: string): string | null {
 
   return resolved
 }
+
+// ── Imágenes de comercio: logo y fotos de carta ──
+//
+// A diferencia de un DNI o la cara de alguien, esto es material de escaparate:
+// la foto del pollo a la brasa está para que la vea cualquiera que abra la app.
+// Por eso se sirven SIN autenticación, desde `GET /merchant-images/:archivo`.
+// Que sean públicas es la decisión, no un descuido: un `<img>` del panel y un
+// `<Image>` de la app no pueden mandar cabeceras de sesión, y esconder un menú
+// detrás de un token solo complica sin proteger nada.
+//
+// Lo que sí se mantiene del resto: el nombre lo pone el servidor y es
+// aleatorio, la extensión sale del mimetype y no del nombre que mandó el
+// cliente, y al leer se comprueba que la ruta no se escape de UPLOADS_DIR.
+
+export const MERCHANT_IMAGE_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+}
+
+/** 3 MB. La foto de un plato se muestra a 400 px; más es gastar datos del comercio. */
+export const MERCHANT_IMAGE_MAX_BYTES = 3 * 1024 * 1024
+
+const MERCHANT_IMAGE_NAME_RE = /^merchant_[0-9a-f]{32}\.(jpg|png|webp)$/
+
+export function generateMerchantImageFilename(mimetype: string): string | null {
+  const ext = MERCHANT_IMAGE_MIME_TO_EXT[mimetype]
+  if (!ext) return null
+  return `merchant_${randomBytes(16).toString('hex')}${ext}`
+}
+
+/** Ruta absoluta de la imagen, o `null` si el nombre no es de fiar. */
+export function resolveMerchantImagePath(filename: string): string | null {
+  if (typeof filename !== 'string' || !MERCHANT_IMAGE_NAME_RE.test(filename)) return null
+
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+
+  return resolved
+}
+
+/** El nombre de archivo dentro de una URL que servimos nosotros, si lo es. */
+export function merchantImageFilenameFromUrl(url: string | null): string | null {
+  if (!url) return null
+  const m = url.match(/\/merchant-images\/(merchant_[0-9a-f]{32}\.(?:jpg|png|webp))$/)
+  return m ? m[1] : null
+}
