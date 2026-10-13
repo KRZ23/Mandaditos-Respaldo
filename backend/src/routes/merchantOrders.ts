@@ -4,6 +4,7 @@ import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { requireMerchantMember } from '../middleware/merchant'
 import { deliveryCodeLimiter } from '../middleware/rateLimit'
+import { BUSINESS_TIMEZONE } from '../config/merchants'
 import {
   CheckoutRechazado,
   checkoutMerchant,
@@ -473,6 +474,167 @@ router.post('/merchant/:merchantId/orders/:orderId/pickup-code', async (req: Req
   } catch (err) {
     console.error('[MerchantOrders] pickup-code error:', err)
     res.status(500).json({ error: 'No pudimos generar el código' })
+  }
+})
+
+// ============================================================
+// Ventas del comercio (cierre de caja e historial)
+// ============================================================
+//
+// La plata vive en `merchant_charges`: una fila por pedido, con el subtotal de
+// la carta, el descuento aplicado y lo que de verdad se cobró. No se recalcula
+// nada acá —el panel estimaba a precio de carta y eso nunca cuadra con un
+// ticket— y tampoco se toca la comisión: hoy `commission_rate` es 0 para todos
+// los comercios, así que lo cobrado es lo que le queda al local.
+//
+// El día se corta en la zona horaria del negocio, no en UTC: un pedido de las
+// 22:00 del lunes en Lima es UTC del martes, y un cierre de caja que lo pone
+// en otro día no sirve para cuadrar.
+//
+// Se cuenta por `paid_at` y no por la fecha del pedido: lo que cierra la caja
+// es cuándo entró el dinero. Lo que sigue PENDING se devuelve aparte para que
+// el comercio sepa qué tiene por cobrar sin mezclarlo con lo cobrado.
+
+const rangoSchema = z.object({
+  desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+})
+
+const DIAS_POR_DEFECTO = 30
+
+router.get('/merchant/:merchantId/sales', async (req: Request, res: Response) => {
+  const parsed = rangoSchema.safeParse(req.query)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Las fechas van en formato AAAA-MM-DD' })
+    return
+  }
+  const { desde, hasta } = parsed.data
+
+  try {
+    const filas = await query<{
+      fecha: string
+      pedidos: string
+      ventas: string
+      descuentos: string
+      subtotal: string
+      pendientes: string
+      monto_pendiente: string
+    }>(
+      `WITH rango AS (
+         SELECT
+           COALESCE($2::date, (now() AT TIME ZONE $4)::date - ($5::int - 1)) AS desde,
+           COALESCE($3::date, (now() AT TIME ZONE $4)::date)                 AS hasta
+       )
+       SELECT
+         (COALESCE(mc.paid_at, mc.created_at) AT TIME ZONE $4)::date::text AS fecha,
+         count(*) FILTER (WHERE mc.status = 'PAID')::text                  AS pedidos,
+         COALESCE(sum(mc.charged_amount)   FILTER (WHERE mc.status = 'PAID'), 0)::text AS ventas,
+         COALESCE(sum(mc.discount_amount)  FILTER (WHERE mc.status = 'PAID'), 0)::text AS descuentos,
+         COALESCE(sum(mc.items_subtotal)   FILTER (WHERE mc.status = 'PAID'), 0)::text AS subtotal,
+         count(*) FILTER (WHERE mc.status = 'PENDING')::text               AS pendientes,
+         COALESCE(sum(mc.charged_amount)   FILTER (WHERE mc.status = 'PENDING'), 0)::text AS monto_pendiente
+         FROM merchant_charges mc
+         JOIN merchant_orders mo ON mo.order_id = mc.order_id
+        CROSS JOIN rango r
+        WHERE mo.merchant_id = $1
+          AND mc.status IN ('PAID','PENDING')
+          AND (COALESCE(mc.paid_at, mc.created_at) AT TIME ZONE $4)::date BETWEEN r.desde AND r.hasta
+        GROUP BY 1
+        ORDER BY 1 DESC`,
+      [req.merchant!.id, desde ?? null, hasta ?? null, BUSINESS_TIMEZONE, DIAS_POR_DEFECTO],
+    )
+
+    const dias = filas.map((f) => {
+      const pedidos = Number(f.pedidos)
+      const ventas = Number(f.ventas)
+      return {
+        fecha: f.fecha,
+        pedidos,
+        ventas,
+        descuentos: Number(f.descuentos),
+        subtotal: Number(f.subtotal),
+        ticketPromedio: pedidos > 0 ? Number((ventas / pedidos).toFixed(2)) : 0,
+        pendientes: Number(f.pendientes),
+        montoPendiente: Number(f.monto_pendiente),
+      }
+    })
+
+    const sumar = (campo: 'pedidos' | 'ventas' | 'descuentos' | 'subtotal' | 'pendientes' | 'montoPendiente') =>
+      dias.reduce((a, d) => a + d[campo], 0)
+
+    const pedidos = sumar('pedidos')
+    const ventas = Number(sumar('ventas').toFixed(2))
+
+    res.json({
+      timezone: BUSINESS_TIMEZONE,
+      dias,
+      total: {
+        pedidos,
+        ventas,
+        descuentos: Number(sumar('descuentos').toFixed(2)),
+        subtotal: Number(sumar('subtotal').toFixed(2)),
+        ticketPromedio: pedidos > 0 ? Number((ventas / pedidos).toFixed(2)) : 0,
+        pendientes: sumar('pendientes'),
+        montoPendiente: Number(sumar('montoPendiente').toFixed(2)),
+      },
+    })
+  } catch (err) {
+    console.error('[MerchantOrders] ventas:', err)
+    res.status(500).json({ error: 'No pudimos cargar tus ventas' })
+  }
+})
+
+/** El detalle de un día: qué se vendió, a qué hora y por cuánto. */
+router.get('/merchant/:merchantId/sales/:fecha', async (req: Request, res: Response) => {
+  const fecha = String(req.params.fecha)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+    res.status(400).json({ error: 'La fecha va en formato AAAA-MM-DD' })
+    return
+  }
+
+  try {
+    const filas = await query<{
+      order_id: string
+      cobrado_at: string
+      status: string
+      method: string
+      items_subtotal: string
+      discount_amount: string
+      charged_amount: string
+      lineas: string | null
+    }>(
+      `SELECT mc.order_id,
+              COALESCE(mc.paid_at, mc.created_at) AS cobrado_at,
+              mc.status, mc.method,
+              mc.items_subtotal, mc.discount_amount, mc.charged_amount,
+              (SELECT string_agg(i.quantity || 'x ' || i.name_snapshot, ', ' ORDER BY i.name_snapshot)
+                 FROM merchant_order_items i WHERE i.order_id = mc.order_id) AS lineas
+         FROM merchant_charges mc
+         JOIN merchant_orders mo ON mo.order_id = mc.order_id
+        WHERE mo.merchant_id = $1
+          AND mc.status IN ('PAID','PENDING')
+          AND (COALESCE(mc.paid_at, mc.created_at) AT TIME ZONE $3)::date = $2::date
+        ORDER BY cobrado_at DESC`,
+      [req.merchant!.id, fecha, BUSINESS_TIMEZONE],
+    )
+
+    res.json({
+      fecha,
+      timezone: BUSINESS_TIMEZONE,
+      pedidos: filas.map((f) => ({
+        orderId: f.order_id,
+        cobradoAt: f.cobrado_at,
+        status: f.status,
+        method: f.method,
+        itemsSubtotal: Number(f.items_subtotal),
+        descuento: Number(f.discount_amount),
+        cobrado: Number(f.charged_amount),
+        items: f.lineas ?? '',
+      })),
+    })
+  } catch (err) {
+    console.error('[MerchantOrders] detalle de ventas:', err)
+    res.status(500).json({ error: 'No pudimos cargar el detalle del día' })
   }
 })
 
