@@ -2,32 +2,29 @@
 // MANDADITOS SAC - Envío de correo
 // ============================================================
 // Railway (donde vive el backend) bloquea SMTP saliente en Free/Trial/Hobby:
-// solo lo permite en plan Pro. Por eso el correo va por la API HTTPS de Zoho
-// CPaaS —antes ZeptoMail— (plan 76), y no por el Zoho Mail del dominio, que
-// solo envía por SMTP. Resend quedó fuera: nunca se configuró, y dos
-// proveedores son dos lugares donde mirar cuando un correo no llega.
+// solo lo permite en plan Pro. Por eso el correo va por la API HTTPS de Resend,
+// y no por el Zoho Mail del dominio, que solo envía por SMTP. Zoho CPaaS (plan
+// 76) se dejó: el envío transaccional no venía en el plan de Zoho Mail.
 
-const TOKEN_CRUDO = (process.env.ZEPTOMAIL_TOKEN ?? '').trim()
+import { SOPORTE } from '../views/legalLayout'
+
+const KEY_CRUDA = (process.env.RESEND_API_KEY ?? '').trim()
 /**
- * La consola de CPaaS muestra la clave con el prefijo `Zoho-enczapikey`; se
- * acepta con o sin él. El marcador que deja la configuración inicial cuenta
- * como "sin clave": mejor correo en consola que un 401 en cada envío.
+ * El marcador que deja la configuración inicial cuenta como "sin clave": mejor
+ * correo en consola que un 401 en cada envío.
  */
-const TOKEN =
-  !TOKEN_CRUDO || TOKEN_CRUDO.startsWith('PEGA_AQUI')
-    ? null
-    : TOKEN_CRUDO.replace(/^Zoho-enczapikey\s+/i, '')
-const URL_API = process.env.ZEPTOMAIL_URL ?? 'https://cpaas.zoho.com/v1.1/email'
-const FROM_ADDRESS = process.env.MAIL_FROM ?? 'no-reply@codigma.pe'
+const API_KEY = !KEY_CRUDA || KEY_CRUDA.startsWith('PEGA_AQUI') ? null : KEY_CRUDA
+const URL_API = 'https://api.resend.com/emails'
+const FROM_ADDRESS = process.env.MAIL_FROM ?? 'no-reply.mandaditos@codigma.pe'
 const FROM_NAME = process.env.MAIL_FROM_NAME ?? 'Mandaditos'
 
-if (!TOKEN && process.env.NODE_ENV === 'production') {
-  console.warn('[MAIL] Sin ZEPTOMAIL_TOKEN: los correos solo se imprimen en el log y nadie los recibe.')
+if (!API_KEY && process.env.NODE_ENV === 'production') {
+  console.warn('[MAIL] Sin RESEND_API_KEY: los correos solo se imprimen en el log y nadie los recibe.')
 }
 
 /** Sin clave (desarrollo): el "correo" se imprime en consola. */
 function logFallback(to: string, subject: string, body: string): void {
-  console.log(`\n[MAIL] → ${to} (sin ZEPTOMAIL_TOKEN, correo solo en consola)`)
+  console.log(`\n[MAIL] → ${to} (sin RESEND_API_KEY, correo solo en consola)`)
   console.log(`[MAIL] Asunto: ${subject}`)
   console.log(`[MAIL] ${body.replace(/\n/g, '\n[MAIL] ')}\n`)
 }
@@ -38,10 +35,10 @@ function logFallback(to: string, subject: string, body: string): void {
  * convertirse en un error para el usuario. Si falla, queda en el log y el
  * usuario pide otro.
  *
- * @returns si Zoho aceptó el correo. Lo usa el script de prueba.
+ * @returns si Resend aceptó el correo. Lo usa el script de prueba.
  */
 export async function enviarCorreo(to: string, subject: string, textbody: string, contexto: string): Promise<boolean> {
-  if (!TOKEN) {
+  if (!API_KEY) {
     logFallback(to, subject, textbody)
     return false
   }
@@ -51,25 +48,28 @@ export async function enviarCorreo(to: string, subject: string, textbody: string
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
-        Authorization: `Zoho-enczapikey ${TOKEN}`,
+        Authorization: `Bearer ${API_KEY}`,
       },
       body: JSON.stringify({
-        from: { address: FROM_ADDRESS, name: FROM_NAME },
-        to: [{ email_address: { address: to } }],
+        from: `${FROM_NAME} <${FROM_ADDRESS}>`,
+        to: [to],
+        // El remitente no tiene buzón: quien responde llega a soporte, el
+        // mismo correo que publican la política y el Libro de Reclamaciones.
+        reply_to: SOPORTE,
         subject,
-        textbody,
+        text: textbody,
       }),
       signal: AbortSignal.timeout(15_000),
     })
     if (!res.ok) {
-      // El cuerpo de error de Zoho dice qué falló (remitente no verificado,
-      // clave inválida, sin créditos). No trae datos del destinatario.
-      console.error(`[MAIL] ${contexto}: Zoho respondió ${res.status}`, (await res.text()).slice(0, 500))
+      // El cuerpo de error de Resend dice qué falló (dominio no verificado,
+      // clave inválida, límite diario). No trae datos del destinatario.
+      console.error(`[MAIL] ${contexto}: Resend respondió ${res.status}`, (await res.text()).slice(0, 500))
       return false
     }
     return true
   } catch (err) {
-    console.error(`[MAIL] ${contexto}: no se pudo contactar a Zoho`, err)
+    console.error(`[MAIL] ${contexto}: no se pudo contactar a Resend`, err)
     return false
   }
 }
