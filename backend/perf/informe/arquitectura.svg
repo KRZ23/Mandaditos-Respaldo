@@ -75,7 +75,7 @@
   <text class="t" x="340" y="440" text-anchor="middle">Expo Push / FCM V1</text>
   <text class="s" x="340" y="458" text-anchor="middle">notificaciones</text>
   <rect class="ext" x="460" y="415" width="190" height="70" rx="8"/>
-  <text class="t" x="555" y="440" text-anchor="middle">ZeptoMail</text>
+  <text class="t" x="555" y="440" text-anchor="middle">Resend</text>
   <text class="s" x="555" y="458" text-anchor="middle">correo transaccional</text>
   <rect class="ext" x="675" y="415" width="195" height="70" rx="8"/>
   <text class="t" x="772" y="440" text-anchor="middle">Mapas</text>

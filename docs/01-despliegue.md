@@ -31,7 +31,7 @@ flowchart LR
     subgraph Terceros
         CULQI["Culqi<br/>(tarjeta, Yape, Plin)"]
         FCM["Expo Push / FCM V1"]
-        MAIL["ZeptoMail (correo)"]
+        MAIL["Resend (correo)"]
         OSM["OpenFreeMap · Nominatim · OSRM"]
     end
 
@@ -85,7 +85,7 @@ con valores de ejemplo. Variables configuradas en producción (solo nombres):
 `DATABASE_URL`, `JWT_SECRET`, `TRUST_PROXY`, `CORS_ORIGINS`, `TZ`, `DRIVER_REQUIRES_REVIEW`,
 `GEOFENCE_ENABLED`, `GEOFENCE_RADIUS_M`, `CULQI_PUBLIC_KEY`, `CULQI_SECRET_KEY`,
 `CULQI_WEBHOOK_USER`, `CULQI_WEBHOOK_PASS`, `LEGAL_NAME`, `LEGAL_ADDRESS`, `MAIL_FROM`,
-`MAIL_FROM_NAME`, `ZEPTOMAIL_URL`, `ZEPTOMAIL_TOKEN`.
+`MAIL_FROM_NAME`, `RESEND_API_KEY`.
 
 - `DATABASE_URL` usa referencias de Railway (`${{Postgres.RAILWAY_PRIVATE_DOMAIN}}`): la base
   se alcanza solo por la red privada. **No tiene proxy TCP público.**
@@ -137,6 +137,6 @@ Detalle completo en [`backend/perf/resultados/produccion_railway_7d.md`](../back
 |---|---|---|
 | **Backups** de los volúmenes `postgres-data` y `backend-uploads` | Alto: hoy una pérdida del volumen no tiene copia. La API responde "Not Authorized": requiere rol admin en el workspace | Dueño del workspace |
 | Aplicar `src/schema/74_rls_y_privilegios_post_railway.sql` en producción | Bajo (ver [seguridad §2.6](02-seguridad.md#26-hallazgos-y-correcciones)) | Dueño, con proxy temporal |
-| Cambio `ZEPTOMAIL_TOKEN` en estado *staged*, sin desplegar | El correo de recuperación no sale hasta desplegarlo | Dueño |
+| `RESEND_API_KEY` en Railway (y borrar `ZEPTOMAIL_TOKEN`/`ZEPTOMAIL_URL`) + dominio verificado en Resend | Sin ellos ningún correo sale: ni el código de verificación ni la recuperación | Dueño |
 | Culqi en modo live (`sk_live`, `pk_live`) | Hoy ningún pago cobra dinero real | Dueño |
 | Región del backend: `sfo` (California) | Suma latencia desde Perú (ver [rendimiento §3.6](03-pruebas-rendimiento.md#36-producción-latencia-real-desde-perú)) | Evaluar `us-east` |
