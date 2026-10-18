@@ -4,12 +4,17 @@ import { BUSINESS_TIMEZONE } from '../config/merchants'
 // ============================================================
 // MANDADITOS SAC - ¿Se le puede pedir a este comercio AHORA? (ciclo 44)
 // ============================================================
-// Cuatro preguntas, y las cuatro tienen que dar que sí:
+// Cinco preguntas, y las cinco tienen que dar que sí:
 //
 //   1. ¿Está aprobado?          merchants.status = 'ACTIVE'
 //   2. ¿Está abierto?           merchants.is_open y sin pausa vigente
 //   3. ¿Dentro del horario?     alguna franja de merchant_hours lo cubre
 //   4. ¿Antes del CORTE?        cierre − preparación − margen
+//   5. ¿Puede cobrar?           cuenta de Mercado Pago conectada (ciclo 81)
+//
+// La quinta: la comida se paga en la app y el dinero va a la cuenta del
+// comercio. Sin cuenta conectada no hay a dónde mandarlo, y el pedido se
+// quedaría sin pagar —y sin llegar a la cocina— para siempre.
 //
 // La cuarta es la que casi nadie implementa y la que evita el pedido imposible:
 // aceptar a las 21:58 un pedido de 25 minutos en un local que cierra a las
@@ -23,7 +28,7 @@ import { BUSINESS_TIMEZONE } from '../config/merchants'
 export interface Disponibilidad {
   abierto: boolean
   /** Por qué no, cuando no. Lo traduce la app; acá va el código. */
-  motivo?: 'inactivo' | 'cerrado' | 'pausado' | 'fuera_de_horario' | 'pasado_el_corte'
+  motivo?: 'inactivo' | 'cerrado' | 'pausado' | 'fuera_de_horario' | 'pasado_el_corte' | 'sin_cobro'
   /** Hasta qué hora local admite pedidos hoy. Es lo que se le muestra al comercio. */
   corteHoy?: string
 }
@@ -53,6 +58,10 @@ export const SQL_COMERCIO_PEDIBLE = `
        AND (now() AT TIME ZONE '${BUSINESS_TIMEZONE}')::time
            <= h.closes_at - make_interval(mins => m.default_prep_minutes + m.close_margin_minutes)
   )
+  AND EXISTS (
+    SELECT 1 FROM merchant_payment_accounts pa
+     WHERE pa.merchant_id = m.id AND pa.status = 'CONNECTED' AND pa.expires_at > now()
+  )
 `
 
 /**
@@ -69,6 +78,7 @@ export async function comprobarDisponibilidad(merchantId: string): Promise<Dispo
     en_horario: boolean
     antes_del_corte: boolean
     corte_hoy: string | null
+    puede_cobrar: boolean
   }>(
     `SELECT m.status,
             m.is_open,
@@ -94,7 +104,11 @@ export async function comprobarDisponibilidad(merchantId: string): Promise<Dispo
                 FROM merchant_hours h
                WHERE h.merchant_id = m.id
                  AND h.weekday = EXTRACT(DOW FROM (now() AT TIME ZONE $2))
-            ) AS corte_hoy
+            ) AS corte_hoy,
+            EXISTS (
+              SELECT 1 FROM merchant_payment_accounts pa
+               WHERE pa.merchant_id = m.id AND pa.status = 'CONNECTED' AND pa.expires_at > now()
+            ) AS puede_cobrar
        FROM merchants m
       WHERE m.id = $1`,
     [merchantId, BUSINESS_TIMEZONE],
@@ -111,6 +125,9 @@ export async function comprobarDisponibilidad(merchantId: string): Promise<Dispo
   // Dentro del horario pero ya no da tiempo: es el caso que más confunde al
   // comercio, y por eso se distingue de "cerrado" en vez de mezclarlos.
   if (!m.antes_del_corte) return { abierto: false, motivo: 'pasado_el_corte', corteHoy }
+  // Al final: si además está cerrado, lo útil para el comercio es saber eso
+  // primero. Esto lo resuelve el dueño una sola vez, desde el panel.
+  if (!m.puede_cobrar) return { abierto: false, motivo: 'sin_cobro', corteHoy }
 
   return { abierto: true, corteHoy }
 }

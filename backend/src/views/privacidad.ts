@@ -81,11 +81,14 @@ const CONTENIDO = `
    motivo. Al escribirlos, confirmas que tienes su permiso para dárnoslos.</p>
 
 <h2>Pagos</h2>
-<p>Los pagos con tarjeta, Yape y Plin los procesa <strong>Culqi</strong>.
+<p>Los pagos de los pedidos a comercios, con tarjeta o Yape, los procesa
+   <strong>Mercado Pago</strong>, y el dinero va a la cuenta del comercio.
    <strong>Los datos de tu tarjeta nunca llegan a nuestros servidores</strong>:
-   viajan directo al procesador, que nos devuelve solo un identificador de la
-   operación y si salió bien. Guardamos el monto, el método y ese identificador
-   para la contabilidad.</p>
+   la tarjeta se escribe en la página de Mercado Pago, y el celular y el código
+   de Yape viajan directo a Mercado Pago. Nos devuelve solo un identificador de
+   la operación y si salió bien. Guardamos el monto, el método y ese
+   identificador para la contabilidad. Para cobrar, Mercado Pago recibe tu
+   correo electrónico.</p>
 
 <h2>Con quién se comparten</h2>
 <ul>

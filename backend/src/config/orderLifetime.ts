@@ -130,6 +130,9 @@ export const CANCEL_REASONS = [
   // Ciclo 44 (Courier): el local no pudo con el pedido y lo reportó desde el
   // panel. Único camino a CANCELLED de un pedido MERCHANT junto con ADMIN.
   'INCIDENTE_LOCAL',
+  // Ciclo 81 (Courier): el pedido nunca se pagó y venció. No es demanda perdida
+  // por falta de flota: el cliente no completó el pago.
+  'SIN_PAGO',
 ] as const
 
 export type CancelReason = (typeof CANCEL_REASONS)[number]

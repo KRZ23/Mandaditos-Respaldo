@@ -32,15 +32,35 @@ export const OrderSuccessScreen = ({ route }: Props) => {
   return (
     <View style={styles.container}>
       <View style={[styles.successCard, clayShadow]}>
+        {/* Sin pagar no hay pedido en cocina (ciclo 81): decir "confirmado"
+            era mentirle a quien tocó "Pagar después". */}
         <View style={styles.iconContainer}>
-          <Ionicons name="checkmark-circle" size={80} color={Colors.success} />
+          <Ionicons
+            name={pagado ? 'checkmark-circle' : 'time-outline'}
+            size={80}
+            color={pagado ? Colors.success : Colors.warning}
+          />
         </View>
-        <Text style={styles.title}>¡Pedido Confirmado!</Text>
-        <Text style={styles.subtitle}>Tu pedido #{orderId.slice(0, 8)} está siendo preparado</Text>
-        <Text style={styles.description}>
-          Te avisamos cuando esté listo para que elijas repartidor entre las ofertas que lleguen.
-          La tarifa del reparto se paga en la puerta, al recibir.
+        <Text style={styles.title}>{pagado ? '¡Pedido Confirmado!' : 'Falta pagar tu pedido'}</Text>
+        <Text style={styles.subtitle}>
+          {pagado
+            ? `Tu pedido #${orderId.slice(0, 8)} está siendo preparado`
+            : `El local prepara el pedido #${orderId.slice(0, 8)} cuando lo pagas`}
         </Text>
+        <Text style={styles.description}>
+          {pagado
+            ? 'Te avisamos cuando esté listo para que elijas repartidor entre las ofertas que lleguen. La tarifa del reparto se paga en la puerta, al recibir.'
+            : 'Puedes pagarlo ahora o desde "Mis pedidos". Si no lo pagas en unos 35 minutos se cancela solo, sin ningún cobro.'}
+        </Text>
+
+        {!pagado && (
+          <TouchableOpacity
+            style={[styles.button, clayShadow]}
+            onPress={() => navigation.replace('CourierPayment', { orderId })}
+          >
+            <Text style={styles.buttonText}>Pagar ahora</Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={[styles.button, clayShadow]}

@@ -48,3 +48,19 @@ export const BUSINESS_TIMEZONE = process.env.BUSINESS_TIMEZONE ?? 'America/Lima'
 export function despachoInmediatoPorRubro(kind: string): boolean {
   return kind !== 'RESTAURANTE'
 }
+
+/**
+ * ¿Puede la flota ver este pedido? Un mandado sí; un pedido de comercio, solo
+ * pagado (ciclo 81).
+ *
+ * Los comercios sin cocina (`immediate_dispatch`, ciclo 63) publican el pedido
+ * apenas se crea, y se crea ANTES de pagar. Sin este filtro la bolsa, el
+ * anuncio por push y las ofertas veían comida que nadie había pagado: un
+ * repartidor podía salir a recoger algo que el cliente iba a abandonar en la
+ * pantalla de pago. La cocina ya filtraba por pagado (ciclo 47); la flota no.
+ *
+ * Fragmento SQL para incrustar: `alias` es el de la tabla `orders`.
+ */
+export function sqlVisibleParaFlota(alias: string): string {
+  return `(${alias}.order_kind IS DISTINCT FROM 'MERCHANT' OR ${alias}.payment_status = 'paid')`
+}

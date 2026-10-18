@@ -16,6 +16,8 @@ import { mapOrder } from './orderMapper'
 import type { DbOrder } from '../types/db'
 import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
 import { bloqueadosCon } from './blocks'
+import { sqlVisibleParaFlota } from '../config/merchants'
+import { barrerComerciosSinPagar } from './cobroComercio'
 
 // ============================================================
 // MANDADITOS SAC - Barrido del ciclo de vida del mandado (ciclo 38)
@@ -53,6 +55,9 @@ export async function publicarPendientes(): Promise<number> {
       WHERE status = 'PENDING_ASSIGNMENT'
         AND announced_at IS NULL
         AND published_at <= now()
+        -- Ciclo 81: el de comercio se anuncia cuando se paga, no antes. Queda
+        -- con announced_at NULL y esta misma pasada lo toma tras el pago.
+        AND ${sqlVisibleParaFlota('orders')}
       RETURNING *`,
   )
   if (listos.length === 0) return 0
@@ -102,9 +107,10 @@ export async function publicarPendientes(): Promise<number> {
  * contratar—. Si recibió ofertas y el cliente no eligió ninguna, había gente
  * dispuesta y el mandado murió por otra razón.
  *
- * Solo los ERRAND expiran (ciclo 44): un pedido MERCHANT ya pagó y su reloj
- * corre en la cocina, no en la bolsa. Ningún reloj cancela comida sola — eso
- * es cosa de un incidente del local o del admin.
+ * Solo los ERRAND expiran aquí (ciclo 44): un pedido MERCHANT pagado tiene su
+ * reloj en la cocina, no en la bolsa, y ningún reloj cancela comida pagada —
+ * eso es cosa de un incidente del local o del admin. El MERCHANT que nunca se
+ * pagó lo cierra `barrerComerciosSinPagar` (ciclo 81).
  */
 async function expirarPendientes(): Promise<number> {
   const vencidos = await query<{ id: string; client_id: string; ofertas: string }>(
@@ -348,6 +354,9 @@ export async function sweepOrders(): Promise<void> {
   await liberarAsignadosMuertos()
   await cerrarCustodiasVencidas()
   await autoConfirmarMerchantDelivered()
+  // Ciclo 81: los pedidos de comercio que nadie pagó no viven para siempre.
+  const sinPago = await barrerComerciosSinPagar()
+  if (sinPago > 0) console.log(`[Orders] ${sinPago} pedido(s) MERCHANT cancelado(s) por falta de pago`)
 }
 
 export function startOrderSweep(): NodeJS.Timeout {

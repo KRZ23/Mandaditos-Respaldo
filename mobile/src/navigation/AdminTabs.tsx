@@ -28,6 +28,7 @@ export const AdminTabs = () => {
       { route: 'Turnos', label: 'Turnos', icon: 'time-outline' },
       { route: 'Comercios', label: 'Comercios', icon: 'storefront-outline' },
       { route: 'Reportes', label: 'Reportes', icon: 'flag-outline' },
+      { route: 'Reembolsos', label: 'Reembolsos', icon: 'return-down-back-outline' },
     ],
     [],
   )

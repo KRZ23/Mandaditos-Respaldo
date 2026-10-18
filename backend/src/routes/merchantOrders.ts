@@ -28,8 +28,8 @@ const router = Router()
 //
 // El checkout es un POST y no un PUT a un pedido existente porque el pedido
 // nace en cocina — no hay borrador que editar. Nace con `payment_status`
-// 'pending': el cobro va después por `POST /payments/checkout` y lo confirma el
-// webhook de Culqi. Y el código de recojo
+// 'pending': el cobro va después por `POST /payments/checkout` y lo confirma
+// Mercado Pago. Y el código de recojo
 // lo genera el panel al marcar LISTO: el repartidor no puede pedirlo él, o un
 // repartidor sin pedido podría generar códigos de locales ajenos.
 //
@@ -49,7 +49,8 @@ const checkoutSchema = z.object({
   // pagar —ni en el tablero ni por aviso—, así que un pedido en efectivo se
   // quedaría muerto sin llegar nunca a la cocina. El reparto sí se paga en la
   // puerta, pero eso no pasa por acá.
-  paymentMethod: z.enum(['YAPE', 'PLIN', 'TARJETA']),
+  // Sin PLIN: Mercado Pago no lo ofrece en Perú (ciclo 81).
+  paymentMethod: z.enum(['YAPE', 'TARJETA']),
   // La versión que vio el carrito. Si la carta cambió, 409 con el diff.
   menuVersion: z.number().int().min(1),
   items: z

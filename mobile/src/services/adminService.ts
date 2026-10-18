@@ -10,6 +10,7 @@ import type {
   AdminMerchant,
   AdminMerchantDocument,
   ChatReport,
+  AdminRefund,
 } from '../types/admin'
 
 /**
@@ -181,5 +182,32 @@ export class AdminService {
 
   async resolveChatReport(id: string, outcome: 'RESOLVED' | 'DISMISSED', note: string): Promise<void> {
     return this.api.post(`/admin/chat-reports/${id}/resolve`, { outcome, note })
+  }
+
+  // ── Reembolsos de comida (ciclo 81) ──
+
+  /** El servidor responde las filas de `refunds` tal cual; acá se pasan a camelCase. */
+  async refunds(status?: AdminRefund['status']): Promise<AdminRefund[]> {
+    const { refunds } = await this.api.get<{ refunds: Array<Record<string, any>> }>(
+      `/admin/refunds${status ? `?status=${status}` : ''}`,
+    )
+    return refunds.map((r) => ({
+      id: r.id,
+      orderId: r.order_id,
+      merchantName: r.merchant_name ?? null,
+      amount: Number(r.amount),
+      kind: r.kind,
+      reason: r.reason,
+      notes: r.notes,
+      fault: r.fault,
+      borneBy: r.borne_by,
+      method: r.method,
+      status: r.status,
+      createdAt: r.created_at,
+    }))
+  }
+
+  async retryRefund(id: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/refunds/${id}/retry`, { reason })
   }
 }

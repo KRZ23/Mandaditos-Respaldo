@@ -1,482 +1,276 @@
 // ============================================================
-// Rutas de pago — checkout y webhook de Culqi
+// Rutas de pago — la comida de Courier con Mercado Pago Split 1:1
 // ============================================================
-// POST /payments/checkout  → inicia el pago (tarjeta o QR)
-// POST /webhooks/culqi     → recibe notificaciones de Culqi
-// GET  /payments/:orderId/status → estado del pago
+// GET  /payments/config?orderId=   → llave pública del comercio del pedido
+// POST /payments/checkout          → Yape (cobro inmediato) o tarjeta (Checkout Pro)
+// GET  /payments/:orderId/status   → estado; concilia con Mercado Pago si sigue pendiente
+// POST /webhooks/mercadopago       → avisos de pagos y de (des)autorizaciones
+// GET  /pagos/retorno              → vuelta del Checkout Pro a la app
+//
+// Todo cobro se crea con el token DEL COMERCIO: el dinero entra a su cuenta de
+// Mercado Pago y nunca a la de Mandaditos. Culqi quedó descartado porque no
+// tiene split y cobrar ventas ajenas con una sola cuenta incumple su contrato.
 
 import { Router, Request, Response } from 'express'
+import { createHmac, timingSafeEqual } from 'crypto'
 import { requireAuth } from '../middleware/auth'
 import { queryOne, query } from '../db'
-import {
-  createCharge,
-  createOrder,
-  registrarPago,
-  confirmarPago,
-  marcarPagoFallido,
-  actualizarEstadoPedido,
-  culqiOperationForMethod,
-} from '../services/culqiService'
-import { culqiConfig, isCulqiConfigured } from '../config/culqi'
+import { aplicarPago, conciliarPedido } from '../services/cobroComercio'
+import { mpConfig, publicApiUrl, isMercadoPagoConfigured } from '../config/mercadopago'
+import { credencialesDeCobro, verificarCuentasPorAviso } from '../services/merchantPaymentAccounts'
+import { crearPagoYape, crearPreferencia, obtenerPago, MercadoPagoError } from '../services/mercadoPago'
 import { registrarEventoWebhook } from '../services/merchantPayments'
-import { anunciarPedidoPagado } from '../services/merchantOrders'
 
 const router = Router()
 
+/** Los dos medios que se cobran en la app. Plin no existe en Mercado Pago Perú. */
+const METODOS = ['YAPE', 'TARJETA'] as const
+type Metodo = (typeof METODOS)[number]
+
+interface PedidoCobrable {
+  id: string
+  order_kind: string
+  payment_status: string | null
+  item_description: string | null
+  client_id: string
+  merchant_id: string | null
+  merchant_name: string | null
+  food_total: string | null
+  charge_status: string | null
+  provider_ref: string | null
+  email: string
+}
+
+async function leerPedido(orderId: string): Promise<PedidoCobrable | null> {
+  return queryOne<PedidoCobrable>(
+    `SELECT o.id, o.order_kind, o.payment_status, o.item_description, o.client_id,
+            o.merchant_id, m.name AS merchant_name,
+            mc.charged_amount AS food_total, mc.status AS charge_status, mc.provider_ref,
+            u.email
+       FROM orders o
+       JOIN users u ON u.id = o.client_id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
+       LEFT JOIN merchant_charges mc ON mc.order_id = o.id
+      WHERE o.id = $1`,
+    [orderId],
+  )
+}
+
 /**
- * Ata la fila de `merchant_charges` al cargo recién emitido en Culqi.
- *
- * La fila nace en el checkout con el importe y sin `provider_ref`, porque en
- * ese momento todavía no existe nada en la pasarela. Acá se completa, y el
- * webhook la pasa a PAID.
+ * Mercado Pago pide una descripción corta y la del pedido es el resumen del
+ * carrito, que con tres platos ya es larga. Se titula con el comercio, que es
+ * lo que el cliente reconoce en su estado de cuenta.
  */
-async function enlazarCargoDeComida(
-  orderId: string,
-  providerRef: string,
-  method: string,
-): Promise<void> {
-  await query(
-    `UPDATE merchant_charges
-        SET provider_ref = $2, method = $3, provider = 'CULQI'
-      WHERE order_id = $1 AND status = 'PENDING'`,
-    [orderId, providerRef, method],
-  )
+function tituloDelCobro(p: PedidoCobrable): string {
+  const base = p.merchant_name ? `Pedido en ${p.merchant_name}` : 'Pedido Mandaditos'
+  return base.length <= 60 ? base : `${base.slice(0, 59)}…`
 }
 
-/** El webhook confirmó: la comida está cobrada y el comercio ya tiene su parte. */
-async function marcarComidaPagada(providerRef: string): Promise<void> {
-  await query(
-    `UPDATE merchant_charges
-        SET status = 'PAID', paid_at = now()
-      WHERE provider_ref = $1 AND status = 'PENDING'`,
-    [providerRef],
-  )
+function notificationUrl(merchantId: string): string {
+  // El comercio viaja en la URL: el aviso solo trae el id del pago, y para
+  // consultarlo hace falta el token de quien lo cobró.
+  return `${publicApiUrl()}/webhooks/mercadopago?m=${encodeURIComponent(merchantId)}`
 }
 
-/** El cobro de la comida se cayó. La fila queda para poder reintentar. */
-async function marcarComidaFallida(providerRef: string): Promise<void> {
-  await query(
-    `UPDATE merchant_charges
-        SET status = 'FAILED'
-      WHERE provider_ref = $1 AND status = 'PENDING'`,
-    [providerRef],
-  )
-}
+// ============================================================
+// GET /payments/config?orderId=
+// ============================================================
+// La llave pública con la que la app genera el token de Yape. Es la DEL
+// COMERCIO del pedido, no una de Mandaditos: el token tiene que pertenecer a la
+// cuenta que va a cobrar.
+
+router.get('/payments/config', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : ''
+    if (!orderId) {
+      res.status(400).json({ error: 'Falta orderId.' })
+      return
+    }
+    const pedido = await leerPedido(orderId)
+    if (!pedido || pedido.client_id !== req.user!.userId || !pedido.merchant_id) {
+      res.status(404).json({ error: 'Orden no encontrada.' })
+      return
+    }
+    const cred = isMercadoPagoConfigured() ? await credencialesDeCobro(pedido.merchant_id) : null
+    if (!cred) {
+      res.status(409).json({ error: 'Este comercio todavía no recibe pagos en la app.', code: 'comercio_sin_cobro' })
+      return
+    }
+    res.json({ provider: 'MERCADOPAGO', publicKey: cred.publicKey, methods: METODOS })
+  } catch (err) {
+    console.error('[payments/config]', err)
+    res.status(500).json({ error: 'No se pudo preparar el pago.' })
+  }
+})
 
 // ============================================================
 // POST /payments/checkout
 // ============================================================
-// Inicia el pago según el método elegido.
+// { orderId, method: 'YAPE', yapeToken }  → { status: 'paid' | 'pending', paymentId }
+// { orderId, method: 'TARJETA' }          → { status: 'pending', checkoutUrl }
 //
-// SOLO para pedidos de comercio (`order_kind = 'MERCHANT'`). Un mandado se
-// acuerda y se cobra fuera de la app: su fila de `payments` es el registro
-// contable de lo que el repartidor cobró en mano, no un cobro con pasarela.
-//
-// Request:
-//   { orderId: string, method: 'TARJETA' | 'YAPE' | 'PLIN' | 'EFECTIVO',
-//     token?: string }  // token de CulqiJS (tarjeta o Yape directo)
-//
-// Response:
-//   TARJETA: { chargeId, status }
-//   YAPE:    { chargeId, status } (directo) o { qrCode, checkoutUrl } (QR)
-//   PLIN:    { qrCode, checkoutUrl }
-//   EFECTIVO: { status: 'pending', message: 'Pago acordado fuera de la app' }
+// SOLO pedidos de comercio. Un mandado se acuerda y se paga fuera de la app.
+// Se cobra SOLO la comida (`merchant_charges`); la tarifa de reparto se paga en
+// la puerta.
 
 router.post('/payments/checkout', requireAuth, async (req: Request, res: Response) => {
   try {
-    if (!isCulqiConfigured()) {
+    if (!isMercadoPagoConfigured()) {
       res.status(503).json({ error: 'Pasarela de pagos no configurada.' })
       return
     }
 
-    const { orderId, method, token } = req.body as {
+    const { orderId, method, yapeToken } = req.body as {
       orderId?: string
       method?: string
-      token?: string
+      yapeToken?: string
     }
-
-    if (!orderId || !method) {
-      res.status(400).json({ error: 'Faltan orderId y method.' })
+    if (!orderId || !method || !METODOS.includes(method as Metodo)) {
+      res.status(400).json({ error: `Faltan orderId y method (${METODOS.join(' o ')}).` })
       return
     }
 
-    // Validar método de pago
-    const validMethods = ['TARJETA', 'YAPE', 'PLIN', 'EFECTIVO']
-    if (!validMethods.includes(method)) {
-      res.status(400).json({ error: `Método inválido. Usa: ${validMethods.join(', ')}` })
-      return
-    }
-
-    // Lo que se cobra es la COMIDA, y solo la comida: `merchant_charges`
-    // (ciclo 44). La tarifa de reparto vive en `payments` y se paga en la
-    // puerta — cobrarla acá haría que la plataforma le debiera dinero al
-    // repartidor, que es justo lo que el split evita.
-    const order = await queryOne<{
-      id: string
-      order_kind: string
-      payment_status: string
-      item_description: string | null
-      client_id: string
-      food_total: string | null
-      charge_status: string | null
-    }>(
-      `SELECT o.id, o.order_kind, o.payment_status, o.item_description, o.client_id,
-              mc.charged_amount AS food_total, mc.status AS charge_status
-         FROM orders o
-         LEFT JOIN merchant_charges mc ON mc.order_id = o.id
-        WHERE o.id = $1`,
-      [orderId],
-    )
-
-    if (!order) {
+    const pedido = await leerPedido(orderId)
+    if (!pedido) {
       res.status(404).json({ error: 'Orden no encontrada.' })
       return
     }
-
-    // Verificar que el usuario es el dueño
-    if (!req.user || order.client_id !== req.user.userId) {
+    if (pedido.client_id !== req.user!.userId) {
       res.status(403).json({ error: 'No autorizado.' })
       return
     }
-
-    // La pasarela es del módulo Courier. Un mandado que llegue acá es una app
-    // vieja o un cliente modificado: se rechaza en vez de abrir un cobro que
-    // el negocio no contempla.
-    if (order.order_kind !== 'MERCHANT') {
-      res.status(409).json({
-        error: 'Los mandados se pagan fuera de la app.',
-        code: 'pago_externo',
-      })
+    if (pedido.order_kind !== 'MERCHANT' || !pedido.merchant_id) {
+      res.status(409).json({ error: 'Los mandados se pagan fuera de la app.', code: 'pago_externo' })
+      return
+    }
+    if (pedido.payment_status === 'paid' || pedido.charge_status === 'PAID') {
+      res.status(409).json({ error: 'Este pedido ya está pagado.', code: 'ya_pagado' })
       return
     }
 
-    // Verificar que no esté ya pagada
-    if (order.payment_status === 'paid') {
-      res.status(409).json({ error: 'La orden ya fue pagada.' })
+    const monto = Number(pedido.food_total)
+    if (!Number.isFinite(monto) || monto <= 0) {
+      res.status(409).json({ error: 'El pedido no tiene un importe que cobrar.' })
       return
     }
 
-    if (order.charge_status === 'PAID') {
-      res.status(409).json({ error: 'La comida de este pedido ya fue pagada.' })
+    const cred = await credencialesDeCobro(pedido.merchant_id)
+    if (!cred) {
+      res.status(409).json({ error: 'Este comercio todavía no recibe pagos en la app.', code: 'comercio_sin_cobro' })
       return
     }
 
-    const amountInSoles = Number(order.food_total)
-    if (!Number.isFinite(amountInSoles) || amountInSoles <= 0) {
-      res.status(409).json({ error: 'La orden no tiene un importe que cobrar.' })
-      return
-    }
-    const amountInCents = Math.round(amountInSoles * 100)
-    const description = order.item_description || 'Mandadito'
+    // Un intento anterior fallido deja la fila en FAILED; el nuevo la reabre.
+    await query(
+      `UPDATE merchant_charges SET status = 'PENDING', method = $2, provider = 'MERCADOPAGO'
+        WHERE order_id = $1 AND status IN ('PENDING','FAILED')`,
+      [orderId, method],
+    )
 
-    // ¿Qué operación Culqi necesitamos?
-    let operation = culqiOperationForMethod(method as any, amountInSoles)
-
-    // Yape directo exige un token de la SDK de Yape, que la app no genera: solo
-    // tokenizamos tarjetas. Sin token, Yape se cobra por QR, que es el mismo
-    // método para el cliente y no depende de esa SDK.
-    if (operation === 'charge' && !token && method !== 'TARJETA') {
-      if (amountInSoles > culqiConfig.maxWalletAmount) {
-        res.status(409).json({
-          error: `Yape por QR admite hasta S/ ${culqiConfig.maxWalletAmount}. Paga con tarjeta.`,
-          code: 'monto_fuera_de_rango',
-        })
+    if (method === 'YAPE') {
+      if (!yapeToken) {
+        res.status(400).json({ error: 'Falta el código de Yape.' })
         return
       }
-      operation = 'order'
-    }
-
-    if (operation === 'order' && amountInSoles < culqiConfig.minWalletAmount) {
-      res.status(409).json({
-        error: `El pago con billetera empieza en S/ ${culqiConfig.minWalletAmount}.`,
-        code: 'monto_fuera_de_rango',
+      const pago = await crearPagoYape(cred.accessToken, {
+        yapeToken,
+        amount: monto,
+        description: tituloDelCobro(pedido),
+        payerEmail: pedido.email,
+        externalReference: orderId,
+        notificationUrl: notificationUrl(pedido.merchant_id),
       })
-      return
-    }
-
-    if (operation === null) {
-      // EFECTIVO: solo registra el método, el cobro es externo
-      await query(
-        `UPDATE orders SET payment_method = $1 WHERE id = $2`,
-        [method, orderId],
-      )
-      res.json({
-        status: 'pending',
-        message: 'Pago acordado fuera de la app.',
-        method,
-      })
-      return
-    }
-
-    if (operation === 'charge') {
-      // CARGO DIRECTO (tarjeta o Yape directo)
-      if (!token) {
-        res.status(400).json({ error: 'Se requiere token de CulqiJS.' })
+      const resultado = await aplicarPago(orderId, pago, cred.mpUserId)
+      if (resultado === 'failed') {
+        res.status(402).json({ error: mensajeDeRechazo(pago.status_detail), code: 'pago_rechazado' })
         return
       }
-
-      const charge = await createCharge({
-        amount: amountInCents,
-        sourceId: token,
-        description,
-        metadata: { orderId, method },
-      })
-
-      // Registrar en DB
-      const payment = await registrarPago({
-        orderId,
-        providerChargeId: charge.id,
-        amount: amountInCents,
-        method: method as any,
-      })
-      await enlazarCargoDeComida(orderId, charge.id, method)
-
-      // Si el cargo fue aprobado inmediatamente (tarjeta sin 3DS)
-      if (charge.paid) {
-        await confirmarPago(charge.id)
-        await marcarComidaPagada(charge.id)
-        await actualizarEstadoPedido(orderId, 'paid')
-        // Recién ahora el pedido llega a la cocina.
-        await anunciarPedidoPagado(orderId)
-      }
-
-      res.json({
-        chargeId: charge.id,
-        status: charge.paid ? 'paid' : 'pending',
-        paymentId: payment.id,
-        outcome: charge.outcome,
-      })
+      res.json({ status: resultado === 'paid' ? 'paid' : 'pending', paymentId: String(pago.id) })
       return
     }
 
-    if (operation === 'order') {
-      // ORDEN DE PAGO (QR para Yape/Plin)
-      const order_result = await createOrder({
-        amount: amountInCents,
-        description,
-        clientReference: orderId,
-        expirationMinutes: 30,
-      })
-
-      // Registrar en DB
-      const payment = await registrarPago({
-        orderId,
-        providerChargeId: order_result.id,
-        amount: amountInCents,
-        method: method as any,
-      })
-      await enlazarCargoDeComida(orderId, order_result.id, method)
-
-      res.json({
-        orderId: order_result.id,
-        qrCode: order_result.qr_code,
-        checkoutUrl: order_result.checkout_url,
-        expiresAt: order_result.expiration_date
-          ? new Date(order_result.expiration_date).toISOString()
-          : null,
-        paymentId: payment.id,
-        status: 'pending',
-      })
-      return
-    }
+    // TARJETA: Checkout Pro. La app abre la página de Mercado Pago y vuelve por
+    // `/pagos/retorno`; la confirmación llega por webhook o por la conciliación.
+    const pref = await crearPreferencia(cred.accessToken, {
+      title: tituloDelCobro(pedido),
+      amount: monto,
+      payerEmail: pedido.email,
+      externalReference: orderId,
+      notificationUrl: notificationUrl(pedido.merchant_id),
+      returnUrl: `${publicApiUrl()}/pagos/retorno?orderId=${encodeURIComponent(orderId)}`,
+      expiresAt: new Date(Date.now() + mpConfig.checkoutTtlMinutes * 60_000),
+    })
+    res.json({
+      status: 'pending',
+      checkoutUrl: mpConfig.testMode ? pref.sandbox_init_point : pref.init_point,
+    })
   } catch (err) {
     console.error('[payments/checkout]', err)
+    if (err instanceof MercadoPagoError && err.status >= 400 && err.status < 500) {
+      // Un token de Yape vencido o mal escrito es lo más común acá.
+      res.status(402).json({
+        error: 'Mercado Pago no aceptó el pago. Revisa los datos e inténtalo otra vez.',
+        code: 'pago_rechazado',
+      })
+      return
+    }
     res.status(500).json({ error: 'No se pudo iniciar el pago.' })
   }
 })
 
-// ============================================================
-// POST /webhooks/culqi
-// ============================================================
-// Recibe notificaciones de Culqi. Verifica Basic Auth.
-//
-// Culqi usa Basic Authentication para webhooks:
-//   Authorization: Basic base64(username:password)
-//
-// Eventos importantes:
-//   - charge.creation.succeeded → pago aprobado
-//   - charge.creation.failed → pago rechazado
-//   - order.status.changed → orden QR pagada o expirada
-
-router.post('/webhooks/culqi', async (req: Request, res: Response) => {
-  try {
-    // Verificar Basic Authentication
-    const authHeader = req.headers.authorization as string
-    if (!authHeader || !authHeader.startsWith('Basic ')) {
-      console.error('[webhook-culqi] Authorization header faltante')
-      res.status(401).json({ error: 'Unauthorized' })
-      return
-    }
-
-    const webhookUser = process.env.CULQI_WEBHOOK_USER ?? ''
-    const webhookPass = process.env.CULQI_WEBHOOK_PASS ?? ''
-
-    if (!webhookUser || !webhookPass) {
-      console.error('[webhook-culqi] CULQI_WEBHOOK_USER/CULQI_WEBHOOK_PASS no configurados')
-      res.status(500).json({ error: 'Webhook auth not configured' })
-      return
-    }
-
-    const encoded = authHeader.slice(6) // Remove "Basic "
-    const decoded = Buffer.from(encoded, 'base64').toString()
-    const [username, password] = decoded.split(':')
-
-    if (username !== webhookUser || password !== webhookPass) {
-      console.error('[webhook-culqi] Credenciales inválidas')
-      res.status(401).json({ error: 'Unauthorized' })
-      return
-    }
-
-    const event = req.body
-    const eventType = event?.type
-    const eventData = event?.data?.object
-
-    console.log(`[webhook-culqi] Evento: ${eventType}`, eventData?.id)
-
-    if (!eventType || !eventData) {
-      res.status(400).json({ error: 'Invalid event payload' })
-      return
-    }
-
-    // Guardar ANTES de procesar, como pide el ciclo 44: si el handler se cae a
-    // mitad, el evento crudo queda en `payment_events` y se puede reprocesar
-    // sin pedirle nada a la pasarela.
-    //
-    // Y de paso da la idempotencia: las pasarelas reintentan, y el mismo evento
-    // puede llegar dos veces. Hasta hoy lo salvaba que `confirmarPago` filtra
-    // por `status = 'PENDING'`, pero cualquier efecto que se añada al handler
-    // —un push, un asiento contable— se ejecutaría por duplicado.
-    //
-    // La clave es el id del evento si Culqi lo manda; si no, el del objeto más
-    // el tipo, que identifica igual de bien "este cargo, este desenlace".
-    const eventId = String(event?.id ?? `${eventType}:${eventData?.id ?? 'sin-id'}`)
-    const esNuevo = await registrarEventoWebhook('CULQI', eventId, event)
-    if (!esNuevo) {
-      console.log(`[webhook-culqi] Evento repetido, ignorado: ${eventId}`)
-      res.json({ received: true, duplicate: true })
-      return
-    }
-
-    // Prosegún el tipo de evento
-    switch (eventType) {
-      case 'charge.creation.succeeded': {
-        const chargeId = eventData.id
-        const orderId = eventData.metadata?.orderId
-
-        if (orderId) {
-          await confirmarPago(chargeId)
-          await marcarComidaPagada(chargeId)
-          await actualizarEstadoPedido(orderId, 'paid')
-          // La cocina se entera acá y no antes: sin pago no hay pedido.
-          await anunciarPedidoPagado(orderId)
-          console.log(`[webhook-culqi] Pago confirmado: ${chargeId} → orden ${orderId}`)
-        }
-        break
-      }
-
-      case 'charge.creation.failed': {
-        const chargeId = eventData.id
-        const orderId = eventData.metadata?.orderId
-
-        await marcarPagoFallido(chargeId, eventData.outcome?.merchant_message)
-        await marcarComidaFallida(chargeId)
-
-        if (orderId) {
-          await actualizarEstadoPedido(orderId, 'payment_failed')
-          console.log(`[webhook-culqi] Pago fallido: ${chargeId} → orden ${orderId}`)
-        }
-        break
-      }
-
-      case 'order.status.changed': {
-        const culqiOrderId = eventData.id
-        const orderRef = eventData.client_reference
-        const orderStatus = eventData.status
-
-        if (orderRef && orderStatus === 'paid') {
-          // Buscar el payment por provider_charge_id
-          const payment = await queryOne<{ id: string }>(
-            `SELECT id FROM payments WHERE provider_payment_id = $1`,
-            [culqiOrderId],
-          )
-
-          if (payment) {
-            await confirmarPago(culqiOrderId)
-            await marcarComidaPagada(culqiOrderId)
-            await actualizarEstadoPedido(orderRef, 'paid')
-            await anunciarPedidoPagado(orderRef)
-            console.log(`[webhook-culqi] Orden QR pagada: ${culqiOrderId} → orden ${orderRef}`)
-          }
-        } else if (orderRef && orderStatus === 'expired') {
-          await marcarPagoFallido(culqiOrderId, 'QR expirado')
-          await marcarComidaFallida(culqiOrderId)
-          console.log(`[webhook-culqi] Orden QR expirada: ${culqiOrderId}`)
-        }
-        break
-      }
-
-      default:
-        console.log(`[webhook-culqi] Evento no manejado: ${eventType}`)
-    }
-
-    // Siempre responder 200 a Culqi para confirmar recepción
-    res.json({ received: true })
-  } catch (err) {
-    console.error('[webhook-culqi]', err)
-    res.status(400).json({ error: 'Webhook processing error' })
+/** `status_detail` de Mercado Pago → texto para el comprador. */
+function mensajeDeRechazo(detalle: string | undefined): string {
+  switch (detalle) {
+    case 'cc_rejected_insufficient_amount':
+      return 'No tienes saldo suficiente.'
+    case 'cc_amount_rate_limit_exceeded':
+      return 'Superaste el límite de tu Yape. Prueba con otro medio de pago.'
+    case 'cc_rejected_bad_filled_security_code':
+    case 'cc_rejected_form_error':
+      return 'El código de aprobación no es correcto o ya venció. Genera otro en tu app de Yape.'
+    case 'cc_rejected_max_attempts':
+      return 'Demasiados intentos. Espera un momento antes de volver a probar.'
+    case 'cc_rejected_call_for_authorize':
+      return 'Tu banco necesita autorizar este pago. Comunícate con él o prueba con otro medio.'
+    default:
+      return 'El pago fue rechazado. Prueba con otro medio de pago.'
   }
-})
+}
 
 // ============================================================
 // GET /payments/:orderId/status
 // ============================================================
-// Consulta el estado de un pago. Útil para polling desde la app.
+// Lo consulta el polling de la app. Si el pedido sigue pendiente, pregunta a
+// Mercado Pago (`conciliarPedido`, como mucho una vez cada 5 s por pedido).
 
 router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { orderId } = req.params
-
-    const order = await queryOne<{
-      id: string
-      payment_status: string
-      client_id: string
-    }>(
-      `SELECT id, payment_status, client_id FROM orders WHERE id = $1`,
-      [orderId],
-    )
-
-    if (!order) {
+    const orderId = String(req.params.orderId)
+    let pedido = await leerPedido(orderId)
+    if (!pedido) {
       res.status(404).json({ error: 'Orden no encontrada.' })
       return
     }
-
-    if (!req.user || order.client_id !== req.user.userId) {
+    if (pedido.client_id !== req.user!.userId) {
       res.status(403).json({ error: 'No autorizado.' })
       return
     }
 
-    // Buscar el último pago asociado
-    const payment = await queryOne<{
-      id: string
-      status: string
-      total_amount: string
-      provider_payment_id: string
-    }>(
-      `SELECT id, status, total_amount, provider_payment_id
-       FROM payments WHERE order_id = $1
-       ORDER BY created_at DESC LIMIT 1`,
-      [orderId],
-    )
+    if (pedido.order_kind === 'MERCHANT' && pedido.payment_status !== 'paid' && pedido.merchant_id) {
+      await conciliarPedido(pedido.id, pedido.merchant_id).catch((err) =>
+        console.error('[payments/status] conciliar:', err.message),
+      )
+      pedido = (await leerPedido(orderId)) ?? pedido
+    }
 
     res.json({
       orderId,
-      paymentStatus: order.payment_status,
-      payment: payment
+      paymentStatus: pedido.payment_status,
+      payment: pedido.charge_status
         ? {
-            id: payment.id,
-            status: payment.status,
-            amount: Number(payment.total_amount),
-            providerId: payment.provider_payment_id,
+            status: pedido.charge_status,
+            amount: Number(pedido.food_total),
+            providerId: pedido.provider_ref,
           }
         : null,
     })
@@ -484,6 +278,132 @@ router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: R
     console.error('[payments/status]', err)
     res.status(500).json({ error: 'Error al consultar estado.' })
   }
+})
+
+// ============================================================
+// POST /webhooks/mercadopago?m=<merchantId>
+// ============================================================
+// Mercado Pago avisa que algo cambió; no dice qué. Por eso el aviso no se cree:
+// se valida la firma si viene, y el pago se LEE de la API con el token del
+// comercio. Un aviso falso, como mucho, provoca una consulta.
+
+/**
+ * Firma `x-signature: ts=…,v1=…` sobre el manifiesto
+ * `id:<data.id>;request-id:<x-request-id>;ts:<ts>;` con HMAC-SHA256 y la clave
+ * secreta de la aplicación. Los campos que no vienen se omiten del manifiesto.
+ */
+export function firmaValida(
+  header: string | undefined,
+  requestId: string | undefined,
+  dataId: string | undefined,
+  secret: string,
+): boolean {
+  if (!header || !secret) return false
+  const partes: Record<string, string> = {}
+  for (const p of header.split(',')) {
+    const [k, ...v] = p.split('=')
+    if (k) partes[k.trim()] = v.join('=').trim()
+  }
+  if (!partes.ts || !partes.v1) return false
+  const manifiesto =
+    (dataId ? `id:${dataId.toLowerCase()};` : '') +
+    (requestId ? `request-id:${requestId};` : '') +
+    `ts:${partes.ts};`
+  const esperado = createHmac('sha256', secret).update(manifiesto).digest('hex')
+  const a = Buffer.from(esperado)
+  const b = Buffer.from(partes.v1)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+router.post('/webhooks/mercadopago', async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, any>
+  const tipo = String(body.type ?? body.topic ?? req.query.type ?? req.query.topic ?? '')
+  const dataId =
+    (typeof req.query['data.id'] === 'string' ? req.query['data.id'] : undefined) ??
+    (body.data?.id != null ? String(body.data.id) : undefined)
+
+  // Una firma presente y mala es un aviso falsificado. Sin firma (avisos por
+  // `notification_url` que no la traen) se sigue, porque nada se aplica sin
+  // leer el pago de la API.
+  const header = req.get('x-signature')
+  if (header && mpConfig.webhookSecret && !firmaValida(header, req.get('x-request-id'), dataId, mpConfig.webhookSecret)) {
+    console.error('[webhook-mp] Firma inválida')
+    res.status(401).json({ error: 'Unauthorized' })
+    return
+  }
+
+  // Mercado Pago espera la respuesta en 22 s y reintenta si no llega. Se
+  // contesta primero y se procesa después: la consulta a su API no tiene por
+  // qué comerse ese plazo.
+  res.status(200).json({ received: true })
+
+  try {
+    const eventId = String(body.id ?? `${tipo}:${dataId ?? 'sin-id'}:${body.action ?? ''}`)
+    const esNuevo = await registrarEventoWebhook('MERCADOPAGO', eventId, body)
+    if (!esNuevo) return
+
+    if (tipo === 'mp-connect') {
+      // Autorizar ya se registra en el callback del OAuth; lo que importa acá es
+      // detectar a quien la QUITÓ. Los ids del aviso son solo pistas: la forma
+      // no está documentada, y se verifica cada token contra Mercado Pago.
+      if (String(body.action ?? '').endsWith('.authorized')) return
+      const pistas = [body.user_id, body.data?.user_id, body.data?.id]
+        .filter((v) => v != null)
+        .map(String)
+      const n = await verificarCuentasPorAviso(pistas)
+      console.log(`[webhook-mp] mp-connect ${body.action ?? ''}: ${n} cuenta(s) revocada(s)`)
+      return
+    }
+
+    if (tipo !== 'payment' || !dataId) return
+
+    const merchantId = typeof req.query.m === 'string' ? req.query.m : ''
+    if (!merchantId) {
+      console.warn(`[webhook-mp] Pago ${dataId} sin comercio en la URL; lo resolverá la conciliación`)
+      return
+    }
+    const cred = await credencialesDeCobro(merchantId)
+    if (!cred) return
+
+    const pago = await obtenerPago(cred.accessToken, dataId)
+    const orderId = pago.external_reference
+    if (!orderId) return
+
+    // El comercio de la URL lo puso este servidor, pero se comprueba igual que el
+    // pedido sea suyo antes de tocar nada.
+    const pedido = await queryOne<{ merchant_id: string | null }>(
+      `SELECT merchant_id FROM orders WHERE id = $1`,
+      [orderId],
+    )
+    if (pedido?.merchant_id !== merchantId) return
+
+    const resultado = await aplicarPago(orderId, pago, cred.mpUserId)
+    console.log(`[webhook-mp] Pago ${pago.id} ${pago.status} → pedido ${orderId}: ${resultado}`)
+  } catch (err) {
+    console.error('[webhook-mp]', err)
+  }
+})
+
+// ============================================================
+// GET /pagos/retorno?orderId=
+// ============================================================
+// Mercado Pago vuelve acá al terminar el Checkout Pro. Se reenvía a la app por
+// su esquema; el navegador del sistema lo detecta y se cierra solo. La
+// confirmación NO sale de los parámetros que trae la URL —se pueden escribir a
+// mano—: la app consulta el estado al volver.
+
+router.get('/pagos/retorno', (req: Request, res: Response) => {
+  const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : ''
+  const destino = `mandaditos://pago?orderId=${encodeURIComponent(orderId)}`
+  res
+    .status(200)
+    .type('html')
+    .send(
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+        `<meta http-equiv="refresh" content="0;url=${destino}"><title>Volviendo a Mandaditos</title>` +
+        `<body style="font-family:sans-serif;text-align:center;padding:3rem 1rem">` +
+        `<p>Volviendo a Mandaditos…</p><p><a href="${destino}">Toca aquí si no vuelves solo</a></p></body>`,
+    )
 })
 
 export default router

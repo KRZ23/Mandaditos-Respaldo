@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet, RefreshControl } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
@@ -19,6 +19,16 @@ import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
+
+/**
+ * Códigos de entrega generados en esta sesión de la app, por pedido.
+ *
+ * Vivían en el estado de la pantalla: salir a la portada o al chat y volver lo
+ * borraba, y el cliente —que no puede volver a verlo, el servidor solo guarda
+ * el hash— tenía que generar otro, que invalida el que ya había dictado. En
+ * memoria del módulo sobrevive a la navegación y sigue sin tocar disco.
+ */
+const codigosDeEntrega = new Map<string, { code: string; expiresAt: number }>()
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
 
@@ -106,8 +116,33 @@ export const TrackingScreen = () => {
   // UNA vez y guarda solo su hash) y se dicta al repartidor EN PERSONA — por
   // chat o push no viaja. El estado local es el único lugar donde el código
   // vive en este teléfono; si la app se reinicia, se regenera.
-  const [deliveryCode, setDeliveryCode] = useState<string | null>(null)
-  const [codeExpiresAt, setCodeExpiresAt] = useState<number | null>(null)
+  const guardado = order ? codigosDeEntrega.get(order.id) : undefined
+  const [deliveryCode, setDeliveryCode] = useState<string | null>(guardado?.code ?? null)
+  const [codeExpiresAt, setCodeExpiresAt] = useState<number | null>(guardado?.expiresAt ?? null)
+  const [codeSecondsLeft, setCodeSecondsLeft] = useState<number | null>(null)
+
+  // Si la pantalla se reusa con otro pedido, el código es el de ese pedido.
+  useEffect(() => {
+    const g = order ? codigosDeEntrega.get(order.id) : undefined
+    setDeliveryCode(g?.code ?? null)
+    setCodeExpiresAt(g?.expiresAt ?? null)
+  }, [order?.id])
+
+  // El código vence a los 15 minutos. Vencido ya no sirve, pero el servidor lo
+  // sigue exigiendo (ciclo 81): el repartidor no puede entregar hasta que el
+  // cliente genere otro. Por eso la tarjeta cuenta hacia atrás y, al vencer, lo
+  // dice y ofrece generar uno nuevo.
+  useEffect(() => {
+    if (!codeExpiresAt) {
+      setCodeSecondsLeft(null)
+      return
+    }
+    const tick = () => setCodeSecondsLeft(Math.max(0, Math.round((codeExpiresAt - Date.now()) / 1000)))
+    tick()
+    const interval = setInterval(tick, 1000)
+    return () => clearInterval(interval)
+  }, [codeExpiresAt])
+  const codeExpired = codeSecondsLeft === 0
   const [generatingCode, setGeneratingCode] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -116,8 +151,10 @@ export const TrackingScreen = () => {
     setGeneratingCode(true)
     try {
       const res = await orderService.generateDeliveryCode(order.id)
+      const expiresAt = new Date(res.expiresAt).getTime()
+      codigosDeEntrega.set(order.id, { code: res.code, expiresAt })
       setDeliveryCode(res.code)
-      setCodeExpiresAt(new Date(res.expiresAt).getTime())
+      setCodeExpiresAt(expiresAt)
       notify.success('Código generado. Dictáselo al repartidor en persona.')
     } catch (err) {
       notifyError(err, 'No se pudo generar el código')
@@ -372,11 +409,16 @@ export const TrackingScreen = () => {
       */}
       {hasDriver && !isDelivered && !isCompleted && (
         <View style={styles.codeCard}>
-          {deliveryCode ? (
+          {deliveryCode && !codeExpired ? (
             <>
               <View style={styles.codeHeaderRow}>
                 <Ionicons name="keypad" size={18} color={Colors.primary} />
                 <Text style={styles.codeTitle}>Código de confirmación</Text>
+                {codeSecondsLeft != null && (
+                  <Text style={styles.codeCountdown}>
+                    vence en {Math.floor(codeSecondsLeft / 60)}:{String(codeSecondsLeft % 60).padStart(2, '0')}
+                  </Text>
+                )}
               </View>
               <View style={styles.codeValueRow}>
                 <Text style={styles.codeValue}>{deliveryCode}</Text>
@@ -410,7 +452,11 @@ export const TrackingScreen = () => {
             >
               <Ionicons name="keypad-outline" size={22} color={Colors.textPrimary} />
               <Text style={styles.codeGenerateText}>
-                {generatingCode ? 'Generando...' : 'Generar código de confirmación'}
+                {generatingCode
+                  ? 'Generando...'
+                  : codeExpired
+                    ? 'El código venció — generar otro'
+                    : 'Generar código de confirmación'}
               </Text>
             </TouchableOpacity>
           )}
@@ -1025,6 +1071,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  codeCountdown: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginLeft: 'auto',
   },
   codeTitle: {
     ...typography.bodyBold,

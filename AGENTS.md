@@ -38,7 +38,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | **DB principal** | **Postgres 17 + pg_cron** — local en Docker para pruebas, Railway en producción (ver "Base de Datos") | ✅ Migrada desde Supabase (ciclo 78) |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | **Culqi, única pasarela.** Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta, Yape o Plin — sin efectivo: un comercio no recibe pedidos sin pagar (ciclo 47). La tarifa de reparto se paga en la puerta, igual que un mandado entero | ✅ Implementado |
+| **Pagos** | **Mercado Pago Split de Pagos 1:1** (ciclo 81). Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta (Checkout Pro) o Yape — sin efectivo ni Plin. Cada comercio conecta SU cuenta por OAuth y el dinero entra directo a ella; Mandaditos nunca lo recibe. La tarifa de reparto se paga en la puerta. **Culqi quedó descartado**: no tiene split y cobrar ventas ajenas con una sola cuenta incumple su contrato y las normas de SUNAT | ✅ Implementado, falta la cuenta de Mercado Pago |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -174,13 +174,6 @@ Mandaditos-SAC/
 │   │       ├── ClientTabs.tsx
 │   │       └── DriverTabs.tsx
 │   └── app.json
-├── supabase/                    # Supabase Edge Functions (pagos)
-│   └── functions/
-│       ├── culqi-checkout/      # Crea el cargo o la orden QR en Culqi
-│       │   └── index.ts
-│       ├── culqi-webhook/       # Webhook Basic Auth: charge/order → payment_status
-│       │   └── index.ts
-│       └── culqi.env.example    # Secrets Culqi (sandbox/producción)
 └── img/                         # Wireframes
 ```
 
@@ -543,18 +536,41 @@ que alimenta `/orders/available` y el `order:new` de la room `drivers`— no van
 son lo que el repartidor necesita para decidir si acepta. El nombre y el teléfono de quien recibe son
 de un tercero que ni siquiera usa la app.
 
-### Payments (ciclo 45 — Culqi, solo pedidos de comercio)
-> El cobro con pasarela vive en el backend Express. Las Edge Functions de Supabase
-> (`culqi-checkout`, `culqi-webhook`) quedan como el camino alternativo y comparten la
-> misma tabla `payments`. Detalle en `plan/09-pagos.md` y `plan/45-cobros-en-app.md`.
+### Payments (ciclo 81 — Mercado Pago Split 1:1, solo pedidos de comercio)
+> Todo cobro se crea con el **access token del comercio** (OAuth): el dinero entra a su cuenta
+> de Mercado Pago. Los tokens viven cifrados (AES-256-GCM, `PAYMENT_TOKEN_KEY`) en
+> `merchant_payment_accounts` y se renuevan solos (`startMpTokenSweep`, 30 días antes de los 180).
+> Un comercio sin cuenta conectada **no aparece en el catálogo** (motivo `sin_cobro`).
+> Las Edge Functions `culqi-*` de Supabase quedaron muertas. Detalle en
+> [`plan/81-mercadopago-split.md`](plan/81-mercadopago-split.md).
 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| POST | /payments/checkout | JWT | Inicia el cobro. **Solo `order_kind = 'MERCHANT'`**: un mandado responde 409 `pago_externo`. Con TARJETA exige el token de Culqi; Yape y Plin devuelven `qrCode`. Cobra **solo la comida** (`merchant_charges.charged_amount`); la tarifa de reparto se paga en la puerta |
-| GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }` — lo consulta el polling de la app |
-| POST | /webhooks/culqi | Basic Auth | `charge.creation.succeeded/failed`, `order.status.changed` → `payments.status` + `orders.payment_status` |
-| POST | /functions/v1/culqi-checkout | Anon Key | Mismo cobro desde Supabase (alternativa al backend) |
-| POST | /functions/v1/culqi-webhook | Basic Auth | Webhook de Culqi hacia Supabase |
+| GET | /payments/config?orderId= | JWT (dueño del pedido) | `{ publicKey }` **del comercio** del pedido: con ella la app pide el token de Yape a Mercado Pago |
+| POST | /payments/checkout | JWT | **Solo `order_kind = 'MERCHANT'`** (un mandado → 409 `pago_externo`). `YAPE` + `yapeToken` → aprobado o rechazado en el acto (402 `pago_rechazado` con el motivo). `TARJETA` → `{ checkoutUrl }` de Checkout Pro. Sin cuenta del comercio → 409 `comercio_sin_cobro` |
+| GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }`. Si sigue pendiente **concilia** con Mercado Pago (búsqueda por `external_reference`, 1 vez cada 5 s): en sandbox no llegan webhooks |
+| POST | /webhooks/mercadopago?m=<merchantId> | Firma `x-signature` (si viene) | Pagos y `mp-connect`. El aviso no se cree: el pago se LEE de la API con el token del comercio y se comprueba pedido, `collector_id` e importe |
+| GET | /pagos/retorno?orderId= | No | Vuelta del Checkout Pro → `mandaditos://pago` |
+| GET | /merchant/:merchantId/payment-account | JWT (miembro) | Estado de la cuenta conectada. Nunca un token |
+| POST | /merchant/:merchantId/payment-account/connect | JWT (dueño) | `{ authorizeUrl }` con `state` de un solo uso (10 min) y PKCE |
+| DELETE | /merchant/:merchantId/payment-account | JWT (dueño) | Borra la conexión y los tokens |
+| GET | /mercadopago/oauth/callback | No (lo protege el `state`) | Canjea el `code` y vuelve al panel con `?mp=ok\|error` |
+
+**Reglas del cobro de Courier (ciclo 81):**
+
+- **La flota solo ve comida pagada.** `sqlVisibleParaFlota` filtra la bolsa, el anuncio por push y las
+  ofertas: un comercio con despacho inmediato publica el pedido al crearlo, antes del pago.
+- **Lo que no se paga vence.** `barrerComerciosSinPagar` (en `orderSweep`) cancela con motivo
+  `SIN_PAGO` lo que lleva más de 35 min sin pagar, tras preguntar a Mercado Pago una última vez. Un pago
+  que llega después se reembolsa solo (`PAGO_TARDIO`).
+- **El cliente cancela lo que no pagó** (`PUT /orders/:id/status` → `CLIENTE_DESISTIO`); lo pagado
+  sigue cancelándolo solo el local (incidente) o el admin, y en los dos casos **se reembolsa** desde
+  la cuenta del comercio (`services/reembolsos.ts`, tabla `refunds`). Un reembolso que falla queda
+  `FAILED`, avisa a los admins por push y se reintenta desde la pestaña Reembolsos del panel.
+- **`mp-connect` no se cree:** su forma no está documentada, así que cada aviso dispara una
+  verificación real del token (`GET /users/me`) de las cuentas implicadas.
+- Pruebas: `cd backend && npm test` (base local + Mercado Pago simulado; se salta si `DATABASE_URL`
+  no es local).
 
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
@@ -596,7 +612,10 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | GET | /admin/reports/destinatarios | `v_destinatario_resumen` |
 | GET | /admin/reports/auditoria/:orderId | `v_auditoria_pedidos` de un pedido |
 | GET | /admin/orders | Mandados vivos, con `minutos_de_vida` y estado de custodia |
-| POST | /admin/orders/:id/cancel | Cancelar uno atascado. Motivo `ADMIN` en el DW |
+| POST | /admin/orders/:id/cancel | Cancelar uno atascado. Motivo `ADMIN` en el DW. Ciclo 81: `{ reason, fault? }`; si era comida pagada la **reembolsa entera** (`fault` decide quién la absorbe, por defecto `PLATFORM`) |
+| GET | /admin/refunds?status= | Ciclo 81: reembolsos de comida (`FAILED` para la bandeja de pendientes) |
+| POST | /admin/refunds/:id/retry | Reintentar uno `FAILED` |
+| POST | /admin/orders/:id/refunds | Reembolso `TOTAL` o `PARCIAL` (`amount`, `motive` FALTANTE/PRODUCTO_EQUIVOCADO/CALIDAD/OTRO, `fault`) |
 | POST | /admin/orders/:id/release | Quitárselo al repartidor sin cancelarlo (reusa `releaseDelivery`) |
 | GET | /admin/users | Personas, con entregas, abandonos y calificación |
 | POST | /admin/users/:id/suspend | Suspender. Sube `token_version` y suelta su mandado en curso |
@@ -1247,7 +1266,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 | `27_reviews.sql` | Ciclo 34: `users.vehicle_plate` + `driver_reviews` (UNIQUE por pedido, CASCADE, RLS) |
-| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso) |
+| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso). Ciclo 81: generado, **se exige hasta verificarse aunque venza** (vencido → `code_expired`, el cliente genera otro) |
 | `29_push_token_por_dispositivo.sql` | Ciclo 36: `UNIQUE (token)` — un token es un DISPOSITIVO, y su dueño es quien tiene la sesión ahí |
 | `30_purga_gps_history.sql` | Ciclo 37: `fn_purgar_gps_history(30)` + `cron.schedule` diario. Corre con el backend caído |
 | `31_liberacion_y_expiracion.sql` | Ciclo 38: `published_at`, `released_count`, motivo de cancelación, punto de traspaso, `custody_state` y el único parcial de `deliveries` |
@@ -1288,6 +1307,8 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `69_aceptacion_terminos.sql` | Ciclo 71: `users.terms_accepted_at` + `terms_version` |
 | `70_sin_politicas_de_supabase_auth.sql` | Quita las políticas de `merchant_documents` que llamaban a `auth.uid()`: rompían restaurar en un Postgres que no sea Supabase |
 | `71_plan77_cancelacion_libro_mtc.sql` | Ciclo 77: `order_audit.late_cancel_ack_at/_terms_version`, `claims` con menor y apoderado (`claims_apoderado_si_es_menor`), `REGISTRO_MTC` en `driver_documents` |
+| `76_mercadopago_split.sql` | Ciclo 81: `merchant_payment_accounts` (tokens cifrados, `mp_client_id` para migrar de aplicación) y `mp_oauth_states` (state + PKCE, 10 min) |
+| `77_cobro_courier_cierre.sql` | Ciclo 81: motivo `SIN_PAGO` en `dim_motivos_cancelacion`, reembolsos por pasarela sin comprobante manual (`provider_ref`), índice del barrido de pedidos sin pagar |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.
@@ -1598,13 +1619,15 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Política de privacidad publicada + formulario de Seguridad de los Datos**: la app recoge ubicación precisa, fotos, teléfono y datos de pago. Sin esto el envío se queda bloqueado en la consola | **Alta** — antes del primer AAB |
 | **`eas.json` apunta a `https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR`** en `preview` y `production`: una build de producción hoy sale sin backend, y arreglarlo es otra build y otra revisión | **Alta** |
 | ~~`usesCleartextTraffic: true`~~ | ✅ Hecho (ciclo 47): `app.config.js` lo deja en `true` solo en desarrollo |
-| **Rotar `CULQI_WEBHOOK_PASS`**: estaba en claro en `plan/09-pagos.md` y sigue en el historial de git. Con ella se firman webhooks falsos que marcan pedidos como pagados | **Alta** — antes de cobrar de verdad |
-| **El split de Culqi no existe todavía** (`merchants.payout_ref` vacío): el dinero de la comida pasa por la cuenta de la plataforma y el "float cero" del ciclo 44 no se cumple. Antes hay que preguntarle a Culqi si tienen modo marketplace en Perú | **Alta** — antes de cobrar de verdad |
+| ~~Rotar `CULQI_WEBHOOK_PASS`~~ / ~~split de Culqi~~ | Sin efecto (ciclo 81): Culqi salió del código. Culqi confirmó que no tiene split |
+| **Cuenta negocio de Mercado Pago + aplicación Marketplace**: crearla, activar PKCE, registrar Redirect URL y webhook (tópicos Pagos y `mp-connect`), y poner en Railway `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_REDIRECT_URI`, `MP_WEBHOOK_SECRET`, `APP_URL`, `MERCHANT_PANEL_URL` y `PAYMENT_TOKEN_KEY`. Sin esto **ningún comercio aparece en Courier** | **Alta** — bloquea Courier |
+| **Aplicar `76_mercadopago_split.sql` y `77_cobro_courier_cierre.sql` en producción** antes de desplegar el backend del ciclo 81: el catálogo consulta `merchant_payment_accounts` y el barrido usa el motivo `SIN_PAGO` | **Alta** — al desplegar |
+| **Respaldar `PAYMENT_TOKEN_KEY`**: perderla deja ilegibles los tokens y obliga a cada comercio a reconectarse | **Alta** |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |
 | **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. ~~Divulgación destacada (Prominent Disclosure) en la app~~ ✅ Hecho (`backgroundLocation.ts`). Queda pendiente: grabar vídeo demostrativo de 30-60s y llenar formulario de declaración de ubicación en Google Play Console | **Alta** — bloquea aprobación en Play |
-| **Formulario de Seguridad de los Datos (Data Safety) en Play Console**: declarar ubicación (primer y segundo plano), datos personales, destinatario, fotos/documentos, pagos Culqi y token push | **Alta** — obligatorio para publicar |
-| **Cuenta Culqi verificada para producción**: hoy las llaves son `pk_test_`/`sk_test_` y el cobro real no está probado | **Alta** — bloquea cobrar en Courier |
+| **Formulario de Seguridad de los Datos (Data Safety) en Play Console**: declarar ubicación (primer y segundo plano), datos personales, destinatario, fotos/documentos, pagos con Mercado Pago y token push | **Alta** — obligatorio para publicar |
+| **Probar el ciclo 81 en el sandbox de Mercado Pago**: está probado contra un Mercado Pago simulado (OAuth, Yape, Checkout Pro, conciliación, webhook firmado, renovación, revocación), no contra el real | **Alta** — antes del primer cobro real |
 | ~~Pedido de comercio que se cocina sin pagar~~ | ✅ Hecho (ciclo 47): la cocina se entera con el webhook, el tablero filtra por pagado y el efectivo sale del checkout de Courier |
 | Revocación de sesiones al resetear contraseña (`token_version`) | ✅ Hecho (ciclo 31); refresco de tokens ✅ (ciclo 42) |
 | ~~Addenda a los T&C del repartidor~~ | ✅ Hecho (ciclo 72): custodia, traspaso con código, soltar y cobro, aceptadas con una compuerta al entrar. Falta revisión legal y decidir si el piloto firma aparte |
@@ -1638,4 +1661,5 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | `diagrama_despliegue.mmd` | Diagrama de despliegue |
 | ~~`flujo_financiamiento.mmd`~~ | Diagrama de secuencia de pagos — **el archivo no existe**; el contenido está dentro de `flujo_mandado.mmd` |
 | `flujo_mandado.mmd` | Secuencia del camino feliz: crear, ofertar, recoger, entregar, confirmar |
+| `flujo_pagos_mercadopago.mmd` | **Ciclo 81:** conectar la cuenta del comercio (OAuth), cobro con Yape y con Checkout Pro, confirmación por webhook o conciliación, vencimiento y reembolso. Reemplaza a `flujo_pagos_culqi.mmd` |
 | `flujo_relevo.mmd` | **Ciclo 38:** los cuatro desvíos — nadie lo toma, lo toman y no avanza, percance con el encargo encima (relevo con código), y cancelación tardía del cliente |

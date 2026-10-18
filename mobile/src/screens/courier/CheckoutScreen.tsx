@@ -23,8 +23,7 @@ import type { ApiError } from '../../services/api'
 import { notify } from '../../store/feedbackStore'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
-import { CulqiPayment } from '../../components/CulqiPayment'
-import type { CulqiMethod } from '../../components/CulqiPayment'
+import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -46,7 +45,7 @@ const PAYMENT_METHODS: Array<{
     icon: 'card-outline',
     color: Colors.primary,
     tint: Colors.chipBg,
-    hint: 'Visa o Mastercard, cobrada por Culqi',
+    hint: 'En la página segura de Mercado Pago',
   },
   {
     id: 'YAPE',
@@ -54,15 +53,7 @@ const PAYMENT_METHODS: Array<{
     icon: 'phone-portrait-outline',
     color: Colors.success,
     tint: '#E8F8F5',
-    hint: 'Escaneas el QR desde tu app de Yape',
-  },
-  {
-    id: 'PLIN',
-    label: 'Plin',
-    icon: 'qr-code-outline',
-    color: Colors.info,
-    tint: '#EEF2FF',
-    hint: 'Escaneas el QR desde tu app de Plin',
+    hint: 'Con tu celular y el código de aprobación de Yape',
   },
 ]
 
@@ -142,7 +133,7 @@ export const CheckoutScreen = () => {
   const [pendingCharge, setPendingCharge] = useState<{
     orderId: string
     amount: number
-    method: CulqiMethod
+    method: MerchantPaymentMethod
   } | null>(null)
 
   // El pago va partido en dos (ciclo 44): acá se paga LA COMIDA y nada más. La
@@ -191,8 +182,7 @@ export const CheckoutScreen = () => {
     [navigation],
   )
 
-  // `CulqiPayment` tiene estos callbacks entre las dependencias de su efecto de
-  // polling: sin memoizar, cada render reinicia el poll y el pago nunca cierra.
+  // Memoizados: `MercadoPagoPayment` los usa dentro de sus propios callbacks.
   const handleChargeError = useCallback((_orderId: string, message: string) => {
     notify.error('El pago no se completó', message)
   }, [])
@@ -273,12 +263,12 @@ export const CheckoutScreen = () => {
     goToSuccess,
   ])
 
-  // ── Cobro con tarjeta de un pedido ya creado ──
+  // ── Cobro de un pedido ya creado ──
   if (pendingCharge) {
     return (
       <View style={styles.container}>
         <View style={styles.gateway}>
-          <CulqiPayment
+          <MercadoPagoPayment
             orderId={pendingCharge.orderId}
             method={pendingCharge.method}
             amount={pendingCharge.amount}

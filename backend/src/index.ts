@@ -26,6 +26,8 @@ import merchantImageRoutes from './routes/merchantImages'
 import merchantOrderRoutes from './routes/merchantOrders'
 import claimsRoutes from './routes/claims'
 import paymentRoutes from './routes/payments'
+import mercadoPagoConnectRoutes from './routes/mercadoPagoConnect'
+import { startMpTokenSweep } from './services/merchantPaymentAccounts'
 import adminShiftRoutes from './routes/adminShifts'
 import driverShiftRoutes from './routes/driverShifts'
 import adminMerchantRoutes from './routes/adminMerchants'
@@ -78,10 +80,6 @@ app.use(cors({ origin: corsOrigins?.length ? corsOrigins : '*' }))
 // tamaño que le manden y basta con un puñado de peticiones grandes para
 // quedarse sin memoria. Ningún endpoint de esta API manda más de unos pocos KB;
 // las fotos van por multipart, que tiene su propio límite en multer.
-//
-// Para el webhook de Culqi necesitamos el body crudo para verificar la firma
-// HMAC. Express.raw() lo captura antes de express.json().
-app.use('/webhooks/culqi', express.raw({ type: 'application/json', limit: '64kb' }))
 app.use(express.json({ limit: '64kb' }))
 
 // `app.use('/uploads', express.static(...))` se retiró en el ciclo 28.
@@ -137,8 +135,10 @@ app.use(merchantImageRoutes)
 // Pedidos de comercio: checkout, panel y código de recojo.
 app.use(merchantOrderRoutes)
 app.use(claimsRoutes)
-// Pagos con Culqi (tarjeta, Yape, Plin QR).
+// Cobro de la comida de Courier con Mercado Pago Split 1:1: cada comercio
+// conecta su cuenta y el dinero entra directo a ella.
 app.use(paymentRoutes)
+app.use(mercadoPagoConnectRoutes)
 // Ciclo 60: suscripciones de turnos para repartidores.
 app.use('/admin/driver-shifts', adminShiftRoutes)
 app.use('/driver/shifts', driverShiftRoutes)
@@ -167,6 +167,8 @@ startSanctionSweep()
 startShiftSweep()
 // Ciclo 76: cuentas que no verificaron su correo en 7 días.
 startUnverifiedSweep()
+// Renueva los tokens de Mercado Pago de los comercios antes de que venzan.
+startMpTokenSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

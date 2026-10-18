@@ -27,6 +27,9 @@ export type AdminAction =
   | 'MERCHANT_DOC_REJECTED'
   | 'MERCHANT_DOC_UPLOADED'
   | 'USER_DELETED'
+  // Ciclo 81: reembolsos de comida pagada.
+  | 'REFUND_REQUESTED'
+  | 'REFUND_RETRIED'
 
 export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
 

@@ -43,6 +43,7 @@ import {
   generateDeliveryCode,
   hashDeliveryCode,
   SQL_CODIGO_ENTREGA_ACTIVO,
+  SQL_CODIGO_ENTREGA_PENDIENTE,
 } from '../config/deliveryCode'
 import { deliveryCodeLimiter, orderCreateLimiter } from '../middleware/rateLimit'
 import { PUBLISH_DELAY_SECONDS } from '../config/orderLifetime'
@@ -58,6 +59,8 @@ import {
 import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
 import { TERMS_VERSION } from '../config/legal'
 import { sinBloqueoConCliente } from '../services/blocks'
+import { sqlVisibleParaFlota } from '../config/merchants'
+import { cancelarComercioSinPagar } from '../services/cobroComercio'
 
 const router = Router()
 
@@ -155,6 +158,8 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (req: 
        LEFT JOIN merchant_orders mo ON mo.order_id = o.id
        WHERE o.status = 'PENDING_ASSIGNMENT'
          AND o.published_at <= now()
+         -- Ciclo 81: un pedido de comercio sin pagar no existe para la flota.
+         AND ${sqlVisibleParaFlota('o')}
          -- Ciclo 79: nada de clientes con los que hay un bloqueo, en ningún sentido.
          AND ${sinBloqueoConCliente('o', '$1')}
        ORDER BY o.created_at DESC`,
@@ -468,12 +473,12 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       delivery_lat: string | null
       delivery_lng: string | null
       delivery_code_hash: string | null
-      delivery_code_activo: boolean
+      delivery_code_pendiente: boolean
     }>(
-      // La vigencia del código la resuelve la base, que es quien escribió el
-      // vencimiento. Ver `SQL_CODIGO_ENTREGA_ACTIVO`.
+      // Ciclo 81: lo que bloquea es un código generado y sin verificar, vencido
+      // o no. Ver `SQL_CODIGO_ENTREGA_PENDIENTE`.
       `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng, delivery_code_hash,
-              ${SQL_CODIGO_ENTREGA_ACTIVO} AS delivery_code_activo
+              ${SQL_CODIGO_ENTREGA_PENDIENTE} AS delivery_code_pendiente
        FROM orders WHERE id = $1`,
       [req.params.id]
     )
@@ -497,8 +502,7 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // Ciclo 35: entregar un mandado con código de confirmación activo exige
     // haberlo presentado antes (`delivery-code/verify`). Sin código generado
     // por el cliente, el flujo es el de siempre.
-    const codeActive = orderForGate.delivery_code_activo
-    if (status === 'DELIVERED' && codeActive) {
+    if (status === 'DELIVERED' && orderForGate.delivery_code_pendiente) {
       res.status(409).json({
         error: 'Este mandado tiene código de confirmación. Pídelo al cliente en persona e ingrésalo antes de entregar.',
         code: 'delivery_code_required',
@@ -679,9 +683,11 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
     const order = await queryOne<{
       driver_id: string | null
       delivery_code_hash: string | null
+      delivery_code_pendiente: boolean
       delivery_code_activo: boolean
     }>(
       `SELECT d.driver_id, o.delivery_code_hash,
+              ${SQL_CODIGO_ENTREGA_PENDIENTE} AS delivery_code_pendiente,
               ${SQL_CODIGO_ENTREGA_ACTIVO} AS delivery_code_activo
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
@@ -696,8 +702,17 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
       res.status(403).json({ error: 'Not your delivery' })
       return
     }
-    if (!order.delivery_code_activo) {
+    if (!order.delivery_code_pendiente) {
       res.status(409).json({ error: 'Este mandado no tiene un código activo', code: 'no_active_code' })
+      return
+    }
+    // Vencido sigue exigiéndose (ciclo 81), pero ya no vale: el cliente genera
+    // otro desde su app y te lo dicta.
+    if (!order.delivery_code_activo) {
+      res.status(409).json({
+        error: 'El código venció. Pide al cliente que genere uno nuevo en su app.',
+        code: 'code_expired',
+      })
       return
     }
 
@@ -737,7 +752,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // `item_description` la usa el texto de la notificación de cancelación.
       // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
       // siempre al texto genérico.
-      `SELECT o.client_id, o.status, o.item_description, o.order_kind, d.driver_id
+      `SELECT o.client_id, o.status, o.item_description, o.order_kind, o.payment_status, d.driver_id
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
@@ -749,6 +764,20 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     }
     if (order.client_id !== req.user!.userId) {
       res.status(403).json({ error: 'Not your order' })
+      return
+    }
+
+    // Ciclo 81: un pedido de comercio SIN PAGAR sí lo cancela el cliente. La
+    // cocina no lo vio (el tablero filtra por pagado), la flota tampoco, y no
+    // hay dinero que devolver: es el "ya no lo quiero" de la pantalla de pago.
+    // El pagado sigue sin poder cancelarse desde la app (ver abajo).
+    if (status === 'CANCELLED' && order.order_kind === 'MERCHANT' && order.payment_status !== 'paid') {
+      const cancelado = await cancelarComercioSinPagar(String(req.params.id), 'CLIENTE_DESISTIO', req.user!.userId)
+      if (!cancelado) {
+        res.status(409).json({ error: 'Este pedido ya no se puede cancelar.', code: 'merchant_not_cancellable' })
+        return
+      }
+      res.json({ success: true })
       return
     }
 

@@ -104,12 +104,9 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     recipientPhone: canSeeContacts ? row.recipient_phone ?? null : undefined,
     // Ciclo 35: el repartidor tiene que pedir el código al cliente antes de
     // entregar. Es un booleano, nunca el código — ese solo lo ve el cliente
-    // que lo generó, y solo en la respuesta de `delivery-code`.
-    deliveryCodeRequired:
-      row.delivery_code_hash != null &&
-      row.delivery_code_expires_at != null &&
-      row.delivery_code_verified_at == null &&
-      new Date(row.delivery_code_expires_at).getTime() > Date.now(),
+    // que lo generó, y solo en la respuesta de `delivery-code`. Ciclo 81: se
+    // exige hasta verificarse, aunque venza — vencido, el cliente genera otro.
+    deliveryCodeRequired: row.delivery_code_hash != null && row.delivery_code_verified_at == null,
     // ── Relevo (ciclo 38) ──
     // `isHandoff` es lo que dispara la leyenda en la lista: este mandado no
     // empieza en la dirección de recojo, el encargo ya está en la calle.

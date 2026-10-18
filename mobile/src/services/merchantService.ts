@@ -88,7 +88,8 @@ export interface MenuOption {
  * pedidos sin pagar, así que un pedido en efectivo nunca llegaría a la cocina.
  * El reparto sí se paga en la puerta, pero eso no se cobra por la app.
  */
-export type MerchantPaymentMethod = 'TARJETA' | 'YAPE' | 'PLIN'
+/** Sin Plin: Mercado Pago no lo ofrece en Perú (ciclo 81). */
+export type MerchantPaymentMethod = 'TARJETA' | 'YAPE'
 
 export interface CheckoutLineInput {
   itemId: string

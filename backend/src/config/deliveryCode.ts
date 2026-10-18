@@ -5,6 +5,12 @@
 // persona: 6 dígitos que le dicta al repartidor cara a cara. El repartidor lo
 // ingresa para poder marcar DELIVERED. Sin código, el flujo no cambia — la
 // verificación es opcional por pedido, decidida por el cliente al generar.
+//
+// Ciclo 81: una vez generado, se exige hasta que se verifique, AUNQUE VENZA.
+// Antes, vencido el código el servidor dejaba de pedirlo y el repartidor podía
+// entregar sin él: bastaba esperar 15 minutos para saltarse la verificación que
+// el cliente había pedido. Vencido, lo que corresponde es que el cliente genere
+// otro, no que la verificación desaparezca.
 
 import { createHash, randomInt } from 'crypto'
 
@@ -42,6 +48,15 @@ export function hashDeliveryCode(orderId: string, code: string): string {
  * Se interpola en la consulta, no se parametriza, porque es SQL literal sin
  * ningún dato de fuera.
  */
+/**
+ * El cliente generó un código y todavía no se verificó, venza o no. Es lo que
+ * decide si DELIVERED se bloquea.
+ */
+export const SQL_CODIGO_ENTREGA_PENDIENTE = `(
+  delivery_code_hash IS NOT NULL
+  AND delivery_code_verified_at IS NULL
+)`
+
 export const SQL_CODIGO_ENTREGA_ACTIVO = `(
   delivery_code_hash IS NOT NULL
   AND delivery_code_verified_at IS NULL

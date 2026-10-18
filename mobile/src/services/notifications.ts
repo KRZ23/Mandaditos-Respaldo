@@ -62,6 +62,10 @@ export interface PushNotificationData {
     | 'new_bid'
     /** Ciclo 79: reporte nuevo desde el chat (solo admins). */
     | 'chat_report'
+    /** Ciclo 81: un pedido de comercio se canceló por no pagarse, o se devolvió el dinero. */
+    | 'merchant_order_unpaid'
+    | 'merchant_order_failed'
+    | 'refund'
   orderId?: string
   /** Ciclo 69. `MERCHANT` o `ERRAND`: el seguimiento de cada uno es otra pantalla. */
   orderKind?: string

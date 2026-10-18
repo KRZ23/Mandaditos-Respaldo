@@ -12,6 +12,7 @@ import { CartScreen } from '../screens/courier/CartScreen'
 import { CheckoutScreen } from '../screens/courier/CheckoutScreen'
 import { OrderSuccessScreen } from '../screens/courier/OrderSuccessScreen'
 import { CourierTrackingScreen } from '../screens/courier/CourierTrackingScreen'
+import { CourierPaymentScreen } from '../screens/courier/CourierPaymentScreen'
 import { useCourierStore } from '../store/courierStore'
 import { useDeviceLocation } from '../hooks/useDeviceLocation'
 import type { CourierStackParamList } from '../types/navigation'
@@ -79,6 +80,11 @@ export const CourierStack = () => {
         name="OrderSuccess"
         component={OrderSuccessScreen}
         options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="CourierPayment"
+        component={CourierPaymentScreen}
+        options={{ headerShown: true, title: 'Pagar pedido', headerTintColor: Colors.primary }}
       />
       <Stack.Screen
         name="CourierTracking"
