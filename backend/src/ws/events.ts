@@ -23,6 +23,10 @@ export interface ServerToClientEvents {
   'merchant:order:state': (data: MerchantOrderStateEvent) => void
   'merchant:order:driver': (data: MerchantOrderDriverEvent) => void
   'merchant:menu:updated': (data: MerchantMenuUpdatedEvent) => void
+  /** Ciclo 81, QR manual: un cliente subió la captura de su pago. */
+  'merchant:payment:pending': (data: MerchantPaymentPendingEvent) => void
+  /** Ciclo 81, QR manual: el pago se confirmó, se rechazó o venció. */
+  'merchant:payment:resolved': (data: MerchantPaymentResolvedEvent) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
   'chat:error': (data: ChatErrorEvent) => void
@@ -224,6 +228,20 @@ export interface DriverOfflineEvent {
  * Pedido nuevo entró a la cocina de un comercio. Va a quien escuche el room
  * del comercio (o de sus miembros): lleva lo mínimo para refrescar el tablero.
  */
+export interface MerchantPaymentPendingEvent {
+  orderId: string
+  merchantId: string
+  amount: number
+  /** Hasta cuándo puede confirmarlo el comercio (ISO). */
+  deadline: string
+}
+
+export interface MerchantPaymentResolvedEvent {
+  orderId: string
+  merchantId: string
+  paid: boolean
+}
+
 export interface MerchantOrderNewEvent {
   orderId: string
   merchantId: string

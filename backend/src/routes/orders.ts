@@ -771,6 +771,15 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // cocina no lo vio (el tablero filtra por pagado), la flota tampoco, y no
     // hay dinero que devolver: es el "ya no lo quiero" de la pantalla de pago.
     // El pagado sigue sin poder cancelarse desde la app (ver abajo).
+    // Con comprobante en revisión (QR manual) no: el cliente dice haber pagado,
+    // y lo resuelve el comercio confirmando o rechazando.
+    if (status === 'CANCELLED' && order.order_kind === 'MERCHANT' && order.payment_status === 'awaiting_confirmation') {
+      res.status(409).json({
+        error: 'El local está revisando tu pago. Si no lo confirma en 20 minutos, el pedido se cancela solo.',
+        code: 'pago_en_revision',
+      })
+      return
+    }
     if (status === 'CANCELLED' && order.order_kind === 'MERCHANT' && order.payment_status !== 'paid') {
       const cancelado = await cancelarComercioSinPagar(String(req.params.id), 'CLIENTE_DESISTIO', req.user!.userId)
       if (!cancelado) {

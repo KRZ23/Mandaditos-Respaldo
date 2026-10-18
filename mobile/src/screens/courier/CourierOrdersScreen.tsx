@@ -212,7 +212,11 @@ export const CourierOrdersScreen = () => {
                         color={Colors.primary}
                       />
                       <Text style={styles.statusText}>
-                        {faltaPagar(order) ? 'Falta pagar' : STATUS_LABELS[order.status] || order.status}
+                        {faltaPagar(order)
+                          ? order.paymentStatus === 'awaiting_confirmation'
+                            ? 'Local revisando tu pago'
+                            : 'Falta pagar'
+                          : STATUS_LABELS[order.status] || order.status}
                       </Text>
                     </View>
                   </View>
@@ -223,7 +227,9 @@ export const CourierOrdersScreen = () => {
                       onPress={() => navigation.navigate('CourierPayment', { orderId: order.id })}
                     >
                       <Ionicons name="card-outline" size={16} color="#FFFFFF" />
-                      <Text style={styles.trackButtonText}>Pagar pedido</Text>
+                      <Text style={styles.trackButtonText}>
+                        {order.paymentStatus === 'awaiting_confirmation' ? 'Ver estado del pago' : 'Pagar pedido'}
+                      </Text>
                     </TouchableOpacity>
                   ) : (
                   <>

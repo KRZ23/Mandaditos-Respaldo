@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { requireAuth } from '../middleware/auth'
+import { queryOne } from '../db'
 import { requireMerchantMember, requireMerchantOwner } from '../middleware/merchant'
 import { isMercadoPagoConfigured } from '../config/mercadopago'
 import { isSecretBoxConfigured } from '../services/secretBox'
@@ -29,10 +30,31 @@ router.use('/merchant/:merchantId/payment-account', requireAuth, requireMerchant
 
 router.get('/merchant/:merchantId/payment-account', async (req: Request, res: Response) => {
   try {
+    // Ciclo 81: además de la cuenta de Mercado Pago, el modo de cobro y el QR
+    // de Yape del modo manual. Es uno u otro.
+    const m = await queryOne<{
+      payment_mode: string
+      payment_qr_file_name: string | null
+      payment_qr_holder: string | null
+      payment_qr_phone: string | null
+    }>(
+      `SELECT payment_mode, payment_qr_file_name, payment_qr_holder, payment_qr_phone
+         FROM merchants WHERE id = $1`,
+      [req.merchant!.id],
+    )
+    const base = process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
     res.json({
       provider: 'MERCADOPAGO',
       available: isMercadoPagoConfigured() && isSecretBoxConfigured(),
       ...(await estadoDeCuenta(req.merchant!.id)),
+      paymentMode: m?.payment_mode ?? 'MERCADOPAGO',
+      qr: m?.payment_qr_file_name
+        ? {
+            url: `${base}/merchant-images/${m.payment_qr_file_name}`,
+            holder: m.payment_qr_holder,
+            phone: m.payment_qr_phone,
+          }
+        : null,
     })
   } catch (err) {
     console.error('[MpConnect] estado:', err)

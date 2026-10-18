@@ -20,6 +20,7 @@ import { mpConfig, publicApiUrl, isMercadoPagoConfigured } from '../config/merca
 import { credencialesDeCobro, verificarCuentasPorAviso } from '../services/merchantPaymentAccounts'
 import { crearPagoYape, crearPreferencia, obtenerPago, MercadoPagoError } from '../services/mercadoPago'
 import { registrarEventoWebhook } from '../services/merchantPayments'
+import { codigoDePago, CONFIRMAR_PAGO_MINUTOS } from '../services/pagoManual'
 
 const router = Router()
 
@@ -39,6 +40,12 @@ interface PedidoCobrable {
   charge_status: string | null
   provider_ref: string | null
   email: string
+  provider: string | null
+  proof_uploaded_at: Date | null
+  confirm_deadline_at: Date | null
+  payment_qr_file_name: string | null
+  payment_qr_holder: string | null
+  payment_qr_phone: string | null
 }
 
 async function leerPedido(orderId: string): Promise<PedidoCobrable | null> {
@@ -46,7 +53,8 @@ async function leerPedido(orderId: string): Promise<PedidoCobrable | null> {
     `SELECT o.id, o.order_kind, o.payment_status, o.item_description, o.client_id,
             o.merchant_id, m.name AS merchant_name,
             mc.charged_amount AS food_total, mc.status AS charge_status, mc.provider_ref,
-            u.email
+            u.email, mc.provider, mc.proof_uploaded_at, mc.confirm_deadline_at,
+            m.payment_qr_file_name, m.payment_qr_holder, m.payment_qr_phone
        FROM orders o
        JOIN users u ON u.id = o.client_id
        LEFT JOIN merchants m ON m.id = o.merchant_id
@@ -89,6 +97,25 @@ router.get('/payments/config', requireAuth, async (req: Request, res: Response) 
     const pedido = await leerPedido(orderId)
     if (!pedido || pedido.client_id !== req.user!.userId || !pedido.merchant_id) {
       res.status(404).json({ error: 'Orden no encontrada.' })
+      return
+    }
+    // Ciclo 81: el comercio cobra con su propio QR de Yape. Se entrega lo que el
+    // cliente necesita para pagarle directo; la captura va por `manual-proof`.
+    if (pedido.provider === 'QR_MANUAL') {
+      if (!pedido.payment_qr_file_name) {
+        res.status(409).json({ error: 'Este comercio todavía no recibe pagos en la app.', code: 'comercio_sin_cobro' })
+        return
+      }
+      const base = publicApiUrl() || `${req.protocol}://${req.get('host')}`
+      res.json({
+        provider: 'QR_MANUAL',
+        qrUrl: `${base}/merchant-images/${pedido.payment_qr_file_name}`,
+        holder: pedido.payment_qr_holder,
+        phone: pedido.payment_qr_phone,
+        amount: Number(pedido.food_total),
+        code: codigoDePago(pedido.id),
+        confirmMinutes: CONFIRMAR_PAGO_MINUTOS,
+      })
       return
     }
     const cred = isMercadoPagoConfigured() ? await credencialesDeCobro(pedido.merchant_id) : null
@@ -145,6 +172,13 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
     }
     if (pedido.payment_status === 'paid' || pedido.charge_status === 'PAID') {
       res.status(409).json({ error: 'Este pedido ya está pagado.', code: 'ya_pagado' })
+      return
+    }
+    if (pedido.provider === 'QR_MANUAL') {
+      res.status(409).json({
+        error: 'Este local cobra con su QR de Yape: paga y sube la captura.',
+        code: 'cobro_manual',
+      })
       return
     }
 
@@ -256,7 +290,12 @@ router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: R
       return
     }
 
-    if (pedido.order_kind === 'MERCHANT' && pedido.payment_status !== 'paid' && pedido.merchant_id) {
+    if (
+      pedido.order_kind === 'MERCHANT' &&
+      pedido.payment_status !== 'paid' &&
+      pedido.provider !== 'QR_MANUAL' &&
+      pedido.merchant_id
+    ) {
       await conciliarPedido(pedido.id, pedido.merchant_id).catch((err) =>
         console.error('[payments/status] conciliar:', err.message),
       )
@@ -271,6 +310,10 @@ router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: R
             status: pedido.charge_status,
             amount: Number(pedido.food_total),
             providerId: pedido.provider_ref,
+            provider: pedido.provider,
+            // QR manual: desde cuándo espera y hasta cuándo puede confirmar el local.
+            proofUploadedAt: pedido.proof_uploaded_at?.toISOString() ?? null,
+            confirmDeadline: pedido.confirm_deadline_at?.toISOString() ?? null,
           }
         : null,
     })

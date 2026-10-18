@@ -572,6 +572,32 @@ de un tercero que ni siquiera usa la app.
 - Pruebas: `cd backend && npm test` (base local + Mercado Pago simulado; se salta si `DATABASE_URL`
   no es local).
 
+**Modo QR de Yape (`merchants.payment_mode = 'QR_MANUAL'`).** Para el comercio que no se afilia a
+Mercado Pago. Es **uno u otro**: con QR no hay tarjeta.
+
+1. El dueño sube su QR, titular y celular desde el panel (`POST /merchant/:id/payment-qr`). Sin QR
+   el local no es pedible (`sin_cobro`).
+2. El cliente ve el QR (`GET /payments/config` → `provider: 'QR_MANUAL'`), paga desde Yape/Plin
+   con el código del pedido en el mensaje y **sube la captura, obligatoria**
+   (`POST /payments/:orderId/manual-proof`). El pedido pasa a `payment_status = 'awaiting_confirmation'`.
+3. El comercio tiene **20 minutos** para confirmar mirando su app de Yape
+   (`POST /merchant/:id/manual-payments/:orderId/confirm`) o rechazar con motivo (`…/reject`,
+   `PAGO_NO_RECIBIDO`). Sin respuesta, `barrerPagosSinConfirmar` cancela con `PAGO_SIN_CONFIRMAR` y
+   avisa al cliente, al comercio y a los admins.
+4. Confirmado, el pedido sigue el camino de siempre (cocina, flota). Cancelado ya pagado, la
+   devolución la hace **el comercio por Yape** y sube el comprobante
+   (`POST /merchant/:id/refunds/:refundId/proof`).
+
+Las capturas (`payproof_*`, `refundproof_*`) se sirven **con sesión** y solo a cliente, comercio y
+admin; el QR es imagen pública (`merchant-images`). Socket: `merchant:payment:pending` /
+`merchant:payment:resolved`.
+
+**Diálogos propios (ciclo 81).** Cero `Alert.alert`: `confirmar()` / `avisar()`
+(`store/dialogoStore.ts`, `DialogoHost`) y `elegirImagen()` (`store/elegirImagenStore.ts`,
+`ElegirImagenHost`), montados una vez en `App.tsx`. La galería no pide permiso (el selector del
+sistema no lo necesita); el de cámara lo dibuja el sistema y, si se niega, la hoja propia ofrece
+"Abrir Ajustes".
+
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
@@ -1308,6 +1334,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `70_sin_politicas_de_supabase_auth.sql` | Quita las políticas de `merchant_documents` que llamaban a `auth.uid()`: rompían restaurar en un Postgres que no sea Supabase |
 | `71_plan77_cancelacion_libro_mtc.sql` | Ciclo 77: `order_audit.late_cancel_ack_at/_terms_version`, `claims` con menor y apoderado (`claims_apoderado_si_es_menor`), `REGISTRO_MTC` en `driver_documents` |
 | `76_mercadopago_split.sql` | Ciclo 81: `merchant_payment_accounts` (tokens cifrados, `mp_client_id` para migrar de aplicación) y `mp_oauth_states` (state + PKCE, 10 min) |
+| `78_cobro_qr_manual.sql` | Ciclo 81: `merchants.payment_mode` + QR de Yape, captura y confirmación en `merchant_charges`, motivos `PAGO_NO_RECIBIDO` y `PAGO_SIN_CONFIRMAR` |
 | `77_cobro_courier_cierre.sql` | Ciclo 81: motivo `SIN_PAGO` en `dim_motivos_cancelacion`, reembolsos por pasarela sin comprobante manual (`provider_ref`), índice del barrido de pedidos sin pagar |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
@@ -1621,7 +1648,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | ~~`usesCleartextTraffic: true`~~ | ✅ Hecho (ciclo 47): `app.config.js` lo deja en `true` solo en desarrollo |
 | ~~Rotar `CULQI_WEBHOOK_PASS`~~ / ~~split de Culqi~~ | Sin efecto (ciclo 81): Culqi salió del código. Culqi confirmó que no tiene split |
 | **Cuenta negocio de Mercado Pago + aplicación Marketplace**: crearla, activar PKCE, registrar Redirect URL y webhook (tópicos Pagos y `mp-connect`), y poner en Railway `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_REDIRECT_URI`, `MP_WEBHOOK_SECRET`, `APP_URL`, `MERCHANT_PANEL_URL` y `PAYMENT_TOKEN_KEY`. Sin esto **ningún comercio aparece en Courier** | **Alta** — bloquea Courier |
-| **Aplicar `76_mercadopago_split.sql` y `77_cobro_courier_cierre.sql` en producción** antes de desplegar el backend del ciclo 81: el catálogo consulta `merchant_payment_accounts` y el barrido usa el motivo `SIN_PAGO` | **Alta** — al desplegar |
+| **Aplicar `76_mercadopago_split.sql`, `77_cobro_courier_cierre.sql` y `78_cobro_qr_manual.sql` en producción** antes de desplegar el backend del ciclo 81: el catálogo consulta `merchant_payment_accounts` y el barrido usa el motivo `SIN_PAGO` | **Alta** — al desplegar |
 | **Respaldar `PAYMENT_TOKEN_KEY`**: perderla deja ilegibles los tokens y obliga a cada comercio a reconectarse | **Alta** |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |

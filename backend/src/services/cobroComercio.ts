@@ -190,7 +190,30 @@ export async function conciliarPedido(
 
 // ── Cancelar lo que nunca se pagó ──
 
-export type MotivoSinPago = 'SIN_PAGO' | 'CLIENTE_DESISTIO'
+/**
+ * `SIN_PAGO` y `CLIENTE_DESISTIO`: nadie dice haber pagado.
+ * `PAGO_NO_RECIBIDO` y `PAGO_SIN_CONFIRMAR` (QR manual): el cliente subió su
+ * comprobante y el comercio dijo que no le llegó, o no contestó en 20 minutos.
+ */
+export type MotivoSinPago = 'SIN_PAGO' | 'CLIENTE_DESISTIO' | 'PAGO_NO_RECIBIDO' | 'PAGO_SIN_CONFIRMAR'
+
+const CON_COMPROBANTE: MotivoSinPago[] = ['PAGO_NO_RECIBIDO', 'PAGO_SIN_CONFIRMAR']
+
+const AVISO_AL_CLIENTE: Record<MotivoSinPago, { titulo: string; cuerpo: string } | null> = {
+  SIN_PAGO: {
+    titulo: 'Tu pedido se canceló',
+    cuerpo: 'No recibimos el pago a tiempo y el local no llegó a prepararlo. No se te cobró nada.',
+  },
+  CLIENTE_DESISTIO: null,
+  PAGO_NO_RECIBIDO: {
+    titulo: 'El local no encontró tu pago',
+    cuerpo: 'Revisó su Yape y tu pago no estaba, así que canceló el pedido. Si sí pagaste, escríbenos con tu comprobante.',
+  },
+  PAGO_SIN_CONFIRMAR: {
+    titulo: 'El local no confirmó tu pago',
+    cuerpo: 'Pasaron 20 minutos sin que el local confirmara tu pago y el pedido se canceló. Si ya pagaste, escríbenos: tenemos tu comprobante.',
+  },
+}
 
 /**
  * Cancela un pedido de comercio que no se pagó. Lo usan el barrido (motivo
@@ -210,17 +233,24 @@ export async function cancelarComercioSinPagar(
   orderId: string,
   motivo: MotivoSinPago,
   cancelledBy: string | null,
-  { avisar = true }: { avisar?: boolean } = {},
+  { avisar = true, notas = null }: { avisar?: boolean; notas?: string | null } = {},
 ): Promise<boolean> {
+  // Un pedido con comprobante en revisión no lo cancela el cliente ni el barrido
+  // de `SIN_PAGO`: el cliente dice haber pagado y eso lo resuelve el comercio.
+  const enRevision = CON_COMPROBANTE.includes(motivo)
   const fila = await withTransaction(async (client) => {
     const { rows } = await client.query<{ client_id: string }>(
-      `UPDATE orders SET status = 'CANCELLED', cancel_reason_code = $2
+      `UPDATE orders SET status = 'CANCELLED', cancel_reason_code = $2, cancel_notes = $4
         WHERE id = $1
           AND order_kind = 'MERCHANT'
-          AND payment_status IS DISTINCT FROM 'paid'
           AND status IN ('PENDING_ASSIGNMENT', 'PREPARING')
+          AND CASE WHEN $3
+                   THEN payment_status = 'awaiting_confirmation'
+                   ELSE payment_status IS DISTINCT FROM 'paid'
+                    AND payment_status IS DISTINCT FROM 'awaiting_confirmation'
+              END
         RETURNING client_id`,
-      [orderId, motivo],
+      [orderId, motivo, enRevision, notas],
     )
     if (rows.length === 0) return null
 
@@ -229,8 +259,9 @@ export async function cancelarComercioSinPagar(
       [orderId],
     )
     await client.query(
-      `UPDATE merchant_charges SET status = 'FAILED' WHERE order_id = $1 AND status = 'PENDING'`,
-      [orderId],
+      `UPDATE merchant_charges SET status = 'FAILED', rejected_reason = COALESCE($2, rejected_reason)
+        WHERE order_id = $1 AND status = 'PENDING'`,
+      [orderId, notas],
     )
     await auditar(client, {
       orderId,
@@ -252,13 +283,11 @@ export async function cancelarComercioSinPagar(
   // como CANCELLED: es el rastro de un intento de cobro.
   await borrarPedidoSiNoTieneDinero(orderId)
 
-  if (motivo === 'SIN_PAGO' && avisar) {
-    notifyUser(
-      fila.client_id,
-      'Tu pedido se canceló',
-      'No recibimos el pago a tiempo y el local no llegó a prepararlo. No se te cobró nada.',
-      { type: 'merchant_order_unpaid', orderId },
-    ).catch(() => {})
+  const aviso = AVISO_AL_CLIENTE[motivo]
+  if (aviso && avisar) {
+    notifyUser(fila.client_id, aviso.titulo, aviso.cuerpo, { type: 'merchant_order_unpaid', orderId }).catch(
+      () => {},
+    )
   }
   return true
 }
@@ -279,6 +308,9 @@ export async function barrerComerciosSinPagar(): Promise<number> {
     `SELECT id, merchant_id, published_at > now() - interval '1 day' AS reciente FROM orders
       WHERE order_kind = 'MERCHANT'
         AND payment_status IS DISTINCT FROM 'paid'
+        -- Con comprobante subido el reloj es otro: 20 min para que el comercio
+        -- confirme (barrerPagosSinConfirmar).
+        AND payment_status IS DISTINCT FROM 'awaiting_confirmation'
         AND status IN ('PENDING_ASSIGNMENT', 'PREPARING')
         AND published_at < now() - make_interval(mins => $1)
       LIMIT 50`,

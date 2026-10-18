@@ -138,7 +138,7 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     realFetch(`${base}${p}`, { method: 'POST', headers: H(t), body: JSON.stringify(b ?? {}) })
 
   /** Un pedido de comercio sin pagar, como lo deja el checkout. */
-  async function nuevoPedido(monto = 25, publicadoHaceMin = 0): Promise<string> {
+  async function nuevoPedido(monto = 25, publicadoHaceMin = 0, provider = 'MERCADOPAGO'): Promise<string> {
     const id = randomUUID()
     await db.query(
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status, item_description,
@@ -155,8 +155,8 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     await db.query(
       `INSERT INTO merchant_charges (order_id, items_subtotal, discount_amount, charged_amount,
                                      commission, paid_to_merchant, method, provider, status)
-       VALUES ($1, $2, 0, $2, 0, $2, 'YAPE', 'MERCADOPAGO', 'PENDING')`,
-      [id, monto],
+       VALUES ($1, $2, 0, $2, 0, $2, 'YAPE', $3, 'PENDING')`,
+      [id, monto, provider],
     )
     pedidos.push(id)
     return id
@@ -179,6 +179,7 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     const connect = (await import('../src/routes/mercadoPagoConnect')).default
     const orders = (await import('../src/routes/orders')).default
     const admin = (await import('../src/routes/adminActions')).default
+    const manual = (await import('../src/routes/pagoManual')).default
 
     const sufijo = randomBytes(4).toString('hex')
     for (const [id, rol, email] of [
@@ -205,6 +206,7 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     app.use(connect)
     app.use(orders)
     app.use(admin)
+    app.use(manual)
     server = http.createServer(app)
     setIo(new Server(server) as any)
     await new Promise<void>((r) => server.listen(0, r))
@@ -214,6 +216,20 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
   after(async () => {
     server?.close()
     if (!db) return
+    // Las imágenes que subieron las pruebas (capturas, comprobantes, el QR).
+    const { unlink } = await import('node:fs/promises')
+    const up = await import('../src/config/uploads')
+    const archivos = await db.query<{ ruta: string | null }>(
+      `SELECT proof_file_name AS ruta FROM merchant_charges WHERE order_id = ANY($1)
+       UNION ALL SELECT proof_file_name FROM refunds WHERE order_id = ANY($1)
+       UNION ALL SELECT payment_qr_file_name FROM merchants WHERE id = $2`,
+      [pedidos, MERCHANT],
+    )
+    for (const { ruta } of archivos) {
+      if (!ruta) continue
+      const abs = up.resolvePayproofPath(ruta) ?? up.resolveRefundproofPath(ruta) ?? up.resolveMerchantImagePath(ruta)
+      if (abs) await unlink(abs).catch(() => {})
+    }
     await db.query(`DELETE FROM refunds WHERE order_id = ANY($1)`, [pedidos])
     await db.query(`DELETE FROM merchant_charges WHERE order_id = ANY($1)`, [pedidos])
     await db.query(`DELETE FROM merchant_orders WHERE order_id = ANY($1)`, [pedidos])
@@ -228,6 +244,11 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     await db.query(`DELETE FROM payment_events WHERE provider = 'MERCADOPAGO' AND created_at > now() - interval '1 hour'`)
     await db.query(`DELETE FROM admin_audit WHERE target_id = ANY($1)`, [pedidos])
     await db.query(`DELETE FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])
+    await db.query(
+      `UPDATE merchants SET payment_mode = 'MERCADOPAGO', payment_qr_file_name = NULL,
+                            payment_qr_holder = NULL, payment_qr_phone = NULL WHERE id = $1`,
+      [MERCHANT],
+    )
     await db.query(`DELETE FROM mp_oauth_states WHERE user_id = $1`, [ids.owner])
     await db.query(`DELETE FROM merchant_users WHERE user_id = $1`, [ids.owner])
     await db.query(`DELETE FROM users WHERE id = ANY($1)`, [[ids.owner, ids.cliente]])
@@ -400,5 +421,133 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     sim.tokenRevocado = false
     const fila = await db.queryOne<any>(`SELECT status FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])
     assert.equal(fila.status, 'REVOKED')
+  })
+
+  // ── Cobro con el QR de Yape del comercio ──
+
+  /** PNG de 1x1: lo mínimo que pasa la comprobación de firma. */
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const subirCaptura = (orderId: string, t: string, buf = PNG, tipo = 'image/png') => {
+    const fd = new FormData()
+    fd.append('file', new Blob([buf], { type: tipo }), 'captura.png')
+    return realFetch(`${base}/payments/${orderId}/manual-proof`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${t}` },
+      body: fd,
+    })
+  }
+
+  test('QR manual: sin QR no es pedible; subiendo el QR sí', async () => {
+    const { comprobarDisponibilidad } = await import('../src/services/merchantAvailability')
+    let r = await realFetch(`${base}/merchant/${MERCHANT}/payment-mode`, {
+      method: 'PUT',
+      headers: H(tokOwner),
+      body: JSON.stringify({ mode: 'QR_MANUAL' }),
+    })
+    assert.equal(r.status, 200)
+    assert.equal((await comprobarDisponibilidad(MERCHANT)).motivo, 'sin_cobro')
+
+    const fd = new FormData()
+    fd.append('file', new Blob([PNG], { type: 'image/png' }), 'qr.png')
+    fd.append('holder', 'Pollería El Buen Sabor')
+    fd.append('phone', '987654321')
+    r = await realFetch(`${base}/merchant/${MERCHANT}/payment-qr`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokOwner}` },
+      body: fd,
+    })
+    assert.equal(r.status, 201)
+    assert.match((await r.json()).qrUrl, /\/merchant-images\/merchant_/)
+    assert.notEqual((await comprobarDisponibilidad(MERCHANT)).motivo, 'sin_cobro')
+  })
+
+  test('QR manual: el cliente ve el QR, no puede pagar con tarjeta y sube su captura', async () => {
+    const id = await nuevoPedido(22, 0, 'QR_MANUAL')
+    const cfg = await (await get(`/payments/config?orderId=${id}`, tokCliente)).json()
+    assert.equal(cfg.provider, 'QR_MANUAL')
+    assert.equal(cfg.amount, 22)
+    assert.equal(cfg.phone, '987654321')
+    assert.equal(cfg.code.length, 6)
+
+    assert.equal((await post('/payments/checkout', tokCliente, { orderId: id, method: 'TARJETA' })).status, 409)
+    assert.equal((await subirCaptura(id, tokCliente, Buffer.from('no soy una imagen'), 'image/png')).status, 400)
+
+    const r = await subirCaptura(id, tokCliente)
+    assert.equal(r.status, 201)
+    assert.equal((await estado(id)).payment_status, 'awaiting_confirmation')
+    // Con comprobante en revisión el cliente no cancela.
+    const c = await realFetch(`${base}/orders/${id}/status`, { method: 'PUT', headers: H(tokCliente), body: JSON.stringify({ status: 'CANCELLED' }) })
+    assert.equal(c.status, 409)
+    // Y la flota sigue sin verlo.
+    const { sqlVisibleParaFlota } = await import('../src/config/merchants')
+    const v = await db.queryOne<{ ok: boolean }>(`SELECT ${sqlVisibleParaFlota('o')} AS ok FROM orders o WHERE id = $1`, [id])
+    assert.equal(v!.ok, false)
+
+    // El comercio lo ve, ve la captura y confirma.
+    const lista = await (await get(`/merchant/${MERCHANT}/manual-payments`, tokOwner)).json()
+    assert.ok(lista.payments.some((p: any) => p.orderId === id && p.amount === 22))
+    const img = await get(`/merchant/${MERCHANT}/manual-payments/${id}/proof`, tokOwner)
+    assert.equal(img.status, 200)
+    assert.equal((await post(`/merchant/${MERCHANT}/manual-payments/${id}/confirm`, tokCliente)).status, 404)
+    assert.equal((await post(`/merchant/${MERCHANT}/manual-payments/${id}/confirm`, tokOwner)).status, 200)
+    const e = await estado(id)
+    assert.equal(e.payment_status, 'paid')
+    assert.equal(e.cobro, 'PAID')
+  })
+
+  test('QR manual: el comercio rechaza un pago que no le llegó', async () => {
+    const id = await nuevoPedido(15, 0, 'QR_MANUAL')
+    await subirCaptura(id, tokCliente)
+    const r = await post(`/merchant/${MERCHANT}/manual-payments/${id}/reject`, tokOwner, { reason: 'No aparece en mi Yape' })
+    assert.equal(r.status, 200)
+    const e = await estado(id)
+    assert.equal(e.status, 'CANCELLED')
+    assert.equal(e.cancel_reason_code, 'PAGO_NO_RECIBIDO')
+  })
+
+  test('QR manual: sin confirmar en 20 min se cancela, y el barrido de SIN_PAGO no lo toca antes', async () => {
+    const { barrerComerciosSinPagar, SIN_PAGO_TTL_MINUTES } = await import('../src/services/cobroComercio')
+    const { barrerPagosSinConfirmar } = await import('../src/services/pagoManual')
+    const id = await nuevoPedido(15, SIN_PAGO_TTL_MINUTES + 1, 'QR_MANUAL')
+    await subirCaptura(id, tokCliente)
+    await barrerComerciosSinPagar()
+    assert.equal((await estado(id)).status, 'PENDING_ASSIGNMENT')
+
+    await db.query(`UPDATE merchant_charges SET confirm_deadline_at = now() - interval '1 minute' WHERE order_id = $1`, [id])
+    await barrerPagosSinConfirmar()
+    assert.equal((await estado(id)).cancel_reason_code, 'PAGO_SIN_CONFIRMAR')
+  })
+
+  test('QR manual: cancelar un pedido pagado pide la devolución al comercio, que sube el comprobante', async () => {
+    const { generateToken } = await import('../src/middleware/auth')
+    const admin = await db.queryOne<any>(`SELECT id, token_version FROM users WHERE role = 'PLATFORM_ADMIN' AND account_status = 'ACTIVE' LIMIT 1`)
+    if (!admin) return
+    const tokAdmin = generateToken({ userId: admin.id, email: 'a', role: 'PLATFORM_ADMIN', tokenVersion: admin.token_version })
+
+    const id = await nuevoPedido(19, 0, 'QR_MANUAL')
+    await subirCaptura(id, tokCliente)
+    await post(`/merchant/${MERCHANT}/manual-payments/${id}/confirm`, tokOwner)
+    const r = await post(`/admin/orders/${id}/cancel`, tokAdmin, { reason: 'El local se quedó sin pollo', fault: 'MERCHANT' })
+    assert.equal(r.status, 200)
+
+    const pendientes = await (await get(`/merchant/${MERCHANT}/refunds/pending`, tokOwner)).json()
+    const dev = pendientes.refunds.find((x: any) => x.orderId === id)
+    assert.ok(dev && dev.amount === 19)
+
+    const fd = new FormData()
+    fd.append('file', new Blob([PNG], { type: 'image/png' }), 'devolucion.png')
+    const up = await realFetch(`${base}/merchant/${MERCHANT}/refunds/${dev.id}/proof`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokOwner}` },
+      body: fd,
+    })
+    assert.equal(up.status, 200)
+    const fila = await db.queryOne<any>(`SELECT status, proof_file_name FROM refunds WHERE id = $1`, [dev.id])
+    assert.equal(fila.status, 'DONE')
+    assert.ok(fila.proof_file_name)
+    assert.equal((await estado(id)).cobro, 'REFUNDED')
   })
 })

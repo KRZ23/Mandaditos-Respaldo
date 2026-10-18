@@ -14,6 +14,8 @@ export interface Merchant {
    * marque listo. Verdadero en rubros sin preparación real (ciclo 63).
    */
   immediateDispatch?: boolean
+  /** Ciclo 81: MERCADOPAGO (tarjeta o Yape automático) o QR_MANUAL (Yape al QR del local). */
+  paymentMode?: 'MERCADOPAGO' | 'QR_MANUAL'
   deliveryRadiusKm: number
   menuVersion: number
   available: { abierto: boolean; motivo: string }

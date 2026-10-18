@@ -270,10 +270,11 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       address: string
       commission_rate: string
       immediate_dispatch: boolean
+      payment_mode: string
     }>(
       `SELECT id, name, status, is_open, paused_until, default_prep_minutes,
               delivery_radius_km, menu_version, lat, lng, address, commission_rate,
-              immediate_dispatch
+              immediate_dispatch, payment_mode
          FROM merchants WHERE id = $1`,
       [input.merchantId],
     )
@@ -282,6 +283,15 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       throw new CheckoutRechazado('no_disponible', 'El comercio ya no acepta pedidos.', {
         motivo: 'cerrado',
       })
+    }
+
+    // Ciclo 81: el comercio que cobra con su propio QR de Yape no acepta
+    // tarjeta. La app ya no la ofrece; esto cierra a una app vieja.
+    if (m.payment_mode === 'QR_MANUAL' && input.paymentMethod !== 'YAPE') {
+      throw new CheckoutRechazado(
+        'metodo_no_disponible',
+        'Este local solo recibe pagos por Yape o Plin a su QR.',
+      )
     }
 
     // La versión del menú: si cambió, lo que el carrito mostró puede no ser lo
@@ -606,7 +616,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       `INSERT INTO merchant_charges
          (order_id, items_subtotal, discount_amount, charged_amount,
           commission, paid_to_merchant, method, provider, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'MERCADOPAGO','PENDING')`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING')`,
       [
         orderId,
         subtotal,
@@ -615,6 +625,8 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         comisionComida,
         redondear(totalProducto - comisionComida),
         input.paymentMethod,
+        // Ciclo 81: QR_MANUAL lo confirma el comercio; MERCADOPAGO, la pasarela.
+        m.payment_mode === 'QR_MANUAL' ? 'QR_MANUAL' : 'MERCADOPAGO',
       ],
     )
 

@@ -15,7 +15,6 @@ import {
   Modal,
   Pressable,
   ActivityIndicator,
-  Alert,
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +29,8 @@ import type { AdminUser } from '../../types/admin'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { Colors, tint } from '../../theme/colors'
 import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { confirmar } from '../../store/dialogoStore'
+import { notifyError } from '../../utils/errorMessage'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
 type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'
@@ -179,27 +180,21 @@ export const DriverShiftsScreen = () => {
     }
   }
 
-  const handleCancel = (sub: Subscription) => {
-    const statusInfo = STATUS_LABELS[sub.status] ?? STATUS_LABELS.ACTIVE
-    Alert.alert(
-      'Cancelar suscripción',
-      `¿Cancelar el turno ${SHIFT_LABELS[sub.shiftType].label} de ${sub.driverName}?`,
-      [
-        { text: 'No', style: 'cancel' },
-        {
-          text: 'Sí, cancelar',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await apiService.delete(`/admin/driver-shifts/${sub.id}`)
-              recargarSubs()
-            } catch {
-              // Silenciar
-            }
-          },
-        },
-      ],
-    )
+  const handleCancel = async (sub: Subscription) => {
+    const ok = await confirmar({
+      titulo: 'Cancelar suscripción',
+      mensaje: `¿Cancelar el turno ${SHIFT_LABELS[sub.shiftType].label} de ${sub.driverName}?`,
+      aceptar: 'Sí, cancelar',
+      cancelar: 'No',
+      destructivo: true,
+    })
+    if (!ok) return
+    try {
+      await apiService.delete(`/admin/driver-shifts/${sub.id}`)
+      recargarSubs()
+    } catch (err) {
+      notifyError(err, 'No se pudo cancelar el turno')
+    }
   }
 
   const renderSubscription = ({ item }: { item: Subscription }) => {

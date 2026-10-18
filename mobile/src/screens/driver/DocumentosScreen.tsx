@@ -1,7 +1,7 @@
 import React from 'react'
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import * as ImagePicker from 'expo-image-picker'
+import { elegirImagen } from '../../store/elegirImagenStore'
 import { useFocusEffect } from '@react-navigation/native'
 import { orderService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
@@ -83,24 +83,22 @@ export const DriverDocumentosScreen = () => {
   )
 
   const elegirArchivo = async (kind: string, vence: boolean) => {
-    const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!permiso.granted) {
-      notify.warning('Sin permiso', 'Necesitamos acceso a tus fotos para subir el documento.')
-      return
-    }
-    const r = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.8,
+    // Hoja propia (ciclo 81): foto en el momento o una que ya tenga guardada.
+    const uri = await elegirImagen({
+      titulo: 'Subir documento',
+      descripcion: 'Que se lea completo y sin reflejos.',
+      camara: true,
+      galeria: true,
     })
-    if (r.canceled || !r.assets[0]) return
+    if (!uri) return
 
     if (vence) {
       setFecha('')
       setFechaError(null)
-      setPidiendoFecha({ kind, uri: r.assets[0].uri })
+      setPidiendoFecha({ kind, uri })
       return
     }
-    await subir(kind, r.assets[0].uri)
+    await subir(kind, uri)
   }
 
   const subir = async (kind: string, uri: string, expiresAt?: string) => {

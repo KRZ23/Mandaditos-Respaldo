@@ -24,6 +24,7 @@ import { notify } from '../../store/feedbackStore'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
+import { PagoQrManual } from '../../components/PagoQrManual'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -96,13 +97,19 @@ export const CheckoutScreen = () => {
   const [deliveryFee, setDeliveryFee] = useState<number | null>(null)
   /** `null` mientras no se sabe: no se promete nada hasta tener el dato. */
   const [despachoInmediato, setDespachoInmediato] = useState<boolean | null>(null)
+  /** Ciclo 81: con QR_MANUAL solo hay Yape/Plin al QR del local, sin tarjeta. */
+  const [cobroManual, setCobroManual] = useState(false)
 
   useEffect(() => {
     if (!merchantId) return
     let vivo = true
     merchantService
       .getMerchant(merchantId)
-      .then((m) => { if (vivo) setDespachoInmediato(m.immediateDispatch ?? false) })
+      .then((m) => {
+        if (!vivo) return
+        setDespachoInmediato(m.immediateDispatch ?? false)
+        setCobroManual(m.paymentMode === 'QR_MANUAL')
+      })
       .catch(() => { if (vivo) setDespachoInmediato(null) })
     return () => { vivo = false }
   }, [merchantId])
@@ -125,6 +132,19 @@ export const CheckoutScreen = () => {
   const [addressTouched, setAddressTouched] = useState(false)
   const [note, setNote] = useState('')
   const [method, setMethod] = useState<MerchantPaymentMethod>('TARJETA')
+  // El local que cobra con su QR no acepta tarjeta: se fija Yape.
+  useEffect(() => {
+    if (cobroManual) setMethod('YAPE')
+  }, [cobroManual])
+  const metodos = cobroManual
+    ? [
+        {
+          ...PAYMENT_METHODS.find((m) => m.id === 'YAPE')!,
+          label: 'Yape o Plin al QR del local',
+          hint: 'Pagas directo al local y subes la captura; el local confirma tu pago',
+        },
+      ]
+    : PAYMENT_METHODS
   const [placing, setPlacing] = useState(false)
   const [locating, setLocating] = useState(false)
 
@@ -268,14 +288,24 @@ export const CheckoutScreen = () => {
     return (
       <View style={styles.container}>
         <View style={styles.gateway}>
-          <MercadoPagoPayment
-            orderId={pendingCharge.orderId}
-            method={pendingCharge.method}
-            amount={pendingCharge.amount}
-            onSuccess={goToSuccess}
-            onError={handleChargeError}
-            onCancel={handleChargeCancel}
-          />
+          {cobroManual ? (
+            <PagoQrManual
+              orderId={pendingCharge.orderId}
+              onSuccess={goToSuccess}
+              // Con QR no hay "pagar después" que mostrar: si ya subió la captura
+              // está esperando al local, y eso se sigue desde "Mis pedidos".
+              onCancel={() => navigation.replace('CourierOrders')}
+            />
+          ) : (
+            <MercadoPagoPayment
+              orderId={pendingCharge.orderId}
+              method={pendingCharge.method}
+              amount={pendingCharge.amount}
+              onSuccess={goToSuccess}
+              onError={handleChargeError}
+              onCancel={handleChargeCancel}
+            />
+          )}
         </View>
       </View>
     )
@@ -337,7 +367,7 @@ export const CheckoutScreen = () => {
         <View style={[styles.section, clayShadow]}>
           <Text style={styles.sectionTitle}>Método de pago</Text>
 
-          {PAYMENT_METHODS.map((option) => (
+          {metodos.map((option) => (
             <TouchableOpacity
               key={option.id}
               style={[styles.paymentOption, method === option.id && styles.paymentSelected]}

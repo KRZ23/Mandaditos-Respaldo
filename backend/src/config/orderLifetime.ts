@@ -133,6 +133,10 @@ export const CANCEL_REASONS = [
   // Ciclo 81 (Courier): el pedido nunca se pagó y venció. No es demanda perdida
   // por falta de flota: el cliente no completó el pago.
   'SIN_PAGO',
+  // Ciclo 81, cobro con QR manual: el comercio revisó y el pago no estaba, o no
+  // confirmó en 20 minutos.
+  'PAGO_NO_RECIBIDO',
+  'PAGO_SIN_CONFIRMAR',
 ] as const
 
 export type CancelReason = (typeof CANCEL_REASONS)[number]

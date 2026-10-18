@@ -160,10 +160,14 @@ const AddendaComercio = () => (
 
     <Text style={styles.paragraphTitle}>4. Comisión y liquidación</Text>
     <Text style={styles.paragraph}>
-      Para recibir pedidos conectas tu propia cuenta de Mercado Pago desde el panel. El cliente
-      paga los productos en la app y el pago se acredita directamente en tu cuenta de Mercado
-      Pago: la plataforma no recibe ni retiene ese dinero. La comisión de Mercado Pago se
-      descuenta de tu cobro según tu contrato con ellos, y la comisión de la plataforma, cuando
+      Para recibir pedidos eliges una de dos formas de cobro desde el panel. Con Mercado Pago,
+      conectas tu propia cuenta y el pago se acredita directamente en ella; su comisión se
+      descuenta según tu contrato con ellos. Con tu QR de Yape, el cliente te paga directo a tu
+      Yape y sube la captura del pago, y tú confirmas en el panel que el dinero te llegó: esa
+      verificación es tu responsabilidad, debes hacerla mirando tu app de Yape y no la captura, y
+      si no confirmas en 20 minutos el pedido se cancela. En los dos casos la plataforma no recibe
+      ni retiene el dinero de la venta, y si un pedido pagado se cancela, la devolución sale de tu
+      cuenta (con Yape, la haces tú y subes el comprobante). La comisión de la plataforma, cuando
       corresponda, se factura aparte según lo acordado. Eres tú quien emite el comprobante de pago
       de la venta al cliente.
     </Text>
@@ -303,7 +307,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                   La tarifa del reparto se negocia. Tú ofreces un monto, nunca menor a S/ 3.00; los repartidores cercanos pueden contraofertar, y el pedido se confirma con la oferta que eliges. La app te sugiere un precio según la distancia y la hora, pero no estás obligado a usarlo.
                 </Text>
                 <Text style={styles.paragraph}>
-                  La tarifa se paga al repartidor al entregar, en efectivo, Yape o Plin. En los pedidos de comercio (Courier), los productos se pagan en la app con tarjeta o Yape a través de Mercado Pago, y el pago se acredita directamente en la cuenta del comercio, que es quien te vende.
+                  La tarifa se paga al repartidor al entregar, en efectivo, Yape o Plin. En los pedidos de comercio (Courier), los productos se pagan en la app con tarjeta o Yape a través de Mercado Pago, o con Yape/Plin directo al QR del comercio subiendo la captura de tu pago; en los dos casos el dinero va directo al comercio, que es quien te vende. Con el QR, el comercio confirma tu pago antes de preparar el pedido y, si no lo confirma en 20 minutos, el pedido se cancela.
                 </Text>
 
                 <Text style={styles.paragraphTitle}>4. Conducta del Usuario y Cancelaciones</Text>

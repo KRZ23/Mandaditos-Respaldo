@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   ScrollView,
   ActivityIndicator,
 } from 'react-native'
@@ -16,6 +15,7 @@ import { useAuthStore } from '../store/authStore'
 import { UserAvatar } from '../components/UserAvatar'
 import { useProfilePhoto } from '../hooks/useProfilePhoto'
 import type { UserRole } from '../types'
+import { confirmar } from '../store/dialogoStore'
 
 export interface DrawerItem {
   /** Nombre de la ruta dentro del pager. Omitir si el ítem solo ejecuta `onPress`. */
@@ -88,22 +88,16 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
 
   // Cerrar sesión obliga a volver a autenticarse: se confirma antes. Era la
   // única acción del sidebar que se disparaba al primer toque sin vuelta atrás.
-  const confirmLogout = () => {
-    Alert.alert(
-      'Cerrar sesión',
-      '¿Querés salir de tu cuenta? Vas a tener que volver a ingresar.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Cerrar sesión',
-          style: 'destructive',
-          onPress: () => {
-            navigation.closeDrawer()
-            onLogout?.()
-          },
-        },
-      ],
-    )
+  const confirmLogout = async () => {
+    const ok = await confirmar({
+      titulo: 'Cerrar sesión',
+      mensaje: '¿Querés salir de tu cuenta? Vas a tener que volver a ingresar.',
+      aceptar: 'Cerrar sesión',
+      destructivo: true,
+    })
+    if (!ok) return
+    navigation.closeDrawer()
+    onLogout?.()
   }
 
   return (

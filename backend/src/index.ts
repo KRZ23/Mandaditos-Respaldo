@@ -27,6 +27,7 @@ import merchantOrderRoutes from './routes/merchantOrders'
 import claimsRoutes from './routes/claims'
 import paymentRoutes from './routes/payments'
 import mercadoPagoConnectRoutes from './routes/mercadoPagoConnect'
+import pagoManualRoutes from './routes/pagoManual'
 import { startMpTokenSweep } from './services/merchantPaymentAccounts'
 import adminShiftRoutes from './routes/adminShifts'
 import driverShiftRoutes from './routes/driverShifts'
@@ -139,6 +140,8 @@ app.use(claimsRoutes)
 // conecta su cuenta y el dinero entra directo a ella.
 app.use(paymentRoutes)
 app.use(mercadoPagoConnectRoutes)
+// Y el modo manual: QR de Yape del propio comercio, que confirma él.
+app.use(pagoManualRoutes)
 // Ciclo 60: suscripciones de turnos para repartidores.
 app.use('/admin/driver-shifts', adminShiftRoutes)
 app.use('/driver/shifts', driverShiftRoutes)

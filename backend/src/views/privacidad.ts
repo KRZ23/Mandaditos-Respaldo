@@ -89,6 +89,12 @@ const CONTENIDO = `
    la operación y si salió bien. Guardamos el monto, el método y ese
    identificador para la contabilidad. Para cobrar, Mercado Pago recibe tu
    correo electrónico.</p>
+<p>Si el comercio cobra con su propio QR de Yape, le pagas directo desde tu app
+   y nos subes la <strong>captura del pago</strong>. La guardamos como respaldo
+   del pedido para resolver reclamos: la ven solo tú, ese comercio y el equipo de
+   la plataforma, nunca se publica. Al comercio le mostramos tu primer nombre y la
+   inicial del apellido para que encuentre tu pago, y si hay que devolverte
+   dinero, tu celular.</p>
 
 <h2>Con quién se comparten</h2>
 <ul>

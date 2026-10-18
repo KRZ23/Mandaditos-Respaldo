@@ -8,6 +8,7 @@ import { typography, clayShadow, radius, spacing } from '../../theme/claymorphis
 import type { CourierStackParamList } from '../../types/navigation'
 import { apiService, orderService } from '../../services'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
+import { PagoQrManual } from '../../components/PagoQrManual'
 import type { MetodoDePago } from '../../hooks/useMercadoPago'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
@@ -30,15 +31,19 @@ export const CourierPaymentScreen = ({ route }: Props) => {
   const [monto, setMonto] = useState<number | null>(null)
   const [cargando, setCargando] = useState(true)
   const [metodo, setMetodo] = useState<MetodoDePago>('TARJETA')
+  /** Ciclo 81: el local cobra con su QR de Yape; no hay elección de medio. */
+  const [qrManual, setQrManual] = useState(false)
+  const [enRevision, setEnRevision] = useState(false)
   const [confirmandoCancelar, setConfirmandoCancelar] = useState(false)
   const [cancelando, setCancelando] = useState(false)
   const refreshOrders = useCourierStore((s) => s.refreshOrders)
 
   useEffect(() => {
     apiService
-      .get<{ paymentStatus?: string | null; payment?: { amount?: number } | null }>(
-        `/payments/${orderId}/status`,
-      )
+      .get<{
+        paymentStatus?: string | null
+        payment?: { amount?: number; provider?: string | null } | null
+      }>(`/payments/${orderId}/status`)
       .then((r) => {
         // Se pagó entre medio (otra pestaña, el aviso que llegó tarde).
         if (r.paymentStatus === 'paid') {
@@ -46,6 +51,8 @@ export const CourierPaymentScreen = ({ route }: Props) => {
           return
         }
         setMonto(r.payment?.amount ?? null)
+        setQrManual(r.payment?.provider === 'QR_MANUAL')
+        setEnRevision(r.paymentStatus === 'awaiting_confirmation')
       })
       .catch((err) => notifyError(err, 'No se pudo cargar el pedido'))
       .finally(() => setCargando(false))
@@ -83,6 +90,38 @@ export const CourierPaymentScreen = ({ route }: Props) => {
       <View style={styles.center}>
         <ActivityIndicator size="large" color={Colors.primary} />
       </View>
+    )
+  }
+
+  if (qrManual) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <PagoQrManual orderId={orderId} onSuccess={pagado} onCancel={() => navigation.goBack()} />
+        {/* Con la captura ya enviada no se cancela: el local la está revisando. */}
+        {!enRevision &&
+          (confirmandoCancelar ? (
+            <View style={[styles.confirmar, clayShadow]}>
+              <Text style={styles.confirmarTitulo}>¿Cancelar el pedido?</Text>
+              <Text style={styles.confirmarTexto}>Si todavía no le pagaste al local, no se te cobra nada.</Text>
+              <View style={styles.confirmarFila}>
+                <TouchableOpacity
+                  style={styles.botonSecundario}
+                  onPress={() => setConfirmandoCancelar(false)}
+                  disabled={cancelando}
+                >
+                  <Text style={styles.botonSecundarioTexto}>Volver</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
+                  <Text style={styles.botonPeligroTexto}>{cancelando ? 'Cancelando…' : 'Sí, cancelar'}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
+              <Text style={styles.cancelarTexto}>Ya no lo quiero, cancelar pedido</Text>
+            </TouchableOpacity>
+          ))}
+      </ScrollView>
     )
   }
 

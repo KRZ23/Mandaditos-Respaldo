@@ -59,6 +59,23 @@ El aviso a la cocina sale una sola vez.
 | Restos de Culqi | Fuera `supabase/functions/culqi-*`, `flujo_pagos_culqi.mmd` y `react-native-qrcode-svg`; nuevo `flujo_pagos_mercadopago.mmd` |
 | Sin pruebas permanentes | `backend/test/mercadopago.test.ts` (`npm test`): 15 casos contra la base local y un MP simulado |
 
+**Modo QR de Yape, para quien no se afilia a Mercado Pago**
+
+Uno u otro, por comercio (`merchants.payment_mode`). Con QR: solo Yape/Plin, el
+cliente sube la captura —obligatoria, para auditoría— y el comercio confirma en
+20 minutos mirando su app de Yape; si no, se cancela (`PAGO_SIN_CONFIRMAR`). Lo
+pagado por QR que se cancela lo devuelve el comercio por Yape y sube el
+comprobante. Esquema 78, `services/pagoManual.ts`, `routes/pagoManual.ts`; en la
+app `PagoQrManual`; en el panel la tarjeta "Cobros" y la bandeja "Pagos por
+confirmar" (spec 003).
+
+Se evaluó **Cobrana** (hoy Nagi Payments) para links de pago Yape/Plin y se
+descartó: mínimo de S/ 5 por venta, mensualidad por comercio, API solo en plan a
+medida y sin multi-comercio.
+
+**Diálogos propios:** cero `Alert.alert` en la app. `confirmar()`/`avisar()` y
+`elegirImagen()`, montados una vez en la raíz.
+
 **Lo que se descartó a propósito**
 
 - `application_fee`: no se manda. La comisión de la plataforma se cobra fuera de
@@ -74,8 +91,8 @@ El aviso a la cocina sale una sola vez.
    `mp-connect`.
 3. Variables en Railway (ver `backend/.env.example`). `PAYMENT_TOKEN_KEY` se
    genera con `openssl rand -base64 32` y se respalda.
-4. Aplicar `76_mercadopago_split.sql` y `77_cobro_courier_cierre.sql` en
-   producción **antes** de desplegar.
+4. Aplicar `76_mercadopago_split.sql`, `77_cobro_courier_cierre.sql` y
+   `78_cobro_qr_manual.sql` en producción **antes** de desplegar.
 5. Probar en sandbox (`MP_TEST_MODE=true`, cuentas de prueba): Yape con
    `111111111` / OTP `123456` aprueba; `111111113` rechaza por saldo.
 6. Rebuild de la app: `expo-web-browser` es nativo.

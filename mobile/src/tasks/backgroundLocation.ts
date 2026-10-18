@@ -1,4 +1,3 @@
-import { Alert } from 'react-native'
 import * as Location from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
 import * as Notifications from 'expo-notifications'
@@ -10,6 +9,7 @@ import { getTokens } from '../lib/tokenStorage'
 // sin el handler, un refresh rotaría el token sin guardarlo y la próxima vez
 // que se abriera la app la sesión estaría muerta.
 import '../store/authStore'
+import { confirmar } from '../store/dialogoStore'
 
 /**
  * Rastreo de ubicación mientras la app no está en pantalla.
@@ -90,23 +90,15 @@ TaskManager.defineTask<DatosUbicacion>(BACKGROUND_LOCATION_TASK, async ({ data, 
  * segundo plano.
  */
 function mostrarAvisoUbicacionSegundoPlano(): Promise<boolean> {
-  return new Promise((resolve) => {
-    Alert.alert(
-      'Ubicación en segundo plano',
+  // Diálogo propio (ciclo 81), igual de explícito que exige Play: no se cierra
+  // tocando fuera, hay que elegir.
+  return confirmar({
+    titulo: 'Ubicación en segundo plano',
+    mensaje:
       'Mandaditos recopila datos de ubicación para permitir el seguimiento de las entregas en tiempo real por parte del cliente y mantener tu estado En Línea activo, incluso cuando la aplicación está cerrada o no se está usando (mientras navegas con Google Maps/Waze o con la pantalla apagada).\n\nEste rastreo solo está activo mientras permanezcas En Línea.',
-      [
-        {
-          text: 'Ahora no',
-          style: 'cancel',
-          onPress: () => resolve(false),
-        },
-        {
-          text: 'Entendido y Continuar',
-          onPress: () => resolve(true),
-        },
-      ],
-      { cancelable: false },
-    )
+    aceptar: 'Entendido y Continuar',
+    cancelar: 'Ahora no',
+    cerrable: false,
   })
 }
 

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import * as ImagePicker from 'expo-image-picker'
+import { elegirImagen } from '../store/elegirImagenStore'
 import { useChatStore } from '../store/chatStore'
 import { getPublicKey } from '../services/keyService'
 import { orderService } from '../services'
@@ -27,16 +27,15 @@ export function usePickupProof(orderId: string | undefined) {
   const enviarPrueba = useCallback(async () => {
     if (!orderId || enviando) return
 
-    const permiso = await ImagePicker.requestCameraPermissionsAsync()
-    if (!permiso.granted) {
-      notify.warning('Sin permiso', 'Necesitamos la cámara para tomar la foto del encargo.')
-      return
-    }
-
     // La cámara y no la galería: es una prueba de que el encargo está delante
-    // ahora, no de que existe una foto suya en alguna parte.
-    const tomada = await ImagePicker.launchCameraAsync({ quality: 0.8 })
-    if (tomada.canceled || !tomada.assets[0]) return
+    // ahora, no de que existe una foto suya en alguna parte. `directo` salta la
+    // hoja; solo aparece si el permiso de cámara está negado.
+    const fotoUri = await elegirImagen({
+      titulo: 'Foto del encargo',
+      directo: 'camara',
+      galeria: false,
+    })
+    if (!fotoUri) return
 
     setEnviando(true)
     try {
@@ -57,7 +56,7 @@ export function usePickupProof(orderId: string | undefined) {
         orderId,
         recipientId: contacto.counterpartId,
         peerPublicKey: clave,
-        fileUri: tomada.assets[0].uri,
+        fileUri: fotoUri,
         proof: true,
       })
       notify.success('Foto enviada', 'El cliente ya puede verla en el chat.')
