@@ -1,0 +1,47 @@
+sequenceDiagram
+    autonumber
+    participant Dueño as Dueño (panel)
+    participant App as App cliente
+    participant API as Backend Express
+    participant MP as Mercado Pago
+    participant Cocina as Panel del comercio
+
+    Note over Dueño,MP: Una vez por comercio — conectar su cuenta (Split 1:1)
+    Dueño->>API: POST /merchant/:id/payment-account/connect
+    API-->>Dueño: authorizeUrl (state de un solo uso + PKCE)
+    Dueño->>MP: Autoriza a la aplicación de Mandaditos
+    MP->>API: GET /mercadopago/oauth/callback?code&state
+    API->>MP: POST /oauth/token (code + code_verifier)
+    MP-->>API: access_token, refresh_token, public_key, user_id
+    API->>API: Guarda los tokens cifrados (merchant_payment_accounts)
+    API-->>Dueño: Vuelve al panel con ?mp=ok
+
+    Note over App,Cocina: Yape — se cobra en el acto
+    App->>API: GET /payments/config?orderId
+    API-->>App: public_key DEL COMERCIO
+    App->>MP: POST /platforms/pci/yape/v1/payment (celular + código de aprobación)
+    MP-->>App: token de Yape
+    App->>API: POST /payments/checkout { YAPE, yapeToken }
+    API->>MP: POST /v1/payments con el token del comercio
+    MP-->>API: approved | rejected
+    API->>API: Verifica pedido, collector_id e importe
+    API->>Cocina: merchant:order:new (solo si se pagó)
+    API-->>App: paid | 402 con el motivo
+
+    Note over App,Cocina: Tarjeta — Checkout Pro
+    App->>API: POST /payments/checkout { TARJETA }
+    API->>MP: POST /checkout/preferences con el token del comercio
+    API-->>App: checkoutUrl
+    App->>MP: Navegador del sistema: el cliente paga
+    MP->>API: GET /pagos/retorno → mandaditos://pago
+    par Confirmación
+        MP->>API: POST /webhooks/mercadopago?m=comercio (firma x-signature)
+        API->>MP: GET /v1/payments/:id (nunca se cree el aviso)
+    and Conciliación
+        App->>API: GET /payments/:orderId/status (polling)
+        API->>MP: GET /v1/payments/search?external_reference
+    end
+    API->>Cocina: merchant:order:new (una sola vez)
+
+    Note over API,MP: Sin pagar a los 35 min → se cancela (SIN_PAGO) tras consultar a MP una última vez
+    Note over API,MP: Cancelación de un pedido pagado → POST /v1/payments/:id/refunds desde la cuenta del comercio

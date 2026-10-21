@@ -130,10 +130,9 @@ const AddendaRepartidor = () => (
 /**
  * Addenda del comercio (ciclo 72).
  *
- * La comisión sale de `merchants.commission_rate` sobre el subtotal de
- * productos, y hoy el dinero de la comida pasa por la cuenta de la plataforma:
- * el split de Culqi todavía no existe. Decirlo es más honesto que insinuar que
- * el cobro es directo.
+ * Desde el ciclo 81 la comida se cobra con Mercado Pago Split 1:1: el pago se
+ * crea con la cuenta del comercio y el dinero entra directo a ella. La
+ * plataforma no lo recibe ni lo reparte, y el texto tiene que decir eso.
  */
 const AddendaComercio = () => (
   <>
@@ -161,9 +160,16 @@ const AddendaComercio = () => (
 
     <Text style={styles.paragraphTitle}>4. Comisión y liquidación</Text>
     <Text style={styles.paragraph}>
-      La plataforma cobra al cliente en tu nombre y por tu cuenta, y retiene la comisión pactada
-      sobre el subtotal de productos. Hoy el cobro se procesa en la cuenta de la plataforma y el
-      saldo se liquida al comercio según lo acordado.
+      Para recibir pedidos eliges una de dos formas de cobro desde el panel. Con Mercado Pago,
+      conectas tu propia cuenta y el pago se acredita directamente en ella; su comisión se
+      descuenta según tu contrato con ellos. Con tu QR de Yape, el cliente te paga directo a tu
+      Yape y sube la captura del pago, y tú confirmas en el panel que el dinero te llegó: esa
+      verificación es tu responsabilidad, debes hacerla mirando tu app de Yape y no la captura, y
+      si no confirmas en 20 minutos el pedido se cancela. En los dos casos la plataforma no recibe
+      ni retiene el dinero de la venta, y si un pedido pagado se cancela, la devolución sale de tu
+      cuenta (con Yape, la haces tú y subes el comprobante). La comisión de la plataforma, cuando
+      corresponda, se factura aparte según lo acordado. Eres tú quien emite el comprobante de pago
+      de la venta al cliente.
     </Text>
 
     <Text style={styles.paragraphTitle}>5. Productos de venta restringida</Text>
@@ -301,7 +307,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                   La tarifa del reparto se negocia. Tú ofreces un monto, nunca menor a S/ 3.00; los repartidores cercanos pueden contraofertar, y el pedido se confirma con la oferta que eliges. La app te sugiere un precio según la distancia y la hora, pero no estás obligado a usarlo.
                 </Text>
                 <Text style={styles.paragraph}>
-                  La tarifa se paga al repartidor al entregar, en efectivo, Yape o Plin. En los pedidos de comercio (Courier), los productos se pagan en la app mediante la pasarela Culqi, con tarjeta, Yape o Plin; la plataforma cobra ese importe en nombre y por cuenta del comercio.
+                  La tarifa se paga al repartidor al entregar, en efectivo, Yape o Plin. En los pedidos de comercio (Courier), los productos se pagan en la app con tarjeta o Yape a través de Mercado Pago, o con Yape/Plin directo al QR del comercio subiendo la captura de tu pago; en los dos casos el dinero va directo al comercio, que es quien te vende. Con el QR, el comercio confirma tu pago antes de preparar el pedido y, si no lo confirma en 20 minutos, el pedido se cancela.
                 </Text>
 
                 <Text style={styles.paragraphTitle}>4. Conducta del Usuario y Cancelaciones</Text>

@@ -9,6 +9,8 @@ import { useEffect } from 'react'
 import { RootNavigator } from './src/navigation/RootNavigator'
 import { ErrorBoundary } from './src/components/ErrorBoundary'
 import { FeedbackOverlay } from './src/components/FeedbackOverlay'
+import { ElegirImagenHost } from './src/components/ElegirImagenHost'
+import { DialogoHost } from './src/components/DialogoHost'
 import { useAutoQueueSync } from './src/hooks/useAutoQueueSync'
 import { installGlobalErrorHandler } from './src/lib/globalErrorHandler'
 import {
@@ -60,6 +62,11 @@ export default function App() {
                 inferiores. Dentro del ErrorBoundary porque si la app se cae del
                 todo, la pantalla de error manda. */}
             <FeedbackOverlay />
+            {/* La hoja propia para elegir una imagen (ciclo 81): una sola para
+                toda la app, la abre `elegirImagen()` desde cualquier pantalla. */}
+            <ElegirImagenHost />
+            {/* Y los diálogos de confirmación (`confirmar()`), también propios. */}
+            <DialogoHost />
           </>
         </ErrorBoundary>
       </SafeAreaProvider>

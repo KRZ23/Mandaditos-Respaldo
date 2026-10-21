@@ -258,3 +258,28 @@ export interface ChatReport {
   reporter: { id: string; name: string; role: string }
   reported: { id: string; name: string; role: string; accountStatus: string; totalReports: number }
 }
+
+/** Ciclo 81: reembolso de comida pagada con Mercado Pago. */
+export type RefundStatus = 'PENDING' | 'SENT' | 'DONE' | 'FAILED'
+
+export interface AdminRefund {
+  id: string
+  orderId: string
+  merchantName: string | null
+  amount: number
+  kind: 'TOTAL' | 'PARCIAL'
+  reason: string
+  notes: string
+  fault: 'MERCHANT' | 'DRIVER' | 'PLATFORM'
+  borneBy: 'MERCHANT' | 'PLATFORM'
+  method: string
+  status: RefundStatus
+  createdAt: string
+}
+
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  PENDING: 'En curso',
+  SENT: 'Enviado',
+  DONE: 'Devuelto',
+  FAILED: 'Falló',
+}

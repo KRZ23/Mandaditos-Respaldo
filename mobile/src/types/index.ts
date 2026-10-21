@@ -153,7 +153,8 @@ export type DeliveryStatus =
   | 'IN_TRANSIT'
   | 'DELIVERED'
 
-export type PaymentStatus = 'pending' | 'paid' | 'failed'
+/** `payment_failed`: el último intento de cobro se rechazó (ciclo 81). */
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'payment_failed' | 'awaiting_confirmation'
 
 /** Método elegido por el cliente al crear el mandado. El cobro es externo (repartidor + receptor). */
 export type PaymentMethod = 'YAPE' | 'PLIN' | 'TARJETA' | 'EFECTIVO'

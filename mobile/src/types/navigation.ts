@@ -47,6 +47,8 @@ export type CourierStackParamList = {
    */
   OrderSuccess: { orderId: string; pagado?: boolean }
   CourierTracking: { orderId: string }
+  /** Ciclo 81: pagar (o cancelar) un pedido que quedó sin pagar. */
+  CourierPayment: { orderId: string }
 }
 
 export type AuthStackParamList = {
@@ -119,4 +121,6 @@ export type AdminScreensParamList = {
   Comercios: undefined
   /** Ciclo 79: reportes hechos desde el chat. */
   Reportes: undefined
+  /** Ciclo 81: reembolsos de comida; los fallidos se reintentan acá. */
+  Reembolsos: undefined
 }

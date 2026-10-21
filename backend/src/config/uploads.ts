@@ -289,3 +289,50 @@ export function merchantImageFilenameFromUrl(url: string | null): string | null 
   const m = url.match(/\/merchant-images\/(merchant_[0-9a-f]{32}\.(?:jpg|png|webp))$/)
   return m ? m[1] : null
 }
+
+// ── Comprobantes de pago con QR manual (ciclo 81) ──
+//
+// La captura que sube el cliente al pagar al Yape del comercio. NO es material
+// de escaparate como `merchant-images`: trae nombres, números y montos, así que
+// se sirve con sesión y solo a quien le toca (el cliente, el comercio, el admin).
+
+export const PAYPROOF_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+}
+
+/** 5 MB: una captura de pantalla de celular cabe de sobra. */
+export const PAYPROOF_MAX_BYTES = 5 * 1024 * 1024
+
+const PAYPROOF_NAME_RE = /^payproof_[0-9a-f]{32}\.(jpg|png|webp)$/
+
+export function generatePayproofFilename(mimetype: string): string | null {
+  const ext = PAYPROOF_MIME_TO_EXT[mimetype]
+  if (!ext) return null
+  return `payproof_${randomBytes(16).toString('hex')}${ext}`
+}
+
+export function resolvePayproofPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !PAYPROOF_NAME_RE.test(filename)) return null
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+  return resolved
+}
+
+// ── Comprobantes de devolución manual (ciclo 81) ──
+// El refunds del ciclo 44 ya tenía `proof_file_name`; nada lo escribía.
+const REFUNDPROOF_NAME_RE = /^refundproof_[0-9a-f]{32}\.(jpg|png|webp)$/
+
+export function generateRefundproofFilename(mimetype: string): string | null {
+  const ext = PAYPROOF_MIME_TO_EXT[mimetype]
+  if (!ext) return null
+  return `refundproof_${randomBytes(16).toString('hex')}${ext}`
+}
+
+export function resolveRefundproofPath(filename: string): string | null {
+  if (typeof filename !== 'string' || !REFUNDPROOF_NAME_RE.test(filename)) return null
+  const resolved = path.resolve(UPLOADS_DIR, filename)
+  if (!resolved.startsWith(path.resolve(UPLOADS_DIR) + path.sep)) return null
+  return resolved
+}

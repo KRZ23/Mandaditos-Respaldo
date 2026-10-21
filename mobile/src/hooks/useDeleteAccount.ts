@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react'
-import { Alert } from 'react-native'
 import { authService } from '../services'
 import { useAuthStore } from '../store/authStore'
 import { notify } from '../store/feedbackStore'
 import { notifyError } from '../utils/errorMessage'
+import { confirmar, avisar } from '../store/dialogoStore'
 
 /**
  * Borrar mi cuenta (ciclo 66).
@@ -35,15 +35,14 @@ export function useDeleteAccount() {
     }
   }, [logout])
 
-  const confirmarDefinitivo = useCallback(() => {
-    Alert.alert(
-      '¿Seguro?',
-      'Esto no se puede deshacer. Vas a tener que crear una cuenta nueva si querés volver.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Borrar mi cuenta', style: 'destructive', onPress: () => void ejecutar() },
-      ],
-    )
+  const confirmarDefinitivo = useCallback(async () => {
+    const ok = await confirmar({
+      titulo: '¿Seguro?',
+      mensaje: 'Esto no se puede deshacer. Vas a tener que crear una cuenta nueva si querés volver.',
+      aceptar: 'Borrar mi cuenta',
+      destructivo: true,
+    })
+    if (ok) await ejecutar()
   }, [ejecutar])
 
   const pedirBorrado = useCallback(async () => {
@@ -52,19 +51,20 @@ export function useDeleteAccount() {
     try {
       const estado = await authService.deletionEligibility()
       if (!estado.canDelete) {
-        Alert.alert('Todavía no', estado.message ?? 'No podemos borrar tu cuenta en este momento.')
+        await avisar('Todavía no', estado.message ?? 'No podemos borrar tu cuenta en este momento.')
         return
       }
-      Alert.alert(
-        'Eliminar mi cuenta',
-        'Se borran tu nombre, correo, teléfono, foto y documentos.\n\n' +
+      setOcupado(false)
+      const seguir = await confirmar({
+        titulo: 'Eliminar mi cuenta',
+        mensaje:
+          'Se borran tu nombre, correo, teléfono, foto y documentos.\n\n' +
           'Tus pedidos y pagos ya hechos se conservan sin tu nombre, porque son la ' +
           'contabilidad del servicio, y los reclamos se guardan porque la ley obliga.',
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          { text: 'Continuar', style: 'destructive', onPress: confirmarDefinitivo },
-        ],
-      )
+        aceptar: 'Continuar',
+        destructivo: true,
+      })
+      if (seguir) await confirmarDefinitivo()
     } catch (err) {
       notify.error('No se pudo comprobar', notifyError(err, 'Intentá de nuevo en un momento.'))
     } finally {

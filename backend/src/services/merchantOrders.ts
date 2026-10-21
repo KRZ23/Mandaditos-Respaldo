@@ -11,6 +11,7 @@ import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
 import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
+import { reembolsarComida } from './reembolsos'
 
 // ============================================================
 // MANDADITOS SAC - El tramo del comercio: checkout y cocina (ciclo 44)
@@ -269,10 +270,11 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       address: string
       commission_rate: string
       immediate_dispatch: boolean
+      payment_mode: string
     }>(
       `SELECT id, name, status, is_open, paused_until, default_prep_minutes,
               delivery_radius_km, menu_version, lat, lng, address, commission_rate,
-              immediate_dispatch
+              immediate_dispatch, payment_mode
          FROM merchants WHERE id = $1`,
       [input.merchantId],
     )
@@ -281,6 +283,15 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       throw new CheckoutRechazado('no_disponible', 'El comercio ya no acepta pedidos.', {
         motivo: 'cerrado',
       })
+    }
+
+    // Ciclo 81: el comercio que cobra con su propio QR de Yape no acepta
+    // tarjeta. La app ya no la ofrece; esto cierra a una app vieja.
+    if (m.payment_mode === 'QR_MANUAL' && input.paymentMethod !== 'YAPE') {
+      throw new CheckoutRechazado(
+        'metodo_no_disponible',
+        'Este local solo recibe pagos por Yape o Plin a su QR.',
+      )
     }
 
     // La versión del menú: si cambió, lo que el carrito mostró puede no ser lo
@@ -506,7 +517,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     const orderId = randomUUID()
 
     // `payment_status` nace en 'pending', no en 'paid': el cobro ocurre DESPUÉS,
-    // en `POST /payments/checkout`, y el webhook de Culqi es quien lo pasa a
+    // en `POST /payments/checkout` (Mercado Pago), que es quien lo pasa a
     // 'paid'. Nacer pagado hacía que ese checkout respondiera 409 "La orden ya
     // fue pagada" y ningún pedido de comercio llegara nunca a cobrarse.
     // El efectivo también nace 'pending': se cobra en mano al entregar.
@@ -598,14 +609,14 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
 
     // Y `merchant_charges` es la COMIDA: lo que sí se cobra en la app, con el
     // split que lleva el dinero directo a la cuenta del comercio. Nace sin
-    // `provider_ref` porque todavía no se emitió ningún cargo; lo rellena
-    // `POST /payments/checkout` cuando Culqi devuelve el cargo o la orden QR.
+    // `provider_ref` porque todavía no existe ningún pago; lo rellena la
+    // confirmación del pago de Mercado Pago (respuesta, webhook o conciliación).
     const comisionComida = redondear(totalProducto * Number(m.commission_rate))
     await client.query(
       `INSERT INTO merchant_charges
          (order_id, items_subtotal, discount_amount, charged_amount,
           commission, paid_to_merchant, method, provider, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'CULQI','PENDING')`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING')`,
       [
         orderId,
         subtotal,
@@ -614,6 +625,8 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         comisionComida,
         redondear(totalProducto - comisionComida),
         input.paymentMethod,
+        // Ciclo 81: QR_MANUAL lo confirma el comercio; MERCADOPAGO, la pasarela.
+        m.payment_mode === 'QR_MANUAL' ? 'QR_MANUAL' : 'MERCADOPAGO',
       ],
     )
 
@@ -645,7 +658,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
 /**
  * El pago se confirmó: recién ahora el pedido existe para la cocina.
  *
- * Lo llama el webhook de Culqi al pasar el pedido a `paid`. Es idempotente
+ * Lo llama el cobro de Mercado Pago al pasar el pedido a `paid`. Es idempotente
  * hacia afuera —el webhook descarta los eventos repetidos antes de llegar acá—
  * y ninguno de sus fallos puede tumbar la confirmación del pago, por eso todo
  * va con `catch`.
@@ -908,8 +921,8 @@ export async function reportarIncidente(
   reportedBy: string,
 ): Promise<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }> {
   const resultado = await withTransaction(async (client) => {
-    const { rows } = await client.query<{ status: string; client_id: string }>(
-      `SELECT mo.status, o.client_id
+    const { rows } = await client.query<{ status: string; client_id: string; payment_status: string | null }>(
+      `SELECT mo.status, o.client_id, o.payment_status
          FROM merchant_orders mo
          JOIN orders o ON o.id = mo.order_id
         WHERE mo.order_id = $1 AND mo.merchant_id = $2 FOR UPDATE`,
@@ -926,8 +939,7 @@ export async function reportarIncidente(
     )
 
     // El CHECK `no_falla_tras_listo` prohíbe FAILED después de READY: lo que
-    // ya se declaró listo se cancela, no falla. El dinero no se movió por la
-    // plataforma (cobro externo), pero el estado tiene que reflejar la verdad.
+    // ya se declaró listo se cancela, no falla.
     const estadoCocina = mo.status === 'PREPARING' ? 'FAILED' : 'CANCELLED'
     await client.query(
       `UPDATE merchant_orders SET status = $2 WHERE order_id = $1`,
@@ -944,13 +956,13 @@ export async function reportarIncidente(
       await client.query(`UPDATE merchants SET is_open = false WHERE id = $1`, [merchantId])
     }
 
-    return { clienteId: mo.client_id }
+    return { clienteId: mo.client_id, pagado: mo.payment_status === 'paid' }
   })
 
   if (!resultado || 'error' in resultado) {
     return { ok: false, error: resultado?.error ?? 'no_encontrado' }
   }
-  const { clienteId } = resultado
+  const { clienteId, pagado } = resultado
 
   getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
     orderId,
@@ -962,10 +974,30 @@ export async function reportarIncidente(
   getIo().to(`order:${orderId}`).emit('order:deleted', { orderId })
   getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId })
   await borrarPedido(orderId)
+
+  // Ciclo 81: lo pagado se devuelve entero y solo, desde la cuenta del comercio
+  // que lo cobró. Antes el pedido se cancelaba y el dinero se quedaba.
+  let reembolsado = false
+  if (pagado) {
+    const r = await reembolsarComida({
+      orderId,
+      kind: 'TOTAL',
+      reason: 'INCIDENTE_LOCAL',
+      notes: `Incidente del local (${kind})${notes ? `: ${notes}` : ''}`,
+      fault: 'MERCHANT',
+      requestedBy: reportedBy,
+    }).catch((err) => {
+      console.error('[merchantOrders] reembolso del incidente:', err)
+      return null
+    })
+    reembolsado = !!r?.ok && r.reembolso.status !== 'FAILED'
+  }
   notifyUser(
     clienteId,
     'No pudimos completar tu pedido',
-    'El local reportó un inconveniente. Ponte en contacto con nosotros.',
+    reembolsado
+      ? 'El local reportó un inconveniente y canceló tu pedido. Ya te estamos devolviendo lo que pagaste.'
+      : 'El local reportó un inconveniente y canceló tu pedido. Ponte en contacto con nosotros.',
     { type: 'merchant_order_failed', orderId },
   ).catch(() => {})
 

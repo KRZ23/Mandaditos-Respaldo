@@ -128,10 +128,11 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       menu_version: number
       status: string
       immediate_dispatch: boolean
+      payment_mode: string
     }>(
       `SELECT id, name, kind, address, lat, lng, logo_file_name,
               default_prep_minutes, delivery_radius_km, menu_version, status,
-              immediate_dispatch
+              immediate_dispatch, payment_mode
          FROM merchants WHERE id = $1`,
       [req.params.id],
     )
@@ -159,6 +160,9 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       // Ciclo 63: el checkout lo usa para decir qué va a pasar. Prometer una
       // preparación que no ocurre es peor que no decir nada.
       immediateDispatch: m.immediate_dispatch,
+      // Ciclo 81: con QR_MANUAL el checkout solo ofrece Yape/Plin al QR del
+      // local; la tarjeta no existe en ese modo.
+      paymentMode: m.payment_mode,
       deliveryRadiusKm: Number(m.delivery_radius_km),
       // El carrito lo guarda y el checkout lo compara: si cambió y afecta a algo
       // suyo, se responde 409 con el diff en vez de cobrar y avisar después.

@@ -130,6 +130,16 @@ export function useNotificationNavigator() {
             })
           }
           break
+        // Ciclo 81: cancelado sin pagar, cancelado por el local o reembolso. Lo
+        // que el cliente quiere ver es su lista de pedidos de Courier.
+        case 'merchant_order_unpaid':
+        case 'merchant_order_failed':
+        case 'refund':
+          navigation.navigate('CourierModule', {
+            screen: 'Main',
+            params: { screen: 'CourierOrders' },
+          })
+          break
         case 'courier_ready':
           // Al seguimiento del pedido, no a la lista: el aviso dice "busca un
           // repartidor" y es ahí donde están las ofertas para elegir.

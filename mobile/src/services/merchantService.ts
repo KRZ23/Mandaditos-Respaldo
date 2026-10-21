@@ -14,6 +14,8 @@ export interface Merchant {
    * marque listo. Verdadero en rubros sin preparación real (ciclo 63).
    */
   immediateDispatch?: boolean
+  /** Ciclo 81: MERCADOPAGO (tarjeta o Yape automático) o QR_MANUAL (Yape al QR del local). */
+  paymentMode?: 'MERCADOPAGO' | 'QR_MANUAL'
   deliveryRadiusKm: number
   menuVersion: number
   available: { abierto: boolean; motivo: string }
@@ -88,7 +90,8 @@ export interface MenuOption {
  * pedidos sin pagar, así que un pedido en efectivo nunca llegaría a la cocina.
  * El reparto sí se paga en la puerta, pero eso no se cobra por la app.
  */
-export type MerchantPaymentMethod = 'TARJETA' | 'YAPE' | 'PLIN'
+/** Sin Plin: Mercado Pago no lo ofrece en Perú (ciclo 81). */
+export type MerchantPaymentMethod = 'TARJETA' | 'YAPE'
 
 export interface CheckoutLineInput {
   itemId: string

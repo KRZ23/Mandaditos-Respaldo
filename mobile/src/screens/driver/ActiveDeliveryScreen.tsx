@@ -407,8 +407,9 @@ export const ActiveDeliveryScreen = () => {
     } catch (err) {
       const code = (err as { code?: string })?.code
       if (code === 'no_active_code') {
-        // Expiró o ya se verificó en otro lado: refrescar el pedido para que
-        // el flag `deliveryCodeRequired` baje solo.
+        // Ya se verificó en otro lado: refrescar el pedido para que el flag
+        // `deliveryCodeRequired` baje solo. Un código vencido responde
+        // `code_expired`, cuyo texto le dice que pida uno nuevo.
         orderService
           .getById(orderId)
           .then((fresh) => useOrderStore.getState().setActiveOrder(fresh))

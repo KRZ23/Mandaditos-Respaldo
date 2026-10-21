@@ -14,6 +14,7 @@ import {
   type SuspensionPreset,
 } from '../config/sanctions'
 import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
+import { reembolsarComida, reintentarReembolso, listarReembolsos } from '../services/reembolsos'
 
 // ============================================================
 // MANDADITOS SAC - Lo que el admin puede HACER (ciclo 39)
@@ -82,11 +83,19 @@ router.get('/admin/orders', async (req: Request, res: Response) => {
  */
 router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
   try {
-    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const { reason, fault } = z
+      .object({
+        reason: motivo,
+        // Ciclo 81: de quién fue la culpa, si el pedido era de comercio y estaba
+        // pagado. Decide quién absorbe el reembolso (`refunds.borne_by`).
+        fault: z.enum(['MERCHANT', 'DRIVER', 'PLATFORM']).default('PLATFORM'),
+      })
+      .parse(req.body)
     const orderId = String(req.params.id)
 
-    const orden = await queryOne<{ client_id: string; driver_id: string | null }>(
-      `SELECT o.client_id, d.driver_id
+    const orden = await queryOne<{ client_id: string; driver_id: string | null; pagado: boolean }>(
+      `SELECT o.client_id, d.driver_id,
+              (o.order_kind = 'MERCHANT' AND o.payment_status = 'paid') AS pagado
          FROM orders o
          LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
         WHERE o.id = $1`,
@@ -135,7 +144,21 @@ router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
     getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId })
     await borrarPedidoSiNoTieneDinero(orderId)
 
-    res.json({ success: true })
+    // Ciclo 81: cancelar comida pagada la devuelve. Si el reembolso falla queda
+    // FAILED en `refunds` y se reintenta desde /admin/refunds.
+    let reembolso: Awaited<ReturnType<typeof reembolsarComida>> | null = null
+    if (orden.pagado) {
+      reembolso = await reembolsarComida({
+        orderId,
+        kind: 'TOTAL',
+        reason: 'ADMIN',
+        notes: reason,
+        fault,
+        requestedBy: req.user!.userId,
+      })
+    }
+
+    res.json({ success: true, refund: reembolso?.ok ? reembolso.reembolso : null })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -472,6 +495,108 @@ router.get('/admin/drivers/:id/incidents', async (req: Request, res: Response) =
   } catch (err) {
     console.error('[Admin] incidents error:', err)
     res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ============================================================
+// Reembolsos de comida (ciclo 81)
+// ============================================================
+// Cancelar un pedido pagado ya reembolsa solo. Esto es para lo demás: ver los
+// que fallaron y reintentarlos, y devolver una PARTE (faltó un producto, llegó
+// otro). Todo con motivo y en `admin_audit`, como el resto del panel.
+
+router.get('/admin/refunds', async (req: Request, res: Response) => {
+  try {
+    const estado = z.enum(['PENDING', 'SENT', 'DONE', 'FAILED']).optional().parse(req.query.status)
+    res.json({ refunds: await listarReembolsos(estado) })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: 'Estado inválido' })
+      return
+    }
+    console.error('[Admin] refunds:', err)
+    res.status(500).json({ error: 'No se pudieron listar los reembolsos' })
+  }
+})
+
+router.post('/admin/refunds/:id/retry', async (req: Request, res: Response) => {
+  try {
+    const { reason } = z.object({ reason: motivo }).parse(req.body)
+    const fila = await reintentarReembolso(String(req.params.id), req.user!.userId)
+    if (!fila) {
+      res.status(409).json({ error: 'Ese reembolso no está fallido' })
+      return
+    }
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'REFUND_RETRIED',
+      targetType: 'ORDER',
+      targetId: fila.order_id,
+      reason,
+      snapshot: fila,
+    })
+    res.json({ refund: fila })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] retry refund:', err)
+    res.status(500).json({ error: 'No se pudo reintentar' })
+  }
+})
+
+router.post('/admin/orders/:id/refunds', async (req: Request, res: Response) => {
+  try {
+    const datos = z
+      .object({
+        kind: z.enum(['TOTAL', 'PARCIAL']),
+        amount: z.number().positive().max(100_000).optional(),
+        // Un parcial por motivo (índice único de `refunds`).
+        motive: z.enum(['FALTANTE', 'PRODUCTO_EQUIVOCADO', 'CALIDAD', 'OTRO']).default('OTRO'),
+        fault: z.enum(['MERCHANT', 'DRIVER', 'PLATFORM']),
+        reason: motivo,
+      })
+      .refine((d) => d.kind === 'TOTAL' || d.amount !== undefined, {
+        message: 'Un reembolso parcial necesita el monto',
+      })
+      .parse(req.body)
+    const orderId = String(req.params.id)
+
+    const r = await reembolsarComida({
+      orderId,
+      kind: datos.kind,
+      amount: datos.amount,
+      reason: datos.kind === 'TOTAL' ? 'ADMIN' : datos.motive,
+      notes: datos.reason,
+      fault: datos.fault,
+      requestedBy: req.user!.userId,
+    })
+    if (!r.ok) {
+      const textos = {
+        sin_cobro: 'Ese pedido no tiene un cobro de Mercado Pago que devolver.',
+        monto_invalido: 'El monto supera lo que queda por devolver.',
+        ya_reembolsado: 'Ya hay un reembolso así para este pedido.',
+      }
+      res.status(409).json({ error: textos[r.motivo], code: r.motivo })
+      return
+    }
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'REFUND_REQUESTED',
+      targetType: 'ORDER',
+      targetId: orderId,
+      reason: datos.reason,
+      snapshot: r.reembolso,
+    })
+    res.status(201).json({ refund: r.reembolso })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] refund:', err)
+    res.status(500).json({ error: 'No se pudo registrar el reembolso' })
   }
 })
 

@@ -26,6 +26,15 @@ const ACTIVE_STATUSES: OrderStatus[] = [
   'DELIVERED',
 ]
 
+/** Pedido de comercio creado y todavía sin pagar: la cocina no lo ve (ciclo 81). */
+function faltaPagar(order: Order): boolean {
+  return (
+    order.orderKind === 'MERCHANT' &&
+    order.paymentStatus !== 'paid' &&
+    (order.status === 'PREPARING' || order.status === 'PENDING_ASSIGNMENT')
+  )
+}
+
 const STATUS_LABELS: Record<string, string> = {
   PREPARING: 'En preparación',
   PENDING_ASSIGNMENT: 'Buscando repartidor',
@@ -197,11 +206,33 @@ export const CourierOrdersScreen = () => {
                       </Text>
                     </View>
                     <View style={styles.statusBadge}>
-                      <Ionicons name="bicycle-outline" size={12} color={Colors.primary} />
-                      <Text style={styles.statusText}>{STATUS_LABELS[order.status] || order.status}</Text>
+                      <Ionicons
+                        name={faltaPagar(order) ? 'card-outline' : 'bicycle-outline'}
+                        size={12}
+                        color={Colors.primary}
+                      />
+                      <Text style={styles.statusText}>
+                        {faltaPagar(order)
+                          ? order.paymentStatus === 'awaiting_confirmation'
+                            ? 'Local revisando tu pago'
+                            : 'Falta pagar'
+                          : STATUS_LABELS[order.status] || order.status}
+                      </Text>
                     </View>
                   </View>
 
+                  {faltaPagar(order) ? (
+                    <TouchableOpacity
+                      style={[styles.trackButton, clayShadow]}
+                      onPress={() => navigation.navigate('CourierPayment', { orderId: order.id })}
+                    >
+                      <Ionicons name="card-outline" size={16} color="#FFFFFF" />
+                      <Text style={styles.trackButtonText}>
+                        {order.paymentStatus === 'awaiting_confirmation' ? 'Ver estado del pago' : 'Pagar pedido'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                  <>
                   <View style={styles.timeline}>
                     {buildSteps(order).map((step, index) => (
                       <View key={step.label} style={styles.stepContainer}>
@@ -254,6 +285,8 @@ export const CourierOrdersScreen = () => {
                           : 'Ver seguimiento'}
                       </Text>
                     </TouchableOpacity>
+                  )}
+                  </>
                   )}
                 </View>
               ))

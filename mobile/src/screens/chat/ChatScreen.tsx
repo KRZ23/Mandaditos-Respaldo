@@ -25,7 +25,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { MessageBubble } from '../../components/chat/MessageBubble'
 import { ChatInput } from '../../components/chat/ChatInput'
 import { PhotoBubble } from '../../components/chat/PhotoBubble'
-import * as ImagePicker from 'expo-image-picker'
+import { elegirImagen } from '../../store/elegirImagenStore'
 import { parseAttachmentRef } from '../../lib/e2ee'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
@@ -156,23 +156,21 @@ export const ChatScreen = () => {
   const handleSendPhoto = async () => {
     if (!peerPublicKey || !counterpartId || enviandoFoto) return
 
-    const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!permiso.granted) {
-      notify.warning('Sin permiso', 'Necesitamos acceso a tus fotos para poder enviarlas.')
-      return
-    }
-    const elegida = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+    const uri = await elegirImagen({
+      titulo: 'Enviar foto',
+      descripcion: 'Va cifrada: solo la ve la otra persona del pedido.',
+      camara: true,
+      galeria: true,
       // Calidad alta acá a propósito: `subirFotoCifrada` redimensiona a 1600 px
       // y recomprime justo antes de cifrar, así que comprimir dos veces solo
       // degradaría la imagen sin ahorrar nada.
-      quality: 1,
+      calidad: 1,
     })
-    if (elegida.canceled || !elegida.assets[0]) return
+    if (!uri) return
 
     setEnviandoFoto(true)
     try {
-      await sendPhoto({ fileUri: elegida.assets[0].uri })
+      await sendPhoto({ fileUri: uri })
       notify.success('Foto enviada')
     } catch (err) {
       notifyError(err, 'No se pudo enviar la foto')

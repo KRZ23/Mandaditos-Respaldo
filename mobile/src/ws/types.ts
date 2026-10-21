@@ -21,6 +21,10 @@ export interface ServerToClientEvents {
   'driver:offline': (data: DriverOfflineEvent) => void
   'merchant:order:new': (data: MerchantOrderNewEvent) => void
   'merchant:order:state': (data: MerchantOrderStateEvent) => void
+  /** Ciclo 81, QR manual: un cliente subió la captura de su pago. */
+  'merchant:payment:pending': (data: MerchantPaymentPendingEvent) => void
+  /** Ciclo 81, QR manual: el pago se confirmó, se rechazó o venció. */
+  'merchant:payment:resolved': (data: MerchantPaymentResolvedEvent) => void
   'error': (data: { message: string }) => void
   'chat:message': (data: ChatMessage) => void
   'chat:receipt': (data: ChatReceiptEvent) => void
@@ -249,6 +253,20 @@ export interface DriverOfflineEvent {
 // ── Courier (ciclo 44) ──
 // Contrato mínimo, espejo de backend/src/ws/events.ts. La web del panel no se
 // conecta todavía (fase 3); el móvil no escucha estos eventos.
+
+export interface MerchantPaymentPendingEvent {
+  orderId: string
+  merchantId: string
+  amount: number
+  /** Hasta cuándo puede confirmarlo el comercio (ISO). */
+  deadline: string
+}
+
+export interface MerchantPaymentResolvedEvent {
+  orderId: string
+  merchantId: string
+  paid: boolean
+}
 
 export interface MerchantOrderNewEvent {
   orderId: string

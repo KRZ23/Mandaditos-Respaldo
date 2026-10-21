@@ -3,6 +3,7 @@ import { query, queryOne, withTransaction } from '../db'
 import { BID_TTL_SECONDS, BID_MAX_MULTIPLIER, AVERAGE_SPEED_KMH } from '../config/bids'
 import { MIN_FEE, roundFee, priceOrder } from '../config/pricing'
 import { DRIVER_STALE_MINUTES } from '../config/nearby'
+import { sqlVisibleParaFlota } from '../config/merchants'
 
 // ============================================================
 // MANDADITOS SAC - Ofertas de los repartidores (ciclo 27)
@@ -195,7 +196,10 @@ export async function placeBid(
   rawAmount: number,
 ): Promise<PlaceBidResult> {
   const order = await queryOne<{ delivery_fee: string | null; client_id: string }>(
-    `SELECT delivery_fee, client_id FROM orders WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'`,
+    // Ciclo 81: un pedido de comercio sin pagar no admite ofertas aunque alguien
+    // tenga su id: la bolsa no lo muestra, y esto cierra el acceso directo.
+    `SELECT delivery_fee, client_id FROM orders o
+      WHERE id = $1 AND status = 'PENDING_ASSIGNMENT' AND ${sqlVisibleParaFlota('o')}`,
     [orderId],
   )
   if (!order) return { ok: false, error: 'order_gone' }
