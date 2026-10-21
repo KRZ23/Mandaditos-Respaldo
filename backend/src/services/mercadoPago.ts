@@ -17,7 +17,11 @@ export interface MpOAuthToken {
   user_id: number | string
   /** Segundos. 15552000 = 180 días. */
   expires_in: number
-  live_mode: boolean
+  /**
+   * No siempre viene: en el canje con `test_token` del sandbox de Perú llegó
+   * sin este campo (2026-10-21). Ver `normalizarToken`.
+   */
+  live_mode?: boolean
   scope?: string
 }
 
@@ -103,7 +107,27 @@ export function urlDeAutorizacion(state: string, codeChallenge: string): string 
   return `${mpConfig.authorizeUrl}?${params.toString()}`
 }
 
-export function canjearCodigo(code: string, codeVerifier: string): Promise<MpOAuthToken> {
+/**
+ * Lo que se guarda sí o sí. Si falta un campo imprescindible se falla con los
+ * NOMBRES de lo que llegó —nunca los valores, que son secretos—, para poder
+ * diagnosticar sin volcar tokens al log.
+ */
+function normalizarToken(t: MpOAuthToken): MpOAuthToken & { live_mode: boolean } {
+  const faltan = (['access_token', 'refresh_token', 'public_key', 'user_id', 'expires_in'] as const).filter(
+    (k) => t[k] === undefined || t[k] === null || t[k] === '',
+  )
+  if (faltan.length) {
+    throw new Error(`Respuesta de OAuth incompleta: faltan ${faltan.join(', ')} (llegó: ${Object.keys(t).join(', ')})`)
+  }
+  // Sin `live_mode`, lo dice el modo en que corre el servidor.
+  return { ...t, live_mode: t.live_mode ?? !mpConfig.testMode }
+}
+
+export async function canjearCodigo(code: string, codeVerifier: string): Promise<MpOAuthToken & { live_mode: boolean }> {
+  return normalizarToken(await canjearCodigoCrudo(code, codeVerifier))
+}
+
+function canjearCodigoCrudo(code: string, codeVerifier: string): Promise<MpOAuthToken> {
   return llamar<MpOAuthToken>('POST', '/oauth/token', {
     body: {
       client_id: mpConfig.clientId,
@@ -119,15 +143,17 @@ export function canjearCodigo(code: string, codeVerifier: string): Promise<MpOAu
 }
 
 /** Devuelve un access token Y un refresh token nuevos: hay que guardar los dos. */
-export function renovarToken(refreshToken: string): Promise<MpOAuthToken> {
-  return llamar<MpOAuthToken>('POST', '/oauth/token', {
-    body: {
-      client_id: mpConfig.clientId,
-      client_secret: mpConfig.clientSecret,
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-    },
-  })
+export async function renovarToken(refreshToken: string): Promise<MpOAuthToken & { live_mode: boolean }> {
+  return normalizarToken(
+    await llamar<MpOAuthToken>('POST', '/oauth/token', {
+      body: {
+        client_id: mpConfig.clientId,
+        client_secret: mpConfig.clientSecret,
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+      },
+    }),
+  )
 }
 
 // ── Pagos (siempre con el token del comercio) ──
