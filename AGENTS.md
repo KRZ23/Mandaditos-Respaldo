@@ -1313,7 +1313,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `46_rls_deny_all_newer.sql` | Fix: denegar acceso por defecto en tablas nuevas |
 | `47_courier_menu_version.sql` | Ciclo 44: `menu_version` en merchants para control de caché |
 | `48_courier_seed_carta.sql` | Ciclo 44: seed del menú demo (categorías, ítems, opciones) |
-| `49_courier_pickup_code.sql` | Ciclo 44: ciclo de vida del código de recojo + `INCIDENTE_LOCAL` en DW |
+| `49_courier_pickup_code.sql` | Ciclo 44: ciclo de vida del código de recojo + `INCIDENTE_LOCAL` en DW. **Desde el 2026-10-23 va al revés:** lo pide el repartidor asignado (`POST /orders/:id/pickup-code`, `PickupCodeCard`), se lo muestra al local, y el local lo ingresa en el panel (`POST /merchant/:id/orders/:orderId/pickup-code/verify`). Esa verificación ES el recojo: el pedido pasa a `PICKED_UP` y al repartidor solo le queda salir "en camino". Antes lo generaba el panel y la app del repartidor no tenía dónde teclearlo: ningún pedido de comida se podía recoger |
 | `50_claims.sql` | Ciclo 44: `claim_codes` + `claims` + `claim_attachments` (Libro de Reclamaciones Virtual) |
 | `51_merchant_payments.sql` | Ciclo 44: `merchant_charges` + `payment_events` (pagos split, pendiente de gateway) |
 | `52_refunds.sql` | Ciclo 44: `refunds` (reembolsos con `fault` y `borne_by`) |

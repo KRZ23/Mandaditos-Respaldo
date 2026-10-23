@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
 import { notify } from '../../store/feedbackStore'
+import { PickupCodeCard } from '../../components/PickupCodeCard'
 import { orderService, mapsService } from '../../services'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
@@ -279,6 +280,7 @@ export const ActiveDeliveryScreen = () => {
   // confirma, porque el servidor limpia la custodia.
   const esRelevoPendiente = Boolean(order.isHandoff) && order.status === 'ASSIGNED'
   const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
+  const esRecojoEnLocal = order.orderKind === 'MERCHANT' && order.status === 'ASSIGNED' && !esRelevoPendiente
 
   // Solo `paid` cuenta como prepagado, y lo escribe el webhook de la pasarela.
   // La condición es estricta a propósito: dar por pagado algo que no lo está
@@ -658,7 +660,28 @@ export const ActiveDeliveryScreen = () => {
         cobrar al entregar", también en los pedidos que el cliente ya había
         pagado con tarjeta: el repartidor le pedía la plata otra vez.
       */}
-      {isPrepaid ? (
+      {/*
+        Courier: lo que se pagó en la app es SOLO la comida. La tarifa del
+        repartidor se cobra igual en la puerta; antes decía "No le cobres nada"
+        y el repartidor entregaba sin cobrar su propio trabajo.
+      */}
+      {order.orderKind === 'MERCHANT' ? (
+        <>
+          {isPrepaid && (
+            <View style={[styles.receiptCard, styles.receiptCardPaid]}>
+              <View style={styles.receiptTextBlock}>
+                <Text style={styles.receiptTitlePaid}>La comida ya está pagada</Text>
+                <Text style={styles.receiptSubtitle}>No la cobres: solo tu tarifa</Text>
+              </View>
+              <Ionicons name="checkmark-circle" size={26} color={Colors.success} />
+            </View>
+          )}
+          <View style={styles.receiptCard}>
+            <Text style={styles.receiptTitle}>Tu tarifa, a cobrar al entregar</Text>
+            <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
+          </View>
+        </>
+      ) : isPrepaid ? (
         <View style={[styles.receiptCard, styles.receiptCardPaid]}>
           <View style={styles.receiptTextBlock}>
             <Text style={styles.receiptTitlePaid}>Ya pagado por la app</Text>
@@ -688,7 +711,7 @@ export const ActiveDeliveryScreen = () => {
         pedido en efectivo: cobrarlo a mano sería cobrar por fuera de lo que el
         cliente aceptó, y entregarlo sin más puede terminar en encargo sin pagar.
       */}
-      {isUnconfirmedCard && (
+      {isUnconfirmedCard && order.orderKind !== 'MERCHANT' && (
         <View style={styles.paymentWarning}>
           <Ionicons name="alert-circle" size={18} color={Colors.warning} />
           <Text style={styles.paymentWarningText}>
@@ -745,7 +768,11 @@ export const ActiveDeliveryScreen = () => {
         </TouchableOpacity>
       )}
 
-      {currentAction && !isComplete && !esRelevoPendiente && (
+      {/* Courier: en el local no se marca "llegué"; el repartidor muestra su
+          código, el local lo ingresa y el pedido pasa a recogido solo. */}
+      {esRecojoEnLocal && <PickupCodeCard order={order} />}
+
+      {currentAction && !isComplete && !esRelevoPendiente && !esRecojoEnLocal && (
         <TouchableOpacity
           style={styles.actionButton}
           onPress={handleNext}

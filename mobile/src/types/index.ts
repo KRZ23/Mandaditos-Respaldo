@@ -92,6 +92,8 @@ export interface Order {
     unitPrice?: number
     lineTotal?: number
   }>
+  /** Courier: el local ya ingresó el código de recojo y entregó la comida. */
+  pickupCodeVerified?: boolean
   /** Courier: nota del cliente para el comercio. */
   merchantNote?: string | null
   /** Courier: lo cobrado por la comida (solo el dueño). */

@@ -249,8 +249,15 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
              FROM merchant_order_items WHERE order_id = $1 ORDER BY id`,
           [req.params.id],
         ),
-        queryOne<{ charged_amount: string; method: string | null; provider: string | null; merchant_note: string | null }>(
-          `SELECT mc.charged_amount, mc.method, mc.provider, mo.merchant_note
+        queryOne<{
+          charged_amount: string
+          method: string | null
+          provider: string | null
+          merchant_note: string | null
+          recojo_verificado: boolean
+        }>(
+          `SELECT mc.charged_amount, mc.method, mc.provider, mo.merchant_note,
+                  (mo.pickup_code_verified_at IS NOT NULL) AS recojo_verificado
              FROM merchant_orders mo
              LEFT JOIN merchant_charges mc ON mc.order_id = mo.order_id
             WHERE mo.order_id = $1`,
@@ -268,6 +275,8 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
           lineTotal: veMontos ? Number(i.line_total) : undefined,
         })),
         merchantNote: cobro?.merchant_note ?? null,
+        // El local ya ingresó el código de recojo y le entregó la comida.
+        pickupCodeVerified: cobro?.recojo_verificado ?? false,
         foodAmount: veMontos && cobro?.charged_amount != null ? Number(cobro.charged_amount) : undefined,
         foodPaymentMethod: veMontos ? (cobro?.method ?? null) : undefined,
         foodPaymentProvider: veMontos ? (cobro?.provider ?? null) : undefined,
