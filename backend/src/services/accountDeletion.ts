@@ -81,7 +81,7 @@ export async function motivoQueImpideBorrar(
   if (Number(enCurso?.n ?? 0) > 0) {
     return {
       code: 'pedido_en_curso',
-      message: 'Tenés un pedido en curso. Esperá a que termine o cancelalo antes de borrar la cuenta.',
+      message: 'Tienes un pedido en curso. Espera a que termine o cancélalo antes de borrar la cuenta.',
     }
   }
 
@@ -96,7 +96,7 @@ export async function motivoQueImpideBorrar(
   if (Number(entrega?.n ?? 0) > 0) {
     return {
       code: 'entrega_en_curso',
-      message: 'Tenés una entrega en curso. Terminala o soltala antes de borrar la cuenta.',
+      message: 'Tienes una entrega en curso. Termínala o suéltala antes de borrar la cuenta.',
     }
   }
 
@@ -108,7 +108,7 @@ export async function motivoQueImpideBorrar(
   if (Number(reembolso?.n ?? 0) > 0) {
     return {
       code: 'reembolso_pendiente',
-      message: 'Tenés un reembolso en trámite. Vas a poder borrar la cuenta cuando te llegue la plata.',
+      message: 'Tienes un reembolso en trámite. Podrás borrar la cuenta cuando te llegue el dinero.',
     }
   }
 
@@ -120,7 +120,7 @@ export async function motivoQueImpideBorrar(
   if (Number(reclamo?.n ?? 0) > 0) {
     return {
       code: 'reclamo_abierto',
-      message: 'Tenés un reclamo abierto. Vas a poder borrar la cuenta cuando se cierre.',
+      message: 'Tienes un reclamo abierto. Podrás borrar la cuenta cuando se cierre.',
     }
   }
 

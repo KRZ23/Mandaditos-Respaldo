@@ -98,19 +98,17 @@ export const CourierHomeScreen = () => {
   useEffect(() => {
     if (!location) return
     let cancelled = false
-    console.log('[Courier] Fetching merchants for:', location)
     // Si hay cache, mostrarlo ya sin spinner
     const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`
     const cached = merchantsCache.get(key)
     if (cached && cached.length > 0) {
-      console.log('[Courier] Cache hit:', cached.length, 'merchants')
       setMerchants(cached)
       setLoading(false)
     } else {
       setLoading(true)
     }
     fetchMerchants(location.latitude, location.longitude)
-      .then((data) => { if (!cancelled) { console.log('[Courier] API returned:', data.length, 'merchants'); setMerchants(data) } })
+      .then((data) => { if (!cancelled) setMerchants(data) })
       .catch((err) => { if (!cancelled) setError(err?.message || 'No pudimos cargar los comercios') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }

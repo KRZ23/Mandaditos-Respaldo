@@ -61,38 +61,49 @@ export const OfertaEntranteSheet = () => {
     }).start()
   }, [hay, desliz])
 
+  const irAlSeguimiento = useCallback(
+    (orderId: string) => {
+      if (rubro === 'MERCHANT') {
+        navegar('CourierModule', {
+          screen: 'Main',
+          params: { screen: 'CourierTracking', params: { orderId } },
+        })
+      } else {
+        navegar('ClientTabs', { screen: 'Tracking', params: { orderId } })
+      }
+    },
+    [rubro],
+  )
+
   const elegir = useCallback(
     async (bidId: string) => {
       if (!visible) return
+      const orderId = visible.orderId
       setEligiendo(true)
       try {
-        await bidService.accept(visible.orderId, bidId)
+        await bidService.accept(orderId, bidId)
         // La hoja se va sola: aceptar saca el pedido de PENDING_ASSIGNMENT y
         // el servidor manda `bid:gone` por las demás.
-        descartar(visible.orderId)
+        descartar(orderId)
         notify.success('Repartidor asignado', 'Ya va en camino a recoger tu pedido.')
+        // Al seguimiento: ahí está el repartidor en el mapa, el chat y el
+        // código de confirmación de la entrega.
+        irAlSeguimiento(orderId)
       } catch (err) {
-        notify.error('No se pudo elegir', notifyError(err, 'Probá con otra oferta.'))
+        notify.error('No se pudo elegir', notifyError(err, 'Prueba con otra oferta.'))
       } finally {
         setEligiendo(false)
       }
     },
-    [visible, descartar],
+    [visible, descartar, irAlSeguimiento],
   )
 
   const verTodas = useCallback(() => {
     if (!visible) return
     const orderId = visible.orderId
     descartar(orderId)
-    if (rubro === 'MERCHANT') {
-      navegar('CourierModule', {
-        screen: 'Main',
-        params: { screen: 'CourierTracking', params: { orderId } },
-      })
-    } else {
-      navegar('ClientTabs', { screen: 'Tracking', params: { orderId } })
-    }
-  }, [visible, rubro, descartar])
+    irAlSeguimiento(orderId)
+  }, [visible, descartar, irAlSeguimiento])
 
   // Se desmonta del todo cuando no hay nada: mientras la animación corre sigue
   // en pantalla, y después deja de existir para no comerse toques.
@@ -128,7 +139,7 @@ export const OfertaEntranteSheet = () => {
           <View style={styles.titulo}>
             <Ionicons name="pricetag" size={18} color={Colors.primary} />
             <Text style={styles.tituloText}>
-              {bids.length === 1 ? 'Tenés una oferta' : `Tenés ${bids.length} ofertas`}
+              {bids.length === 1 ? 'Tienes una oferta' : `Tienes ${bids.length} ofertas`}
             </Text>
           </View>
           <TouchableOpacity

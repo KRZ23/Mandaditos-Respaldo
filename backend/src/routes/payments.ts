@@ -438,8 +438,12 @@ router.post('/webhooks/mercadopago', async (req: Request, res: Response) => {
 router.get('/pagos/retorno', (req: Request, res: Response) => {
   const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : ''
   const destino = `mandaditos://pago?orderId=${encodeURIComponent(orderId)}`
+  // 302 y no solo meta-refresh: Chrome deja saltar a un esquema propio cuando
+  // viene de una redirección iniciada por el usuario, y a veces frena el
+  // refresh automático. La página queda de respaldo con el enlace.
   res
-    .status(200)
+    .status(302)
+    .location(destino)
     .type('html')
     .send(
       `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +

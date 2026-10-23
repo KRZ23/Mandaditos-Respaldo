@@ -40,7 +40,7 @@ export function useProfilePhoto() {
         updateUser({ photoFileName })
         notify.success('Listo', 'Tu foto de perfil se actualizó.')
       } catch (err) {
-        notify.error('No se pudo subir', notifyError(err, 'Intentá de nuevo en un momento.'))
+        notify.error('No se pudo subir', notifyError(err, 'Intenta de nuevo en un momento.'))
       } finally {
         setOcupado(false)
       }
@@ -54,7 +54,7 @@ export function useProfilePhoto() {
       await profilePhotoService.remove()
       updateUser({ photoFileName: null })
     } catch (err) {
-      notify.error('No se pudo quitar', notifyError(err, 'Intentá de nuevo en un momento.'))
+      notify.error('No se pudo quitar', notifyError(err, 'Intenta de nuevo en un momento.'))
     } finally {
       setOcupado(false)
     }

@@ -83,7 +83,12 @@ export const ReembolsosScreen = () => {
         Culpa {CULPA[item.fault]} · lo absorbe {item.borneBy === 'MERCHANT' ? 'el local' : 'la plataforma'} · {item.method}
       </Text>
       <Text style={styles.notas}>{item.notes}</Text>
-      <Text style={styles.meta}>{item.createdAt.slice(0, 16).replace('T', ' ')}</Text>
+      <Text style={styles.meta}>{new Date(item.createdAt).toLocaleString('es-PE', {
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })}</Text>
       {item.status === 'FAILED' && (
         <TouchableOpacity
           style={styles.boton}
@@ -126,7 +131,7 @@ export const ReembolsosScreen = () => {
           <EmptyState
             icon="checkmark-done-outline"
             title={soloFallidos ? 'Nada pendiente' : 'Sin reembolsos'}
-            subtitle={soloFallidos ? 'Todos los reembolsos llegaron a Mercado Pago' : 'Todavía no hubo devoluciones'}
+            subtitle={soloFallidos ? 'No hay reembolsos fallidos por reintentar' : 'Todavía no hubo devoluciones'}
           />
         }
       />

@@ -118,7 +118,7 @@ router.post(
       res
         .status(500)
         .type('html')
-        .send(paginaBorrado({ estado: 'error', mensaje: 'No pudimos registrar la solicitud. Probá de nuevo en un rato.' }))
+        .send(paginaBorrado({ estado: 'error', mensaje: 'No pudimos registrar la solicitud. Prueba de nuevo en un rato.' }))
       return
     }
 

@@ -142,7 +142,7 @@ export const MerchantsScreen = () => {
       return
     }
     if (!ubicacion) {
-      setFormError('Elegí la ubicación del comercio en el mapa')
+      setFormError('Elige la ubicación del comercio en el mapa')
       return
     }
 

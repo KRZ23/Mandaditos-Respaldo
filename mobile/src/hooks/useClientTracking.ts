@@ -125,7 +125,7 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
         if (cancelled || lastUpdateRef.current) return
         const coord = { latitude: track.latitude, longitude: track.longitude }
         setDriverLocation(coord)
-        setLastUpdateAgo(Math.floor((Date.now() - new Date(track.updatedAt).getTime()) / 1000))
+        setLastUpdateAgo(Math.max(0, Math.floor((Date.now() - new Date(track.updatedAt).getTime()) / 1000)))
       })
       .catch(() => {
         // Sin registro previo (repartidor recién asignado): esperamos el socket.

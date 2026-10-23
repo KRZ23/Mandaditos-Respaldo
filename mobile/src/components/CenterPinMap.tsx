@@ -319,7 +319,7 @@ export const CenterPinMap = ({
           <Ionicons name="cloud-offline-outline" size={32} color={Colors.textSecondary} />
           <Text style={styles.falloTitulo}>No pudimos cargar el mapa</Text>
           <Text style={styles.falloTexto}>
-            Revisá tu conexión. El mapa se baja de internet la primera vez.
+            Revisa tu conexión. El mapa se baja de internet la primera vez.
           </Text>
           <TouchableOpacity
             style={styles.falloBoton}

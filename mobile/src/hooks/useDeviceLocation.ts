@@ -135,7 +135,6 @@ function boot(): Promise<Coordinates> {
       // Sin permiso, la última coordenada guardada sigue siendo mejor que el fallback.
       const saved = await readPersisted()
       const coords = saved ?? PIURA_CENTER
-      console.log('[Location] Sin permiso, usando', saved ? 'guardada' : 'fallback')
       publish(coords, false)
       return coords
     }
@@ -150,7 +149,6 @@ function boot(): Promise<Coordinates> {
           latitude: last.coords.latitude,
           longitude: last.coords.longitude,
         }
-        console.log('[Location] Última conocida:', coords)
         publish(coords, true)
         persist(coords)
         // Afinamos en background; la UI ya está pintando.
@@ -172,7 +170,6 @@ function boot(): Promise<Coordinates> {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
       }
-      console.log('[Location] Real:', coords)
       publish(coords, true)
       persist(coords)
       return coords
@@ -182,7 +179,6 @@ function boot(): Promise<Coordinates> {
     //    fallback) y dejamos el fix corriendo para que entre cuando llegue.
     const saved = await readPersisted()
     const coords = saved ?? PIURA_CENTER
-    console.log('[Location] Timeout de GPS, usando', saved ? 'guardada' : 'fallback')
     publish(coords, false)
     refineInBackground()
     return coords
@@ -207,9 +203,7 @@ async function forceRefresh(): Promise<Coordinates> {
     publish(coords, true)
     persist(coords)
     return coords
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
-    console.log('[Location] Refresh falló:', msg)
+  } catch {
     const coords = snapshot.location ?? PIURA_CENTER
     publish(coords, snapshot.isReal)
     return coords

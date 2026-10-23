@@ -600,6 +600,15 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       }
     }
 
+    // El cambio ya está guardado: se avisa a la room desde acá y no solo por el
+    // `driver:status` que reenvía el teléfono del repartidor. Sin socket (navegando
+    // en Maps, mala señal) el cliente se quedaba esperando al sondeo.
+    getIo().to(`order:${req.params.id}`).emit('order:status', {
+      orderId: String(req.params.id),
+      status,
+      timestamp: new Date().toISOString(),
+    })
+
     res.json({ success: true })
   } catch (err) {
     if (err instanceof z.ZodError) {

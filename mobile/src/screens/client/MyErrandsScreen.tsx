@@ -88,7 +88,9 @@ export const MyErrandsScreen = () => {
       <View style={styles.cardHeader}>
         <View style={styles.badgeRow}>
           <OrderStatusBadge status={item.status} />
-          {item.paymentStatus !== 'paid' && (
+          {/* Un mandado se paga en la puerta, fuera de la app: "pendiente" ahí
+              es ruido. Solo la comida de Courier se cobra adentro. */}
+          {item.orderKind === 'MERCHANT' && item.paymentStatus !== 'paid' && (
             <View style={styles.paymentBadge}>
               <Ionicons name="card-outline" size={12} color={Colors.error} />
               <Text style={styles.paymentBadgeText}>Pago pendiente</Text>

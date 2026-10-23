@@ -214,7 +214,7 @@ export const CourierTrackingScreen = () => {
             {bids.length > 0 ? (
               <>
                 <Text style={styles.bidsHint}>
-                  Elegí quién recoge tu pedido. El precio que aceptes es el del reparto,
+                  Elige quién recoge tu pedido. El precio que aceptes es el del reparto,
                   y se paga en la puerta.
                 </Text>
 

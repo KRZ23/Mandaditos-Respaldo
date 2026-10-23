@@ -31,6 +31,8 @@ const RETORNO = 'mandaditos://pago'
 
 /** Tras volver del navegador, cuánto se sigue preguntando antes de ofrecer reintentar. */
 const ESPERA_CONFIRMACION_MS = 45_000
+/** Cerró la pestaña sin volver por `/pagos/retorno`: casi seguro no pagó. */
+const ESPERA_SI_CERRO_MS = 6_000
 
 /**
  * Cobro de la comida con Mercado Pago. El dinero va a la cuenta del comercio
@@ -70,9 +72,9 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
   )
 
   /** Pregunta el estado hasta que se resuelva o venza la espera. */
-  const esperarConfirmacion = useCallback(async () => {
+  const esperarConfirmacion = useCallback(async (esperaMs: number = ESPERA_CONFIRMACION_MS) => {
     setEstado('checking')
-    const limite = Date.now() + ESPERA_CONFIRMACION_MS
+    const limite = Date.now() + esperaMs
     while (montado.current && Date.now() < limite) {
       const r = await estadoDelPago(orderId)
       if (r === 'paid') return exito()
@@ -108,10 +110,11 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
       const url = await prepararPagoConTarjeta(orderId)
       // Navegador del sistema (Custom Tabs). Mercado Pago deshabilitó el pago
       // dentro de un WebView.
-      await WebBrowser.openAuthSessionAsync(url, RETORNO)
+      const r = await WebBrowser.openAuthSessionAsync(url, RETORNO)
       // Volvió —pagando, cancelando o cerrando la pestaña—: lo que cuenta es lo
-      // que diga el servidor, no cómo se cerró el navegador.
-      await esperarConfirmacion()
+      // que diga el servidor, no cómo se cerró el navegador. Solo cambia cuánto
+      // se espera: si cerró la pestaña a mano no se le tiene 45 s mirando.
+      await esperarConfirmacion(r.type === 'success' ? ESPERA_CONFIRMACION_MS : ESPERA_SI_CERRO_MS)
     } catch (err) {
       fallo(mensajeDeErrorDePago(err, 'No pudimos abrir el pago con tarjeta.'))
     }
@@ -221,7 +224,7 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
             <Ionicons name="card-outline" size={18} color="#FFF" />
             <Text style={styles.primaryText}>Ir a pagar</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.secondary} onPress={esperarConfirmacion}>
+          <TouchableOpacity style={styles.secondary} onPress={() => esperarConfirmacion()}>
             <Text style={styles.secondaryText}>Ya pagué, revisar</Text>
           </TouchableOpacity>
         </View>

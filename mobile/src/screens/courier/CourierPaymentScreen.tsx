@@ -33,7 +33,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
   const [metodo, setMetodo] = useState<MetodoDePago>('TARJETA')
   /** Ciclo 81: el local cobra con su QR de Yape; no hay elección de medio. */
   const [qrManual, setQrManual] = useState(false)
-  const [enRevision, setEnRevision] = useState(false)
+  const [puedeCancelar, setPuedeCancelar] = useState(true)
   const [confirmandoCancelar, setConfirmandoCancelar] = useState(false)
   const [cancelando, setCancelando] = useState(false)
   const refreshOrders = useCourierStore((s) => s.refreshOrders)
@@ -52,7 +52,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
         }
         setMonto(r.payment?.amount ?? null)
         setQrManual(r.payment?.provider === 'QR_MANUAL')
-        setEnRevision(r.paymentStatus === 'awaiting_confirmation')
+        setPuedeCancelar(r.paymentStatus !== 'awaiting_confirmation')
       })
       .catch((err) => notifyError(err, 'No se pudo cargar el pedido'))
       .finally(() => setCargando(false))
@@ -96,9 +96,14 @@ export const CourierPaymentScreen = ({ route }: Props) => {
   if (qrManual) {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        <PagoQrManual orderId={orderId} onSuccess={pagado} onCancel={() => navigation.goBack()} />
-        {/* Con la captura ya enviada no se cancela: el local la está revisando. */}
-        {!enRevision &&
+        <PagoQrManual
+          orderId={orderId}
+          onSuccess={pagado}
+          onCancel={() => navigation.goBack()}
+          onPuedeCancelar={setPuedeCancelar}
+        />
+        {/* Solo antes de mandar la captura: después la está revisando el local, o ya se resolvió. */}
+        {puedeCancelar &&
           (confirmandoCancelar ? (
             <View style={[styles.confirmar, clayShadow]}>
               <Text style={styles.confirmarTitulo}>¿Cancelar el pedido?</Text>
