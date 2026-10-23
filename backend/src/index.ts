@@ -68,14 +68,19 @@ app.use(helmet())
 /**
  * Orígenes permitidos.
  *
- * Sigue siendo `*` por defecto: la app móvil no manda cabecera `Origin` y el
- * token viaja en `Authorization`, no en una cookie, así que un sitio hostil no
- * puede usar la sesión de nadie desde el navegador. Restringirlo es igualmente
- * lo correcto en cuanto haya un frontend web — se hace con `CORS_ORIGINS`,
- * separando por comas.
+ * `*` por defecto: la app móvil no manda cabecera `Origin` y su token viaja en
+ * `Authorization`. El panel web, en cambio, guarda el refresh en una cookie
+ * HttpOnly (`services/webSession.ts`), y el navegador solo la manda y la acepta
+ * con `credentials` contra un origen EXPLÍCITO — nunca con `*`. Por eso las
+ * credenciales se abren solo si `CORS_ORIGINS` está puesto (separado por comas):
+ * en producción tiene que incluir el dominio del panel.
  */
-const corsOrigins = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim())
-app.use(cors({ origin: corsOrigins?.length ? corsOrigins : '*' }))
+const corsOrigins = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean)
+app.use(
+  corsOrigins?.length
+    ? cors({ origin: corsOrigins, credentials: true })
+    : cors({ origin: '*' }),
+)
 
 // Tope al cuerpo de la petición. Sin límite, `express.json()` acepta el
 // tamaño que le manden y basta con un puñado de peticiones grandes para

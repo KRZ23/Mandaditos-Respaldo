@@ -1556,6 +1556,14 @@ para normalizar IPv6, no quitarlo.
 **Cabeceras**: `helmet()` con los valores por defecto — ya no hay estáticos que servir a otro origen.
 Cuerpo máximo 64 KB.
 
+**Sesión del panel web (2026-10-23)**: el panel de comercios ya no guarda nada en `localStorage`. Con
+la cabecera `X-Mandaditos-Client: web`, `/auth/login`, `/auth/verify-email` y `/auth/refresh` ponen el
+refresh en la cookie `mdt_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/auth`) y lo sacan del
+JSON; `/auth/refresh` y `/auth/logout` lo leen de ahí (`services/webSession.ts`). El access token vive
+solo en memoria y al recargar se recupera con la cookie. La app móvil no cambia (SecureStore). **Exige
+`CORS_ORIGINS` con el dominio del panel**: con `*` el navegador rechaza las peticiones con credenciales
+y el panel no puede iniciar sesión.
+
 **Variables nuevas**: `TRUST_PROXY` (solo `true` si hay proxy delante — si no, cualquiera se inventa
 su IP con `X-Forwarded-For` y esquiva los límites) y `CORS_ORIGINS`.
 
