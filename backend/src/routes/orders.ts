@@ -473,12 +473,12 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       delivery_lat: string | null
       delivery_lng: string | null
       delivery_code_hash: string | null
-      delivery_code_pendiente: boolean
+      delivery_code_verificado: boolean
     }>(
       // Ciclo 81: lo que bloquea es un código generado y sin verificar, vencido
       // o no. Ver `SQL_CODIGO_ENTREGA_PENDIENTE`.
       `SELECT pickup_lat, pickup_lng, delivery_lat, delivery_lng, delivery_code_hash,
-              ${SQL_CODIGO_ENTREGA_PENDIENTE} AS delivery_code_pendiente
+              (delivery_code_verified_at IS NOT NULL) AS delivery_code_verificado
        FROM orders WHERE id = $1`,
       [req.params.id]
     )
@@ -502,9 +502,11 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // Ciclo 35: entregar un mandado con código de confirmación activo exige
     // haberlo presentado antes (`delivery-code/verify`). Sin código generado
     // por el cliente, el flujo es el de siempre.
-    if (status === 'DELIVERED' && orderForGate.delivery_code_pendiente) {
+    // Ciclo 81: obligatorio en toda entrega, mandado o comida. Si el cliente
+    // todavía no lo generó, lo genera en su app al pedírselo el repartidor.
+    if (status === 'DELIVERED' && !orderForGate.delivery_code_verificado) {
       res.status(409).json({
-        error: 'Este mandado tiene código de confirmación. Pídelo al cliente en persona e ingrésalo antes de entregar.',
+        error: 'Para cerrar la entrega pide al cliente el código de su app e ingrésalo.',
         code: 'delivery_code_required',
       })
       return
@@ -712,7 +714,10 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
       return
     }
     if (!order.delivery_code_pendiente) {
-      res.status(409).json({ error: 'Este mandado no tiene un código activo', code: 'no_active_code' })
+      res.status(409).json({
+        error: 'El cliente todavía no generó el código. Pídele que lo genere en su app.',
+        code: 'no_active_code',
+      })
       return
     }
     // Vencido sigue exigiéndose (ciclo 81), pero ya no vale: el cliente genera

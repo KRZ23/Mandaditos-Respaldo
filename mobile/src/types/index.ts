@@ -81,7 +81,7 @@ export interface Order {
   recipientType?: string
   /** Por quién preguntar al entregar. Solo para el asignado y el dueño (PII). */
   recipientName?: string | null
-  /** Ciclo 35: el cliente generó un código que el repartidor debe presentar antes de entregar. */
+  /** Código de entrega sin validar: obligatorio en toda entrega (ciclo 81), el repartidor lo pide en persona. */
   deliveryCodeRequired?: boolean
   // ── Relevo (ciclo 38) ──
   /**

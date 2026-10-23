@@ -1292,7 +1292,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 | `27_reviews.sql` | Ciclo 34: `users.vehicle_plate` + `driver_reviews` (UNIQUE por pedido, CASCADE, RLS) |
-| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso). Ciclo 81: generado, **se exige hasta verificarse aunque venza** (vencido → `code_expired`, el cliente genera otro) |
+| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso). Ciclo 81: **obligatorio en toda entrega**, mandado o comida — sin verificar no hay `DELIVERED`, aunque el cliente no lo haya generado; vencido → `code_expired`, el cliente genera otro. La app lo deja generar con el pedido ya recogido (`DeliveryCodeCard`) |
 | `29_push_token_por_dispositivo.sql` | Ciclo 36: `UNIQUE (token)` — un token es un DISPOSITIVO, y su dueño es quien tiene la sesión ahí |
 | `30_purga_gps_history.sql` | Ciclo 37: `fn_purgar_gps_history(30)` + `cron.schedule` diario. Corre con el backend caído |
 | `31_liberacion_y_expiracion.sql` | Ciclo 38: `published_at`, `released_count`, motivo de cancelación, punto de traspaso, `custody_state` y el único parcial de `deliveries` |

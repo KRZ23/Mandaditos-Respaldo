@@ -226,7 +226,17 @@ for o in json.load(sys.stdin).get('orders',[]):
     check "en tránsito responde 200" "$(echo "$RESP" | tail -1)" "200"
     RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/delivery-status \
       -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"status":"DELIVERED"}')
-    check "entregar responde 200" "$(echo "$RESP" | tail -1)" "200"
+    check "entregar sin código responde 409" "$(echo "$RESP" | tail -1)" "409"
+    check "con code delivery_code_required" "$(echo "$RESP" | head -n -1 | jget code)" "delivery_code_required"
+
+    DELIV_CODE=$(curl -s -X POST $API/orders/$O1/delivery-code \
+      -H "Authorization: Bearer $CLI" | jget code)
+    curl -s -X POST $API/orders/$O1/delivery-code/verify \
+      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d "{\"code\":\"$DELIV_CODE\"}" > /dev/null
+
+    RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/delivery-status \
+      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"status":"DELIVERED"}')
+    check "con el código verificado, entregar responde 200" "$(echo "$RESP" | tail -1)" "200"
     check "el pedido quedó DELIVERED" \
       "$(sql "SELECT status FROM orders WHERE id='$O1'")" "DELIVERED"
     RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/status \

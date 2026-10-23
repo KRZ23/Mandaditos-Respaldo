@@ -23,9 +23,6 @@ import {
  * esperar a eso para poder pedir otra cosa sería castigarlo por un trámite.
  */
 const ESTADOS_VIVOS_PARA_EL_CLIENTE = [
-  // Ciclo 44 (Courier): un pedido MERCHANT en cocina le ocupa el hueco igual —
-  // sin esto el cliente haría dos checkouts mientras el primero se cocina.
-  'PREPARING',
   'PENDING_ASSIGNMENT',
   'ASSIGNED',
   'PICKED_UP',
@@ -51,8 +48,12 @@ export interface ResultadoLimite {
  */
 export async function puedeCrearMandado(clientId: string): Promise<ResultadoLimite> {
   const activos = await queryOne<{ n: string }>(
+    // Solo mandados. La comida de Courier no ocupa el hueco: tiene sus propios
+    // frenos (se paga antes de que la flota la vea y vence sola a los 35 min
+    // sin pagar), y un pollo en el horno no tiene por qué impedir mandar a
+    // recoger un documento.
     `SELECT count(*)::text AS n FROM orders
-      WHERE client_id = $1 AND status = ANY($2)`,
+      WHERE client_id = $1 AND order_kind = 'ERRAND' AND status = ANY($2)`,
     [clientId, ESTADOS_VIVOS_PARA_EL_CLIENTE],
   )
   const vivos = Number(activos?.n ?? 0)

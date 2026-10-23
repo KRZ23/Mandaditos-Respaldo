@@ -12,6 +12,7 @@ import { orderService } from '../../services'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
+import { DeliveryCodeCard } from '../../components/DeliveryCodeCard'
 import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
 
@@ -283,6 +284,12 @@ export const CourierTrackingScreen = () => {
             ))}
           </View>
         </View>
+
+        {/* Código de entrega */}
+        <DeliveryCodeCard
+          order={order}
+          style={{ marginHorizontal: spacing.margin, marginBottom: spacing.md, marginTop: 0 }}
+        />
 
         {/* Delivery info */}
         <View style={[styles.card, clayShadow]}>

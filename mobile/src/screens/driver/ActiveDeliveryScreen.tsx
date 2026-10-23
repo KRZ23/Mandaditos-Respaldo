@@ -208,8 +208,8 @@ export const ActiveDeliveryScreen = () => {
 
   // Marca la entrega como hecha y refresca el pedido del store. Se llama por
   // el botón "Encargo entregado" o tras confirmar el código en el modal. El
-  // servidor responde 409 `delivery_code_required` si el cliente generó un
-  // código y todavía no se verificó — ahí se abre el modal en vez de fallar.
+  // servidor responde 409 `delivery_code_required` mientras el código de
+  // entrega —obligatorio en toda entrega— no se verificó: ahí se abre el modal.
   //
   // Va ANTES del `return` de "sin entrega activa" aunque solo se use después:
   // es el último hook del componente, y quedando debajo del return React
@@ -407,9 +407,9 @@ export const ActiveDeliveryScreen = () => {
     } catch (err) {
       const code = (err as { code?: string })?.code
       if (code === 'no_active_code') {
-        // Ya se verificó en otro lado: refrescar el pedido para que el flag
-        // `deliveryCodeRequired` baje solo. Un código vencido responde
-        // `code_expired`, cuyo texto le dice que pida uno nuevo.
+        // El cliente todavía no generó el código (el texto del servidor se lo
+        // dice). Se refresca por si ya se verificó en otro lado y el flag
+        // tiene que bajar. Un código vencido responde `code_expired`.
         orderService
           .getById(orderId)
           .then((fresh) => useOrderStore.getState().setActiveOrder(fresh))
@@ -427,6 +427,17 @@ export const ActiveDeliveryScreen = () => {
   const handleNext = () => {
     if (!currentAction) return
 
+    // Entregar exige validar el código contra el servidor: encolado sin señal,
+    // el servidor lo descartaría al sincronizar y el repartidor creería que
+    // ya entregó.
+    if (!isConnected && currentAction.status === 'DELIVERED' && order.deliveryCodeRequired) {
+      notify.warning(
+        'Necesitas conexión para entregar',
+        'El código de entrega se valida en línea. Busca señal y vuelve a intentarlo.',
+      )
+      return
+    }
+
     if (!isConnected) {
       enqueue('STATUS_CHANGE', {
         orderId: order.id,
@@ -437,7 +448,7 @@ export const ActiveDeliveryScreen = () => {
     }
 
     if (currentAction.status === 'DELIVERED') {
-      // El cliente generó un código sin confirmar: primero pedirlo en persona.
+      // Código de entrega sin validar: primero pedirlo en persona.
       if (order.deliveryCodeRequired) {
         setCodeModalVisible(true)
         return
@@ -687,16 +698,16 @@ export const ActiveDeliveryScreen = () => {
       )}
 
       {/*
-        Ciclo 35: el cliente generó un código de confirmación que todavía no se
-        verifica. Se recuerda antes del botón para que el repartidor lo pida EN
-        PERSONA — el código nunca viaja por chat ni por push.
+        Código de entrega, obligatorio en toda entrega (ciclo 81). Se recuerda
+        antes del botón para que el repartidor lo pida EN PERSONA — el sistema
+        nunca lo manda por chat ni por push.
       */}
       {order.deliveryCodeRequired && !isComplete && (
         <View style={styles.codeRequiredBanner}>
           <Ionicons name="keypad-outline" size={20} color={Colors.warning} />
           <Text style={styles.codeRequiredText}>
-            El cliente tiene un código de confirmación. Pídelo en persona para
-            poder marcar la entrega como hecha.
+            Para cerrar la entrega pide el código de entrega a quien recibe. El
+            cliente lo genera en su app.
           </Text>
         </View>
       )}
