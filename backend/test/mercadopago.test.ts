@@ -128,6 +128,7 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
   let base = ''
   let db: typeof import('../src/db')
   let tokOwner = ''
+  let respaldo: { cuentas: Record<string, unknown>[]; cobro: Record<string, string | null> | undefined } | undefined
   let tokCliente = ''
   const ids = { owner: randomUUID(), cliente: randomUUID() }
   const pedidos: string[] = []
@@ -196,7 +197,25 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
       `INSERT INTO merchant_users (merchant_id, user_id, merchant_role) VALUES ($1, $2, 'OWNER')`,
       [MERCHANT, ids.owner],
     )
+    // El comercio demo es el mismo que se usa a mano en el emulador: se guarda
+    // su conexión con Mercado Pago y su modo de cobro para devolverlos al final.
+    // Sin esto, correr las pruebas borraba la cuenta sandbox conectada por OAuth.
+    respaldo = {
+      cuentas: (await db.query(`SELECT * FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])),
+      cobro: (await db.query(
+        `SELECT payment_mode, payment_qr_file_name, payment_qr_holder, payment_qr_phone
+           FROM merchants WHERE id = $1`,
+        [MERCHANT],
+      ))[0],
+    }
     await db.query(`DELETE FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])
+    // Se suelta el QR (sin borrar el archivo): subir uno nuevo borra el anterior
+    // del disco, y el anterior es el del comercio demo.
+    await db.query(
+      `UPDATE merchants SET payment_mode = 'MERCADOPAGO', payment_qr_file_name = NULL,
+                            payment_qr_holder = NULL, payment_qr_phone = NULL WHERE id = $1`,
+      [MERCHANT],
+    )
     tokOwner = generateToken({ userId: ids.owner, email: 'o', role: 'MERCHANT', tokenVersion: 0 })
     tokCliente = generateToken({ userId: ids.cliente, email: 'c', role: 'CLIENT', tokenVersion: 0 })
 
@@ -244,10 +263,24 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     await db.query(`DELETE FROM payment_events WHERE provider = 'MERCADOPAGO' AND created_at > now() - interval '1 hour'`)
     await db.query(`DELETE FROM admin_audit WHERE target_id = ANY($1)`, [pedidos])
     await db.query(`DELETE FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])
+    if (respaldo?.cuentas.length) {
+      await db.query(
+        `INSERT INTO merchant_payment_accounts
+         SELECT * FROM json_populate_recordset(NULL::merchant_payment_accounts, $1::json)`,
+        [JSON.stringify(respaldo.cuentas)],
+      )
+    }
+    const cobro = respaldo?.cobro
     await db.query(
-      `UPDATE merchants SET payment_mode = 'MERCADOPAGO', payment_qr_file_name = NULL,
-                            payment_qr_holder = NULL, payment_qr_phone = NULL WHERE id = $1`,
-      [MERCHANT],
+      `UPDATE merchants SET payment_mode = $2, payment_qr_file_name = $3,
+                            payment_qr_holder = $4, payment_qr_phone = $5 WHERE id = $1`,
+      [
+        MERCHANT,
+        cobro?.payment_mode ?? 'MERCADOPAGO',
+        cobro?.payment_qr_file_name ?? null,
+        cobro?.payment_qr_holder ?? null,
+        cobro?.payment_qr_phone ?? null,
+      ],
     )
     await db.query(`DELETE FROM mp_oauth_states WHERE user_id = $1`, [ids.owner])
     await db.query(`DELETE FROM merchant_users WHERE user_id = $1`, [ids.owner])

@@ -23,7 +23,7 @@ const router = Router()
 // Tres audiencias en un archivo, separadas por el prefijo:
 //
 //   /merchants/:id/checkout        el CLIENTE paga su carrito
-//   /orders/:id/pickup-code/verify el REPARTIDOR presenta el código al recoger
+//   /orders/:id/pickup-code        el REPARTIDOR pide el código que muestra al recoger
 //   /merchant/:merchantId/...      el PANEL del comercio: tablero y cocina
 //
 // El checkout es un POST y no un PUT a un pedido existente porque el pedido
@@ -105,75 +105,34 @@ router.post('/merchants/:id/checkout', requireAuth, async (req: Request, res: Re
 })
 
 // ============================================================
-// CÓDIGO DE RECOJO — lo presenta el repartidor
+// CÓDIGO DE RECOJO — lo muestra el repartidor, lo ingresa el local
 // ============================================================
 
 /**
- * El repartidor ingresa el código que el panel generó al marcar LISTO.
- *
- * Sin rate limit sería forzable: 6 dígitos y 10^6 combinaciones, el mismo
- * razonamiento que el código de entrega del ciclo 35. La verificación marca
- * `pickup_code_verified_at`, y el gate de `delivery-status` no deja pasar a
- * PICKED_UP sin ella.
+ * El repartidor asignado pide su código para mostrárselo al local. Se devuelve
+ * una sola vez (solo se guarda el hash); pedir otro invalida el anterior.
  */
 router.post(
-  '/orders/:id/pickup-code/verify',
+  '/orders/:id/pickup-code',
   requireAuth,
   requireRole('DRIVER'),
-  deliveryCodeLimiter,
   async (req: Request, res: Response) => {
     try {
-      const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body)
-
-      const fila = await queryOne<{ order_kind: string; status: string; driver_id: string | null }>(
-        `SELECT o.order_kind, o.status, d.driver_id
-           FROM orders o
-           LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
-          WHERE o.id = $1`,
-        [req.params.id],
-      )
-      if (!fila) {
-        res.status(404).json({ error: 'Pedido no encontrado' })
+      const r = await generarCodigoRecojo(String(req.params.id), req.user!.userId)
+      if (!r.ok) {
+        const mensajes = {
+          no_encontrado: 'Pedido no encontrado',
+          no_es_tuyo: 'Este pedido no es tuyo',
+          ya_recogido: 'El local ya te entregó este pedido',
+          mal_estado: 'El código de recojo es para cuando llegas al local a recoger',
+        } as const
+        res.status(r.error === 'no_es_tuyo' ? 403 : 409).json({ error: mensajes[r.error!], code: r.error })
         return
       }
-      if (fila.order_kind !== 'MERCHANT') {
-        res.status(409).json({ error: 'Este pedido no tiene código de recojo', code: 'no_pickup_code' })
-        return
-      }
-      if (fila.driver_id !== req.user!.userId) {
-        res.status(403).json({ error: 'Not your delivery' })
-        return
-      }
-      // Solo entre que se asigna y se recoge: sin repartidor a quién mostrarle
-      // el código no hay nada que verificar, y ya recogido la verificación
-      // sería teatro.
-      if (fila.status !== 'ASSIGNED') {
-        res.status(409).json({ error: 'El código se verifica al llegar al local', code: 'mal_momento' })
-        return
-      }
-
-      const resultado = await verificarCodigoRecojo(String(req.params.id), code)
-      if (!resultado.ok) {
-        const mensaje =
-          resultado.error === 'no_encontrado'
-            ? 'Pedido no encontrado'
-            : resultado.error === 'sin_codigo'
-              ? 'El local todavía no generó el código de recojo'
-              : resultado.error === 'vencido'
-                ? 'El código venció o ya se usó. Pide uno nuevo en el local.'
-                : 'Código incorrecto. Pídelo de nuevo en el local.'
-        res.status(409).json({ error: mensaje, code: resultado.error })
-        return
-      }
-
-      res.json({ success: true })
+      res.status(201).json({ code: r.pickupCode, expiresAt: r.expiresAt })
     } catch (err) {
-      if (err instanceof z.ZodError) {
-        res.status(400).json({ error: 'El código son 6 dígitos' })
-        return
-      }
-      console.error('[MerchantOrders] pickup-code verify error:', err)
-      res.status(500).json({ error: 'No pudimos verificar el código' })
+      console.error('[MerchantOrders] pickup-code error:', err)
+      res.status(500).json({ error: 'No pudimos generar el código' })
     }
   },
 )
@@ -329,12 +288,17 @@ router.get('/merchant/:merchantId/orders', async (req: Request, res: Response) =
         pickedUpAt: f.picked_up_at,
         merchantNote: f.merchant_note,
         // El hash no sale: es inútil para el panel y no se puede revertir.
+        // `hasPickupCode`: el repartidor ya abrió su código.
         hasPickupCode: f.pickup_code_hash !== null,
         pickupCodeExpiresAt: f.pickup_code_expires_at,
         pickupCodeVerifiedAt: f.pickup_code_verified_at,
         createdAt: f.created_at,
         items: f.lineas ?? '',
         requiresAgeCheck: f.requiere_edad,
+        // ASSIGNED = ya hay repartidor yendo: el local le pide su código.
+        orderStatus: f.order_status,
+        driverName: f.repartidor_nombre,
+        driverPlate: f.repartidor_placa,
       })),
     })
   } catch (err) {
@@ -391,7 +355,7 @@ router.post('/merchant/:merchantId/orders/:orderId/ready', async (req: Request, 
       res.status(409).json({ error: mensaje, code: r.error })
       return
     }
-    res.json({ ok: true, pickupCode: r.pickupCode })
+    res.json({ ok: true })
   } catch (err) {
     if (err instanceof CheckoutRechazado) {
       res.status(409).json({ error: err.message, code: err.codigo })
@@ -456,27 +420,39 @@ router.post('/merchant/:merchantId/orders/:orderId/incident', async (req: Reques
 })
 
 /**
- * Generar (o regenerar) el código de recojo de un pedido LISTO.
- *
- * Regenerar invalida el anterior — mismo patrón que el código de entrega del
- * ciclo 35: solo se conserva el hash, y el nuevo pisa al viejo. Quien regenere
- * tiene que estar viendo el tablero, así que el código vuelve a salir una vez.
+ * El local ingresa el código que le muestra el repartidor y le entrega la
+ * comida. Con 5 intentos por minuto (mismo límite que el de entrega) los 6
+ * dígitos no se fuerzan.
  */
-router.post('/merchant/:merchantId/orders/:orderId/pickup-code', async (req: Request, res: Response) => {
-  try {
-    const r = await generarCodigoRecojo(String(req.params.orderId), req.merchant!.id)
-    if (!r.ok) {
-      const mensaje =
-        r.error === 'mal_estado' ? 'El código se genera cuando el pedido está listo' : 'Pedido no encontrado'
-      res.status(409).json({ error: mensaje, code: r.error })
-      return
+router.post(
+  '/merchant/:merchantId/orders/:orderId/pickup-code/verify',
+  deliveryCodeLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body)
+      const r = await verificarCodigoRecojo(String(req.params.orderId), req.merchant!.id, code)
+      if (!r.ok) {
+        const mensajes = {
+          no_encontrado: 'Pedido no encontrado',
+          mal_estado: 'Este pedido no está esperando a su repartidor',
+          sin_codigo: 'El repartidor todavía no generó su código. Pídele que lo abra en su app.',
+          vencido: 'El código venció. Pídele al repartidor que genere otro.',
+          incorrecto: 'Código incorrecto. Revisa el que te muestra el repartidor.',
+        } as const
+        res.status(409).json({ error: mensajes[r.error!], code: r.error })
+        return
+      }
+      res.json({ ok: true })
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: 'El código son 6 dígitos' })
+        return
+      }
+      console.error('[MerchantOrders] pickup-code verify error:', err)
+      res.status(500).json({ error: 'No pudimos verificar el código' })
     }
-    res.json({ ok: true, pickupCode: r.pickupCode })
-  } catch (err) {
-    console.error('[MerchantOrders] pickup-code error:', err)
-    res.status(500).json({ error: 'No pudimos generar el código' })
-  }
-})
+  },
+)
 
 // ============================================================
 // Ventas del comercio (cierre de caja e historial)

@@ -263,7 +263,7 @@ export const PersonasScreen = () => {
             <EmptyState
               icon="cloud-offline-outline"
               title="No pudimos cargar las personas"
-              subtitle="Revisá tu conexión e intentá de nuevo"
+              subtitle="Revisa tu conexión e intenta de nuevo"
               buttonLabel="Reintentar"
               onButtonPress={refrescar}
             />

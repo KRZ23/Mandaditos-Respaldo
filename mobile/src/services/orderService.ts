@@ -186,6 +186,14 @@ class OrderService {
     return this.api.post<{ code: string; expiresAt: string }>(`/orders/${orderId}/delivery-code`, {})
   }
 
+  /**
+   * Courier: el repartidor asignado pide su código de recojo para mostrárselo
+   * al local, que lo ingresa en su panel y le entrega la comida.
+   */
+  async generatePickupCode(orderId: string): Promise<{ code: string; expiresAt: string }> {
+    return this.api.post<{ code: string; expiresAt: string }>(`/orders/${orderId}/pickup-code`, {})
+  }
+
   /** Ciclo 35: el repartidor presenta el código para poder marcar DELIVERED. */
   async verifyDeliveryCode(orderId: string, code: string): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/delivery-code/verify`, { code })

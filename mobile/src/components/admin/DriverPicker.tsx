@@ -127,7 +127,7 @@ export const DriverPicker = ({
         <TouchableOpacity style={styles.aviso} onPress={recargar}>
           <Ionicons name="refresh-outline" size={16} color={Colors.error} />
           <Text style={[styles.avisoTexto, { color: Colors.error }]}>
-            No pudimos cargar los repartidores. Tocá para reintentar.
+            No pudimos cargar los repartidores. Toca para reintentar.
           </Text>
         </TouchableOpacity>
       )}

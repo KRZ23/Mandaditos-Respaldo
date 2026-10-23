@@ -29,7 +29,7 @@ export function useDeleteAccount() {
       logout()
       notify.success('Cuenta eliminada', 'Tus datos personales se borraron.')
     } catch (err) {
-      notify.error('No se pudo borrar', notifyError(err, 'Intentá de nuevo en un momento.'))
+      notify.error('No se pudo borrar', notifyError(err, 'Intenta de nuevo en un momento.'))
     } finally {
       setOcupado(false)
     }
@@ -38,7 +38,7 @@ export function useDeleteAccount() {
   const confirmarDefinitivo = useCallback(async () => {
     const ok = await confirmar({
       titulo: '¿Seguro?',
-      mensaje: 'Esto no se puede deshacer. Vas a tener que crear una cuenta nueva si querés volver.',
+      mensaje: 'Esto no se puede deshacer. Vas a tener que crear una cuenta nueva si quieres volver.',
       aceptar: 'Borrar mi cuenta',
       destructivo: true,
     })
@@ -66,7 +66,7 @@ export function useDeleteAccount() {
       })
       if (seguir) await confirmarDefinitivo()
     } catch (err) {
-      notify.error('No se pudo comprobar', notifyError(err, 'Intentá de nuevo en un momento.'))
+      notify.error('No se pudo comprobar', notifyError(err, 'Intenta de nuevo en un momento.'))
     } finally {
       setOcupado(false)
     }

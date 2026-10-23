@@ -5,7 +5,7 @@ import { query, queryOne } from '../db'
  * 30 días de vida para un token de refresco. Se renueva solo: cada uso emite
  * uno nuevo, así que basta con abrir la app al menos una vez al mes.
  */
-const REFRESH_TTL_SEGUNDOS = 30 * 24 * 60 * 60
+export const REFRESH_TTL_SEGUNDOS = 30 * 24 * 60 * 60
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex')

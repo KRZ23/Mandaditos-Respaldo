@@ -287,7 +287,13 @@ export const CheckoutScreen = () => {
   if (pendingCharge) {
     return (
       <View style={styles.container}>
-        <View style={styles.gateway}>
+        {/* Con scroll: el QR más la captura no caben en un teléfono chico y el
+            botón de enviar quedaba fuera de la pantalla. */}
+        <ScrollView
+          contentContainerStyle={styles.gateway}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           {cobroManual ? (
             <PagoQrManual
               orderId={pendingCharge.orderId}
@@ -306,7 +312,7 @@ export const CheckoutScreen = () => {
               onCancel={handleChargeCancel}
             />
           )}
-        </View>
+        </ScrollView>
       </View>
     )
   }
@@ -444,8 +450,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   gateway: {
-    flex: 1,
+    flexGrow: 1,
     padding: spacing.margin,
+    paddingBottom: spacing.xl,
   },
   content: {
     flex: 1,

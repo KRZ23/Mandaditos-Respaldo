@@ -33,6 +33,7 @@ import {
 } from '../services/emailVerification'
 import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
 import { createRefreshToken, consumeRefreshToken, revokeRefreshToken } from '../services/refreshTokens'
+import { borrarCookieRefresh, refreshDeCookie, responderSesion } from '../services/webSession'
 import type { DbUser } from '../types/db'
 
 const router = Router()
@@ -293,7 +294,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
       ]).catch((err) => console.error('[Auth] no se pudo actualizar el hash:', err))
     }
 
-    res.json(await payloadDeSesion(user))
+    responderSesion(req, res, await payloadDeSesion(user))
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -316,6 +317,16 @@ const resetPasswordSchema = z.object({
 const refreshSchema = z.object({
   refreshToken: z.string().min(1),
 })
+
+/**
+ * El refresh: en el cuerpo (app móvil) o en la cookie HttpOnly (panel web).
+ * Si no viene por ninguno de los dos, el mismo error de validación de siempre.
+ */
+function refreshDeLaPeticion(req: Request): string {
+  const enCuerpo = (req.body as { refreshToken?: unknown } | undefined)?.refreshToken
+  if (typeof enCuerpo === 'string' && enCuerpo.length > 0) return enCuerpo
+  return refreshSchema.parse({ refreshToken: refreshDeCookie(req) ?? undefined }).refreshToken
+}
 
 router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request, res: Response) => {
   const startedAt = Date.now()
@@ -501,7 +512,7 @@ router.post('/auth/verify-email', verifyEmailLimiter, async (req: Request, res: 
     }
     const user = await queryOne<DbUser>(`SELECT ${COLUMNAS_SESION} FROM users WHERE id = $1`, [userId])
     if (!user) throw new Error('Usuario verificado que no existe')
-    res.json(await payloadDeSesion(user))
+    responderSesion(req, res, await payloadDeSesion(user))
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -538,7 +549,7 @@ router.post('/auth/resend-verification', verifyEmailLimiter, async (req: Request
 
 router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response) => {
   try {
-    const { refreshToken } = refreshSchema.parse(req.body)
+    const refreshToken = refreshDeLaPeticion(req)
 
     // Rotación: el token se revoca en el mismo UPDATE que lo lee, así que un
     // refresh reutilizado ya no existe. Vencido, usado o con la sesión
@@ -546,6 +557,7 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
     // quien tiene el token, que es quien no debe saberlas.
     const sesion = await consumeRefreshToken(refreshToken)
     if (!sesion) {
+      borrarCookieRefresh(res)
       res.status(401).json({ error: 'Tu sesión venció. Vuelve a iniciar sesión.' })
       return
     }
@@ -572,7 +584,7 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
     })
     const nuevoRefresh = await createRefreshToken(sesion.id)
 
-    res.json({ token, refreshToken: nuevoRefresh })
+    responderSesion(req, res, { token, refreshToken: nuevoRefresh })
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
@@ -588,8 +600,9 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
 // prueba. Responde 204 exista o no el token, para no confirmar nada.
 router.post('/auth/logout', refreshLimiter, async (req: Request, res: Response) => {
   try {
-    const { refreshToken } = refreshSchema.parse(req.body)
+    const refreshToken = refreshDeLaPeticion(req)
     await revokeRefreshToken(refreshToken)
+    borrarCookieRefresh(res)
     res.status(204).end()
   } catch (err) {
     if (err instanceof z.ZodError) {

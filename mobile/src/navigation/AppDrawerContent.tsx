@@ -91,7 +91,7 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
   const confirmLogout = async () => {
     const ok = await confirmar({
       titulo: 'Cerrar sesión',
-      mensaje: '¿Querés salir de tu cuenta? Vas a tener que volver a ingresar.',
+      mensaje: '¿Quieres salir de tu cuenta? Vas a tener que volver a ingresar.',
       aceptar: 'Cerrar sesión',
       destructivo: true,
     })

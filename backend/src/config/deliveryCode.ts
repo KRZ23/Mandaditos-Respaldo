@@ -1,10 +1,15 @@
 // ============================================================
 // MANDADITOS SAC - Código de confirmación de entrega
 // ============================================================
-// El cliente lo genera cuando quiere asegurarse de que la entrega se hace en
-// persona: 6 dígitos que le dicta al repartidor cara a cara. El repartidor lo
-// ingresa para poder marcar DELIVERED. Sin código, el flujo no cambia — la
-// verificación es opcional por pedido, decidida por el cliente al generar.
+// 6 dígitos que el cliente genera en su app y le dicta al repartidor cara a
+// cara (o comparte con quien recibe). El repartidor lo ingresa para poder
+// marcar DELIVERED.
+//
+// OBLIGATORIO EN TODA ENTREGA, mandado o comida (decisión del 2026-10-23).
+// Hasta entonces era opcional: sin código generado se entregaba sin más. Ya no:
+// `delivery_code_verified_at IS NULL` bloquea DELIVERED aunque nunca se haya
+// generado uno. `SQL_CODIGO_ENTREGA_PENDIENTE` sigue sirviendo para otra
+// pregunta —¿hay un código generado esperando?— y no para decidir si se exige.
 //
 // Ciclo 81: una vez generado, se exige hasta que se verifique, AUNQUE VENZA.
 // Antes, vencido el código el servidor dejaba de pedirlo y el repartidor podía

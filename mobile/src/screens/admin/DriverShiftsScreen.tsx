@@ -171,9 +171,9 @@ export const DriverShiftsScreen = () => {
       if (status === 404) {
         setAssignError('Ese repartidor no existe o la cuenta no es de repartidor.')
       } else if (status === 0) {
-        setAssignError('Sin conexión. Verificá la red e intentá de nuevo.')
+        setAssignError('Sin conexión. Verifica la red e intenta de nuevo.')
       } else {
-        setAssignError(err?.message || 'No pudimos asignar el turno. Intentá de nuevo.')
+        setAssignError(err?.message || 'No pudimos asignar el turno. Intenta de nuevo.')
       }
     } finally {
       setAssigning(false)
@@ -269,7 +269,7 @@ export const DriverShiftsScreen = () => {
               <TouchableOpacity style={styles.empty} onPress={refrescarSubs}>
                 <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
                 <Text style={styles.emptyText}>
-                  No pudimos cargar las suscripciones. Tocá para reintentar.
+                  No pudimos cargar las suscripciones. Toca para reintentar.
                 </Text>
               </TouchableOpacity>
             ) : (

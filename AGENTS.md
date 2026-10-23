@@ -1292,7 +1292,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `25_dw_ofertas.sql` | Ciclo 27 en el DW: métricas de negociación + `v_ofertas_resumen`. **Versión vigente de `fn_sincronizar_pedido()`** |
 | `26_recuperacion_contrasena.sql` | Ciclo 31: `users.token_version` + tabla `password_resets` (token solo-hash, TTL 30 min, un solo uso) |
 | `27_reviews.sql` | Ciclo 34: `users.vehicle_plate` + `driver_reviews` (UNIQUE por pedido, CASCADE, RLS) |
-| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso). Ciclo 81: generado, **se exige hasta verificarse aunque venza** (vencido → `code_expired`, el cliente genera otro) |
+| `28_codigo_entrega.sql` | Ciclo 35: código de confirmación de entrega (solo el hash, TTL 15 min, un solo uso). Ciclo 81: **obligatorio en toda entrega**, mandado o comida — sin verificar no hay `DELIVERED`, aunque el cliente no lo haya generado; vencido → `code_expired`, el cliente genera otro. La app lo deja generar con el pedido ya recogido (`DeliveryCodeCard`) |
 | `29_push_token_por_dispositivo.sql` | Ciclo 36: `UNIQUE (token)` — un token es un DISPOSITIVO, y su dueño es quien tiene la sesión ahí |
 | `30_purga_gps_history.sql` | Ciclo 37: `fn_purgar_gps_history(30)` + `cron.schedule` diario. Corre con el backend caído |
 | `31_liberacion_y_expiracion.sql` | Ciclo 38: `published_at`, `released_count`, motivo de cancelación, punto de traspaso, `custody_state` y el único parcial de `deliveries` |
@@ -1313,7 +1313,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `46_rls_deny_all_newer.sql` | Fix: denegar acceso por defecto en tablas nuevas |
 | `47_courier_menu_version.sql` | Ciclo 44: `menu_version` en merchants para control de caché |
 | `48_courier_seed_carta.sql` | Ciclo 44: seed del menú demo (categorías, ítems, opciones) |
-| `49_courier_pickup_code.sql` | Ciclo 44: ciclo de vida del código de recojo + `INCIDENTE_LOCAL` en DW |
+| `49_courier_pickup_code.sql` | Ciclo 44: ciclo de vida del código de recojo + `INCIDENTE_LOCAL` en DW. **Desde el 2026-10-23 va al revés:** lo pide el repartidor asignado (`POST /orders/:id/pickup-code`, `PickupCodeCard`), se lo muestra al local, y el local lo ingresa en el panel (`POST /merchant/:id/orders/:orderId/pickup-code/verify`). Esa verificación ES el recojo: el pedido pasa a `PICKED_UP` y al repartidor solo le queda salir "en camino". Antes lo generaba el panel y la app del repartidor no tenía dónde teclearlo: ningún pedido de comida se podía recoger |
 | `50_claims.sql` | Ciclo 44: `claim_codes` + `claims` + `claim_attachments` (Libro de Reclamaciones Virtual) |
 | `51_merchant_payments.sql` | Ciclo 44: `merchant_charges` + `payment_events` (pagos split, pendiente de gateway) |
 | `52_refunds.sql` | Ciclo 44: `refunds` (reembolsos con `fault` y `borne_by`) |
@@ -1556,6 +1556,14 @@ para normalizar IPv6, no quitarlo.
 **Cabeceras**: `helmet()` con los valores por defecto — ya no hay estáticos que servir a otro origen.
 Cuerpo máximo 64 KB.
 
+**Sesión del panel web (2026-10-23)**: el panel de comercios ya no guarda nada en `localStorage`. Con
+la cabecera `X-Mandaditos-Client: web`, `/auth/login`, `/auth/verify-email` y `/auth/refresh` ponen el
+refresh en la cookie `mdt_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/auth`) y lo sacan del
+JSON; `/auth/refresh` y `/auth/logout` lo leen de ahí (`services/webSession.ts`). El access token vive
+solo en memoria y al recargar se recupera con la cookie. La app móvil no cambia (SecureStore). **Exige
+`CORS_ORIGINS` con el dominio del panel**: con `*` el navegador rechaza las peticiones con credenciales
+y el panel no puede iniciar sesión.
+
 **Variables nuevas**: `TRUST_PROXY` (solo `true` si hay proxy delante — si no, cualquiera se inventa
 su IP con `X-Forwarded-For` y esquiva los límites) y `CORS_ORIGINS`.
 
@@ -1671,9 +1679,9 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | Redis para caché/colas | Baja |
 | Push notifications (FCM) | Baja |
 | Panel admin **web** (el de la app ya existe — ciclo 39) | Baja — cuando las tablas no quepan en un teléfono |
-| **Revertir `PIURA_CENTER`** en `MapViewSafe.tsx`: está en `-5.0892, -81.1144` (Paita) para testing — restaurar a `-5.1941, -80.6327` (Piura) | **Alta** — al deployar |
+| ~~Revertir `PIURA_CENTER`~~ | ✅ Decidido (2026-10-23): se queda en Paita (`-5.0892, -81.1144`), donde opera el piloto. Vive en `mobile/src/config/geo.ts` |
 | **Revertir datos demo courier** en DB: `close_margin_minutes = 0`, `default_prep_minutes = 5`, `delivery_radius_km = 15` y horarios `00:00-23:59` en Pollería El Buen Sabor — restaurar valores reales (margin 10, prep 25, radius 5, horarios 08:00-22:00) | **Alta** — al deployar |
-| **Quitar debug logs** en `useDeviceLocation.ts` y `CourierHomeScreen.tsx` (`[Location]`, `[Courier]`) — son útiles en dev pero generan ruido en producción | Media — al deployar |
+| ~~Quitar debug logs~~ en `useDeviceLocation.ts` y `CourierHomeScreen.tsx` | ✅ Hecho (2026-10-23) |
 | **Restaurar `close_margin_minutes`** a 10 en todos los comercios — el filtro `SQL_COMERCIO_PEDIBLE` descarta comercios que ya no dan tiempo de cocinar, y con margin=0 acepta pedidos hasta el último minuto | **Alta** — al deployar |
 
 ---

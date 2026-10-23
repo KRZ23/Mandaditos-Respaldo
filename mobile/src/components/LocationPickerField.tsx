@@ -107,7 +107,7 @@ export const LocationPickerField = ({
               </Text>
             </>
           ) : (
-            <Text style={styles.campoVacio}>Tocá para elegir en el mapa</Text>
+            <Text style={styles.campoVacio}>Toca para elegir en el mapa</Text>
           )}
         </View>
         <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />

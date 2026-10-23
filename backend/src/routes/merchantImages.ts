@@ -90,6 +90,10 @@ router.get('/merchant-images/:filename', (req: Request, res: Response) => {
   // El nombre es aleatorio y cambia al reemplazar la imagen, así que se puede
   // cachear fuerte sin miedo a servir una foto vieja.
   res.setHeader('Cache-Control', 'public, max-age=604800, immutable')
+  // helmet pone CORP `same-origin`, y el panel vive en otro origen
+  // (comercios.* contra api.*): el navegador bloqueaba el `<img>` del logo y
+  // del QR. Es imagen pública, así que se abre a cualquier origen.
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
   res.sendFile(ruta, (err) => {
     if (err && !res.headersSent) res.status(404).json({ error: 'Imagen no encontrada' })
   })

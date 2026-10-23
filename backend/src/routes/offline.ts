@@ -94,10 +94,9 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         // DELIVERED solo se aplica cuando el cliente ya lo verificó en persona
         // — si no, se descarta y el repartidor sigue sin señal con la entrega
         // pendiente de confirmar por su pantalla.
-        // Ciclo 81: vencido o no, un código generado y sin verificar bloquea.
+        // Ciclo 81: el código es obligatorio en toda entrega; sin verificar, bloquea.
         if (
           status === 'DELIVERED' &&
-          gateOrder.delivery_code_hash != null &&
           gateOrder.delivery_code_verified_at == null
         ) {
           continue

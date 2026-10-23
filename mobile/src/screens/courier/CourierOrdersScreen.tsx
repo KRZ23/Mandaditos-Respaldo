@@ -197,7 +197,18 @@ export const CourierOrdersScreen = () => {
               </View>
             ) : (
               activeOrders.map((order) => (
-                <View key={order.id} style={[styles.activeOrderCard, clayShadow]}>
+                // Toda la tarjeta lleva al pedido: antes solo un botón, y en
+                // preparación, recogido o entregado no había ninguno.
+                <TouchableOpacity
+                  key={order.id}
+                  activeOpacity={0.85}
+                  style={[styles.activeOrderCard, clayShadow]}
+                  onPress={() =>
+                    faltaPagar(order)
+                      ? navigation.navigate('CourierPayment', { orderId: order.id })
+                      : navigation.navigate('CourierTracking', { orderId: order.id })
+                  }
+                >
                   <View style={styles.orderHeader}>
                     <View style={styles.orderInfo}>
                       <Text style={styles.orderMerchant}>{order.merchantName || 'Comercio'}</Text>
@@ -263,9 +274,7 @@ export const CourierOrdersScreen = () => {
                       ofertas—, así que el botón lo dice. Antes no aparecía
                       ninguno justo en ese estado: el pedido quedaba listo y la
                       tarjeta solo informaba "Buscando repartidor". */}
-                  {(order.status === 'PENDING_ASSIGNMENT' ||
-                    order.status === 'ASSIGNED' ||
-                    order.status === 'IN_TRANSIT') && (
+                  {(
                     <TouchableOpacity
                       style={[styles.trackButton, clayShadow]}
                       onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
@@ -274,7 +283,9 @@ export const CourierOrdersScreen = () => {
                         name={
                           order.status === 'PENDING_ASSIGNMENT'
                             ? 'bicycle-outline'
-                            : 'location-outline'
+                            : ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(order.status)
+                              ? 'location-outline'
+                              : 'receipt-outline'
                         }
                         size={16}
                         color="#FFFFFF"
@@ -282,13 +293,15 @@ export const CourierOrdersScreen = () => {
                       <Text style={styles.trackButtonText}>
                         {order.status === 'PENDING_ASSIGNMENT'
                           ? 'Elegir repartidor'
-                          : 'Ver seguimiento'}
+                          : ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(order.status)
+                            ? 'Ver seguimiento'
+                            : 'Ver detalle'}
                       </Text>
                     </TouchableOpacity>
                   )}
                   </>
                   )}
-                </View>
+                </TouchableOpacity>
               ))
             )}
           </View>
@@ -303,7 +316,12 @@ export const CourierOrdersScreen = () => {
             ) : (
               <View style={styles.historyList}>
                 {historyOrders.map((order) => (
-                  <View key={order.id} style={[styles.historyCard, clayShadow]}>
+                  <TouchableOpacity
+                    key={order.id}
+                    activeOpacity={0.85}
+                    style={[styles.historyCard, clayShadow]}
+                    onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
+                  >
                     <View style={styles.historyContent}>
                       <View style={styles.historyImage}>
                         <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
@@ -314,7 +332,7 @@ export const CourierOrdersScreen = () => {
                           {formatDate(order.createdAt)} • {STATUS_LABELS[order.status] || order.status}
                         </Text>
                         <Text style={styles.historyTotal}>
-                          S/ {order.deliveryFee.toFixed(2)} • {order.itemDescription || 'Pedido'}
+                          Reparto S/ {order.deliveryFee.toFixed(2)} • {order.itemDescription || 'Pedido'}
                         </Text>
                       </View>
                     </View>
@@ -327,7 +345,7 @@ export const CourierOrdersScreen = () => {
                         <Text style={styles.reorderButtonText}>Comprar nuevamente</Text>
                       </TouchableOpacity>
                     )}
-                  </View>
+                  </TouchableOpacity>
                 ))}
               </View>
             )}

@@ -81,8 +81,25 @@ export interface Order {
   recipientType?: string
   /** Por quién preguntar al entregar. Solo para el asignado y el dueño (PII). */
   recipientName?: string | null
-  /** Ciclo 35: el cliente generó un código que el repartidor debe presentar antes de entregar. */
+  /** Código de entrega sin validar: obligatorio en toda entrega (ciclo 81), el repartidor lo pide en persona. */
   deliveryCodeRequired?: boolean
+  /** Courier: lo que se pidió. Precios solo para el cliente dueño. */
+  merchantItems?: Array<{
+    name: string
+    quantity: number
+    note?: string | null
+    options?: Array<{ grupo?: string; opcion?: string }> | null
+    unitPrice?: number
+    lineTotal?: number
+  }>
+  /** Courier: el local ya ingresó el código de recojo y entregó la comida. */
+  pickupCodeVerified?: boolean
+  /** Courier: nota del cliente para el comercio. */
+  merchantNote?: string | null
+  /** Courier: lo cobrado por la comida (solo el dueño). */
+  foodAmount?: number
+  foodPaymentMethod?: string | null
+  foodPaymentProvider?: string | null
   // ── Relevo (ciclo 38) ──
   /**
    * El encargo YA fue recogido y está en manos del repartidor anterior.

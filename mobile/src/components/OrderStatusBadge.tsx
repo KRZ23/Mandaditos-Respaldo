@@ -4,7 +4,7 @@ import { Colors } from '../theme/colors'
 import { radius } from '../theme/claymorphism'
 import type { OrderStatus } from '../types'
 
-const STATUS_LABELS: Record<OrderStatus, string> = {
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   PREPARING: 'En preparación',
   PENDING_ASSIGNMENT: 'Pendiente',
   ASSIGNED: 'Asignado',
@@ -35,7 +35,7 @@ export const OrderStatusBadge = ({ status }: OrderStatusBadgeProps) => {
   return (
     <View style={[styles.badge, { backgroundColor: color + '20' }]}>
       <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.label, { color }]}>{STATUS_LABELS[status]}</Text>
+      <Text style={[styles.label, { color }]}>{ORDER_STATUS_LABELS[status]}</Text>
     </View>
   )
 }

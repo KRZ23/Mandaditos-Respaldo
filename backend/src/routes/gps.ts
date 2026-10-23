@@ -106,8 +106,11 @@ router.post('/gps/online', requireAuth, requireRole('DRIVER'), async (req: Reque
  */
 router.get('/gps/me', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
+    // `updated_at` es `timestamp` sin zona y se escribe con `now()` de una base en
+    // UTC: sin el AT TIME ZONE, un proceso en America/Lima lo leía cinco horas
+    // corrido y la app mostraba "En vivo -17913s". Mismo fallo que el ciclo 69.
     const track = await queryOne<DbGpsTrack>(
-      'SELECT is_online, updated_at FROM driver_gps_track WHERE driver_id = $1',
+      "SELECT is_online, updated_at AT TIME ZONE 'UTC' AS updated_at FROM driver_gps_track WHERE driver_id = $1",
       [req.user!.userId]
     )
     // Sin fila es un repartidor que nunca se conectó: offline, no un error.
@@ -125,7 +128,7 @@ router.get('/gps/me', requireAuth, requireRole('DRIVER'), async (req: Request, r
 router.get('/gps/drivers', requireAuth, requireRole('PLATFORM_ADMIN'), async (_req: Request, res: Response) => {
   try {
     const rows = await query<DbGpsTrack & { first_name: string; last_name: string }>(
-      `SELECT g.driver_id, g.last_lat, g.last_lng, g.is_online, g.updated_at,
+      `SELECT g.driver_id, g.last_lat, g.last_lng, g.is_online, g.updated_at AT TIME ZONE 'UTC' AS updated_at,
               u.first_name, u.last_name
        FROM driver_gps_track g
        JOIN users u ON u.id = g.driver_id
@@ -177,7 +180,7 @@ router.get('/gps/track/:driverId', requireAuth, async (req: Request, res: Respon
     }
 
     const track = await queryOne<DbGpsTrack>(
-      'SELECT driver_id, last_lat, last_lng, is_online, updated_at FROM driver_gps_track WHERE driver_id = $1',
+      "SELECT driver_id, last_lat, last_lng, is_online, updated_at AT TIME ZONE 'UTC' AS updated_at FROM driver_gps_track WHERE driver_id = $1",
       [req.params.driverId]
     )
 

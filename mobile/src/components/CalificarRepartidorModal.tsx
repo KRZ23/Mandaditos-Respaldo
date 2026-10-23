@@ -1,0 +1,173 @@
+import React, { useEffect, useState } from 'react'
+import { View, Text, TextInput, TouchableOpacity, Modal, StyleSheet } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { orderService } from '../services'
+import { notify } from '../store/feedbackStore'
+import { notifyError } from '../utils/errorMessage'
+import { Colors } from '../theme/colors'
+import { typography, radius, clayShadow } from '../theme/claymorphism'
+
+interface Props {
+  visible: boolean
+  orderId: string
+  driverName?: string | null
+  onClose: () => void
+}
+
+/**
+ * Calificar al repartidor (ciclo 34). Lo comparten el seguimiento de mandados
+ * y el de Courier: la reseña cuelga del pedido, sea cual sea su rubro.
+ */
+export function CalificarRepartidorModal({ visible, orderId, driverName, onClose }: Props) {
+  const [rating, setRating] = useState(5)
+  const [comment, setComment] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  // Cada vez que se abre arranca limpia.
+  useEffect(() => {
+    if (visible) {
+      setRating(5)
+      setComment('')
+    }
+  }, [visible])
+
+  const enviar = async () => {
+    setEnviando(true)
+    try {
+      await orderService.submitReview(orderId, {
+        rating,
+        comment: comment.trim() || undefined,
+      })
+      notify.success('¡Gracias por calificar!')
+      onClose()
+    } catch (err) {
+      // 409 con `review_exists` lo traduce el servidor; los 4xx llegan intactos.
+      notifyError(err, 'No se pudo guardar la calificación')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <View style={styles.card}>
+          <Text style={styles.title}>Calificar al repartidor</Text>
+          <Text style={styles.body}>¿Cómo fue la entrega de {driverName ?? 'tu repartidor'}?</Text>
+
+          <View style={styles.stars}>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <TouchableOpacity
+                key={star}
+                onPress={() => setRating(star)}
+                accessibilityLabel={`${star} estrellas`}
+              >
+                <Ionicons
+                  name={star <= rating ? 'star' : 'star-outline'}
+                  size={36}
+                  color={Colors.warning}
+                />
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <TextInput
+            style={styles.input}
+            value={comment}
+            onChangeText={setComment}
+            placeholder="Cuéntale a otros cómo fue (opcional)"
+            placeholderTextColor={Colors.textDisabled}
+            maxLength={500}
+            multiline
+          />
+
+          <View style={styles.buttons}>
+            <TouchableOpacity style={styles.later} onPress={onClose} disabled={enviando}>
+              <Text style={styles.laterText}>Después</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.submit} onPress={enviar} disabled={enviando}>
+              <Text style={styles.submitText}>{enviando ? 'Enviando...' : 'Calificar'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  )
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(45,27,78,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  card: {
+    width: '100%',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    padding: 20,
+    gap: 12,
+    ...clayShadow,
+  },
+  title: {
+    ...typography.title,
+  },
+  body: {
+    ...typography.body,
+    color: Colors.textSecondary,
+  },
+  stars: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    marginVertical: 8,
+  },
+  input: {
+    ...typography.body,
+    color: Colors.textPrimary,
+    backgroundColor: Colors.background,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 12,
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  buttons: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  later: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.border,
+  },
+  laterText: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+    textAlign: 'center',
+  },
+  submit: {
+    flex: 1,
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.primary,
+  },
+  submitText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+    textAlign: 'center',
+  },
+})

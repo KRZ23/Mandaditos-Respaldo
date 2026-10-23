@@ -743,6 +743,9 @@ export interface FilaTablero {
   created_at: Date
   lineas: string
   requiere_edad: boolean
+  order_status: string
+  repartidor_nombre: string | null
+  repartidor_placa: string | null
 }
 
 /**
@@ -750,8 +753,8 @@ export interface FilaTablero {
  * los últimos diez, para que la pantalla no se llene de historia.
  *
  * Sin PII del cliente: la cocina no necesita saber quién pidió ni dónde vive.
- * Solo las líneas, el tiempo prometido y el código con el que el repartidor va
- * a identificarse al recoger.
+ * Solo las líneas, el tiempo prometido y quién viene a recoger, que se
+ * identifica con el código de su app.
  */
 export async function tableroMerchant(merchantId: string): Promise<FilaTablero[]> {
   return query<FilaTablero>(
@@ -763,9 +766,15 @@ export async function tableroMerchant(merchantId: string): Promise<FilaTablero[]
             EXISTS (
               SELECT 1 FROM merchant_order_items i
                WHERE i.order_id = mo.order_id AND i.requires_age_check = true
-            ) AS requiere_edad
+            ) AS requiere_edad,
+            o.status AS order_status,
+            -- A quién entregarle la comida: nombre de pila y placa, lo que el
+            -- local necesita para reconocerlo en la puerta. Nada más.
+            u.first_name AS repartidor_nombre, u.vehicle_plate AS repartidor_placa
        FROM merchant_orders mo
        JOIN orders o ON o.id = mo.order_id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+       LEFT JOIN users u ON u.id = d.driver_id
       WHERE mo.merchant_id = $1
         -- Un pedido sin pagar no está en el tablero. Es la misma regla que el
         -- aviso: la cocina no ve nada que no esté cobrado.
@@ -799,31 +808,56 @@ export async function guardarCodigoRecojo(
 export interface CodigoRecojoResult {
   ok: boolean
   pickupCode?: string
-  error?: 'no_encontrado' | 'mal_estado' | 'ya_recogido'
+  expiresAt?: Date
+  error?: 'no_encontrado' | 'no_es_tuyo' | 'mal_estado' | 'ya_recogido'
 }
 
-/** Generar (o regenerar) el código de recojo de un pedido LISTO. */
-export async function generarCodigoRecojo(orderId: string, merchantId: string): Promise<CodigoRecojoResult> {
-  const mo = await queryOne<{ status: string }>(
-    `SELECT mo.status FROM merchant_orders mo
-      WHERE mo.order_id = $1 AND mo.merchant_id = $2`,
-    [orderId, merchantId],
+/**
+ * El repartidor asignado pide su código de recojo (decisión del 2026-10-23).
+ *
+ * Antes lo generaba el panel al marcar LISTO y el repartidor lo tecleaba, pero
+ * la app del repartidor nunca tuvo dónde: un pedido de comida no se podía
+ * recoger. Ahora va al revés, como el código de entrega: el repartidor lo
+ * muestra en su app y el local lo ingresa. Así el local comprueba que quien se
+ * lleva la comida es el repartidor asignado, y con eso cierra la venta.
+ *
+ * Regenerar invalida el anterior: solo se guarda el hash.
+ */
+export async function generarCodigoRecojo(orderId: string, driverId: string): Promise<CodigoRecojoResult> {
+  const fila = await queryOne<{ order_status: string; mo_status: string | null; driver_id: string | null; verificado: boolean }>(
+    `SELECT o.status AS order_status, mo.status AS mo_status, d.driver_id,
+            (mo.pickup_code_verified_at IS NOT NULL) AS verificado
+       FROM orders o
+       LEFT JOIN merchant_orders mo ON mo.order_id = o.id
+       LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+      WHERE o.id = $1 AND o.order_kind = 'MERCHANT'`,
+    [orderId],
   )
-  if (!mo) return { ok: false, error: 'no_encontrado' }
-  if (mo.status !== 'READY') return { ok: false, error: 'mal_estado' }
+  if (!fila || !fila.mo_status) return { ok: false, error: 'no_encontrado' }
+  if (fila.driver_id !== driverId) return { ok: false, error: 'no_es_tuyo' }
+  if (fila.verificado) return { ok: false, error: 'ya_recogido' }
+  // Con despacho inmediato el repartidor puede llegar mientras embolsan: el
+  // código sirve desde que se le asigna hasta que se lo entregan.
+  if (fila.order_status !== 'ASSIGNED' || !['PREPARING', 'READY'].includes(fila.mo_status)) {
+    return { ok: false, error: 'mal_estado' }
+  }
 
   const code = generateDeliveryCode()
-  await withTransaction(async (client) => {
+  const vence = await withTransaction(async (client) => {
     await guardarCodigoRecojo(client, orderId, code)
+    const { rows } = await client.query<{ pickup_code_expires_at: Date }>(
+      `SELECT pickup_code_expires_at FROM merchant_orders WHERE order_id = $1`,
+      [orderId],
+    )
+    return rows[0]?.pickup_code_expires_at
   })
-  return { ok: true, pickupCode: code }
+  return { ok: true, pickupCode: code, expiresAt: vence }
 }
 
 /**
  * Marcar un pedido LISTO.
  *
- * Con el pedido listo se genera el código de recojo, y el pedido pasa a
- * `PENDING_ASSIGNMENT` con `published_at = now()`: el barrido lo anuncia a la
+ * El pedido pasa a `PENDING_ASSIGNMENT` con `published_at = now()`: el barrido lo anuncia a la
  * flota en su siguiente pasada. No hay ventana de gracia acá — la comida ya
  * está lista, esperar 30 segundos más no le hace bien a nadie.
  */
@@ -831,8 +865,8 @@ export async function marcarListo(
   merchantId: string,
   orderId: string,
   reportedBy: string,
-): Promise<{ ok: boolean; pickupCode?: string; error?: 'no_encontrado' | 'mal_estado' }> {
-  return withTransaction<{ ok: boolean; pickupCode?: string; error?: 'no_encontrado' | 'mal_estado' }>(
+): Promise<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }> {
+  return withTransaction<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }>(
     async (client) => {
     const { rows } = await client.query<{ status: string }>(
       `SELECT mo.status FROM merchant_orders mo
@@ -843,15 +877,12 @@ export async function marcarListo(
     if (!mo) return { ok: false, error: 'no_encontrado' }
     if (mo.status !== 'PREPARING') return { ok: false, error: 'mal_estado' }
 
-    const code = generateDeliveryCode()
+    // El código de recojo ya no nace acá: lo pide el repartidor asignado.
     await client.query(
       `UPDATE merchant_orders
-          SET status = 'READY', ready_at = now(), merchant_note = NULL,
-              pickup_code_hash = $3,
-              pickup_code_expires_at = now() + make_interval(mins => $4),
-              pickup_code_verified_at = NULL
+          SET status = 'READY', ready_at = now(), merchant_note = NULL
         WHERE order_id = $1 AND merchant_id = $2`,
-      [orderId, merchantId, hashDeliveryCode(orderId, code), DELIVERY_CODE_TTL_MINUTES],
+      [orderId, merchantId],
     )
 
     // A la bolsa: el barrido hace el `order:new` + push. El bien de la cocina
@@ -884,7 +915,7 @@ export async function marcarListo(
       throw new CheckoutRechazado('mal_estado', 'El pedido ya no admite marcarse listo.')
     }
 
-    return { ok: true, pickupCode: code, clienteId: orden[0].client_id }
+    return { ok: true, clienteId: orden[0].client_id }
   }).then((r) => {
     if (!r.ok) return r
     const { clienteId } = r as unknown as { clienteId: string }
@@ -900,7 +931,7 @@ export async function marcarListo(
       'Busca un repartidor para que recoja tu comida',
       { type: 'courier_ready', orderId },
     ).catch(() => {})
-    return r as { ok: true; pickupCode: string; clienteId: string }
+    return r as { ok: true; clienteId: string }
   })
 }
 
@@ -1009,15 +1040,18 @@ async function borrarPedido(orderId: string): Promise<void> {
 }
 
 /**
- * El repartidor verifica el código de recojo antes de llevarse el pedido.
+ * El local ingresa el código que le muestra el repartidor y le entrega la
+ * comida: con eso termina la venta del lado del local.
  *
  * Mismo patrón que la entrega (ciclo 35): solo el hash en la base, y la
- * coincidencia se compara contra `orderId:código`.
+ * coincidencia se compara contra `orderId:código`. Verificado, el pedido sale
+ * del tablero (`PICKED_UP`) y el repartidor ya puede marcar que lo recogió.
  */
 export async function verificarCodigoRecojo(
   orderId: string,
+  merchantId: string,
   code: string,
-): Promise<{ ok: boolean; error?: 'no_encontrado' | 'sin_codigo' | 'vencido' | 'incorrecto' }> {
+): Promise<{ ok: boolean; error?: 'no_encontrado' | 'sin_codigo' | 'vencido' | 'incorrecto' | 'mal_estado' }> {
   // `vigente` lo calcula la base y no TypeScript: el vencimiento lo escribió
   // Postgres con `now() + interval`, y compararlo contra el reloj del proceso
   // mete un segundo reloj en la decisión. Con la API y la base en máquinas
@@ -1028,31 +1062,76 @@ export async function verificarCodigoRecojo(
     vigente: boolean
     pickup_code_verified_at: Date | null
     status: string
+    order_status: string
   }>(
-    `SELECT pickup_code_hash,
-            (pickup_code_expires_at IS NOT NULL) AS tiene_vencimiento,
-            (pickup_code_expires_at > now())     AS vigente,
-            pickup_code_verified_at, status
-       FROM merchant_orders WHERE order_id = $1`,
-    [orderId],
+    `SELECT mo.pickup_code_hash,
+            (mo.pickup_code_expires_at IS NOT NULL) AS tiene_vencimiento,
+            (mo.pickup_code_expires_at > now())     AS vigente,
+            mo.pickup_code_verified_at, mo.status, o.status AS order_status
+       FROM merchant_orders mo
+       JOIN orders o ON o.id = mo.order_id
+      WHERE mo.order_id = $1 AND mo.merchant_id = $2`,
+    [orderId, merchantId],
   )
   if (!mo) return { ok: false, error: 'no_encontrado' }
+  if (mo.order_status !== 'ASSIGNED' || !['PREPARING', 'READY'].includes(mo.status)) {
+    return { ok: false, error: 'mal_estado' }
+  }
   if (!mo.pickup_code_hash || !mo.tiene_vencimiento) return { ok: false, error: 'sin_codigo' }
   if (!mo.vigente) return { ok: false, error: 'vencido' }
   if (mo.pickup_code_verified_at) return { ok: false, error: 'vencido' }
   if (mo.pickup_code_hash !== hashDeliveryCode(orderId, code)) return { ok: false, error: 'incorrecto' }
 
-  await queryOne(
-    `UPDATE merchant_orders SET pickup_code_verified_at = now() WHERE order_id = $1 RETURNING order_id`,
-    [orderId],
-  )
+  // La verificación ES el recojo: el local le dio la comida al repartidor. El
+  // pedido pasa a PICKED_UP acá mismo (lo que antes hacía el repartidor con
+  // "Llegué al punto de recojo"), y a él le queda solo salir "en camino".
+  const clienteId = await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE merchant_orders
+          SET pickup_code_verified_at = now(), status = 'PICKED_UP', picked_up_at = now(),
+              ready_at = COALESCE(ready_at, now())
+        WHERE order_id = $1`,
+      [orderId],
+    )
+    const { rows } = await client.query<{ client_id: string }>(
+      `UPDATE orders SET status = 'PICKED_UP' WHERE id = $1 AND status = 'ASSIGNED' RETURNING client_id`,
+      [orderId],
+    )
+    await client.query(
+      `UPDATE deliveries SET status = 'ARRIVED_TO_PICKUP', arrived_at = COALESCE(arrived_at, now())
+        WHERE order_id = $1 AND released_at IS NULL`,
+      [orderId],
+    )
+    return rows[0]?.client_id ?? null
+  })
+  getIo().to(`order:${orderId}`).emit('order:status', {
+    orderId,
+    status: 'ARRIVED_TO_PICKUP',
+    timestamp: new Date().toISOString(),
+  })
+  if (clienteId) {
+    notifyUser(clienteId, 'Actualización de pedido', 'El local le entregó tu pedido al repartidor', {
+      type: 'status_change',
+      orderId,
+    }).catch(() => {})
+  }
+  getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
+    orderId,
+    merchantId,
+    status: 'PICKED_UP',
+    timestamp: new Date().toISOString(),
+  })
   return { ok: true }
 }
 
-/** Pedido recogido: lo marca la ruta de delivery-status al pasar a PICKED_UP. */
+/**
+ * Pedido recogido: lo marca la ruta de delivery-status al pasar a PICKED_UP.
+ * Normalmente ya lo marcó el local al verificar el código; no pisa la hora.
+ */
 export async function marcarRecogido(orderId: string): Promise<void> {
   await query(
-    `UPDATE merchant_orders SET status = 'PICKED_UP', picked_up_at = now() WHERE order_id = $1`,
+    `UPDATE merchant_orders SET status = 'PICKED_UP', picked_up_at = COALESCE(picked_up_at, now())
+      WHERE order_id = $1`,
     [orderId],
   )
 }

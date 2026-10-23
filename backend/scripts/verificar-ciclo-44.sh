@@ -166,15 +166,10 @@ for o in json.load(sys.stdin).get('orders',[]):
     RESP=$(curl -s -w '\n%{http_code}' -X POST $API/merchant/$M/orders/$O1/ready \
       -H "Authorization: Bearer $PANEL")
     check "marcar LISTO responde 200" "$(echo "$RESP" | tail -1)" "200"
-    CODIGO=$(echo "$RESP" | head -n -1 | jget pickupCode)
-    [ $(printf '%s' "$CODIGO" | wc -c) -eq 6 ] && ok "y devuelve el código de 6 dígitos" \
-      || bad "el código no tiene 6 dígitos: '$CODIGO'"
     check "el pedido salió a la bolsa" \
       "$(sql "SELECT status FROM orders WHERE id='$O1'")" "PENDING_ASSIGNMENT"
-    check "y la cocina quedó LISTA con su hash" \
+    check "y la cocina quedó LISTA" \
       "$(sql "SELECT status FROM merchant_orders WHERE order_id='$O1'")" "READY"
-    check "con vencimiento a 15 min" \
-      "$(sql "SELECT pickup_code_expires_at IS NOT NULL FROM merchant_orders WHERE order_id='$O1'")" "t"
     RESP=$(curl -s -w '\n%{http_code}' -X POST $API/merchant/$M/orders/$O1/ready \
       -H "Authorization: Bearer $PANEL")
     check "LISTO dos veces responde 409" "$(echo "$RESP" | tail -1)" "409"
@@ -197,22 +192,19 @@ for o in json.load(sys.stdin).get('orders',[]):
       -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"status":"ARRIVED_TO_PICKUP"}')
     check "recoger sin código responde 409" "$(echo "$RESP" | tail -1)" "409"
     check "con code pickup_code_required" "$(echo "$RESP" | head -n -1 | jget code)" "pickup_code_required"
-    RESP=$(curl -s -w '\n%{http_code}' -X POST $API/orders/$O1/pickup-code/verify \
-      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"code":"000000"}')
+    # El código lo pide el repartidor y lo ingresa el local.
+    CODIGO=$(curl -s -X POST $API/orders/$O1/pickup-code -H "Authorization: Bearer $DRV" | jget code)
+    [ $(printf '%s' "$CODIGO" | wc -c) -eq 6 ] && ok "el repartidor recibe su código de 6 dígitos" \
+      || bad "el código no tiene 6 dígitos: '$CODIGO'"
+    RESP=$(curl -s -w '\n%{http_code}' -X POST $API/merchant/$M/orders/$O1/pickup-code/verify \
+      -H "Authorization: Bearer $PANEL" -H 'Content-Type: application/json' -d '{"code":"000000"}')
     check "código equivocado responde 409" "$(echo "$RESP" | tail -1)" "409"
     check "con code incorrecto" "$(echo "$RESP" | head -n -1 | jget code)" "incorrecto"
-    RESP=$(curl -s -w '\n%{http_code}' -X POST $API/orders/$O1/pickup-code/verify \
-      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d "{\"code\":\"$CODIGO\"}")
-    check "el código bueno entra" "$(echo "$RESP" | tail -1)" "200"
+    RESP=$(curl -s -w '\n%{http_code}' -X POST $API/merchant/$M/orders/$O1/pickup-code/verify \
+      -H "Authorization: Bearer $PANEL" -H 'Content-Type: application/json' -d "{\"code\":\"$CODIGO\"}")
+    check "el local ingresa el código bueno" "$(echo "$RESP" | tail -1)" "200"
     check "y queda verificado" \
       "$(sql "SELECT pickup_code_verified_at IS NOT NULL FROM merchant_orders WHERE order_id='$O1'")" "t"
-    RESP=$(curl -s -w '\n%{http_code}' -X POST $API/orders/$O1/pickup-code/verify \
-      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d "{\"code\":\"$CODIGO\"}")
-    check "usado dos veces no sirve" "$(echo "$RESP" | head -n -1 | jget code)" "vencido"
-
-    RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/delivery-status \
-      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"status":"ARRIVED_TO_PICKUP"}')
-    check "con el código verificado, recoger pasa" "$(echo "$RESP" | tail -1)" "200"
     check "el pedido quedó PICKED_UP" \
       "$(sql "SELECT status FROM orders WHERE id='$O1'")" "PICKED_UP"
     check "y la cocina también lo marca" \
@@ -226,7 +218,17 @@ for o in json.load(sys.stdin).get('orders',[]):
     check "en tránsito responde 200" "$(echo "$RESP" | tail -1)" "200"
     RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/delivery-status \
       -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"status":"DELIVERED"}')
-    check "entregar responde 200" "$(echo "$RESP" | tail -1)" "200"
+    check "entregar sin código responde 409" "$(echo "$RESP" | tail -1)" "409"
+    check "con code delivery_code_required" "$(echo "$RESP" | head -n -1 | jget code)" "delivery_code_required"
+
+    DELIV_CODE=$(curl -s -X POST $API/orders/$O1/delivery-code \
+      -H "Authorization: Bearer $CLI" | jget code)
+    curl -s -X POST $API/orders/$O1/delivery-code/verify \
+      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d "{\"code\":\"$DELIV_CODE\"}" > /dev/null
+
+    RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/delivery-status \
+      -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d '{"status":"DELIVERED"}')
+    check "con el código verificado, entregar responde 200" "$(echo "$RESP" | tail -1)" "200"
     check "el pedido quedó DELIVERED" \
       "$(sql "SELECT status FROM orders WHERE id='$O1'")" "DELIVERED"
     RESP=$(curl -s -w '\n%{http_code}' -X PUT $API/orders/$O1/status \
@@ -238,8 +240,7 @@ for o in json.load(sys.stdin).get('orders',[]):
     RESP=$(curl -s -w '\n%{http_code}' -X POST $API/merchants/$M/checkout \
       -H "Authorization: Bearer $CLI" -H 'Content-Type: application/json' -d "$CARTEO")
     O2=$(echo "$RESP" | head -n -1 | jorder)
-    CODIGO=$(curl -s -X POST $API/merchant/$M/orders/$O2/ready \
-      -H "Authorization: Bearer $PANEL" | jget pickupCode)
+    curl -s -X POST $API/merchant/$M/orders/$O2/ready -H "Authorization: Bearer $PANEL" > /dev/null
     RESP=$(curl -s -w '\n%{http_code}' -X POST $API/orders/$O2/bids \
       -H "Authorization: Bearer $DRV" -H 'Content-Type: application/json' -d "{\"amount\":$FEE}")
     check "oferta sobre el segundo pedido entra" "$(echo "$RESP" | tail -1)" "201"
@@ -255,11 +256,10 @@ for o in json.load(sys.stdin).get('orders',[]):
     check "y la cocina sigue LISTA" \
       "$(sql "SELECT status FROM merchant_orders WHERE order_id='$O2'")" "READY"
 
-    curl -s -X POST $API/orders/$O2/pickup-code/verify -H "Authorization: Bearer $DRV" \
+    CODIGO=$(curl -s -X POST $API/orders/$O2/pickup-code -H "Authorization: Bearer $DRV" | jget code)
+    curl -s -X POST $API/merchant/$M/orders/$O2/pickup-code/verify -H "Authorization: Bearer $PANEL" \
       -H 'Content-Type: application/json' -d "{\"code\":\"$CODIGO\"}" > /dev/null
-    curl -s -X POST $API/offline/sync -H "Authorization: Bearer $DRV" \
-      -H 'Content-Type: application/json' -d '[{"id":"e2","type":"STATUS_CHANGE","payload":{"orderId":"'$O2'","status":"ARRIVED_TO_PICKUP"},"createdAt":"2026-08-19T00:00:01Z"}]' > /dev/null
-    check "verificado, el evento offline sí aplica" \
+    check "con el código del local, el pedido quedó recogido" \
       "$(sql "SELECT status FROM orders WHERE id='$O2'")" "PICKED_UP"
 
     RESP=$(curl -s -w '\n%{http_code}' -X POST $API/merchant/$M/orders/$O2/incident \

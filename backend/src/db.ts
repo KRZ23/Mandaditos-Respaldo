@@ -1,4 +1,12 @@
-import { Pool, PoolClient } from 'pg'
+import { Pool, PoolClient, types } from 'pg'
+
+// `timestamp` SIN zona (OID 1114) se lee como UTC. La base corre en UTC y esas
+// columnas se llenan con `now()`, pero node-postgres las interpretaba en la
+// zona del proceso (America/Lima): cada fecha viajaba cinco horas al futuro
+// ("Hace -1 días" en el historial de Courier, "En vivo -17913s"). Es el mismo
+// fallo que el ciclo 69 arregló columna por columna; acá se cierra para todas.
+// `timestamptz` (1184) ya trae la zona y no cambia.
+types.setTypeParser(1114, (valor: string) => new Date(valor.replace(' ', 'T') + 'Z'))
 
 // SSL con `DATABASE_URL`, salvo `DB_SSL=false` (ciclo 78).
 //

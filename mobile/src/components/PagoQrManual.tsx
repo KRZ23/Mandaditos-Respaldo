@@ -36,6 +36,11 @@ interface Props {
   onSuccess?: (orderId: string) => void
   /** Volver sin esperar: el pedido queda como está y se retoma desde "Mis pedidos". */
   onCancel?: () => void
+  /**
+   * Si el cliente todavía puede desistir: solo antes de mandar la captura. Con
+   * la captura en manos del local, o ya resuelto, cancelar no corresponde.
+   */
+  onPuedeCancelar?: (puede: boolean) => void
 }
 
 const SONDEO_MS = 5_000
@@ -45,7 +50,7 @@ function cuentaRegresiva(hasta: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-export function PagoQrManual({ orderId, onSuccess, onCancel }: Props) {
+export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: Props) {
   const [estado, setEstado] = useState<Estado>('cargando')
   const [cfg, setCfg] = useState<ConfigQr | null>(null)
   const [captura, setCaptura] = useState<string | null>(null)
@@ -53,6 +58,10 @@ export function PagoQrManual({ orderId, onSuccess, onCancel }: Props) {
   const [, setTic] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const montado = useRef(true)
+
+  useEffect(() => {
+    onPuedeCancelar?.(estado === 'pagar')
+  }, [estado, onPuedeCancelar])
 
   useEffect(() => {
     montado.current = true
@@ -204,7 +213,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel }: Props) {
         <Text style={styles.texto}>
           Confirma en su Yape que el dinero le llegó y recién ahí empieza a preparar tu pedido.
         </Text>
-        {plazo && <Text style={styles.plazo}>Tiene hasta {cuentaRegresiva(plazo)} para confirmar</Text>}
+        {plazo && <Text style={styles.plazo}>Le quedan {cuentaRegresiva(plazo)} min para confirmar</Text>}
         {onCancel && (
           <TouchableOpacity style={styles.secundario} onPress={onCancel}>
             <Text style={styles.secundarioTexto}>Seguir esperando en "Mis pedidos"</Text>

@@ -35,7 +35,7 @@ export const CompuertaTerminos = () => {
     } catch (err) {
       // Sin constancia en el servidor no se cierra: aceptar y que no quede
       // registrado es justo el agujero que este ciclo viene a tapar.
-      notify.error('No se pudo registrar', notifyError(err, 'Revisá tu conexión e intentá de nuevo.'))
+      notify.error('No se pudo registrar', notifyError(err, 'Revisa tu conexión e intenta de nuevo.'))
     } finally {
       setEnviando(false)
     }
