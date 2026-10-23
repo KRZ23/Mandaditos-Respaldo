@@ -230,7 +230,50 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
       return
     }
 
-    res.json(mapOrder(row, req.user))
+    const order = mapOrder(row, req.user)
+    if (row.order_kind === 'MERCHANT') {
+      // El detalle de la comida: qué se pidió y qué se pagó. Sin esto el
+      // seguimiento de Courier solo mostraba la descripción corta. El monto y
+      // el medio de pago son del cliente: el repartidor ve qué recoger, no
+      // cuánto costó.
+      const [items, cobro] = await Promise.all([
+        query<{
+          name_snapshot: string
+          quantity: number
+          unit_price_snapshot: string
+          line_total: string
+          note: string | null
+          options_snapshot: unknown
+        }>(
+          `SELECT name_snapshot, quantity, unit_price_snapshot, line_total, note, options_snapshot
+             FROM merchant_order_items WHERE order_id = $1 ORDER BY id`,
+          [req.params.id],
+        ),
+        queryOne<{ charged_amount: string; method: string | null; provider: string | null; merchant_note: string | null }>(
+          `SELECT mc.charged_amount, mc.method, mc.provider, mo.merchant_note
+             FROM merchant_orders mo
+             LEFT JOIN merchant_charges mc ON mc.order_id = mo.order_id
+            WHERE mo.order_id = $1`,
+          [req.params.id],
+        ),
+      ])
+      const veMontos = isOwner || user.role === 'PLATFORM_ADMIN'
+      Object.assign(order, {
+        merchantItems: items.map((i) => ({
+          name: i.name_snapshot,
+          quantity: i.quantity,
+          note: i.note,
+          options: i.options_snapshot,
+          unitPrice: veMontos ? Number(i.unit_price_snapshot) : undefined,
+          lineTotal: veMontos ? Number(i.line_total) : undefined,
+        })),
+        merchantNote: cobro?.merchant_note ?? null,
+        foodAmount: veMontos && cobro?.charged_amount != null ? Number(cobro.charged_amount) : undefined,
+        foodPaymentMethod: veMontos ? (cobro?.method ?? null) : undefined,
+        foodPaymentProvider: veMontos ? (cobro?.provider ?? null) : undefined,
+      })
+    }
+    res.json(order)
   } catch (err) {
     console.error('[Orders] get error:', err)
     res.status(500).json({ error: 'Internal server error' })

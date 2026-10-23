@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
+import { useRoute, useFocusEffect, useNavigation, type RouteProp } from '@react-navigation/native'
 import { ScreenState } from '../../components/ScreenState'
 import { BidRow } from '../../components/BidRow'
 import { useOrderBids } from '../../hooks/useOrderBids'
@@ -12,8 +12,13 @@ import { orderService } from '../../services'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
+import { ORDER_STATUS_LABELS } from '../../components/OrderStatusBadge'
 import { DeliveryCodeCard } from '../../components/DeliveryCodeCard'
-import type { Order, OrderStatus, Coordinates } from '../../types'
+import { CalificarRepartidorModal } from '../../components/CalificarRepartidorModal'
+import { useClientTracking } from '../../hooks/useClientTracking'
+import { useOrderStore } from '../../store/orderStore'
+import { formatCurrency } from '../../utils'
+import type { Order, OrderStatus } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
 
 type CourierTrackingRouteProp = RouteProp<CourierStackParamList, 'CourierTracking'>
@@ -51,7 +56,15 @@ function buildSteps(order: Order): Array<{ label: string; state: 'done' | 'curre
   }))
 }
 
-const MAP_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
+const MAP_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
+
+/** Cómo se pagó la comida, dicho para el cliente. */
+function medioDePago(order: Order): string | null {
+  if (order.foodPaymentProvider === 'QR_MANUAL') return 'Yape/Plin al QR del local'
+  if (order.foodPaymentMethod === 'YAPE') return 'Yape (Mercado Pago)'
+  if (order.foodPaymentMethod === 'TARJETA') return 'Tarjeta (Mercado Pago)'
+  return null
+}
 const CONTACT_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 export const CourierTrackingScreen = () => {
@@ -60,7 +73,14 @@ export const CourierTrackingScreen = () => {
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [driverLocation, setDriverLocation] = useState<Coordinates | null>(null)
+  const [calificando, setCalificando] = useState(false)
+  const [confirmando, setConfirmando] = useState(false)
+  const navigation = useNavigation<any>()
+  const confirmDelivery = useOrderStore((st) => st.confirmDelivery)
+  // Mismo seguimiento que un mandado: la última posición conocida del
+  // repartidor al abrir (antes el mapa quedaba vacío hasta que se moviera),
+  // las nuevas por socket y si la conexión está viva.
+  const { driverLocation, connectionStatus, lastUpdateAgo } = useClientTracking(order)
 
   const fetchOrder = useCallback(async () => {
     try {
@@ -90,7 +110,8 @@ export const CourierTrackingScreen = () => {
     }, [fetchOrder]),
   )
 
-  // Socket: listen for status changes and driver location
+  // Socket: los cambios de estado recargan el pedido. La posición del
+  // repartidor la lleva `useClientTracking`.
   useEffect(() => {
     const socket = getTrackingSocket()
     if (!socket.connected) socket.connect()
@@ -101,24 +122,11 @@ export const CourierTrackingScreen = () => {
       }
     }
 
-    const onDriverLocation = (data: {
-      driverId: string
-      latitude: number
-      longitude: number
-      orderId: string | null
-    }) => {
-      if (data.orderId === orderId) {
-        setDriverLocation({ latitude: data.latitude, longitude: data.longitude })
-      }
-    }
-
     socket.on('order:status', onOrderStatus)
-    socket.on('driver:location', onDriverLocation)
     socket.emit('client:subscribe', { orderId })
 
     return () => {
       socket.off('order:status', onOrderStatus)
-      socket.off('driver:location', onDriverLocation)
     }
   }, [orderId, fetchOrder])
 
@@ -157,6 +165,29 @@ export const CourierTrackingScreen = () => {
   const steps = buildSteps(order)
   const showMap = MAP_STATUSES.includes(order.status)
   const showContact = CONTACT_STATUSES.includes(order.status)
+  const entregado = order.status === 'DELIVERED'
+  const completado = order.status === 'COMPLETED_CONFIRMED'
+  const cancelado = order.status === 'CANCELLED'
+  const pago = medioDePago(order)
+  // Qué pasó con la plata de la comida, dicho para el cliente.
+  const estadoComida = cancelado
+    ? order.paymentStatus === 'paid'
+      ? 'Pagada · se te devuelve'
+      : order.paymentStatus === 'awaiting_confirmation'
+        ? 'El local no confirmó tu pago'
+        : 'No se cobró'
+    : order.paymentStatus === 'paid'
+      ? `Pagada${pago ? ` · ${pago}` : ''}`
+      : order.paymentStatus === 'awaiting_confirmation'
+        ? 'El local está revisando tu pago'
+        : 'Falta pagar'
+
+  const confirmarRecibido = async () => {
+    setConfirmando(true)
+    await confirmDelivery(order.id)
+    await fetchOrder()
+    setConfirmando(false)
+  }
 
   return (
     <View style={styles.container}>
@@ -184,6 +215,32 @@ export const CourierTrackingScreen = () => {
               currentLocation={driverLocation}
               style={styles.map}
             />
+            {!entregado && (
+              <View style={styles.liveBadge}>
+                <Ionicons
+                  name="radio-outline"
+                  size={14}
+                  color={connectionStatus === 'connected' ? Colors.success : Colors.textDisabled}
+                />
+                <Text
+                  style={[
+                    styles.liveText,
+                    { color: connectionStatus === 'connected' ? Colors.success : Colors.textDisabled },
+                  ]}
+                >
+                  {connectionStatus === 'connected' ? 'En vivo' : 'Desconectado'}
+                </Text>
+                {lastUpdateAgo !== null && connectionStatus === 'connected' && (
+                  <Text style={styles.liveAgo}>{lastUpdateAgo}s</Text>
+                )}
+              </View>
+            )}
+            <View style={styles.legend}>
+              <View style={[styles.legendDot, { backgroundColor: Colors.mapStore }]} />
+              <Text style={styles.legendText}>Comercio</Text>
+              <View style={[styles.legendDot, { backgroundColor: Colors.mapDelivery, marginLeft: 10 }]} />
+              <Text style={styles.legendText}>Entrega</Text>
+            </View>
           </View>
         )}
 
@@ -196,7 +253,7 @@ export const CourierTrackingScreen = () => {
             </View>
             <View style={styles.statusBadge}>
               <Ionicons name="bicycle-outline" size={12} color={Colors.primary} />
-              <Text style={styles.statusText}>{order.status.replace(/_/g, ' ')}</Text>
+              <Text style={styles.statusText}>{ORDER_STATUS_LABELS[order.status] ?? order.status}</Text>
             </View>
           </View>
         </View>
@@ -249,7 +306,16 @@ export const CourierTrackingScreen = () => {
           </View>
         )}
 
+        {/* Cancelado: la línea de tiempo prometería pasos que no van a pasar. */}
+        {cancelado && (
+          <View style={[styles.card, clayShadow, styles.cancelledCard]}>
+            <Ionicons name="close-circle" size={22} color={Colors.error} />
+            <Text style={styles.cancelledText}>Este pedido se canceló</Text>
+          </View>
+        )}
+
         {/* Timeline */}
+        {!cancelado && (
         <View style={[styles.card, clayShadow]}>
           <Text style={styles.sectionTitle}>Estado del pedido</Text>
           <View style={styles.timeline}>
@@ -284,46 +350,276 @@ export const CourierTrackingScreen = () => {
             ))}
           </View>
         </View>
+        )}
+
+        {/* El repartidor, junto al estado: es a quien se sigue. ContactCard ya
+            es una tarjeta; envuelta en otra quedaba doble y no cabían los botones. */}
+        {showContact && <ContactCard orderId={orderId} status={order.status} />}
 
         {/* Código de entrega */}
         <DeliveryCodeCard
           order={order}
-          style={{ marginHorizontal: spacing.margin, marginBottom: spacing.md, marginTop: 0 }}
+          style={{ marginHorizontal: spacing.margin, marginBottom: spacing.md, marginTop: showContact ? spacing.md : 0 }}
         />
 
-        {/* Delivery info */}
-        <View style={[styles.card, clayShadow]}>
-          <Text style={styles.sectionTitle}>Detalles</Text>
-          <View style={styles.detailRow}>
-            <Ionicons name="location-outline" size={16} color={Colors.textSecondary} />
-            <Text style={styles.detailText}>{order.deliveryAddress}</Text>
-          </View>
-          <View style={styles.detailRow}>
-            <Ionicons name="cash-outline" size={16} color={Colors.textSecondary} />
-            <Text style={styles.detailText}>S/ {order.deliveryFee.toFixed(2)}</Text>
-          </View>
-          {order.itemDescription ? (
+        {/* Detalle del pedido: qué se pidió, qué se pagó y qué falta pagar. */}
+        <View style={[styles.card, clayShadow, showContact && { marginTop: spacing.md }]}>
+          <Text style={styles.sectionTitle}>Detalle del pedido</Text>
+
+          {order.merchantItems && order.merchantItems.length > 0 ? (
+            <View style={styles.items}>
+              {order.merchantItems.map((item, i) => (
+                <View key={`${item.name}-${i}`} style={styles.itemRow}>
+                  <View style={styles.itemInfo}>
+                    <Text style={styles.itemName}>
+                      {item.quantity}× {item.name}
+                    </Text>
+                    {item.options && item.options.length > 0 ? (
+                      <Text style={styles.itemExtra}>
+                        {item.options.map((o) => o.opcion).filter(Boolean).join(' · ')}
+                      </Text>
+                    ) : null}
+                    {item.note ? <Text style={styles.itemExtra}>“{item.note}”</Text> : null}
+                  </View>
+                  {item.lineTotal != null && (
+                    <Text style={styles.itemPrice}>{formatCurrency(item.lineTotal)}</Text>
+                  )}
+                </View>
+              ))}
+            </View>
+          ) : order.itemDescription ? (
             <View style={styles.detailRow}>
               <Ionicons name="bag-outline" size={16} color={Colors.textSecondary} />
               <Text style={styles.detailText}>{order.itemDescription}</Text>
             </View>
           ) : null}
+
+          <View style={styles.divider} />
+
+          {order.foodAmount != null && (
+            <View style={styles.amountRow}>
+              <View style={styles.amountInfo}>
+                <Text style={styles.amountLabel}>Comida</Text>
+                <Text style={styles.amountHint}>{estadoComida}</Text>
+              </View>
+              <Text style={styles.amountValue}>{formatCurrency(order.foodAmount)}</Text>
+            </View>
+          )}
+          <View style={styles.amountRow}>
+            <View style={styles.amountInfo}>
+              <Text style={styles.amountLabel}>Tarifa del repartidor</Text>
+              <Text style={styles.amountHint}>{cancelado ? 'No se cobra' : 'Se paga al recibir'}</Text>
+            </View>
+            <Text style={styles.amountValue}>{formatCurrency(order.deliveryFee)}</Text>
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.detailRow}>
+            <Ionicons name="location-outline" size={16} color={Colors.textSecondary} />
+            <Text style={styles.detailText}>{order.deliveryAddress}</Text>
+          </View>
+          {order.merchantNote ? (
+            <View style={styles.detailRow}>
+              <Ionicons name="chatbox-ellipses-outline" size={16} color={Colors.textSecondary} />
+              <Text style={styles.detailText}>Nota al local: {order.merchantNote}</Text>
+            </View>
+          ) : null}
         </View>
 
-        {/* Contact */}
-        {showContact && (
-          <View style={[styles.card, clayShadow]}>
-            <ContactCard orderId={orderId} status={order.status} />
+        {/* Entregado: el cliente confirma, como en un mandado. */}
+        {entregado && (
+          <TouchableOpacity
+            style={[styles.confirmButton, clayShadow]}
+            onPress={confirmarRecibido}
+            disabled={confirmando}
+          >
+            <Ionicons name="checkmark-circle-outline" size={22} color="#FFFFFF" />
+            <Text style={styles.confirmText}>{confirmando ? 'Confirmando...' : 'Confirmar recibido'}</Text>
+          </TouchableOpacity>
+        )}
+
+        {(entregado || completado) && order.driverId && (
+          <View style={styles.afterActions}>
+            <TouchableOpacity style={styles.rateButton} onPress={() => setCalificando(true)}>
+              <Ionicons name="star-outline" size={20} color="#FFFFFF" />
+              <Text style={styles.rateText}>Calificar repartidor</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.profileButton}
+              onPress={() => navigation.navigate('DriverProfile', { driverId: order.driverId })}
+            >
+              <Ionicons name="person-circle-outline" size={20} color={Colors.primary} />
+              <Text style={styles.profileText}>Ver perfil</Text>
+            </TouchableOpacity>
           </View>
         )}
 
         <View style={{ height: spacing.xxl }} />
       </ScrollView>
+
+      <CalificarRepartidorModal
+        visible={calificando}
+        orderId={order.id}
+        driverName={order.driverName}
+        onClose={() => setCalificando(false)}
+      />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
+  cancelledCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cancelledText: {
+    ...typography.bodyBold,
+    color: Colors.error,
+  },
+  liveBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  liveText: {
+    ...typography.small,
+    fontWeight: '700',
+  },
+  liveAgo: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  legend: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendText: {
+    ...typography.small,
+    color: Colors.textPrimary,
+  },
+  items: {
+    gap: 10,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  itemInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  itemName: {
+    ...typography.body,
+    color: Colors.textPrimary,
+  },
+  itemExtra: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  itemPrice: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginVertical: spacing.sm,
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: spacing.xs,
+  },
+  amountInfo: {
+    flex: 1,
+  },
+  amountLabel: {
+    ...typography.body,
+    color: Colors.textPrimary,
+  },
+  amountHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  amountValue: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  confirmButton: {
+    marginHorizontal: spacing.margin,
+    marginBottom: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.success,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.md,
+  },
+  confirmText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  afterActions: {
+    marginHorizontal: spacing.margin,
+    marginBottom: spacing.md,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  rateButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.md,
+  },
+  rateText: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
+  },
+  profileButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    paddingVertical: spacing.md,
+  },
+  profileText: {
+    ...typography.bodyBold,
+    color: Colors.primary,
+  },
   container: {
     flex: 1,
     backgroundColor: Colors.background,

@@ -83,6 +83,21 @@ export interface Order {
   recipientName?: string | null
   /** Código de entrega sin validar: obligatorio en toda entrega (ciclo 81), el repartidor lo pide en persona. */
   deliveryCodeRequired?: boolean
+  /** Courier: lo que se pidió. Precios solo para el cliente dueño. */
+  merchantItems?: Array<{
+    name: string
+    quantity: number
+    note?: string | null
+    options?: Array<{ grupo?: string; opcion?: string }> | null
+    unitPrice?: number
+    lineTotal?: number
+  }>
+  /** Courier: nota del cliente para el comercio. */
+  merchantNote?: string | null
+  /** Courier: lo cobrado por la comida (solo el dueño). */
+  foodAmount?: number
+  foodPaymentMethod?: string | null
+  foodPaymentProvider?: string | null
   // ── Relevo (ciclo 38) ──
   /**
    * El encargo YA fue recogido y está en manos del repartidor anterior.
