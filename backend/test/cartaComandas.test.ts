@@ -184,7 +184,8 @@ describe('carta sincronizada con Comandas', { skip: !BASE_LOCAL && 'DATABASE_URL
       exportar: [{ itemId: items.inca, category: 'drink' }],
     }))
     assert.equal(r.status, 200, JSON.stringify(r.body))
-    assert.equal(r.body.vinculados, 3) // pollo, chicha y la Inca Kola creada en Comandas
+    assert.equal(r.body.vinculados, 2) // pollo y chicha; la Inca Kola cuenta como creada
+    assert.equal(r.body.exportados, 1)
     assert.equal(r.body.importados, 1)
 
     const pollo = await fila(items.pollo)
