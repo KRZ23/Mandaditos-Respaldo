@@ -235,7 +235,10 @@ describe('comanda automática en Comandas', { skip: !BASE_LOCAL && 'DATABASE_URL
     sim.estado.caido = false
     await db.query(`UPDATE merchant_order_dispatch SET next_attempt_at = now() WHERE order_id = $1`, [pendiente])
     await comandas.barrerComandas()
-    assert.deepEqual((await cola(pendiente)).map((f: any) => f.status), ['SKIPPED', 'SKIPPED'])
+    // Según quién llegue primero (el barrido que dispara el encolado o el borrado), la anulación
+    // llega a encolarse o no; en los dos casos nada queda pendiente y nada se imprime
+    const filas = await cola(pendiente)
+    assert.ok(filas.length >= 1 && filas.every((f: any) => f.status === 'SKIPPED'), JSON.stringify(filas))
     assert.ok(!sim.estado.anulados.includes(pendiente))
   })
 
