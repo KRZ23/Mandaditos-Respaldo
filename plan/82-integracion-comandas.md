@@ -16,7 +16,12 @@
 >
 > Pendiente: grupos de opciones propios en Comandas (hoy viajan como
 > modificadores) y emparejar carta ↔ carta (hoy cada sistema decide qué carta
-> lleva cada producto; Comandas manda si una sede lo vende).
+> lleva cada producto; Comandas manda si una sede lo vende). Especificado en
+> Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`.
+>
+> **Producción:** `MANDADITOS_WEBHOOK_URL=https://api.mandaditos.codigma.pe/webhooks/comandas`
+> en los servicios `backend` **y** `worker` de Comandas (el aviso lo encola el
+> backend y lo envía el worker). Sin ella no se avisa y todo lo demás funciona.
 >
 > **Plan original:** Toca tres repos: este (backend + app),
 > `Restaurante-mandaditos` (panel del comercio) y `System-Comandas` (POS + agente
