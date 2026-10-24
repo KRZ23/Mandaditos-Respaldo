@@ -690,6 +690,14 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
   )
   if (!fila) return
 
+  // Ciclo 82: si el local está emparejado con una sede de Comandas, la comanda
+  // sale sola por sus impresoras. Va a una cola y no se espera: si Comandas
+  // está caído, este aviso (que corre dentro del cobro) no puede fallar. Import
+  // diferido para no cargar la integración en cada arranque de este módulo.
+  import('./comandas')
+    .then((c) => c.encolarComanda(orderId))
+    .catch((err) => console.error('[Comandas] encolar:', err))
+
   getIo().to(`merchant:${fila.merchant_id}`).emit('merchant:order:new', {
     orderId,
     merchantId: fila.merchant_id,

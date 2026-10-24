@@ -1,6 +1,15 @@
 # Ciclo 82 — Integración con Comandas Codigma: comanda automática y carta sincronizada
 
-> **Estado: plan, sin implementar.** Toca tres repos: este (backend + app),
+> **Estado (2026-10-24): parte 1 hecha — la comanda automática.** Rama
+> `feat/grupos-cartas-locales` aquí y en el panel; `feat/integracion-mandaditos`
+> en Comandas (feature `25-integracion-mandaditos`). Esquema
+> `80_integracion_comandas.sql`, `services/comandas.ts`, `routes/comandas.ts`.
+> Probado de punta a punta en local: pedido pagado → comanda DELIVERY en la sede,
+> cancelación → ANULADO. Pendiente: parte 2 (carta sincronizada), la vuelta
+> (listo y minutos desde Comandas por aviso; hoy Mandaditos consulta si se
+> imprimió) y que las ventas de delivery entren a los reportes de Comandas.
+>
+> **Plan original:** Toca tres repos: este (backend + app),
 > `Restaurante-mandaditos` (panel del comercio) y `System-Comandas` (POS + agente
 > de impresión).
 >
