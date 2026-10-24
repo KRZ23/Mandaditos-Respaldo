@@ -1636,6 +1636,19 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 ---
 
+## Trabajo pendiente (planificado, sin implementar)
+
+> **Cuando pregunten por pendientes, empezar por aquí.** Cada fila tiene su plan o spec listo
+> para aplicar; ninguna bloquea lo que está en producción.
+
+| Qué | Dónde está el plan | Cuándo hacerlo | Necesita build de la app |
+|---|---|---|---|
+| **La app con cartas y locales** (paso 5 del plan 83): tarjeta por carta, local resuelto por la dirección, carrito por carta + local, la carta viaja en el pedido. Hoy una franquicia sale como varias tarjetas con el nombre de cada local y un local con dos cartas las mezcla | [`plan/84-app-cartas-y-locales.md`](plan/84-app-cartas-y-locales.md) — backend (aditivo), panel (logo y "publicada" por carta) y app | Cuando un cliente tenga varios locales o varias cartas | Sí (EAS + Play) |
+| **Opciones del local en la app** (C5 del plan 84): pedir las opciones con `?merchantId=` para no mostrar las agotadas en ese local | Mismo plan, parte C5. Un cambio de una línea en `merchantService.getMenuItemOptions` | En la próxima build que se haga por cualquier motivo | Sí, pero va sola |
+| **Grupos de opciones propios en Comandas** ("elige 2 cremas", "+ queso") y que Comandas sea su dueño con la integración activa | Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`, partes 1 y 2 | Cuando se quiera que el mozo también las tenga, o al vincular un local con opciones | No |
+| **Carta ↔ carta con Comandas**: emparejar cada carta de Mandaditos con su carta de Comandas (qué productos lleva y qué sede la vende los manda Comandas) | Misma spec 26, parte 3 | Con el primer cliente que use Comandas y tenga más de una carta | No |
+| **Pruebas del backend en su propia base**: hoy `npm test` comparte base y cola con el backend local y falla si este está corriendo | Crear la base con `scripts/replay_schema.sh` y apuntar `npm test` a ella | Cuando moleste o al montar CI | No |
+
 ## Pendientes para producción
 
 > **Un solo reloj manda, y es el de Postgres** (ciclo 47). Cualquier vencimiento
