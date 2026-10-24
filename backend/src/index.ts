@@ -21,6 +21,7 @@ import chatSafetyRoutes from './routes/chatSafety'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
+import merchantGroupRoutes from './routes/merchantGroups'
 import menuRoutes from './routes/menu'
 import merchantImageRoutes from './routes/merchantImages'
 import merchantOrderRoutes from './routes/merchantOrders'
@@ -136,6 +137,7 @@ app.use(driverRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
 app.use(merchantRoutes)
+app.use(merchantGroupRoutes)
 app.use(menuRoutes)
 app.use(merchantImageRoutes)
 // Pedidos de comercio: checkout, panel y código de recojo.

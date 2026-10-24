@@ -3,7 +3,7 @@ import multer from 'multer'
 import { unlink } from 'fs/promises'
 import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
-import { requireMerchantOwner, requireMerchantMember } from '../middleware/merchant'
+import { requireMerchantOwner, requireMerchantMember, puedeEditarBiblioteca } from '../middleware/merchant'
 import {
   MERCHANT_IMAGE_MAX_BYTES,
   MERCHANT_IMAGE_MIME_TO_EXT,
@@ -154,20 +154,26 @@ router.post(
     }
 
     try {
-      const item = await queryOne<{ photo_url: string | null }>(
-        'SELECT photo_url FROM menu_items WHERE id = $1 AND merchant_id = $2',
-        [req.params.itemId, req.merchant!.id],
+      // Ciclo 83: el producto es del grupo. La foto es de la biblioteca, así
+      // que la cambia quien la edita, o el local si el producto es suyo.
+      const item = await queryOne<{ photo_url: string | null; owner_merchant_id: string | null }>(
+        'SELECT photo_url, owner_merchant_id FROM menu_items WHERE id = $1 AND group_id = $2',
+        [req.params.itemId, req.merchant!.groupId],
       )
       if (!item) {
         res.status(404).json({ error: 'Producto no encontrado' })
         return
       }
+      if (!puedeEditarBiblioteca(req) && item.owner_merchant_id !== req.merchant!.id) {
+        res.status(403).json({ error: 'La foto de un producto del grupo la cambia el grupo', code: 'producto_del_grupo' })
+        return
+      }
 
       const { url } = await guardar(req, req.file.buffer, req.file.mimetype)
 
-      await query('UPDATE menu_items SET photo_url = $3 WHERE id = $1 AND merchant_id = $2', [
+      await query('UPDATE menu_items SET photo_url = $3 WHERE id = $1 AND group_id = $2', [
         req.params.itemId,
-        req.merchant!.id,
+        req.merchant!.groupId,
         url,
       ])
 
