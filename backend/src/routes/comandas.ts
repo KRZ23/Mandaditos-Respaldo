@@ -60,7 +60,7 @@ function errorDeComandas(res: Response, err: unknown): void {
 router.get('/merchant/:merchantId/group/comandas', requireGroupManager, async (req: Request, res: Response) => {
   try {
     const g = await queryOne<any>(
-      `SELECT base_url, tenant_name, status, linked_at, last_ok_at, last_error
+      `SELECT base_url, tenant_name, status, linked_at, last_ok_at, last_error, menu_linked_at, menu_reconciled_at
          FROM group_integrations WHERE group_id = $1`,
       [req.merchant!.groupId],
     )
@@ -84,6 +84,8 @@ router.get('/merchant/:merchantId/group/comandas', requireGroupManager, async (r
       linkedAt: g?.linked_at ?? null,
       lastOkAt: g?.last_ok_at ?? null,
       lastError: g?.last_error ?? null,
+      menuLinkedAt: g?.menu_linked_at ?? null,
+      menuReconciledAt: g?.menu_reconciled_at ?? null,
       locals: locales.map((l) => ({
         merchantId: l.id,
         name: l.name,
