@@ -21,6 +21,8 @@ import chatSafetyRoutes from './routes/chatSafety'
 import driverRoutes from './routes/drivers'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
+import merchantGroupRoutes from './routes/merchantGroups'
+import comandasRoutes from './routes/comandas'
 import menuRoutes from './routes/menu'
 import merchantImageRoutes from './routes/merchantImages'
 import merchantOrderRoutes from './routes/merchantOrders'
@@ -36,6 +38,7 @@ import { initTrackingWs } from './ws/tracking'
 import { startPresenceSweep } from './services/presence'
 import { startBidSweep } from './services/bidSweep'
 import { startOrderSweep } from './services/orderSweep'
+import { startComandasSweep } from './services/comandas'
 import { startDocumentSweep } from './services/documentSweep'
 import { startAttachmentSweep } from './services/attachmentSweep'
 import { startSanctionSweep } from './services/sanctionSweep'
@@ -136,6 +139,8 @@ app.use(driverRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
 app.use(merchantRoutes)
+app.use(merchantGroupRoutes)
+app.use(comandasRoutes)
 app.use(menuRoutes)
 app.use(merchantImageRoutes)
 // Pedidos de comercio: checkout, panel y código de recojo.
@@ -164,6 +169,7 @@ startPresenceSweep()
 startBidSweep()
 // Publica los mandados cuya ventana de gracia venció, y con ellos su push.
 startOrderSweep()
+startComandasSweep()
 // Manda a revisión a quien se le venció la licencia o el SOAT (ciclo 39).
 startDocumentSweep()
 // Borra del disco los adjuntos que `purge-chat` dejó sin fila (ciclo 41).

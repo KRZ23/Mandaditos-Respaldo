@@ -23,6 +23,8 @@ export interface ServerToClientEvents {
   'merchant:order:state': (data: MerchantOrderStateEvent) => void
   'merchant:order:driver': (data: MerchantOrderDriverEvent) => void
   'merchant:menu:updated': (data: MerchantMenuUpdatedEvent) => void
+  /** Ciclo 82: la integración con Comandas pausó el local (las comandas no salen) o levantó la pausa. */
+  'merchant:comandas': (data: MerchantComandasEvent) => void
   /** Ciclo 81, QR manual: un cliente subió la captura de su pago. */
   'merchant:payment:pending': (data: MerchantPaymentPendingEvent) => void
   /** Ciclo 81, QR manual: el pago se confirmó, se rechazó o venció. */
@@ -276,6 +278,11 @@ export interface MerchantOrderDriverEvent {
 /**
  * La carta de un comercio cambió. El panel web se refresca cuando recibe esto.
  */
+export interface MerchantComandasEvent {
+  merchantId: string
+  paused: boolean
+}
+
 export interface MerchantMenuUpdatedEvent {
   merchantId: string
   menuVersion: number

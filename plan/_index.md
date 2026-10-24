@@ -134,6 +134,8 @@
 | Lanzamiento en Google Play: prueba cerrada publicada, lo que falta para los 14 días y el acceso a producción | [`79-lanzamiento-play.md`](79-lanzamiento-play.md) |
 | Calidad y seguridad: tokens en SecureStore, logout que revoca, access token corto, pruebas y CI, cliente API y listas virtualizadas | [`80-calidad-y-seguridad.md`](80-calidad-y-seguridad.md) |
 | Cobro de Courier con Mercado Pago Split 1:1: el dinero va directo al comercio (Culqi descartado) | [`81-mercadopago-split.md`](81-mercadopago-split.md) |
+| Integración con Comandas Codigma: la comanda sale sola por las comanderas y la carta se sincroniza sin perder datos — plan sin implementar | [`82-integracion-comandas.md`](82-integracion-comandas.md) |
+| Grupos, cartas y locales: franquicias y restaurantes con varios conceptos, base del plan 82 — plan sin implementar | [`83-grupos-cartas-y-locales.md`](83-grupos-cartas-y-locales.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

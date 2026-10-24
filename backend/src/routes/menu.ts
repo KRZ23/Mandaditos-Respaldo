@@ -1,8 +1,10 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
-import { query, queryOne } from '../db'
+import type { PoolClient } from 'pg'
+import { query, queryOne, withTransaction } from '../db'
 import { requireAuth } from '../middleware/auth'
-import { requireMerchantMember } from '../middleware/merchant'
+import { requireMerchantMember, puedeEditarBiblioteca } from '../middleware/merchant'
+import { cartaDelLocal, cartasDelLocal, localUnicoDelProducto } from '../services/catalogo'
 import { comprobarDisponibilidad } from '../services/merchantAvailability'
 import { promosVigentes, aplicarPromo, vendibleAhora } from '../services/menuPricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
@@ -62,22 +64,19 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
       return
     }
 
-    const [categorias, items, promos, disponibilidad, ahora] = await Promise.all([
-      query<{ id: string; name: string; sort_order: number }>(
-        `SELECT id, name, sort_order FROM menu_categories
-          WHERE merchant_id = $1 AND is_visible = true ORDER BY sort_order, name`,
+    const [cartas, categorias, items, promos, disponibilidad, ahora] = await Promise.all([
+      cartasDelLocal(m.id),
+      // Ciclo 83: las categorías son de las cartas que vende el local.
+      query<{ id: string; name: string; list_id: string }>(
+        `SELECT c.id, c.name, c.list_id
+           FROM menu_categories c
+           JOIN merchant_menu_lists ml ON ml.list_id = c.list_id AND ml.merchant_id = $1
+           JOIN menu_lists l ON l.id = c.list_id
+          WHERE c.is_visible = true
+          ORDER BY l.sort_order, l.created_at, c.sort_order, c.name`,
         [m.id],
       ),
-      query<any>(
-        `SELECT i.id, i.category_id, i.name, i.description, i.price, i.photo_url,
-                i.is_available, i.stock, i.requires_age_check,
-                i.sale_starts_at::text, i.sale_ends_at::text, i.sort_order,
-                EXISTS (SELECT 1 FROM menu_option_groups g WHERE g.item_id = i.id) AS tiene_opciones
-           FROM menu_items i
-          WHERE i.merchant_id = $1
-          ORDER BY i.sort_order, i.name`,
-        [m.id],
-      ),
+      cartaDelLocal(m.id),
       promosVigentes(m.id),
       comprobarDisponibilidad(m.id),
       queryOne<{ hora: string }>(
@@ -87,6 +86,14 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
     ])
 
     const horaLocal = ahora?.hora ?? '00:00:00'
+    const conOpciones = new Set(
+      (
+        await query<{ item_id: string }>(
+          'SELECT DISTINCT item_id FROM menu_option_groups WHERE item_id = ANY($1)',
+          [items.map((i) => i.item_id)],
+        )
+      ).map((f) => f.item_id),
+    )
 
     const productos = items
       // Lo agotado y lo fuera de su franja no se lista: si se enviara "para que
@@ -95,9 +102,9 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
         vendibleAhora(i.is_available, i.stock, i.sale_starts_at, i.sale_ends_at, horaLocal),
       )
       .map((i) => {
-        const precio = aplicarPromo(Number(i.price), i.category_id, i.id, promos)
+        const precio = aplicarPromo(Number(i.price), i.category_id, i.item_id, promos)
         return {
-          id: i.id,
+          id: i.item_id,
           categoryId: i.category_id,
           name: i.name,
           description: i.description,
@@ -108,9 +115,17 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
           // El cliente tiene que saberlo ANTES de pagar: si nadie mayor de edad
           // recibe, no se entrega y el repartidor dispone del producto.
           requiresAgeCheck: i.requires_age_check,
-          hasOptions: i.tiene_opciones,
+          hasOptions: conOpciones.has(i.item_id),
         }
       })
+
+    // Con varias cartas, una categoría puede quedar vacía porque sus productos
+    // ya salieron en la primera carta que los lleva: no se manda una cabecera
+    // sin nada debajo. Con una sola carta, como siempre.
+    const visibles =
+      cartas.length > 1
+        ? categorias.filter((c) => productos.some((p) => p.categoryId === c.id))
+        : categorias
 
     res.json({
       merchantId: m.id,
@@ -127,7 +142,7 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
           endsAt: p.endsAt,
           bannerUrl: p.bannerUrl,
         })),
-      categories: categorias.map((c) => ({
+      categories: visibles.map((c) => ({
         id: c.id,
         name: c.name,
         items: productos.filter((p) => p.categoryId === c.id),
@@ -142,28 +157,40 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
   }
 })
 
-/** Las opciones de un producto. Se piden al abrirlo, no con la carta entera. */
+/**
+ * Las opciones de un producto. Se piden al abrirlo, no con la carta entera.
+ *
+ * Ciclo 83: lo agotado y el recargo pueden ser del local. `?merchantId=` lo
+ * dice; la app publicada no lo manda, y entonces se usa el único local del
+ * grupo (todos los de hoy). El checkout revalida igual contra el local real.
+ */
 router.get('/menu-items/:id/options', requireAuth, async (req: Request, res: Response) => {
   try {
+    const itemId = String(req.params.id)
+    const local =
+      typeof req.query.merchantId === 'string' && /^[0-9a-f-]{36}$/i.test(req.query.merchantId)
+        ? req.query.merchantId
+        : await localUnicoDelProducto(itemId)
     const grupos = await query<any>(
       `SELECT g.id, g.name, g.min_select, g.max_select, g.sort_order
          FROM menu_option_groups g
          JOIN menu_items i ON i.id = g.item_id
-         JOIN merchants m ON m.id = i.merchant_id
-        WHERE g.item_id = $1 AND m.status = 'ACTIVE'
+        WHERE g.item_id = $1
+          AND EXISTS (SELECT 1 FROM merchants m WHERE m.group_id = i.group_id AND m.status = 'ACTIVE')
         ORDER BY g.sort_order, g.name`,
-      [req.params.id],
+      [itemId],
     )
     if (grupos.length === 0) {
       res.json({ groups: [] })
       return
     }
     const opciones = await query<any>(
-      `SELECT id, group_id, name, price_delta, sort_order
-         FROM menu_options
-        WHERE group_id = ANY($1) AND is_available = true
-        ORDER BY sort_order, name`,
-      [grupos.map((g) => g.id)],
+      `SELECT o.id, o.group_id, o.name, COALESCE(lo.price_delta, o.price_delta) AS price_delta, o.sort_order
+         FROM menu_options o
+         LEFT JOIN menu_option_local_overrides lo ON lo.option_id = o.id AND lo.merchant_id = $2
+        WHERE o.group_id = ANY($1) AND o.is_available = true AND NOT COALESCE(lo.sold_out, false)
+        ORDER BY o.sort_order, o.name`,
+      [grupos.map((g) => g.id), local],
     )
     res.json({
       groups: grupos.map((g) => ({
@@ -185,7 +212,50 @@ router.get('/menu-items/:id/options', requireAuth, async (req: Request, res: Res
 // ============================================================
 // PANEL — lo que escribe el comercio
 // ============================================================
+// Ciclo 83: el producto es del GRUPO y la carta también. Lo que el panel ve
+// desde un local es la carta de ese local; lo que puede tocar depende de quién
+// es:
+//
+//   · Quien edita la biblioteca (el grupo, o cualquiera del local mientras el
+//     grupo tenga uno solo): todo, como siempre.
+//   · El franquiciado: sus exclusivos enteros, y sobre los del grupo solo lo
+//     del local — precio (si no está bloqueado), oculto, agotado, stock.
 router.use('/merchant/:merchantId', requireAuth, requireMerchantMember)
+
+/** No es de su grupo, o no es suyo para editarlo entero. */
+async function productoDelGrupo(
+  req: Request,
+  itemId: string,
+): Promise<{ id: string; owner_merchant_id: string | null; price_locked: boolean; comandas_product_id: string | null } | null> {
+  return queryOne(
+    'SELECT id, owner_merchant_id, price_locked, comandas_product_id FROM menu_items WHERE id = $1 AND group_id = $2',
+    [itemId, req.merchant!.groupId],
+  )
+}
+
+/**
+ * Ciclo 82: con la carta vinculada a Comandas, nombre, precio base y PLU se
+ * editan allá, y en un local emparejado con una sede también si se vende y si
+ * está agotado. Se responde 409 en vez de ignorarlo en silencio.
+ */
+function editadoEnComandas(res: Response, que: string): void {
+  res.status(409).json({ error: `${que} se edita en Comandas`, code: 'se_edita_en_comandas' })
+}
+
+async function localEmparejado(merchantId: string): Promise<boolean> {
+  return !!(await queryOne('SELECT 1 FROM merchant_location_links WHERE merchant_id = $1', [merchantId]))
+}
+
+function editableEntero(req: Request, item: { owner_merchant_id: string | null }): boolean {
+  return puedeEditarBiblioteca(req) || item.owner_merchant_id === req.merchant!.id
+}
+
+function sinPermisoDeGrupo(res: Response): void {
+  res.status(403).json({
+    error: 'Este producto es del grupo. Desde tu local puedes cambiar su precio (si no está bloqueado), ocultarlo o marcarlo agotado.',
+    code: 'producto_del_grupo',
+  })
+}
 
 /**
  * La carta completa para el panel: incluye lo agotado y lo oculto.
@@ -195,44 +265,71 @@ router.use('/merchant/:merchantId', requireAuth, requireMerchantMember)
  */
 router.get('/merchant/:merchantId/menu', async (req: Request, res: Response) => {
   try {
-    const [categorias, items] = await Promise.all([
+    const [cartas, categorias, items] = await Promise.all([
+      cartasDelLocal(req.merchant!.id),
       query<any>(
-        `SELECT id, name, sort_order, is_visible FROM menu_categories
-          WHERE merchant_id = $1 ORDER BY sort_order, name`,
+        `SELECT c.id, c.name, c.sort_order, c.is_visible, c.list_id
+           FROM menu_categories c
+           JOIN merchant_menu_lists ml ON ml.list_id = c.list_id AND ml.merchant_id = $1
+           JOIN menu_lists l ON l.id = c.list_id
+          ORDER BY l.sort_order, l.created_at, c.sort_order, c.name`,
         [req.merchant!.id],
       ),
-      query<any>(
-        `SELECT i.id, i.category_id, i.name, i.description, i.price, i.photo_url,
-                i.is_available, i.stock, i.prep_minutes_override, i.requires_age_check,
-                i.sale_starts_at::text, i.sale_ends_at::text, i.sort_order,
-                (SELECT count(*) FROM menu_option_groups g WHERE g.item_id = i.id) AS grupos
-           FROM menu_items i WHERE i.merchant_id = $1
-          ORDER BY i.sort_order, i.name`,
-        [req.merchant!.id],
-      ),
+      cartaDelLocal(req.merchant!.id, { incluirOcultos: true }),
     ])
+    const extra = await query<{ id: string; plu: string | null; grupos: number; comandas_product_id: string | null; delivery_price: string | null; precio_base: string }>(
+      `SELECT i.id, i.plu, (SELECT count(*)::int FROM menu_option_groups g WHERE g.item_id = i.id) AS grupos,
+              i.comandas_product_id, i.delivery_price::text, i.price::text AS precio_base
+         FROM menu_items i WHERE i.id = ANY($1)`,
+      [items.map((i) => i.item_id)],
+    )
+    const extraPorId = new Map(extra.map((e) => [e.id, e]))
+    const biblioteca = puedeEditarBiblioteca(req)
+
     res.json({
+      lists: cartas,
+      permissions: {
+        library: biblioteca,
+        groupRole: req.merchant!.groupRole,
+        // Agotado y oculto los manda Comandas en un local emparejado con una sede
+        comandasLocal: await localEmparejado(req.merchant!.id),
+      },
       categories: categorias.map((c) => ({
         id: c.id,
         name: c.name,
         sortOrder: c.sort_order,
         isVisible: c.is_visible,
+        listId: c.list_id,
       })),
       items: items.map((i) => ({
-        id: i.id,
+        id: i.item_id,
         categoryId: i.category_id,
+        listId: i.list_id,
         name: i.name,
         description: i.description,
+        // El precio que paga el cliente en ESTE local; `basePrice` es el del
+        // grupo y `localPrice` la excepción del local, si la hay.
         price: Number(i.price),
+        basePrice: Number(i.base_price),
+        localPrice: i.local_price === null ? null : Number(i.local_price),
+        priceLocked: i.price_locked,
         photoUrl: i.photo_url,
         isAvailable: i.is_available,
+        isHidden: i.is_hidden,
         stock: i.stock,
         prepMinutesOverride: i.prep_minutes_override,
         requiresAgeCheck: i.requires_age_check,
         saleStartsAt: i.sale_starts_at?.slice(0, 5) ?? null,
         saleEndsAt: i.sale_ends_at?.slice(0, 5) ?? null,
         sortOrder: i.sort_order,
-        optionGroups: Number(i.grupos),
+        optionGroups: extraPorId.get(i.item_id)?.grupos ?? 0,
+        plu: extraPorId.get(i.item_id)?.plu ?? null,
+        // Ciclo 82: vinculado a Comandas, con su precio de allá y el de delivery de aquí
+        linked: !!extraPorId.get(i.item_id)?.comandas_product_id,
+        comandasPrice: extraPorId.get(i.item_id)?.comandas_product_id ? Number(extraPorId.get(i.item_id)!.precio_base) : null,
+        deliveryPrice: extraPorId.get(i.item_id)?.delivery_price ? Number(extraPorId.get(i.item_id)!.delivery_price) : null,
+        isExclusive: i.owner_merchant_id !== null,
+        editable: biblioteca || i.owner_merchant_id === req.merchant!.id,
       })),
     })
   } catch (err) {
@@ -242,12 +339,22 @@ router.get('/merchant/:merchantId/menu', async (req: Request, res: Response) => 
 })
 
 // ── Categorías ──
+// Son de la carta. Las edita quien edita la biblioteca, y solo las de cartas
+// que vende el local desde el que se mira.
 
 const categoriaSchema = z.object({
   name: z.string().trim().min(2).max(80),
   sortOrder: z.number().int().min(0).max(999).optional(),
   isVisible: z.boolean().optional(),
+  listId: z.string().uuid().optional(),
 })
+
+/** La carta a la que va algo nuevo: la pedida, o la única que vende el local. */
+async function cartaDestino(req: Request, listId?: string | null): Promise<string | null> {
+  const cartas = await cartasDelLocal(req.merchant!.id)
+  if (listId) return cartas.some((c) => c.id === listId) ? listId : null
+  return cartas.length === 1 ? cartas[0].id : null
+}
 
 router.post('/merchant/:merchantId/categories', async (req: Request, res: Response) => {
   const parsed = categoriaSchema.safeParse(req.body)
@@ -255,12 +362,22 @@ router.post('/merchant/:merchantId/categories', async (req: Request, res: Respon
     res.status(400).json({ error: 'Nombre de categoría inválido' })
     return
   }
+  if (!puedeEditarBiblioteca(req)) {
+    res.status(403).json({ error: 'Las categorías son de la carta del grupo', code: 'carta_del_grupo' })
+    return
+  }
   try {
+    const listId = await cartaDestino(req, parsed.data.listId)
+    if (!listId) {
+      res.status(400).json({ error: 'Elige en qué carta va la categoría', code: 'elige_carta' })
+      return
+    }
     const fila = await queryOne<{ id: string }>(
-      `INSERT INTO menu_categories (merchant_id, name, sort_order, is_visible)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
+      `INSERT INTO menu_categories (merchant_id, list_id, name, sort_order, is_visible)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [
         req.merchant!.id,
+        listId,
         parsed.data.name,
         parsed.data.sortOrder ?? 0,
         parsed.data.isVisible ?? true,
@@ -275,21 +392,26 @@ router.post('/merchant/:merchantId/categories', async (req: Request, res: Respon
 })
 
 router.put('/merchant/:merchantId/categories/:categoryId', async (req: Request, res: Response) => {
-  const parsed = categoriaSchema.partial().safeParse(req.body)
+  const parsed = categoriaSchema.omit({ listId: true }).partial().safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Datos inválidos' })
     return
   }
+  if (!puedeEditarBiblioteca(req)) {
+    res.status(403).json({ error: 'Las categorías son de la carta del grupo', code: 'carta_del_grupo' })
+    return
+  }
   try {
-    // El `merchant_id` en el WHERE no sobra: sin él, quien pertenece a un
-    // comercio podría editar la categoría de otro pasando su id.
+    // La categoría tiene que ser de una carta que vende ESTE local: sin el
+    // join, quien pertenece a un comercio editaría la de otro pasando su id.
     const fila = await queryOne<{ id: string }>(
-      `UPDATE menu_categories
+      `UPDATE menu_categories c
           SET name = COALESCE($3, name),
               sort_order = COALESCE($4, sort_order),
               is_visible = COALESCE($5, is_visible)
-        WHERE id = $1 AND merchant_id = $2
-        RETURNING id`,
+         FROM merchant_menu_lists ml
+        WHERE c.id = $1 AND ml.list_id = c.list_id AND ml.merchant_id = $2
+        RETURNING c.id`,
       [
         req.params.categoryId,
         req.merchant!.id,
@@ -313,14 +435,21 @@ router.put('/merchant/:merchantId/categories/:categoryId', async (req: Request, 
 /**
  * Borrar una categoría NO borra sus productos.
  *
- * `ON DELETE SET NULL` los deja sin categoría y la carta pública los sigue
- * mostrando en `uncategorized`. Borrar en cascada convertiría "quería
- * reorganizar la carta" en "perdí veinte platos".
+ * `ON DELETE SET NULL` los deja sin categoría en esa carta y la carta pública
+ * los sigue mostrando en `uncategorized`. Borrar en cascada convertiría
+ * "quería reorganizar la carta" en "perdí veinte platos".
  */
 router.delete('/merchant/:merchantId/categories/:categoryId', async (req: Request, res: Response) => {
+  if (!puedeEditarBiblioteca(req)) {
+    res.status(403).json({ error: 'Las categorías son de la carta del grupo', code: 'carta_del_grupo' })
+    return
+  }
   try {
     const fila = await queryOne<{ id: string }>(
-      'DELETE FROM menu_categories WHERE id = $1 AND merchant_id = $2 RETURNING id',
+      `DELETE FROM menu_categories c
+        USING merchant_menu_lists ml
+        WHERE c.id = $1 AND ml.list_id = c.list_id AND ml.merchant_id = $2
+        RETURNING c.id`,
       [req.params.categoryId, req.merchant!.id],
     )
     if (!fila) {
@@ -350,6 +479,15 @@ const itemSchema = z.object({
   saleStartsAt: z.string().regex(HORA).nullish(),
   saleEndsAt: z.string().regex(HORA).nullish(),
   sortOrder: z.number().int().min(0).max(999).optional(),
+  // Ciclo 83
+  priceLocked: z.boolean().optional(),
+  plu: z.string().trim().min(1).max(40).nullish(),
+  /** Ciclo 82: precio propio de delivery; null = el de Comandas (o el base). */
+  deliveryPrice: z.number().positive().max(9999).nullable().optional(),
+  /** Solo de este local. Para quien no edita la biblioteca, siempre. */
+  exclusive: z.boolean().optional(),
+  /** Cartas donde entra, si no lo dice la categoría y el local vende varias. */
+  listIds: z.array(z.string().uuid()).max(20).optional(),
 })
 
 /** La franja del producto es cosa de dos: o están las dos horas, o ninguna. */
@@ -357,6 +495,45 @@ function franjaValida(inicio?: string | null, fin?: string | null): boolean {
   if (!inicio && !fin) return true
   if (!inicio || !fin) return false
   return fin > inicio
+}
+
+/** La categoría tiene que ser de una carta que vende el local. Devuelve su carta. */
+async function cartaDeCategoria(req: Request, categoryId: string): Promise<string | null> {
+  const fila = await queryOne<{ list_id: string }>(
+    `SELECT c.list_id FROM menu_categories c
+       JOIN merchant_menu_lists ml ON ml.list_id = c.list_id AND ml.merchant_id = $2
+      WHERE c.id = $1`,
+    [categoryId, req.merchant!.id],
+  )
+  return fila?.list_id ?? null
+}
+
+/** Stock y agotado son del local: van a su excepción, se crea si no existe. */
+async function guardarExcepcionLocal(
+  client: PoolClient | null,
+  merchantId: string,
+  itemId: string,
+  cambios: { price?: number | null; isHidden?: boolean; soldOut?: boolean; stock?: number | null },
+): Promise<void> {
+  const sql = `INSERT INTO menu_item_local_overrides (merchant_id, item_id, price, is_hidden, sold_out, stock)
+     VALUES ($1, $2, $3, COALESCE($4, false), COALESCE($5, false), $6)
+     ON CONFLICT (merchant_id, item_id) DO UPDATE SET
+       price     = CASE WHEN $7 THEN EXCLUDED.price ELSE menu_item_local_overrides.price END,
+       is_hidden = COALESCE($4, menu_item_local_overrides.is_hidden),
+       sold_out  = COALESCE($5, menu_item_local_overrides.sold_out),
+       stock     = CASE WHEN $8 THEN EXCLUDED.stock ELSE menu_item_local_overrides.stock END`
+  const params = [
+    merchantId,
+    itemId,
+    cambios.price ?? null,
+    cambios.isHidden ?? null,
+    cambios.soldOut ?? null,
+    cambios.stock ?? null,
+    cambios.price !== undefined,
+    cambios.stock !== undefined,
+  ]
+  if (client) await client.query(sql, params)
+  else await query(sql, params)
 }
 
 router.post('/merchant/:merchantId/items', async (req: Request, res: Response) => {
@@ -373,37 +550,86 @@ router.post('/merchant/:merchantId/items', async (req: Request, res: Response) =
     })
     return
   }
+  const biblioteca = puedeEditarBiblioteca(req)
+  // Quien no edita la biblioteca solo crea productos de su local.
+  const exclusivo = !biblioteca || d.exclusive === true
+  if (!biblioteca && d.priceLocked) {
+    res.status(403).json({ error: 'Bloquear precios es del grupo', code: 'carta_del_grupo' })
+    return
+  }
+
   try {
-    const fila = await queryOne<{ id: string }>(
-      `INSERT INTO menu_items
-         (merchant_id, category_id, name, description, price, photo_url, stock,
-          prep_minutes_override, requires_age_check, sale_starts_at, sale_ends_at, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [
-        req.merchant!.id,
-        d.categoryId ?? null,
-        d.name,
-        d.description ?? null,
-        d.price,
-        d.photoUrl ?? null,
-        d.stock ?? null,
-        d.prepMinutesOverride ?? null,
-        d.requiresAgeCheck ?? false,
-        d.saleStartsAt ?? null,
-        d.saleEndsAt ?? null,
-        d.sortOrder ?? 0,
-      ],
-    )
-    res.status(201).json({ id: fila!.id })
+    // Dónde entra: la carta de su categoría, las pedidas, o la única del local.
+    let cartas: string[] = []
+    if (d.categoryId) {
+      const lista = await cartaDeCategoria(req, d.categoryId)
+      if (!lista) {
+        res.status(404).json({ error: 'Categoría no encontrada' })
+        return
+      }
+      cartas = [lista]
+    } else if (d.listIds) {
+      const delLocal = new Set((await cartasDelLocal(req.merchant!.id)).map((c) => c.id))
+      if (!d.listIds.every((id) => delLocal.has(id))) {
+        res.status(404).json({ error: 'Carta no encontrada' })
+        return
+      }
+      cartas = d.listIds
+    } else {
+      const unica = await cartaDestino(req, null)
+      if (unica) cartas = [unica]
+    }
+
+    const id = await withTransaction(async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `INSERT INTO menu_items
+           (merchant_id, group_id, owner_merchant_id, name, description, price, photo_url,
+            prep_minutes_override, requires_age_check, sale_starts_at, sale_ends_at, sort_order,
+            price_locked, plu)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+        [
+          req.merchant!.id,
+          req.merchant!.groupId,
+          exclusivo ? req.merchant!.id : null,
+          d.name,
+          d.description ?? null,
+          d.price,
+          d.photoUrl ?? null,
+          d.prepMinutesOverride ?? null,
+          d.requiresAgeCheck ?? false,
+          d.saleStartsAt ?? null,
+          d.saleEndsAt ?? null,
+          d.sortOrder ?? 0,
+          d.priceLocked ?? false,
+          d.plu ?? null,
+        ],
+      )
+      const itemId = rows[0].id
+      for (const listId of cartas) {
+        await client.query(
+          `INSERT INTO menu_list_items (list_id, item_id, category_id, sort_order) VALUES ($1, $2, $3, $4)`,
+          [listId, itemId, d.categoryId ?? null, d.sortOrder ?? 0],
+        )
+      }
+      if (d.stock !== undefined && d.stock !== null) {
+        await guardarExcepcionLocal(client, req.merchant!.id, itemId, { stock: d.stock })
+      }
+      return itemId
+    })
+    res.status(201).json({ id })
     emitMenuUpdated(req.merchant!.id)
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.code === '23505') {
+      res.status(409).json({ error: 'Ese código PLU ya lo usa otro producto del grupo', code: 'plu_repetido' })
+      return
+    }
     console.error('[Menu] crear producto:', err)
     res.status(500).json({ error: 'No pudimos crear el producto' })
   }
 })
 
 router.put('/merchant/:merchantId/items/:itemId', async (req: Request, res: Response) => {
-  const parsed = itemSchema.partial().safeParse(req.body)
+  const parsed = itemSchema.omit({ exclusive: true, listIds: true }).partial().safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Datos del producto inválidos' })
     return
@@ -416,46 +642,156 @@ router.put('/merchant/:merchantId/items/:itemId', async (req: Request, res: Resp
     }
   }
 
-  const columnas: Record<string, unknown> = {
-    category_id: d.categoryId,
-    name: d.name,
-    description: d.description,
-    price: d.price,
-    photo_url: d.photoUrl,
-    stock: d.stock,
-    prep_minutes_override: d.prepMinutesOverride,
-    requires_age_check: d.requiresAgeCheck,
-    sale_starts_at: d.saleStartsAt,
-    sale_ends_at: d.saleEndsAt,
-    sort_order: d.sortOrder,
-  }
-  const sets: string[] = []
-  const valores: unknown[] = [req.params.itemId, req.merchant!.id]
-  for (const [col, val] of Object.entries(columnas)) {
-    if (val === undefined) continue
-    valores.push(val)
-    sets.push(`${col} = $${valores.length}`)
-  }
-  if (sets.length === 0) {
-    res.status(400).json({ error: 'Nada que actualizar' })
-    return
-  }
-
   try {
-    const fila = await queryOne<{ id: string }>(
-      `UPDATE menu_items SET ${sets.join(', ')}
-        WHERE id = $1 AND merchant_id = $2 RETURNING id`,
-      valores,
-    )
-    if (!fila) {
+    const item = await productoDelGrupo(req, String(req.params.itemId))
+    if (!item) {
       res.status(404).json({ error: 'Producto no encontrado' })
       return
     }
+
+    // El franquiciado sobre un producto del grupo: solo lo de su local.
+    if (!editableEntero(req, item)) {
+      const soloLocal = Object.entries(d).every(([k, v]) => v === undefined || k === 'price' || k === 'stock')
+      if (!soloLocal) {
+        sinPermisoDeGrupo(res)
+        return
+      }
+      if (d.price !== undefined && item.price_locked) {
+        res.status(409).json({ error: 'El grupo bloqueó el precio de este producto', code: 'precio_bloqueado' })
+        return
+      }
+      await guardarExcepcionLocal(null, req.merchant!.id, item.id, {
+        ...(d.price !== undefined ? { price: d.price } : {}),
+        ...(d.stock !== undefined ? { stock: d.stock } : {}),
+      })
+      res.json({ ok: true })
+      emitMenuUpdated(req.merchant!.id)
+      return
+    }
+    if (d.priceLocked !== undefined && !puedeEditarBiblioteca(req)) {
+      res.status(403).json({ error: 'Bloquear precios es del grupo', code: 'carta_del_grupo' })
+      return
+    }
+    if (item.comandas_product_id && (d.name !== undefined || d.price !== undefined || d.plu !== undefined)) {
+      editadoEnComandas(res, 'El nombre y el precio de este producto')
+      return
+    }
+
+    let cartaNueva: string | null = null
+    if (d.categoryId) {
+      cartaNueva = await cartaDeCategoria(req, d.categoryId)
+      if (!cartaNueva) {
+        res.status(404).json({ error: 'Categoría no encontrada' })
+        return
+      }
+    }
+
+    const columnas: Record<string, unknown> = {
+      name: d.name,
+      description: d.description,
+      price: d.price,
+      photo_url: d.photoUrl,
+      prep_minutes_override: d.prepMinutesOverride,
+      requires_age_check: d.requiresAgeCheck,
+      sale_starts_at: d.saleStartsAt,
+      sale_ends_at: d.saleEndsAt,
+      sort_order: d.sortOrder,
+      price_locked: d.priceLocked,
+      plu: d.plu,
+      delivery_price: d.deliveryPrice,
+    }
+    const sets: string[] = []
+    const valores: unknown[] = [item.id]
+    for (const [col, val] of Object.entries(columnas)) {
+      if (val === undefined) continue
+      valores.push(val)
+      sets.push(`${col} = $${valores.length}`)
+    }
+    if (sets.length === 0 && d.categoryId === undefined && d.stock === undefined && d.deliveryPrice === undefined) {
+      res.status(400).json({ error: 'Nada que actualizar' })
+      return
+    }
+
+    await withTransaction(async (client) => {
+      if (sets.length > 0) {
+        await client.query(`UPDATE menu_items SET ${sets.join(', ')} WHERE id = $1`, valores)
+      }
+      if (d.categoryId !== undefined) {
+        if (d.categoryId === null) {
+          // Sin categoría en las cartas de ESTE local; las demás no se tocan.
+          await client.query(
+            `UPDATE menu_list_items li SET category_id = NULL
+               FROM merchant_menu_lists ml
+              WHERE li.item_id = $1 AND ml.list_id = li.list_id AND ml.merchant_id = $2`,
+            [item.id, req.merchant!.id],
+          )
+        } else {
+          await client.query(
+            `INSERT INTO menu_list_items (list_id, item_id, category_id, sort_order)
+             VALUES ($1, $2, $3, COALESCE($4, 0))
+             ON CONFLICT (list_id, item_id) DO UPDATE SET category_id = EXCLUDED.category_id`,
+            [cartaNueva, item.id, d.categoryId, d.sortOrder ?? null],
+          )
+        }
+      }
+      if (d.sortOrder !== undefined) {
+        await client.query(
+          `UPDATE menu_list_items li SET sort_order = $3
+             FROM merchant_menu_lists ml
+            WHERE li.item_id = $1 AND ml.list_id = li.list_id AND ml.merchant_id = $2`,
+          [item.id, req.merchant!.id, d.sortOrder],
+        )
+      }
+      if (d.stock !== undefined) {
+        await guardarExcepcionLocal(client, req.merchant!.id, item.id, { stock: d.stock })
+      }
+    })
+    res.json({ ok: true })
+    emitMenuUpdated(req.merchant!.id)
+  } catch (err: any) {
+    if (err?.code === '23505') {
+      res.status(409).json({ error: 'Ese código PLU ya lo usa otro producto del grupo', code: 'plu_repetido' })
+      return
+    }
+    console.error('[Menu] editar producto:', err)
+    res.status(500).json({ error: 'No pudimos guardar el producto' })
+  }
+})
+
+/**
+ * Lo del local sobre un producto: precio propio y oculto. Ciclo 83.
+ *
+ * `price: null` vuelve al precio de la carta. Ocultar no borra: el producto
+ * sigue en el grupo y en los demás locales.
+ */
+router.put('/merchant/:merchantId/items/:itemId/local', async (req: Request, res: Response) => {
+  const parsed = z
+    .object({ price: z.number().positive().max(9999).nullable().optional(), isHidden: z.boolean().optional() })
+    .safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Datos inválidos' })
+    return
+  }
+  try {
+    const item = await productoDelGrupo(req, String(req.params.itemId))
+    if (!item) {
+      res.status(404).json({ error: 'Producto no encontrado' })
+      return
+    }
+    if (parsed.data.price !== undefined && parsed.data.price !== null && item.price_locked) {
+      res.status(409).json({ error: 'El grupo bloqueó el precio de este producto', code: 'precio_bloqueado' })
+      return
+    }
+    if (parsed.data.isHidden !== undefined && item.comandas_product_id && (await localEmparejado(req.merchant!.id))) {
+      editadoEnComandas(res, 'Si este local lo vende')
+      return
+    }
+    await guardarExcepcionLocal(null, req.merchant!.id, item.id, parsed.data)
     res.json({ ok: true })
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
-    console.error('[Menu] editar producto:', err)
-    res.status(500).json({ error: 'No pudimos guardar el producto' })
+    console.error('[Menu] excepción del local:', err)
+    res.status(500).json({ error: 'No pudimos guardar el cambio' })
   }
 })
 
@@ -467,7 +803,8 @@ router.put('/merchant/:merchantId/items/:itemId', async (req: Request, res: Resp
  * más que eso, a las nueve de la noche nadie lo aprieta y el local vende lo que
  * no tiene — que es exactamente el incumplimiento que el diseño intenta evitar.
  *
- * Lo puede hacer quien atiende, no solo el dueño.
+ * Lo puede hacer quien atiende, no solo el dueño. Ciclo 83: es del LOCAL. Si se
+ * acaba la chicha en el Centro, se acaba en todas sus cartas, y no en Paita.
  */
 router.put('/merchant/:merchantId/items/:itemId/availability', async (req: Request, res: Response) => {
   const parsed = z.object({ isAvailable: z.boolean() }).safeParse(req.body)
@@ -476,21 +813,30 @@ router.put('/merchant/:merchantId/items/:itemId/availability', async (req: Reque
     return
   }
   try {
-    const fila = await queryOne<{ id: string; is_available: boolean }>(
-      // Volver a encender un producto con stock 0 lo dejaría disponible y sin
-      // existencias: el stock manda cuando existe.
-      `UPDATE menu_items
-          SET is_available = $3,
-              stock = CASE WHEN $3 AND stock IS NOT NULL AND stock = 0 THEN NULL ELSE stock END
-        WHERE id = $1 AND merchant_id = $2
-        RETURNING id, is_available`,
-      [req.params.itemId, req.merchant!.id, parsed.data.isAvailable],
-    )
-    if (!fila) {
+    const item = await productoDelGrupo(req, String(req.params.itemId))
+    if (!item) {
       res.status(404).json({ error: 'Producto no encontrado' })
       return
     }
-    res.json({ ok: true, isAvailable: fila.is_available })
+    if (item.comandas_product_id && (await localEmparejado(req.merchant!.id))) {
+      editadoEnComandas(res, 'El agotado de este producto')
+      return
+    }
+    const encender = parsed.data.isAvailable
+    await withTransaction(async (client) => {
+      await guardarExcepcionLocal(client, req.merchant!.id, item.id, { soldOut: !encender })
+      // Volver a encender un producto con stock 0 lo dejaría disponible y sin
+      // existencias: el stock manda cuando existe.
+      if (encender) {
+        await client.query(
+          `UPDATE menu_item_local_overrides SET stock = NULL
+            WHERE merchant_id = $1 AND item_id = $2 AND stock = 0`,
+          [req.merchant!.id, item.id],
+        )
+      }
+    })
+    const [fila] = await cartaDelLocal(req.merchant!.id, { incluirOcultos: true, itemIds: [item.id] })
+    res.json({ ok: true, isAvailable: fila?.is_available ?? encender })
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Menu] disponibilidad:', err)
@@ -500,14 +846,21 @@ router.put('/merchant/:merchantId/items/:itemId/availability', async (req: Reque
 
 router.delete('/merchant/:merchantId/items/:itemId', async (req: Request, res: Response) => {
   try {
-    const fila = await queryOne<{ id: string }>(
-      'DELETE FROM menu_items WHERE id = $1 AND merchant_id = $2 RETURNING id',
-      [req.params.itemId, req.merchant!.id],
-    )
-    if (!fila) {
+    const item = await productoDelGrupo(req, String(req.params.itemId))
+    if (!item) {
       res.status(404).json({ error: 'Producto no encontrado' })
       return
     }
+    if (!editableEntero(req, item)) {
+      sinPermisoDeGrupo(res)
+      return
+    }
+    if (item.comandas_product_id) {
+      // Se borra en Comandas, y aquí se archiva solo (sin perder el historial)
+      editadoEnComandas(res, 'Quitar este producto')
+      return
+    }
+    await query('DELETE FROM menu_items WHERE id = $1', [item.id])
     // Las líneas de pedidos viejos NO se van con él: `merchant_order_items`
     // guarda una fotografía del nombre y el precio, y su FK es ON DELETE SET
     // NULL. Lo que se cobró aquel día no puede cambiar porque hoy se limpie la
@@ -542,19 +895,20 @@ router.post('/merchant/:merchantId/items/:itemId/option-groups', async (req: Req
     return
   }
   try {
-    const item = await queryOne<{ id: string }>(
-      'SELECT id FROM menu_items WHERE id = $1 AND merchant_id = $2',
-      [req.params.itemId, req.merchant!.id],
-    )
+    const item = await productoDelGrupo(req, String(req.params.itemId))
     if (!item) {
       res.status(404).json({ error: 'Producto no encontrado' })
+      return
+    }
+    if (!editableEntero(req, item)) {
+      sinPermisoDeGrupo(res)
       return
     }
     const fila = await queryOne<{ id: string }>(
       `INSERT INTO menu_option_groups (item_id, name, min_select, max_select, sort_order)
        VALUES ($1,$2,$3,$4,$5) RETURNING id`,
       [
-        req.params.itemId,
+        item.id,
         parsed.data.name,
         parsed.data.minSelect,
         parsed.data.maxSelect,
@@ -576,6 +930,16 @@ const opcionSchema = z.object({
   sortOrder: z.number().int().min(0).max(999).optional(),
 })
 
+/** El producto dueño de un grupo de opciones, si es del grupo del local. */
+async function productoDeOpciones(req: Request, groupId: string) {
+  return queryOne<{ id: string; owner_merchant_id: string | null; price_locked: boolean }>(
+    `SELECT i.id, i.owner_merchant_id, i.price_locked FROM menu_option_groups g
+       JOIN menu_items i ON i.id = g.item_id
+      WHERE g.id = $1 AND i.group_id = $2`,
+    [groupId, req.merchant!.groupId],
+  )
+}
+
 router.post('/merchant/:merchantId/option-groups/:groupId/options', async (req: Request, res: Response) => {
   const parsed = opcionSchema.safeParse(req.body)
   if (!parsed.success) {
@@ -583,29 +947,34 @@ router.post('/merchant/:merchantId/option-groups/:groupId/options', async (req: 
     return
   }
   try {
-    // El grupo tiene que ser de un producto de ESTE comercio. Sin el join, el id
-    // de un grupo ajeno bastaría para escribirle opciones a otro local.
-    const grupo = await queryOne<{ id: string }>(
-      `SELECT g.id FROM menu_option_groups g
-         JOIN menu_items i ON i.id = g.item_id
-        WHERE g.id = $1 AND i.merchant_id = $2`,
-      [req.params.groupId, req.merchant!.id],
-    )
-    if (!grupo) {
+    // El grupo tiene que ser de un producto de ESTE grupo de locales. Sin el
+    // join, el id de un grupo ajeno bastaría para escribirle opciones a otro.
+    const item = await productoDeOpciones(req, String(req.params.groupId))
+    if (!item) {
       res.status(404).json({ error: 'Grupo no encontrado' })
       return
     }
+    if (!editableEntero(req, item)) {
+      sinPermisoDeGrupo(res)
+      return
+    }
     const fila = await queryOne<{ id: string }>(
-      `INSERT INTO menu_options (group_id, name, price_delta, is_available, sort_order)
-       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      `INSERT INTO menu_options (group_id, name, price_delta, sort_order)
+       VALUES ($1,$2,$3,$4) RETURNING id`,
       [
         req.params.groupId,
         parsed.data.name,
         parsed.data.priceDelta ?? 0,
-        parsed.data.isAvailable ?? true,
         parsed.data.sortOrder ?? 0,
       ],
     )
+    // "Disponible" es del local, como el agotado de los productos.
+    if (parsed.data.isAvailable === false) {
+      await query(
+        `INSERT INTO menu_option_local_overrides (merchant_id, option_id, sold_out) VALUES ($1, $2, true)`,
+        [req.merchant!.id, fila!.id],
+      )
+    }
     res.status(201).json({ id: fila!.id })
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
@@ -614,19 +983,50 @@ router.post('/merchant/:merchantId/option-groups/:groupId/options', async (req: 
   }
 })
 
-router.delete('/merchant/:merchantId/option-groups/:groupId', async (req: Request, res: Response) => {
+/** Agotado por variante, en este local: se acabó el 1/4 de pollo, no el entero. */
+router.put('/merchant/:merchantId/options/:optionId/availability', async (req: Request, res: Response) => {
+  const parsed = z.object({ isAvailable: z.boolean() }).safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Falta el estado' })
+    return
+  }
   try {
     const fila = await queryOne<{ id: string }>(
-      `DELETE FROM menu_option_groups g
-        USING menu_items i
-        WHERE g.id = $1 AND i.id = g.item_id AND i.merchant_id = $2
-        RETURNING g.id`,
-      [req.params.groupId, req.merchant!.id],
+      `SELECT o.id FROM menu_options o
+         JOIN menu_option_groups g ON g.id = o.group_id
+         JOIN menu_items i ON i.id = g.item_id
+        WHERE o.id = $1 AND i.group_id = $2`,
+      [req.params.optionId, req.merchant!.groupId],
     )
     if (!fila) {
+      res.status(404).json({ error: 'Opción no encontrada' })
+      return
+    }
+    await query(
+      `INSERT INTO menu_option_local_overrides (merchant_id, option_id, sold_out) VALUES ($1, $2, $3)
+       ON CONFLICT (merchant_id, option_id) DO UPDATE SET sold_out = EXCLUDED.sold_out`,
+      [req.merchant!.id, fila.id, !parsed.data.isAvailable],
+    )
+    res.json({ ok: true, isAvailable: parsed.data.isAvailable })
+    emitMenuUpdated(req.merchant!.id)
+  } catch (err) {
+    console.error('[Menu] disponibilidad de opción:', err)
+    res.status(500).json({ error: 'No pudimos cambiar la disponibilidad' })
+  }
+})
+
+router.delete('/merchant/:merchantId/option-groups/:groupId', async (req: Request, res: Response) => {
+  try {
+    const item = await productoDeOpciones(req, String(req.params.groupId))
+    if (!item) {
       res.status(404).json({ error: 'Grupo no encontrado' })
       return
     }
+    if (!editableEntero(req, item)) {
+      sinPermisoDeGrupo(res)
+      return
+    }
+    await query('DELETE FROM menu_option_groups WHERE id = $1', [req.params.groupId])
     res.json({ ok: true })
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
@@ -637,17 +1037,22 @@ router.delete('/merchant/:merchantId/option-groups/:groupId', async (req: Reques
 
 router.delete('/merchant/:merchantId/options/:optionId', async (req: Request, res: Response) => {
   try {
-    const fila = await queryOne<{ id: string }>(
-      `DELETE FROM menu_options o
-        USING menu_option_groups g, menu_items i
-        WHERE o.id = $1 AND g.id = o.group_id AND i.id = g.item_id AND i.merchant_id = $2
-        RETURNING o.id`,
-      [req.params.optionId, req.merchant!.id],
+    const item = await queryOne<{ id: string; owner_merchant_id: string | null }>(
+      `SELECT i.id, i.owner_merchant_id FROM menu_options o
+         JOIN menu_option_groups g ON g.id = o.group_id
+         JOIN menu_items i ON i.id = g.item_id
+        WHERE o.id = $1 AND i.group_id = $2`,
+      [req.params.optionId, req.merchant!.groupId],
     )
-    if (!fila) {
+    if (!item) {
       res.status(404).json({ error: 'Opción no encontrada' })
       return
     }
+    if (!editableEntero(req, item)) {
+      sinPermisoDeGrupo(res)
+      return
+    }
+    await query('DELETE FROM menu_options WHERE id = $1', [req.params.optionId])
     res.json({ ok: true })
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {

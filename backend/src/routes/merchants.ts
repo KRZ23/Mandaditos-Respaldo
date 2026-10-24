@@ -293,23 +293,48 @@ router.get('/merchants/:id/fee-suggestion', requireAuth, async (req: Request, re
 // Una sola línea protege todo lo de abajo. Ver `middleware/merchant.ts`.
 router.use('/merchant/:merchantId', requireAuth, requireMerchantMember)
 
-/** Los comercios que maneja quien pregunta. El panel lo pide al entrar. */
+/**
+ * Los comercios (locales) que maneja quien pregunta. El panel lo pide al entrar.
+ *
+ * Ciclo 83: además de los suyos por `merchant_users`, todos los locales de los
+ * grupos que maneja. `localsInGroup` le dice al panel si el grupo es de uno
+ * (invisible) o si tiene que mostrar el selector de local y "Todos los locales".
+ */
 router.get('/my-merchants', requireAuth, async (req: Request, res: Response) => {
   try {
-    const filas = await query<{ id: string; name: string; merchant_role: string; status: string }>(
-      `SELECT m.id, m.name, mu.merchant_role, m.status
-         FROM merchant_users mu
-         JOIN merchants m ON m.id = mu.merchant_id
-        WHERE mu.user_id = $1
-        ORDER BY m.name`,
+    const filas = await query<{
+      id: string
+      name: string
+      merchant_role: string | null
+      status: string
+      group_id: string
+      group_name: string
+      group_role: string | null
+      locales: number
+    }>(
+      `SELECT m.id, m.name, mu.merchant_role, m.status, g.id AS group_id, g.name AS group_name,
+              gu.group_role,
+              (SELECT count(*)::int FROM merchants x WHERE x.group_id = g.id) AS locales
+         FROM merchants m
+         JOIN merchant_groups g ON g.id = m.group_id
+         LEFT JOIN merchant_users mu ON mu.merchant_id = m.id AND mu.user_id = $1
+         LEFT JOIN group_users gu ON gu.group_id = g.id AND gu.user_id = $1
+        WHERE mu.user_id IS NOT NULL OR gu.user_id IS NOT NULL
+        ORDER BY g.name, m.name`,
       [req.user!.userId],
     )
     res.json({
       merchants: filas.map((f) => ({
         id: f.id,
         name: f.name,
-        role: f.merchant_role,
+        // Quien solo es del grupo entra al local como personal: el cobro, el
+        // horario y el equipo del local son de su dueño.
+        role: f.merchant_role ?? 'STAFF',
         status: f.status,
+        groupId: f.group_id,
+        groupName: f.group_name,
+        groupRole: f.group_role,
+        localsInGroup: f.locales,
       })),
     })
   } catch (err) {
@@ -580,6 +605,91 @@ router.put('/merchant/:merchantId/hours', requireMerchantOwner, async (req: Requ
   } catch (err) {
     console.error('[Merchants] guardar horario:', err)
     res.status(500).json({ error: 'No pudimos guardar el horario' })
+  }
+})
+
+// ============================================================
+// Feriados y días especiales (ciclo 83)
+// ============================================================
+// Mandan sobre el horario semanal ese día. Sin franjas = cerrado todo el día.
+// Se guardan por fecha y se reemplazan enteras, igual que el horario.
+
+const DIA = /^\d{4}-\d{2}-\d{2}$/
+
+router.get('/merchant/:merchantId/hour-exceptions', async (req: Request, res: Response) => {
+  try {
+    const filas = await query<{ day: string; opens_at: string | null; closes_at: string | null; note: string | null }>(
+      `SELECT day::text, opens_at::text, closes_at::text, note
+         FROM merchant_hour_exceptions
+        WHERE merchant_id = $1 AND day >= (now() AT TIME ZONE $2)::date - 7
+        ORDER BY day, opens_at NULLS FIRST`,
+      [req.merchant!.id, BUSINESS_TIMEZONE],
+    )
+    const porDia = new Map<string, { day: string; note: string | null; slots: { opensAt: string; closesAt: string }[] }>()
+    for (const f of filas) {
+      const d = porDia.get(f.day) ?? { day: f.day, note: f.note, slots: [] }
+      if (f.opens_at && f.closes_at) d.slots.push({ opensAt: f.opens_at.slice(0, 5), closesAt: f.closes_at.slice(0, 5) })
+      d.note = d.note ?? f.note
+      porDia.set(f.day, d)
+    }
+    res.json({ timezone: BUSINESS_TIMEZONE, exceptions: [...porDia.values()] })
+  } catch (err) {
+    console.error('[Merchants] feriados:', err)
+    res.status(500).json({ error: 'No pudimos cargar los días especiales' })
+  }
+})
+
+const excepcionSchema = z.object({
+  note: z.string().trim().max(80).nullish(),
+  slots: z.array(z.object({ opensAt: z.string().regex(HORA), closesAt: z.string().regex(HORA) })).max(3),
+})
+
+router.put('/merchant/:merchantId/hour-exceptions/:day', requireMerchantOwner, async (req: Request, res: Response) => {
+  const day = String(req.params.day)
+  const parsed = excepcionSchema.safeParse(req.body)
+  if (!DIA.test(day) || !parsed.success) {
+    res.status(400).json({ error: 'Día especial inválido' })
+    return
+  }
+  if (parsed.data.slots.some((h) => h.closesAt <= h.opensAt)) {
+    res.status(400).json({
+      error: 'El cierre debe ser posterior a la apertura. Un horario que pasa de medianoche son dos franjas.',
+      code: 'franja_invertida',
+    })
+    return
+  }
+  try {
+    const { withTransaction } = await import('../db')
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM merchant_hour_exceptions WHERE merchant_id = $1 AND day = $2', [req.merchant!.id, day])
+      const slots = parsed.data.slots.length ? parsed.data.slots : [null]
+      for (const h of slots) {
+        await client.query(
+          `INSERT INTO merchant_hour_exceptions (merchant_id, day, opens_at, closes_at, note)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [req.merchant!.id, day, h?.opensAt ?? null, h?.closesAt ?? null, parsed.data.note ?? null],
+        )
+      }
+    })
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[Merchants] guardar feriado:', err)
+    res.status(500).json({ error: 'No pudimos guardar el día especial' })
+  }
+})
+
+router.delete('/merchant/:merchantId/hour-exceptions/:day', requireMerchantOwner, async (req: Request, res: Response) => {
+  const day = String(req.params.day)
+  if (!DIA.test(day)) {
+    res.status(400).json({ error: 'Fecha inválida' })
+    return
+  }
+  try {
+    await query('DELETE FROM merchant_hour_exceptions WHERE merchant_id = $1 AND day = $2', [req.merchant!.id, day])
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[Merchants] borrar feriado:', err)
+    res.status(500).json({ error: 'No pudimos borrar el día especial' })
   }
 })
 

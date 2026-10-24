@@ -12,6 +12,7 @@ import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
 import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
 import { reembolsarComida } from './reembolsos'
+import { cartaDelLocal, cartaDelPedido } from './catalogo'
 
 // ============================================================
 // MANDADITOS SAC - El tramo del comercio: checkout y cocina (ciclo 44)
@@ -81,7 +82,6 @@ export interface CheckoutResult {
 
 interface FilaItem {
   id: string
-  merchant_id: string
   category_id: string | null
   name: string
   price: string
@@ -299,14 +299,11 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // app refresque de una.
     if (m.menu_version !== input.menuVersion) {
       const ids = [...new Set(input.items.map((i) => i.itemId))]
-      const { rows: itemsActuales } = await client.query<{ id: string; price: string; is_available: boolean }>(
-        `SELECT id, price, is_available FROM menu_items WHERE merchant_id = $1 AND id = ANY($2)`,
-        [m.id, ids],
-      )
+      const itemsActuales = await cartaDelLocal(m.id, { itemIds: ids, client })
       throw new CheckoutRechazado(
         'menu_changed',
         'La carta cambió mientras elegías. Revisa tu carrito.',
-        { items: itemsActuales.map((i) => ({ itemId: i.id, price: Number(i.price), isAvailable: i.is_available })) },
+        { items: itemsActuales.map((i) => ({ itemId: i.item_id, price: Number(i.price), isAvailable: i.is_available })) },
       )
     }
 
@@ -342,13 +339,20 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     )
     const horaLocal = agora.rows[0]?.hora ?? '00:00:00'
     const ids = [...new Set(input.items.map((i) => i.itemId))]
-    const { rows: items } = await client.query<FilaItem>(
-      `SELECT id, merchant_id, category_id, name, price, is_available, stock,
-              prep_minutes_override, requires_age_check,
-              sale_starts_at::text, sale_ends_at::text
-         FROM menu_items WHERE merchant_id = $1 AND id = ANY($2)`,
-      [m.id, ids],
-    )
+    // Ciclo 83: lo que vende el local y a cuánto sale de la misma función que
+    // la carta pública. Lo oculto en este local no se vende aunque llegue el id.
+    const items: FilaItem[] = (await cartaDelLocal(m.id, { itemIds: ids, client })).map((i) => ({
+      id: i.item_id,
+      category_id: i.category_id,
+      name: i.name,
+      price: i.price,
+      is_available: i.is_available,
+      stock: i.stock,
+      prep_minutes_override: i.prep_minutes_override,
+      requires_age_check: i.requires_age_check,
+      sale_starts_at: i.sale_starts_at,
+      sale_ends_at: i.sale_ends_at,
+    }))
     const porId = new Map(items.map((i) => [i.id, i]))
     const promos = await promosVigentesEnTx(client, m.id)
 
@@ -361,9 +365,14 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       [ids],
     )
     const { rows: opciones } = await client.query<FilaOpcion>(
-      `SELECT id, group_id, name, price_delta, is_available FROM menu_options
-        WHERE group_id = ANY($1)`,
-      [grupos.map((g) => g.id)],
+      // Agotado y recargo pueden ser del local (ciclo 83).
+      `SELECT o.id, o.group_id, o.name,
+              COALESCE(lo.price_delta, o.price_delta) AS price_delta,
+              o.is_available AND NOT COALESCE(lo.sold_out, false) AS is_available
+         FROM menu_options o
+         LEFT JOIN menu_option_local_overrides lo ON lo.option_id = o.id AND lo.merchant_id = $2
+        WHERE o.group_id = ANY($1)`,
+      [grupos.map((g) => g.id), m.id],
     )
     const opcionesPorGrupo = new Map<string, FilaOpcion[]>()
     for (const o of opciones) {
@@ -535,8 +544,8 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status,
          item_description, pickup_address, pickup_lat, pickup_lng,
          delivery_address, delivery_lat, delivery_lng,
-         delivery_fee, payment_method, payment_status, route_km, route_min, published_at)
-       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now())`,
+         delivery_fee, payment_method, payment_status, route_km, route_min, published_at, menu_list_id)
+       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now(), $16)`,
       [
         orderId,
         clientId,
@@ -553,6 +562,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         estadoInicial,
         tramo.km,
         tramo.min,
+        await cartaDelPedido(client, m.id, ids),
       ],
     )
 
@@ -679,6 +689,14 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     [orderId],
   )
   if (!fila) return
+
+  // Ciclo 82: si el local está emparejado con una sede de Comandas, la comanda
+  // sale sola por sus impresoras. Va a una cola y no se espera: si Comandas
+  // está caído, este aviso (que corre dentro del cobro) no puede fallar. Import
+  // diferido para no cargar la integración en cada arranque de este módulo.
+  import('./comandas')
+    .then((c) => c.encolarComanda(orderId))
+    .catch((err) => console.error('[Comandas] encolar:', err))
 
   getIo().to(`merchant:${fila.merchant_id}`).emit('merchant:order:new', {
     orderId,

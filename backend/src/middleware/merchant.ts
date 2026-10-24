@@ -14,12 +14,27 @@ import { queryOne } from '../db'
 // de que alguien se acuerde.
 
 export type MerchantRole = 'OWNER' | 'STAFF'
+export type GroupRole = 'GROUP_OWNER' | 'GROUP_MANAGER'
 
 declare global {
   namespace Express {
     interface Request {
-      /** Comercio del que se comprobó la pertenencia, y con qué papel. */
-      merchant?: { id: string; role: MerchantRole }
+      /**
+       * Comercio (local) del que se comprobó la pertenencia, y con qué papel.
+       *
+       * Ciclo 83: `groupRole` es el papel en el GRUPO del local, si lo tiene.
+       * Quien maneja el grupo entra a cualquier local suyo, pero en el local es
+       * `STAFF` salvo que también figure como dueño ahí: la cuenta de cobro, el
+       * horario y el personal de un franquiciado son suyos, no del grupo.
+       */
+      merchant?: {
+        id: string
+        role: MerchantRole
+        groupId: string
+        groupRole: GroupRole | null
+        /** Cuántos locales tiene el grupo. Con uno, el grupo es invisible. */
+        localesEnGrupo: number
+      }
     }
   }
 }
@@ -46,32 +61,56 @@ export async function requireMerchantMember(req: Request, res: Response, next: N
   }
 
   if (req.user?.role === 'PLATFORM_ADMIN') {
-    const existe = await queryOne<{ id: string }>('SELECT id FROM merchants WHERE id = $1', [
-      merchantId,
-    ])
+    const existe = await queryOne<{ group_id: string; locales: number }>(
+      `SELECT m.group_id,
+              (SELECT count(*)::int FROM merchants x WHERE x.group_id = m.group_id) AS locales
+         FROM merchants m WHERE m.id = $1`,
+      [merchantId],
+    )
     if (!existe) {
       res.status(404).json({ error: 'Comercio no encontrado' })
       return
     }
-    req.merchant = { id: merchantId, role: 'OWNER' }
+    req.merchant = {
+      id: merchantId,
+      role: 'OWNER',
+      groupId: existe.group_id,
+      groupRole: 'GROUP_OWNER',
+      localesEnGrupo: existe.locales,
+    }
     next()
     return
   }
 
-  const fila = await queryOne<{ merchant_role: MerchantRole }>(
-    `SELECT mu.merchant_role
-       FROM merchant_users mu
-       JOIN merchants m ON m.id = mu.merchant_id
-      WHERE mu.merchant_id = $1 AND mu.user_id = $2`,
+  // Dos caminos de entrada: ser del local (`merchant_users`) o ser del grupo
+  // del local (`group_users`). Con ninguno, 404 como siempre.
+  const fila = await queryOne<{
+    merchant_role: MerchantRole | null
+    group_role: GroupRole | null
+    group_id: string
+    locales: number
+  }>(
+    `SELECT mu.merchant_role, gu.group_role, m.group_id,
+            (SELECT count(*)::int FROM merchants x WHERE x.group_id = m.group_id) AS locales
+       FROM merchants m
+       LEFT JOIN merchant_users mu ON mu.merchant_id = m.id AND mu.user_id = $2
+       LEFT JOIN group_users gu ON gu.group_id = m.group_id AND gu.user_id = $2
+      WHERE m.id = $1`,
     [merchantId, req.user!.userId],
   )
 
-  if (!fila) {
+  if (!fila || (!fila.merchant_role && !fila.group_role)) {
     res.status(404).json({ error: 'Comercio no encontrado' })
     return
   }
 
-  req.merchant = { id: merchantId, role: fila.merchant_role }
+  req.merchant = {
+    id: merchantId,
+    role: fila.merchant_role ?? 'STAFF',
+    groupId: fila.group_id,
+    groupRole: fila.group_role,
+    localesEnGrupo: fila.locales,
+  }
   next()
 }
 
@@ -90,4 +129,27 @@ export function requireMerchantOwner(req: Request, res: Response, next: NextFunc
     return
   }
   next()
+}
+
+/** El grupo entero: cartas, biblioteca, locales y reportes consolidados. */
+export function requireGroupManager(req: Request, res: Response, next: NextFunction) {
+  if (!req.merchant?.groupRole) {
+    res.status(403).json({ error: 'Solo quien maneja el grupo puede hacer esto' })
+    return
+  }
+  next()
+}
+
+/**
+ * ¿Puede editar la biblioteca del grupo (nombre, precio base, opciones) y sus
+ * cartas?
+ *
+ * Con un solo local el grupo es invisible y la carta se edita como siempre:
+ * cualquiera del local, igual que antes del ciclo 83. Con dos o más, solo quien
+ * maneja el grupo: el franquiciado cambia lo suyo con excepciones.
+ */
+export function puedeEditarBiblioteca(req: Request): boolean {
+  const m = req.merchant
+  if (!m) return false
+  return m.groupRole !== null || m.localesEnGrupo <= 1
 }

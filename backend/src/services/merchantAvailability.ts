@@ -61,10 +61,10 @@ export const SQL_COMERCIO_PEDIBLE = `
   AND m.is_open = true
   AND (m.paused_until IS NULL OR m.paused_until <= now())
   AND EXISTS (
-    SELECT 1 FROM merchant_hours h
-     WHERE h.merchant_id = m.id
-       AND h.weekday = EXTRACT(DOW FROM (now() AT TIME ZONE '${BUSINESS_TIMEZONE}'))
-       AND (now() AT TIME ZONE '${BUSINESS_TIMEZONE}')::time >= h.opens_at
+    -- Ciclo 83: las franjas de HOY, con los feriados del local por encima del
+    -- horario semanal.
+    SELECT 1 FROM fn_franjas_hoy(m.id, '${BUSINESS_TIMEZONE}') h
+     WHERE (now() AT TIME ZONE '${BUSINESS_TIMEZONE}')::time >= h.opens_at
        -- EL CORTE: no basta con estar dentro del horario, tiene que quedar
        -- tiempo de cocinar antes de cerrar.
        AND (now() AT TIME ZONE '${BUSINESS_TIMEZONE}')::time
@@ -93,16 +93,12 @@ export async function comprobarDisponibilidad(merchantId: string): Promise<Dispo
             m.is_open,
             (m.paused_until IS NOT NULL AND m.paused_until > now()) AS pausado,
             EXISTS (
-              SELECT 1 FROM merchant_hours h
-               WHERE h.merchant_id = m.id
-                 AND h.weekday = EXTRACT(DOW FROM (now() AT TIME ZONE $2))
-                 AND (now() AT TIME ZONE $2)::time BETWEEN h.opens_at AND h.closes_at
+              SELECT 1 FROM fn_franjas_hoy(m.id, $2) h
+               WHERE (now() AT TIME ZONE $2)::time BETWEEN h.opens_at AND h.closes_at
             ) AS en_horario,
             EXISTS (
-              SELECT 1 FROM merchant_hours h
-               WHERE h.merchant_id = m.id
-                 AND h.weekday = EXTRACT(DOW FROM (now() AT TIME ZONE $2))
-                 AND (now() AT TIME ZONE $2)::time >= h.opens_at
+              SELECT 1 FROM fn_franjas_hoy(m.id, $2) h
+               WHERE (now() AT TIME ZONE $2)::time >= h.opens_at
                  AND (now() AT TIME ZONE $2)::time
                      <= h.closes_at - make_interval(mins => m.default_prep_minutes + m.close_margin_minutes)
             ) AS antes_del_corte,
@@ -110,9 +106,7 @@ export async function comprobarDisponibilidad(merchantId: string): Promise<Dispo
               SELECT to_char(
                        max(h.closes_at - make_interval(mins => m.default_prep_minutes + m.close_margin_minutes)),
                        'HH24:MI')
-                FROM merchant_hours h
-               WHERE h.merchant_id = m.id
-                 AND h.weekday = EXTRACT(DOW FROM (now() AT TIME ZONE $2))
+                FROM fn_franjas_hoy(m.id, $2) h
             ) AS corte_hoy,
             ${SQL_PUEDE_COBRAR} AS puede_cobrar
        FROM merchants m
