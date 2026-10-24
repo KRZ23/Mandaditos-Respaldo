@@ -101,6 +101,11 @@ export async function llamar<T>(c: Conexion, metodo: string, ruta: string, cuerp
   if (!res.ok) {
     throw new ComandasError(res.status, String(datos?.message ?? `Comandas respondió ${res.status}`).slice(0, 300), datos?.code)
   }
+  // Un 200 que no es JSON (un proxy, una página de error) no puede tomarse por una respuesta:
+  // se reintenta como si Comandas no hubiera contestado
+  if (datos === null || typeof datos !== 'object') {
+    throw new ComandasError(502, 'Comandas respondió algo que no es JSON')
+  }
   return datos as T
 }
 

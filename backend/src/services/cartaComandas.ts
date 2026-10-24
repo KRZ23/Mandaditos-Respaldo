@@ -392,6 +392,7 @@ export async function aplicarAsistente(groupId: string, actor: string, d: Decisi
   const porId = new Map(productos.map((p) => [p.id, p]))
   const delGrupo = new Map(items.map((i) => [i.id, i]))
   const vincular = [...d.vincular]
+  const creados = new Set<string>()
 
   for (const e of d.exportar) {
     const item = delGrupo.get(e.itemId)
@@ -404,6 +405,7 @@ export async function aplicarAsistente(groupId: string, actor: string, d: Decisi
     })
     porId.set(creado.id, creado)
     vincular.push({ itemId: item.id, productId: creado.id })
+    creados.add(item.id)
   }
 
   const merchantId = await localDeAlta(groupId)
@@ -433,7 +435,8 @@ export async function aplicarAsistente(groupId: string, actor: string, d: Decisi
       await registrar(client, groupId, item.id, 'comandas_product_id', null, p.id, 'ASISTENTE', actor)
       await vincularTamanos(client, item.id, p)
       await aplicarEnTx(client, groupId, p, 'ASISTENTE', actor, true)
-      vinculados++
+      // Lo creado en Comandas se cuenta aparte: "vinculados" son las parejas que ya existían
+      if (!creados.has(item.id)) vinculados++
     }
     for (const productId of d.importar) {
       const p = porId.get(productId)
@@ -448,7 +451,7 @@ export async function aplicarAsistente(groupId: string, actor: string, d: Decisi
     return { vinculados, importados }
   })
 
-  return { ...r, exportados: d.exportar.length, snapshotId: snapshot!.id }
+  return { ...r, exportados: creados.size, snapshotId: snapshot!.id }
 }
 
 /** Un producto leído de Comandas: aplicar si está vinculado; importarlo oculto si es nuevo. */

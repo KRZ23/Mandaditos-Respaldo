@@ -1,13 +1,22 @@
 # Ciclo 82 — Integración con Comandas Codigma: comanda automática y carta sincronizada
 
-> **Estado (2026-10-24): parte 1 hecha — la comanda automática.** Rama
-> `feat/grupos-cartas-locales` aquí y en el panel; `feat/integracion-mandaditos`
-> en Comandas (feature `25-integracion-mandaditos`). Esquema
-> `80_integracion_comandas.sql`, `services/comandas.ts`, `routes/comandas.ts`.
-> Probado de punta a punta en local: pedido pagado → comanda DELIVERY en la sede,
-> cancelación → ANULADO. Pendiente: parte 2 (carta sincronizada), la vuelta
-> (listo y minutos desde Comandas por aviso; hoy Mandaditos consulta si se
-> imprimió) y que las ventas de delivery entren a los reportes de Comandas.
+> **Estado (2026-10-24): partes 1 y 2 hechas.** Ramas `feat/grupos-cartas-locales`
+> aquí y en el panel; `feat/integracion-mandaditos` en Comandas (feature
+> `25-integracion-mandaditos`). Probado de punta a punta en local con los tres
+> sistemas levantados.
+>
+> - **Comanda automática** (esquema 80, `services/comandas.ts`).
+> - **Ventas en Comandas**: cada delivery es un cobro con método `mandaditos`,
+>   sin turno. Cuenta en reportes; nunca en el cuadre de caja.
+> - **La vuelta**: pestaña Delivery en la caja de Comandas (Listo, ± minutos) y
+>   avisos firmados `ready`, `prep`, `printed` → `POST /webhooks/comandas`.
+> - **Carta sincronizada** (esquema 81, `services/cartaComandas.ts`): asistente
+>   con foto previa y bitácora, avisos `product` con versión, reconciliación
+>   cada 15 min, archivado en vez de borrado, 409 en los campos de Comandas.
+>
+> Pendiente: grupos de opciones propios en Comandas (hoy viajan como
+> modificadores) y emparejar carta ↔ carta (hoy cada sistema decide qué carta
+> lleva cada producto; Comandas manda si una sede lo vende).
 >
 > **Plan original:** Toca tres repos: este (backend + app),
 > `Restaurante-mandaditos` (panel del comercio) y `System-Comandas` (POS + agente
