@@ -294,6 +294,26 @@ antes y después, comercio por comercio. Se aplica primero en la base local
    carta + local, feriados.
 6. **Plan 82** sobre local ↔ sede y carta ↔ carta.
 
+## Estado (2026-10-24)
+
+Hecho en backend y panel, rama `feat/grupos-cartas-locales` (los dos repos):
+
+- `79_grupos_cartas_locales.sql`: grupo, cartas, excepciones por local y por
+  variante, feriados, `orders.menu_list_id`, `fn_carta_del_local` (única fuente
+  de qué vende un local y a cuánto) y `fn_franjas_hoy`. Triggers: todo comercio
+  nace con grupo y carta; el dueño del único local es dueño del grupo.
+- Rutas `/merchant/:id/group/...` (cartas, biblioteca, abrir local, equipo,
+  ventas por local y por carta), excepciones del local y feriados.
+- Panel (spec 004): sección Mi grupo, carta con permisos de franquiciado,
+  feriados, cambio de local.
+- **La app no cambia** y sigue funcionando: mismas rutas y respuestas. Con un
+  local que vende varias cartas, la app vieja las ve fusionadas (cada producto
+  una vez, en su primera carta).
+
+Pendiente: promociones de grupo/carta (hoy siguen siendo por local), DW
+(`dim_merchant` con grupo, `carta_key`), salida de un local del grupo, la app
+(paso 5) y el plan 82.
+
 ## Para después
 
 - Grupos de locales por región (Toast: Corporativo > Franquicias Norte > Boston).

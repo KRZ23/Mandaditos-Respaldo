@@ -1336,6 +1336,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `76_mercadopago_split.sql` | Ciclo 81: `merchant_payment_accounts` (tokens cifrados, `mp_client_id` para migrar de aplicación) y `mp_oauth_states` (state + PKCE, 10 min) |
 | `78_cobro_qr_manual.sql` | Ciclo 81: `merchants.payment_mode` + QR de Yape, captura y confirmación en `merchant_charges`, motivos `PAGO_NO_RECIBIDO` y `PAGO_SIN_CONFIRMAR` |
 | `77_cobro_courier_cierre.sql` | Ciclo 81: motivo `SIN_PAGO` en `dim_motivos_cancelacion`, reembolsos por pasarela sin comprobante manual (`provider_ref`), índice del barrido de pedidos sin pagar |
+| `79_grupos_cartas_locales.sql` | Ciclo 83: grupos, cartas y locales. `fn_carta_del_local` es la única fuente de qué vende un local y a cuánto (carta pública, checkout y panel). Agotado, oculto, stock y precio propio pasan a ser del local; `menu_items.category_id` y `stock` ya no existen. Triggers: todo comercio nace con grupo y carta |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.
