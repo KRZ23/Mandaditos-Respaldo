@@ -7,7 +7,7 @@
 
 import { test, before, after, describe, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import http from 'node:http'
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'secreto-solo-para-pruebas-locales-0123456789'
@@ -287,5 +287,45 @@ describe('comanda automática en Comandas', { skip: !BASE_LOCAL && 'DATABASE_URL
     } finally {
       process.env.NODE_ENV = antes
     }
+  })
+
+  /** Lo que mandaría Comandas: firmado con el SHA-256 del token como clave. */
+  function aviso(event: string, externalId: string, minutos: number | null = null, opts: { ts?: number; token?: string } = {}) {
+    const ts = String(opts.ts ?? Math.floor(Date.now() / 1000))
+    const clave = createHash('sha256').update(opts.token ?? TOKEN).digest('hex')
+    const firma = createHmac('sha256', clave).update(`${ts}.${event}.${externalId}.${minutos ?? ''}`).digest('hex')
+    return fetch(`${base}/webhooks/comandas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Comandas-Timestamp': ts, 'X-Comandas-Signature': `sha256=${firma}` },
+      body: JSON.stringify({ event, external_id: externalId, prep_minutes: minutos }),
+    })
+  }
+
+  test('la vuelta: minutos, impreso y listo desde la cocina de Comandas, solo con firma válida', async () => {
+    const id = await pedidoPagado()
+    await comandas.encolarComanda(id)
+    await comandas.barrerComandas()
+
+    // Firma de otro token, o vieja: no entra
+    assert.equal((await aviso('ready', id, null, { token: 'cmi_' + 'z'.repeat(48) })).status, 401)
+    assert.equal((await aviso('ready', id, null, { ts: Math.floor(Date.now() / 1000) - 600 })).status, 401)
+    const sigue = await db.queryOne<any>('SELECT status FROM merchant_orders WHERE order_id = $1', [id])
+    assert.equal(sigue.status, 'PREPARING')
+
+    assert.equal((await aviso('prep', id, 40)).status, 200)
+    const prep = await db.queryOne<any>('SELECT prep_minutes FROM merchant_orders WHERE order_id = $1', [id])
+    assert.equal(prep.prep_minutes, 40)
+
+    assert.equal((await aviso('printed', id)).status, 200)
+    assert.equal((await cola(id))[0].print_status, 'printed')
+
+    assert.equal((await aviso('ready', id)).status, 200)
+    const listo = await db.queryOne<any>('SELECT status FROM merchant_orders WHERE order_id = $1', [id])
+    assert.equal(listo.status, 'READY')
+    // Repetido: no rompe nada
+    assert.equal((await aviso('ready', id)).status, 200)
+
+    // Un pedido que ya no existe: 200 para que Comandas no reintente
+    assert.equal((await aviso('ready', randomUUID())).status, 200)
   })
 })

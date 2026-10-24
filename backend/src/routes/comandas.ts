@@ -3,7 +3,9 @@ import { z } from 'zod'
 import { query, queryOne, withTransaction } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { requireMerchantMember, requireGroupManager } from '../middleware/merchant'
+import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import { sellar } from '../services/secretBox'
+import { marcarListo } from '../services/merchantOrders'
 import {
   ComandasError,
   barrerComandas,
@@ -305,6 +307,103 @@ router.post('/merchant/:merchantId/comandas/:orderId/retry', async (req: Request
   } catch (err) {
     console.error('[Comandas] reintentar:', err)
     res.status(500).json({ error: 'No pudimos reintentar la comanda' })
+  }
+})
+
+// ── La vuelta: lo que pasó en la cocina de Comandas ──
+
+const avisoSchema = z.object({
+  event: z.enum(['ready', 'prep', 'printed']),
+  external_id: z.string().uuid(),
+  prep_minutes: z.number().int().min(1).max(180).nullable().optional(),
+})
+
+/** Ventana de la firma: un aviso más viejo se descarta (no se puede repetir uno capturado). */
+const VENTANA_FIRMA_S = 300
+
+/**
+ * La firma es HMAC-SHA256 de `timestamp.evento.pedido.minutos` con el SHA-256 del
+ * token como clave: Comandas guarda solo ese hash y aquí está el token, así que
+ * los dos la conocen sin un secreto más que custodiar.
+ */
+export function firmaDeComandasValida(
+  token: string,
+  timestamp: string,
+  evento: string,
+  pedido: string,
+  minutos: number | null | undefined,
+  firma: string,
+): boolean {
+  const ts = Number(timestamp)
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > VENTANA_FIRMA_S) return false
+  const clave = createHash('sha256').update(token).digest('hex')
+  const esperada = createHmac('sha256', clave)
+    .update(`${timestamp}.${evento}.${pedido}.${minutos ?? ''}`)
+    .digest('hex')
+  const recibida = firma.replace(/^sha256=/, '')
+  return recibida.length === esperada.length && timingSafeEqual(Buffer.from(recibida), Buffer.from(esperada))
+}
+
+/**
+ * Aviso de Comandas: la cocina marcó listo, cambió los minutos o la comanda
+ * salió por la impresora. Tiene el mismo efecto que tocarlo en el panel.
+ */
+router.post('/webhooks/comandas', async (req: Request, res: Response) => {
+  const parsed = avisoSchema.safeParse(req.body)
+  const timestamp = String(req.header('x-comandas-timestamp') ?? '')
+  const firma = String(req.header('x-comandas-signature') ?? '')
+  if (!parsed.success || !timestamp || !firma) {
+    res.status(400).json({ error: 'Aviso inválido' })
+    return
+  }
+  const a = parsed.data
+  try {
+    const pedido = await queryOne<{ merchant_id: string; group_id: string }>(
+      `SELECT o.merchant_id, l.group_id
+         FROM orders o JOIN merchant_location_links l ON l.merchant_id = o.merchant_id
+        WHERE o.id = $1 AND o.order_kind = 'MERCHANT'`,
+      [a.external_id],
+    )
+    // Cancelado y borrado, o el local se desemparejó: nada que hacer, y 200 para que no reintente
+    if (!pedido) {
+      res.json({ ok: true, ignored: 'sin_pedido' })
+      return
+    }
+    const c = await conexionDelGrupo(pedido.group_id)
+    if (!c || !firmaDeComandasValida(c.token, timestamp, a.event, a.external_id, a.prep_minutes, firma)) {
+      res.status(401).json({ error: 'Firma inválida' })
+      return
+    }
+
+    if (a.event === 'ready') {
+      const r = await marcarListo(pedido.merchant_id, a.external_id, 'comandas')
+      res.json({ ok: true, ...(r.ok ? {} : { ignored: r.error }) })
+      return
+    }
+    if (a.event === 'prep') {
+      if (!a.prep_minutes) {
+        res.status(400).json({ error: 'Faltan los minutos' })
+        return
+      }
+      const fila = await queryOne<{ order_id: string }>(
+        `UPDATE merchant_orders
+            SET prep_minutes = $3::smallint, ready_eta_at = now() + make_interval(mins => $3::int)
+          WHERE order_id = $1 AND merchant_id = $2 AND status = 'PREPARING'
+          RETURNING order_id`,
+        [a.external_id, pedido.merchant_id, a.prep_minutes],
+      )
+      res.json({ ok: true, ...(fila ? {} : { ignored: 'mal_estado' }) })
+      return
+    }
+    await query(
+      `UPDATE merchant_order_dispatch SET print_status = 'printed', printed_at = COALESCE(printed_at, now())
+        WHERE order_id = $1 AND kind = 'CREATE'`,
+      [a.external_id],
+    )
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[Comandas] aviso:', err)
+    res.status(500).json({ error: 'No pudimos procesar el aviso' })
   }
 })
 
