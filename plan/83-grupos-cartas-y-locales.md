@@ -19,7 +19,7 @@ Y la realidad tiene dos formas distintas que el modelo tiene que cubrir sin
 caminos especiales:
 
 - **Franquicia idéntica**: diez locales que venden lo mismo.
-- **Grupo con varios conceptos**: El Jarrón tiene "Cevichería El Jarrón",
+- **Grupo con varios conceptos** (ejemplo hipotético, no es un cliente): El Jarrón tiene "Cevichería El Jarrón",
   "Pizzas El Jarrón" y "Parrillas El Jarrón", cada local vende uno distinto, y el
   del Centro vende dos desde la misma cocina.
 
