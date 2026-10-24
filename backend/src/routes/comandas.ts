@@ -13,6 +13,14 @@ import {
   sedesDeComandas,
   urlDeComandasValida,
 } from '../services/comandas'
+import {
+  aplicarAsistente,
+  desvincularCarta,
+  propuestaDelGrupo,
+  reconciliarGrupo,
+  sincronizarProducto,
+} from '../services/cartaComandas'
+import { abrir } from '../services/secretBox'
 
 // ============================================================
 // MANDADITOS SAC - Conectar Comandas (ciclo 82, parte 1)
@@ -235,6 +243,8 @@ router.delete('/merchant/:merchantId/group/comandas', async (req: Request, res: 
           WHERE l.merchant_id = m.id AND l.group_id = $1 AND l.auto_paused_at IS NOT NULL AND m.paused_until > now()`,
         [req.merchant!.groupId],
       )
+      // La carta se queda con la última copia de cada producto y vuelve a ser editable aquí
+      await desvincularCarta(client, req.merchant!.groupId, req.user!.userId)
       await client.query('DELETE FROM group_integrations WHERE group_id = $1', [req.merchant!.groupId])
     })
     res.json({ ok: true })
@@ -310,13 +320,64 @@ router.post('/merchant/:merchantId/comandas/:orderId/retry', async (req: Request
   }
 })
 
+// ── La carta: el asistente y la reconciliación ──
+
+/** Qué propone emparejar el asistente. No escribe nada. */
+router.get('/merchant/:merchantId/group/comandas/menu/proposal', requireGroupManager, async (req: Request, res: Response) => {
+  try {
+    res.json(await propuestaDelGrupo(req.merchant!.groupId))
+  } catch (err) {
+    errorDeComandas(res, err)
+  }
+})
+
+const decisionesSchema = z.object({
+  vincular: z.array(z.object({ itemId: z.string().uuid(), productId: z.string().uuid() })).max(1000).default([]),
+  importar: z.array(z.string().uuid()).max(1000).default([]),
+  exportar: z.array(z.object({ itemId: z.string().uuid(), category: z.enum(['food', 'drink']) })).max(1000).default([]),
+})
+
+/**
+ * Aplicar lo que el local decidió en el asistente. Lo dudoso que no eligió no
+ * viene: queda sin vincular, que es la opción segura.
+ */
+router.post('/merchant/:merchantId/group/comandas/menu/apply', requireGroupManager, async (req: Request, res: Response) => {
+  const parsed = decisionesSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Decisiones inválidas' })
+    return
+  }
+  try {
+    const r = await aplicarAsistente(req.merchant!.groupId, req.user!.userId, parsed.data)
+    res.json({ ok: true, ...r })
+  } catch (err) {
+    errorDeComandas(res, err)
+  }
+})
+
+/** Sincronizar ahora (lo mismo que hace el barrido cada 15 min). */
+router.post('/merchant/:merchantId/group/comandas/menu/reconcile', requireGroupManager, async (req: Request, res: Response) => {
+  try {
+    res.json({ ok: true, ...(await reconciliarGrupo(req.merchant!.groupId)) })
+  } catch (err) {
+    errorDeComandas(res, err)
+  }
+})
+
 // ── La vuelta: lo que pasó en la cocina de Comandas ──
 
-const avisoSchema = z.object({
-  event: z.enum(['ready', 'prep', 'printed']),
-  external_id: z.string().uuid(),
-  prep_minutes: z.number().int().min(1).max(180).nullable().optional(),
-})
+const avisoSchema = z.union([
+  z.object({
+    event: z.enum(['ready', 'prep', 'printed']),
+    external_id: z.string().uuid(),
+    prep_minutes: z.number().int().min(1).max(180).nullable().optional(),
+  }),
+  z.object({
+    event: z.literal('product'),
+    product_id: z.string().uuid(),
+    version: z.number().int().min(0),
+  }),
+])
 
 /** Ventana de la firma: un aviso más viejo se descarta (no se puede repetir uno capturado). */
 const VENTANA_FIRMA_S = 300
@@ -358,6 +419,23 @@ router.post('/webhooks/comandas', async (req: Request, res: Response) => {
   }
   const a = parsed.data
   try {
+    if (a.event === 'product') {
+      // El producto puede ser nuevo y no estar aquí todavía: el grupo se reconoce por la firma
+      const grupos = await query<{ group_id: string; token_sealed: string }>('SELECT group_id, token_sealed FROM group_integrations')
+      const grupo = grupos.find((g) => {
+        try {
+          return firmaDeComandasValida(abrir(g.token_sealed), timestamp, a.event, a.product_id, a.version, firma)
+        } catch {
+          return false
+        }
+      })
+      if (!grupo) {
+        res.status(401).json({ error: 'Firma inválida' })
+        return
+      }
+      res.json({ ok: true, result: await sincronizarProducto(grupo.group_id, a.product_id) })
+      return
+    }
     const pedido = await queryOne<{ merchant_id: string; group_id: string }>(
       `SELECT o.merchant_id, l.group_id
          FROM orders o JOIN merchant_location_links l ON l.merchant_id = o.merchant_id

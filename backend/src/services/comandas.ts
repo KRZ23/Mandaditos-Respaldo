@@ -75,7 +75,7 @@ export function urlDeComandasValida(raw: string): string | null {
   return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`
 }
 
-async function llamar<T>(c: Conexion, metodo: string, ruta: string, cuerpo?: unknown): Promise<T> {
+export async function llamar<T>(c: Conexion, metodo: string, ruta: string, cuerpo?: unknown): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${c.baseUrl}/api/integrations/mandaditos${ruta}`, {
@@ -429,10 +429,33 @@ async function pasoDelBarrido(): Promise<void> {
   await vigilarLocales()
 }
 
+const RECONCILIAR_CADA_MIN = Number(process.env.COMANDAS_RECONCILIAR_MIN ?? 15)
+
+/**
+ * La carta entera de cada grupo vinculado, por si se perdió un aviso de
+ * Comandas. Un grupo que falla no frena a los demás.
+ */
+export async function reconciliarCartas(): Promise<void> {
+  const { reconciliarGrupo } = await import('./cartaComandas')
+  const grupos = await query<{ group_id: string }>(
+    `SELECT group_id FROM group_integrations
+      WHERE menu_linked_at IS NOT NULL
+        AND (menu_reconciled_at IS NULL OR menu_reconciled_at < now() - make_interval(mins => $1::int))`,
+    [RECONCILIAR_CADA_MIN],
+  )
+  for (const g of grupos) {
+    await reconciliarGrupo(g.group_id).catch((err) => console.error('[Comandas] reconciliar', g.group_id, err))
+  }
+}
+
 export function startComandasSweep(): NodeJS.Timeout {
   const timer = setInterval(() => {
     barrerComandas().catch((err) => console.error('[Comandas] barrido:', err))
   }, 10_000)
   timer.unref?.()
+  const carta = setInterval(() => {
+    reconciliarCartas().catch((err) => console.error('[Comandas] reconciliación:', err))
+  }, 60_000)
+  carta.unref?.()
   return timer
 }
