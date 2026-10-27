@@ -321,9 +321,9 @@ arranca con un valor inventado.
 
 | Archivo | Cambio |
 |---|---|
-| `services/googleSignIn.ts` | `configure()` una vez, `presentExplicitSignIn()` (siempre muestra el selector), normaliza errores a `GoogleSignInError` |
+| `services/googleSignIn.ts` | `configure({ autoSelectOnSignIn: false })`, `presentExplicitSignIn()`, `signIn()` para el chip de restauración, `signOut()`, normaliza errores a `GoogleSignInError` |
 | `services/authService.ts` | `loginWithGoogle(idToken, termsVersion?)` |
-| `store/authStore.ts` | `loginWithGoogle(...)` → `abrirSesion(await authService.loginWithGoogle(...))` |
+| `store/authStore.ts` | `loginWithGoogle(...)` → `abrirSesion(...)`; `logout()` llama `googleSignIn.signOut()` |
 | `screens/auth/LoginScreen.tsx` | Separador “o” + botón Google |
 | `screens/auth/RegisterScreen.tsx` | Botón Google; exige la casilla de términos antes y manda `TERMS_VERSION` |
 | `screens/auth/authUi.tsx` | `GoogleButton` con la marca correcta (blanco, logo G, texto permitido) |
@@ -340,6 +340,28 @@ Detalles de UX:
 - `presentExplicitSignIn()` y no el One Tap automático: el pedido es que el
   usuario **seleccione** la cuenta. El One Tap silencioso puede entrar con la
   última cuenta sin preguntar.
+
+#### Cuándo se usa cada flujo
+
+Combinar One Tap con el selector explícito sí, pero **el logout no dispara un
+login automático**. `signOut()` de la librería limpia la sesión local de Google
+y desactiva el auto sign-in en Android justamente para eso: si cerrar sesión
+volviera a abrir la cuenta sola, “cerrar sesión” no significaría nada, y en un
+teléfono compartido el siguiente ve la cuenta del anterior.
+
+| Momento | Llamada | Por qué |
+|---|---|---|
+| Registro | `presentExplicitSignIn()` | Elegir la cuenta con la que se crea |
+| Login con el botón | `presentExplicitSignIn()` | Control explícito, siempre muestra selector |
+| Logout | `signOut()` | Cerrar de verdad la sesión de Google; Android deja de auto-entrar |
+| Después del logout | **Nada automático**. Si se quiere comodidad, un chip “Continuar como `<correo>`” que al tocarlo llama `signIn()` | El usuario decide; no se le abre un diálogo solo |
+| App matada o sesión vencida sin logout | `signIn()` al montar el login | Restaurar la comodidad sin contradecir un logout explícito |
+| El usuario descarta el One Tap | Quedarse en el login | Encadenar el selector explícito detrás de un descarte son dos diálogos seguidos y se siente como una trampa |
+
+`configure({ autoSelectOnSignIn: false })` para que la restauración no elija
+cuenta sin confirmación. Si el chip “Continuar como…” no encuentra credencial
+guardada (`isNoSavedCredentialFoundResponse`), cae en
+`presentExplicitSignIn()` una sola vez, nunca en bucle.
 
 ### 7.4 Teléfono
 
