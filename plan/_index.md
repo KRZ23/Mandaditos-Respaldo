@@ -137,6 +137,7 @@
 | Integración con Comandas Codigma: la comanda sale sola por las comanderas y la carta se sincroniza sin perder datos — en producción (2026-10-24) | [`82-integracion-comandas.md`](82-integracion-comandas.md) |
 | Grupos, cartas y locales: franquicias y restaurantes con varios conceptos, base del plan 82 — en producción (2026-10-24) |  [`83-grupos-cartas-y-locales.md`](83-grupos-cartas-y-locales.md) |
 | La app con cartas y locales (paso 5 del 83): tarjeta por carta, local automático, carrito por carta, carta en el pedido y opciones del local — plan sin implementar | [`84-app-cartas-y-locales.md`](84-app-cartas-y-locales.md) |
+| Inicio de sesión con Google: implementación, migración `82`, reglas de enlace, guía de Google Cloud paso a paso y build — plan sin implementar | [`85-login-google.md`](85-login-google.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
