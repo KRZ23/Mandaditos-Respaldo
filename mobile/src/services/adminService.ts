@@ -14,6 +14,16 @@ import type {
   NewDriverInput,
   DriverInvitation,
 } from '../types/admin'
+import type {
+  PeriodoFinanzas,
+  ResumenFinanzas,
+  FilaRepartidor,
+  DetalleRepartidor,
+  FilaComercio,
+  FilaGrupo,
+  DetalleComercio,
+  OrdenRepartidores,
+} from '../types/adminFinance'
 
 /**
  * El panel de administración (ciclo 39).
@@ -224,4 +234,46 @@ export class AdminService {
   async retryRefund(id: string, reason: string): Promise<void> {
     return this.api.post(`/admin/refunds/${id}/retry`, { reason })
   }
+
+  // ── Finanzas (ciclo 86) ──
+  // Solo lectura. Sin período, el servidor toma los últimos 30 días.
+
+  async financeSummary(p?: PeriodoFinanzas): Promise<ResumenFinanzas> {
+    return this.api.get(`/admin/finance/summary${qsPeriodo(p)}`)
+  }
+
+  async financeDrivers(
+    p?: PeriodoFinanzas,
+    sort: OrdenRepartidores = 'ganado',
+  ): Promise<{ periodo: PeriodoFinanzas; filas: FilaRepartidor[] }> {
+    return this.api.get(`/admin/finance/drivers${qsPeriodo(p, { sort })}`)
+  }
+
+  async financeDriver(driverId: string, p?: PeriodoFinanzas): Promise<DetalleRepartidor> {
+    return this.api.get(`/admin/finance/drivers/${driverId}${qsPeriodo(p)}`)
+  }
+
+  async financeMerchants(p?: PeriodoFinanzas): Promise<{ periodo: PeriodoFinanzas; filas: FilaComercio[] }> {
+    return this.api.get(`/admin/finance/merchants${qsPeriodo(p)}`)
+  }
+
+  async financeMerchantGroups(p?: PeriodoFinanzas): Promise<{ periodo: PeriodoFinanzas; grupos: FilaGrupo[] }> {
+    return this.api.get(`/admin/finance/merchants${qsPeriodo(p, { groupBy: 'group' })}`)
+  }
+
+  async financeMerchant(merchantId: string, p?: PeriodoFinanzas): Promise<DetalleComercio> {
+    return this.api.get(`/admin/finance/merchants/${merchantId}${qsPeriodo(p)}`)
+  }
+}
+
+/** `?from=…&to=…` más lo que haga falta. Vacío si no hay nada que mandar. */
+function qsPeriodo(p?: PeriodoFinanzas, extra?: Record<string, string>): string {
+  const params = new URLSearchParams()
+  if (p) {
+    params.set('from', p.from)
+    params.set('to', p.to)
+  }
+  for (const [k, v] of Object.entries(extra ?? {})) params.set(k, v)
+  const qs = params.toString()
+  return qs ? `?${qs}` : ''
 }

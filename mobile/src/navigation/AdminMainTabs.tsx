@@ -2,6 +2,7 @@ import React from 'react'
 import { View } from 'react-native'
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs'
 import { ResumenScreen } from '../screens/admin/ResumenScreen'
+import { FinanzasScreen } from '../screens/admin/FinanzasScreen'
 import { MandadosScreen } from '../screens/admin/MandadosScreen'
 import { PersonasScreen } from '../screens/admin/PersonasScreen'
 import { DocumentosScreen } from '../screens/admin/DocumentosScreen'
@@ -22,6 +23,7 @@ export const AdminMainTabs = () => (
   <View style={pagerStyles.container}>
     <Tab.Navigator tabBar={hiddenTabBar} pagerStyle={pagerStyles.pager}>
       <Tab.Screen name="Resumen" component={ResumenScreen} />
+      <Tab.Screen name="Finanzas" component={FinanzasScreen} />
       <Tab.Screen name="Mandados" component={MandadosScreen} />
       <Tab.Screen name="Personas" component={PersonasScreen} />
       <Tab.Screen name="Documentos" component={DocumentosScreen} />

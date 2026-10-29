@@ -115,6 +115,8 @@ export type AdminDrawerParamList = {
 /** Las pantallas swipeables dentro de Main (admin). */
 export type AdminScreensParamList = {
   Resumen: undefined
+  /** Ciclo 86: cuánto ganó cada repartidor, cada comercio y la plataforma. */
+  Finanzas: undefined
   Mandados: undefined
   Personas: undefined
   Documentos: undefined
