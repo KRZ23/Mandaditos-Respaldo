@@ -9,7 +9,7 @@ import {
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { typography, radius, spacing } from '../theme/claymorphism'
 import { useAuthStore } from '../store/authStore'
 import { UserAvatar } from '../components/UserAvatar'
@@ -171,7 +171,7 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
                 accessibilityState={{ selected: isActive }}
               >
                 <Ionicons name={item.icon} size={22} color={color} />
-                <Text style={[styles.label, { color }]}>{item.label}</Text>
+                <Text style={[styles.label, { color: legible(color) }]}>{item.label}</Text>
                 {item.badge !== undefined && item.badge > 0 && (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>

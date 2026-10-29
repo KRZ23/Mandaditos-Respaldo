@@ -93,7 +93,7 @@ export const MerchantScreen = () => {
             <Text
               style={[
                 styles.merchantStatus,
-                { color: merchant.available.abierto ? Colors.success : Colors.error },
+                { color: merchant.available.abierto ? Colors.successText : Colors.errorText },
               ]}
             >
               {merchant.available.abierto ? 'Abierto' : merchant.available.motivo}

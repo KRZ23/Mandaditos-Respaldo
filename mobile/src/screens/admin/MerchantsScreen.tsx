@@ -12,7 +12,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { LocationPickerField } from '../../components/LocationPickerField'
 import { FilterChips } from '../../components/admin/FilterChips'
 import type { Coordinates } from '../../types'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
   MERCHANT_STATUS_LABELS,
@@ -201,7 +201,7 @@ export const MerchantsScreen = () => {
         <View style={styles.cardTitleRow}>
           <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>
           <View style={[styles.statusBadge, { backgroundColor: COLOR_ESTADO[item.status] + '20' }]}>
-            <Text style={[styles.statusText, { color: COLOR_ESTADO[item.status] }]}>
+            <Text style={[styles.statusText, { color: legible(COLOR_ESTADO[item.status]) }]}>
               {MERCHANT_STATUS_LABELS[item.status]}
             </Text>
           </View>
@@ -244,7 +244,7 @@ export const MerchantsScreen = () => {
             </TouchableOpacity>
             <Text style={styles.detalleTitle} numberOfLines={1}>{detalle.name}</Text>
             <View style={[styles.statusBadge, { backgroundColor: COLOR_ESTADO[detalle.status] + '20' }]}>
-              <Text style={[styles.statusText, { color: COLOR_ESTADO[detalle.status] }]}>
+              <Text style={[styles.statusText, { color: legible(COLOR_ESTADO[detalle.status]) }]}>
                 {MERCHANT_STATUS_LABELS[detalle.status]}
               </Text>
             </View>
@@ -278,7 +278,7 @@ export const MerchantsScreen = () => {
                       )}
                     </View>
                     <View style={[styles.docStatus, { backgroundColor: COLOR_DOC_ESTADO[doc.status] + '20' }]}>
-                      <Text style={[styles.docStatusText, { color: COLOR_DOC_ESTADO[doc.status] }]}>
+                      <Text style={[styles.docStatusText, { color: legible(COLOR_DOC_ESTADO[doc.status]) }]}>
                         {MERCHANT_DOC_STATUS_LABELS[doc.status]}
                       </Text>
                     </View>

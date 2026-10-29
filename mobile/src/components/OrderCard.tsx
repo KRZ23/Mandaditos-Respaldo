@@ -1,7 +1,7 @@
 import React from 'react'
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { clay, clayShadow, clayPrimaryShadow, radius, spacing, typography } from '../theme/claymorphism'
 import { formatCurrency, formatDistance } from '../utils'
 import {
@@ -95,7 +95,7 @@ export const OrderCard = ({
       <View style={styles.header}>
         <View style={[styles.storeBadge, { backgroundColor: tipo.color + '20' }]}>
           <Ionicons name={tipo.icono} size={16} color={tipo.color} />
-          <Text style={[styles.badgeText, { color: tipo.color }]}>{tipo.etiqueta}</Text>
+          <Text style={[styles.badgeText, { color: legible(tipo.color) }]}>{tipo.etiqueta}</Text>
         </View>
         {distance !== undefined && (
           <View style={styles.distanceBadge}>

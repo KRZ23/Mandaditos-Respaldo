@@ -1,6 +1,6 @@
 import React from 'react'
 import { View, Text, StyleSheet } from 'react-native'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { radius } from '../theme/claymorphism'
 import type { OrderStatus } from '../types'
 
@@ -35,7 +35,7 @@ export const OrderStatusBadge = ({ status }: OrderStatusBadgeProps) => {
   return (
     <View style={[styles.badge, { backgroundColor: color + '20' }]}>
       <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.label, { color }]}>{ORDER_STATUS_LABELS[status]}</Text>
+      <Text style={[styles.label, { color: legible(color) }]}>{ORDER_STATUS_LABELS[status]}</Text>
     </View>
   )
 }

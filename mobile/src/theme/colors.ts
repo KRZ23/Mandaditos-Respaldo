@@ -101,3 +101,24 @@ export function tint(color: string, alpha: number, base: string = Colors.surface
   const hex = (n: number) => n.toString(16).padStart(2, '0')
   return `#${hex(mezclar(r1, r2))}${hex(mezclar(g1, g2))}${hex(mezclar(b1, b2))}`
 }
+
+const LEGIBLE: Record<string, string> = {
+  [Colors.primary]: Colors.primaryText,
+  [Colors.primaryDark]: Colors.primaryText,
+  [Colors.success]: Colors.successText,
+  [Colors.online]: Colors.successText,
+  [Colors.warning]: Colors.warningText,
+  [Colors.error]: Colors.errorText,
+  [Colors.info]: Colors.infoText,
+}
+
+/**
+ * La variante de LETRA de un acento (ciclo 88).
+ *
+ * Para las insignias y etiquetas cuyo color sale de un mapa por estado: el
+ * mismo color pinta el fondo tenue, el punto y el texto, y como texto los
+ * acentos no llegan a 4.5:1. Lo que no es un acento se devuelve igual.
+ */
+export function legible(color: string): string {
+  return LEGIBLE[color.toUpperCase()] ?? LEGIBLE[color] ?? color
+}

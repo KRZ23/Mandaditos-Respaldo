@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Switch, type TextInputProps, TextInput } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { useErrandDraftStore, MIN_FEE } from '../store/errandDraftStore'
 import { estadoDeOferta, porKm } from '../services'
@@ -52,7 +52,7 @@ const BadgePorKm = ({ fee, banda }: { fee: number; banda: BandaDeTarifa | null }
         S/ {km.toFixed(2)} por km
         {recargo ? <Text style={styles.badgeRecargo}> · {recargo}</Text> : null}
       </Text>
-      <Text style={[styles.badgeEstado, { color: estado.color }]}>{estado.texto}</Text>
+      <Text style={[styles.badgeEstado, { color: legible(estado.color) }]}>{estado.texto}</Text>
     </View>
   )
 }

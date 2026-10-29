@@ -27,7 +27,7 @@ import { DriverPicker } from '../../components/admin/DriverPicker'
 import { FilterChips } from '../../components/admin/FilterChips'
 import type { AdminUser } from '../../types/admin'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
-import { Colors, tint } from '../../theme/colors'
+import { Colors, tint, legible } from '../../theme/colors'
 import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
@@ -211,13 +211,13 @@ export const DriverShiftsScreen = () => {
             <Text style={styles.driverName}>{item.driverName}</Text>
           </View>
           <View style={[styles.statusBadge, { backgroundColor: tint(status.color, 0x15 / 255, Colors.background) }]}>
-            <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
+            <Text style={[styles.statusText, { color: legible(status.color) }]}>{status.label}</Text>
           </View>
         </View>
         <View style={styles.cardBody}>
           <View style={styles.shiftInfo}>
             <Ionicons name={shift.icon as any} size={16} color={shift.color} />
-            <Text style={[styles.shiftLabel, { color: shift.color }]}>{shift.label}</Text>
+            <Text style={[styles.shiftLabel, { color: legible(shift.color) }]}>{shift.label}</Text>
           </View>
           <Text style={styles.amount}>S/{item.paidAmount.toFixed(2)}</Text>
         </View>

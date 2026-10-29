@@ -13,7 +13,7 @@ import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { NewDriverForm } from '../../components/admin/NewDriverForm'
 import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
   ACCOUNT_STATUS_LABELS,
@@ -191,7 +191,7 @@ export const PersonasScreen = () => {
             {item.first_name} {item.last_name}
           </Text>
           <View style={[styles.pill, { backgroundColor: COLOR_ESTADO[item.account_status] + '22' }]}>
-            <Text style={[styles.pillTexto, { color: COLOR_ESTADO[item.account_status] }]}>
+            <Text style={[styles.pillTexto, { color: legible(COLOR_ESTADO[item.account_status]) }]}>
               {ACCOUNT_STATUS_LABELS[item.account_status]}
             </Text>
           </View>

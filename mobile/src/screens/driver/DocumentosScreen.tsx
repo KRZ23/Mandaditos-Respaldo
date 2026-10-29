@@ -8,7 +8,7 @@ import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { AppHeader } from '../../components/AppHeader'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
@@ -164,7 +164,7 @@ export const DriverDocumentosScreen = () => {
               <Ionicons name={t.icono} size={20} color={Colors.textSecondary} />
               <Text style={styles.tipoNombre}>{t.label}</Text>
               {doc && (
-                <Text style={[styles.estado, { color: ESTADO_COLOR[doc.status] }]}>
+                <Text style={[styles.estado, { color: legible(ESTADO_COLOR[doc.status]) }]}>
                   {doc.vencido ? 'Vencido' : ESTADO_TEXTO[doc.status]}
                 </Text>
               )}

@@ -6,7 +6,7 @@ import { adminService } from '../../services'
 import { notifyError } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
 import { AppHeader } from '../../components/AppHeader'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { ResumenDiario, DemandaPerdida } from '../../types/admin'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
@@ -32,7 +32,7 @@ const Tarjeta = ({
 }) => (
   <View style={styles.tarjeta}>
     <Ionicons name={icono} size={20} color={color} />
-    <Text style={[styles.tarjetaValor, { color }]}>{valor}</Text>
+    <Text style={[styles.tarjetaValor, { color: legible(color) }]}>{valor}</Text>
     <Text style={styles.tarjetaEtiqueta}>{etiqueta}</Text>
   </View>
 )

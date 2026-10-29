@@ -25,7 +25,7 @@ import { TermsModal } from '../../components/TermsModal'
 import { orderService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
@@ -253,7 +253,7 @@ export const TrackingScreen = () => {
 
         <View style={styles.connectionBadge}>
           <Ionicons name={connInfo.icon} size={14} color={connInfo.color} />
-          <Text style={[styles.connectionText, { color: connInfo.color }]}>{connInfo.label}</Text>
+          <Text style={[styles.connectionText, { color: legible(connInfo.color) }]}>{connInfo.label}</Text>
           {lastUpdateAgo !== null && connectionStatus === 'connected' && (
             <Text style={styles.connectionAgo}>{lastUpdateAgo}s</Text>
           )}

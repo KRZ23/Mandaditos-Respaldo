@@ -12,7 +12,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
 import { AppHeader } from '../../components/AppHeader'
 import { ScreenState } from '../../components/ScreenState'
-import { Colors, tint } from '../../theme/colors'
+import { Colors, tint, legible } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 import type { ShiftType } from '../../store/shiftStore'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
@@ -106,14 +106,14 @@ export const ShiftSubscriptionScreen = () => {
             <View style={styles.shiftHeader}>
               <Ionicons name={cfg.icon as any} size={24} color={cfg.color} />
               <View style={styles.shiftInfo}>
-                <Text style={[styles.shiftLabel, { color: cfg.color }]}>{cfg.label}</Text>
+                <Text style={[styles.shiftLabel, { color: legible(cfg.color) }]}>{cfg.label}</Text>
                 <Text style={styles.shiftHours}>{cfg.hours}</Text>
               </View>
               <Text style={styles.shiftPrice}>S/{cfg.price}</Text>
             </View>
             {isCurrent && (
               <View style={[styles.currentBadge, { backgroundColor: tint(cfg.color, 0x15 / 255, Colors.background) }]}>
-                <Text style={[styles.currentBadgeText, { color: cfg.color }]}> turno actual</Text>
+                <Text style={[styles.currentBadgeText, { color: legible(cfg.color) }]}> turno actual</Text>
               </View>
             )}
             {isSubscribed && (

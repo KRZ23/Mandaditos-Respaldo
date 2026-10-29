@@ -11,7 +11,7 @@ import {
   ETIQUETA_ALERTA_COMERCIO,
   ETIQUETA_METODO,
 } from '../../utils/finanzas'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius } from '../../theme/claymorphism'
 import type { PeriodoFinanzas, DetalleRepartidor, DetalleComercio } from '../../types/adminFinance'
 
@@ -26,7 +26,7 @@ import type { PeriodoFinanzas, DetalleRepartidor, DetalleComercio } from '../../
 
 export const Dato = ({ valor, etiqueta, color }: { valor: string; etiqueta: string; color?: string }) => (
   <View style={styles.dato}>
-    <Text style={[styles.datoValor, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit>
+    <Text style={[styles.datoValor, color ? { color: legible(color) } : null]} numberOfLines={1} adjustsFontSizeToFit>
       {valor}
     </Text>
     <Text style={styles.datoEtiqueta}>{etiqueta}</Text>

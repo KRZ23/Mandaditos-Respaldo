@@ -3,7 +3,7 @@ import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Linking, Pl
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { useElegirImagenStore, terminarElegirImagen, type OpcionesElegirImagen } from '../store/elegirImagenStore'
 
@@ -156,7 +156,7 @@ function Opcion({
   return (
     <TouchableOpacity accessibilityRole="button" style={styles.opcion} onPress={onPress}>
       <Ionicons name={icon} size={22} color={destructivo ? Colors.error : Colors.primary} />
-      <Text style={[styles.opcionTexto, { color }]}>{label}</Text>
+      <Text style={[styles.opcionTexto, { color: legible(color) }]}>{label}</Text>
     </TouchableOpacity>
   )
 }

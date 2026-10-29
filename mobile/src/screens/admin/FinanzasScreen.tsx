@@ -39,7 +39,7 @@ import {
   ETIQUETA_METODO,
   type PresetPeriodo,
 } from '../../utils/finanzas'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminScreensParamList } from '../../types/navigation'
 import type {
@@ -335,7 +335,7 @@ function Bolsillo({
       <View style={styles.bolsilloCabecera}>
         <Ionicons name={icono} size={20} color={color} />
         <Text style={styles.bolsilloTitulo}>{titulo}</Text>
-        <Text style={[styles.bolsilloMonto, { color }]}>{soles(monto)}</Text>
+        <Text style={[styles.bolsilloMonto, { color: legible(color) }]}>{soles(monto)}</Text>
       </View>
       {children}
     </View>
@@ -345,7 +345,7 @@ function Bolsillo({
 const Linea = ({ texto, valor, color }: { texto: string; valor: string; color?: string }) => (
   <View style={styles.linea}>
     <Text style={styles.lineaTexto}>{texto}</Text>
-    <Text style={[styles.lineaValor, color ? { color } : null]}>{valor}</Text>
+    <Text style={[styles.lineaValor, color ? { color: legible(color) } : null]}>{valor}</Text>
   </View>
 )
 
