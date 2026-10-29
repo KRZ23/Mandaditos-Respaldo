@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { elegirImagen } from '../../store/elegirImagenStore'
 import { useFocusEffect } from '@react-navigation/native'
@@ -199,7 +199,8 @@ export const DriverDocumentosScreen = () => {
       })}
 
       <Modal visible={pidiendoFecha !== null} transparent animationType="fade">
-        <View style={styles.modalFondo}>
+        <KeyboardAvoidingView style={styles.modalFondo}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCaja}>
             <Text style={styles.modalTitulo}>¿Cuándo vence?</Text>
             <Text style={styles.modalTexto}>
@@ -240,7 +241,7 @@ export const DriverDocumentosScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       </ScrollView>
     </View>

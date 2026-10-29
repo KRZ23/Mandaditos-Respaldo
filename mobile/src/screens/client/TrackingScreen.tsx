@@ -504,7 +504,8 @@ export const TrackingScreen = () => {
                 <TouchableOpacity accessibilityRole="button"
                   key={star}
                   onPress={() => setReviewRating(star)}
-                  accessibilityLabel={`${star} estrellas`}
+                  accessibilityLabel={star === 1 ? "1 estrella" : `${star} estrellas`}
+                  accessibilityState={{ selected: star === reviewRating }}
                 >
                   <Ionicons
                     name={star <= reviewRating ? 'star' : 'star-outline'}

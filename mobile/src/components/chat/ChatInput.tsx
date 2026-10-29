@@ -5,6 +5,7 @@ import React, { useState } from 'react'
 import { View, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
+import { useKeyboardVisible } from '../../hooks/useKeyboardVisible'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 
@@ -18,6 +19,7 @@ interface ChatInputProps {
 export const ChatInput = ({ disabled, onSend, onSendPhoto }: ChatInputProps) => {
   const [text, setText] = useState('')
   const insets = useSafeAreaInsets()
+  const tecladoAbierto = useKeyboardVisible()
   const canSend = !disabled && text.trim().length > 0
 
   const handleSend = async () => {
@@ -34,8 +36,9 @@ export const ChatInput = ({ disabled, onSend, onSendPhoto }: ChatInputProps) => 
         styles.container,
         // Con el teclado cerrado la fila queda pegada al borde: sin este
         // margen, la barra de gestos de Android y el home indicator de iOS
-        // tapan el campo.
-        { paddingBottom: 10 + insets.bottom },
+        // tapan el campo. Con el teclado abierto esa barra queda debajo de él,
+        // y sumarla dejaba un hueco entre el campo y el teclado.
+        { paddingBottom: 10 + (tecladoAbierto ? 0 : insets.bottom) },
         disabled && styles.containerDisabled,
       ]}
     >

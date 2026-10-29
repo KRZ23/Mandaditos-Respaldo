@@ -16,8 +16,8 @@ import {
   TouchableOpacity,
   ScrollView,
   Linking,
-  SafeAreaView,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../theme/claymorphism'
@@ -202,6 +202,11 @@ export const TermsModal: React.FC<TermsModalProps> = ({
   irACancelacion = false,
 }) => {
   const conAddenda = rol === 'DRIVER' || rol === 'MERCHANT'
+  // El `SafeAreaView` de react-native solo existe en iOS: en Android no hacía
+  // nada y "Aceptar y continuar" —el botón de una compuerta obligatoria— quedaba
+  // bajo la barra de tres botones. En iOS, además, dejaba una franja oscura
+  // debajo de la hoja en vez de que la hoja llegara al borde.
+  const insets = useSafeAreaInsets()
   const [activeTab, setActiveTab] = useState<Pestana>(initialTab)
 
   // Ciclo 77: la cláusula 5 se puede abrir directo desde donde se decide.
@@ -233,8 +238,8 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
   return (
     <Modal visible={visible} animationType="slide" transparent presentationStyle="overFullScreen">
-      <SafeAreaView style={styles.overlay}>
-        <View style={styles.container}>
+      <View style={styles.overlay}>
+        <View style={[styles.container, { paddingBottom: insets.bottom + spacing.md }]}>
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.headerTitle}>Marco Legal y Privacidad</Text>
@@ -426,7 +431,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
             ) : null}
           </View>
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   )
 }
@@ -442,7 +447,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     maxHeight: '85%',
-    paddingBottom: spacing.md,
     ...clayShadow,
   },
   header: {

@@ -152,6 +152,9 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
         contentContainerStyle={[
           styles.itemsContent,
           { paddingTop: user ? spacing.sm : insets.top + spacing.md },
+          // Con muchas entradas (repartidor, admin) "Cerrar sesión" quedaba al
+          // final del scroll, bajo la barra de tres botones.
+          { paddingBottom: insets.bottom + spacing.lg },
         ]}
       >
         {items.map((item, index) => {

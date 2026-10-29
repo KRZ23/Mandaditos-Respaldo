@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, Modal, StyleSheet } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, Modal, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { orderService } from '../services'
 import { notify } from '../store/feedbackStore'
@@ -50,7 +50,8 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView style={styles.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.card}>
           <Text style={styles.title}>Calificar al repartidor</Text>
           <Text style={styles.body}>¿Cómo fue la entrega de {driverName ?? 'tu repartidor'}?</Text>
@@ -60,7 +61,8 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
               <TouchableOpacity accessibilityRole="button"
                 key={star}
                 onPress={() => setRating(star)}
-                accessibilityLabel={`${star} estrellas`}
+                accessibilityLabel={star === 1 ? "1 estrella" : `${star} estrellas`}
+                accessibilityState={{ selected: star === rating }}
               >
                 <Ionicons
                   name={star <= rating ? 'star' : 'star-outline'}
@@ -90,7 +92,7 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
