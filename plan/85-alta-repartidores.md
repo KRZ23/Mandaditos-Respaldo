@@ -1,7 +1,8 @@
 # Ciclo 85 — Alta de repartidores desde el panel
 
-> **Estado: plan, sin implementar.** Rama `claude/alta-repartidores`. Toca backend
-> y app; la app necesita build (EAS) para que el admin vea el formulario.
+> **Estado: implementado en la rama `claude/alta-repartidores`, sin desplegar.**
+> Toca backend y app; la app necesita build (EAS) para que el admin vea el
+> formulario. Falta aplicar `82_alta_repartidores.sql` en producción (§10).
 
 ## Por qué
 
@@ -180,8 +181,8 @@ La página vive en el backend como `/borrar-cuenta` y `/privacidad` (mismo
   token no se filtra a ningún enlace que salga de la página.
 
 El enlace se arma con `APP_URL` (ya existe: `https://api.mandaditos.codigma.pe`).
-Sin `APP_URL` el backend no puede dar un enlace que funcione fuera de la red
-local; en ese caso se usa `http://localhost:PORT` y se avisa en el log.
+Sin `APP_URL` se usa el host por el que entró la petición del admin, el mismo
+criterio que los enlaces de imágenes y de pago.
 
 ## 6. Correo de invitación
 

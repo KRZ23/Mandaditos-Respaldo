@@ -460,7 +460,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | POST | /auth/login | No | Login, retorna JWT + user. Ciclo 76: con la contraseña correcta y el correo sin verificar, `403 { code: 'email_not_verified', email, retryAfter }` y manda un código si el reenvío lo permite |
-| POST | /auth/register | No | Ciclo 76: **ya no abre sesión**. `201 { requiresVerification, email, retryAfter }` y manda un código de 6 dígitos. Misma respuesta y mismo tiempo (piso de 1,5 s) si el correo ya tenía cuenta: al dueño le llega un aviso, no un código. Un correo sin verificar se reusa con los datos nuevos |
+| POST | /auth/register | No | Ciclo 85: **solo clientes** (`role: 'CLIENT'`; `DRIVER` → 400). Ciclo 76: **ya no abre sesión**. `201 { requiresVerification, email, retryAfter }` y manda un código de 6 dígitos. Misma respuesta y mismo tiempo (piso de 1,5 s) si el correo ya tenía cuenta: al dueño le llega un aviso, no un código. Un correo sin verificar se reusa con los datos nuevos |
 | POST | /auth/verify-email | No | Ciclo 76. `{ email, code }`: el código correcto devuelve **el mismo payload que el login**. Cualquier fallo, el mismo `400 invalid_code`. HMAC en `email_verifications`, 10 min, 5 intentos, 20/15 min por IP |
 | POST | /auth/resend-verification | No | Ciclo 76. Siempre `200 { retryAfter }`; un código nuevo como mucho cada 2 minutos (reemplaza al anterior) |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
@@ -468,6 +468,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | POST | /auth/accept-terms | JWT | Ciclo 72: deja constancia de que aceptó `termsVersion`. Las cuentas de repartidor y comercio las crea el panel y nunca pasan por el registro |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. Ciclo 76: una cuenta sin verificar queda verificada (el enlace llegó a su buzón). 10/15 min por IP |
+| GET/POST | /activar-cuenta?token= | No | Ciclo 85: página HTML para crear la contraseña con el enlace de invitación (sirve también para un token de reset). El GET **no gasta** el token (vistas previas de WhatsApp); el POST aplica las reglas del reset. Invitación: 72 h |
 | POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
 
 Verificación de correo (ciclo 76, `73_verificacion_de_correo.sql`): solo las cuentas del registro
@@ -647,6 +648,8 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | POST | /admin/users/:id/suspend | Suspender. Sube `token_version` y suelta su mandado en curso |
 | POST | /admin/users/:id/restore | Devolver a `ACTIVE`. NO baja `token_version` |
 | GET | /admin/drivers/:id/incidents | Sus abandonos, con el texto que escribió (ciclo 38) |
+| POST | /admin/drivers | **Ciclo 85:** alta de repartidor `{ firstName, lastName, email, phone, vehiclePlate?, reason }`. Nace sin contraseña conocida y con `invited_at`; devuelve `invitation: { link, expiresAt, emailSent }` para compartirla. 409 `email_taken` |
+| POST | /admin/drivers/:id/invitation | Enlace nuevo (mata el anterior). **Solo con la invitación pendiente**: 409 `already_active` / `not_invited` |
 | GET | /admin/documents/pending | Bandeja de revisión |
 | POST | /admin/documents/:id/approve | Aprobar. El último **activa la cuenta sola** |
 | POST | /admin/documents/:id/reject | Rechazar con motivo → el repartidor pasa a `PENDING_REVIEW` |
@@ -1339,6 +1342,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `79_grupos_cartas_locales.sql` | Ciclo 83: grupos, cartas y locales. `fn_carta_del_local` es la única fuente de qué vende un local y a cuánto (carta pública, checkout y panel). Agotado, oculto, stock y precio propio pasan a ser del local; `menu_items.category_id` y `stock` ya no existen. Triggers: todo comercio nace con grupo y carta |
 | `80_integracion_comandas.sql` | Ciclo 82, parte 1: `group_integrations` (token de Comandas cifrado con `secretBox`), `merchant_location_links` (local ↔ sede) y la cola `merchant_order_dispatch`, sin FK a `orders` para que la anulación llegue aunque el pedido se borre. El trigger `trg_anular_comanda` encola el ANULADO venga de donde venga la cancelación. El barrido es `services/comandas.ts` (10 s, reintentos, pausa automática del local) |
 | `81_carta_sincronizada.sql` | Ciclo 82, parte 2: carta vinculada a Comandas. `menu_items.comandas_product_id/comandas_version/delivery_price/is_archived`, `menu_variant_links`, `menu_sync_snapshots` y `menu_sync_log`. `fn_carta_del_local` usa el precio delivery y descarta lo archivado. Comandas es dueño de nombre, precio base, PLU, agotado y si una sede lo vende; el panel responde 409 `se_edita_en_comandas`. Servicio: `services/cartaComandas.ts` |
+| `82_alta_repartidores.sql` | Ciclo 85: `users.invited_by/invited_at/activated_at`. Con `invited_at` y sin `activated_at` la invitación está pendiente y el panel puede mandar otro enlace; `resetPassword()` escribe `activated_at` |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.

@@ -11,6 +11,8 @@ import type {
   AdminMerchantDocument,
   ChatReport,
   AdminRefund,
+  NewDriverInput,
+  DriverInvitation,
 } from '../types/admin'
 
 /**
@@ -81,6 +83,18 @@ export class AdminService {
 
   async incidents(driverId: string): Promise<DriverIncidents> {
     return this.api.get(`/admin/drivers/${driverId}/incidents`)
+  }
+
+  /** Ciclo 85: da de alta un repartidor. La contraseña la crea él con el enlace. */
+  async createDriver(
+    data: NewDriverInput,
+  ): Promise<{ userId: string; accountStatus: AdminUser['account_status']; invitation: DriverInvitation }> {
+    return this.api.post('/admin/drivers', data)
+  }
+
+  /** Un enlace nuevo; el anterior deja de servir. Solo con la invitación pendiente. */
+  async renewDriverInvitation(userId: string, reason: string): Promise<{ invitation: DriverInvitation }> {
+    return this.api.post(`/admin/drivers/${userId}/invitation`, { reason })
   }
 
   // ── Documentos ──

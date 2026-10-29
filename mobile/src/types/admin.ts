@@ -84,6 +84,34 @@ export interface AdminUser {
    */
   peso_abandonos: number
   calificacion: number | null
+  /**
+   * Ciclo 85: la cuenta la creó el panel. Con `activated_at` en `null`, la
+   * persona todavía no creó su contraseña y se le puede mandar un enlace nuevo.
+   */
+  invited_at: string | null
+  activated_at: string | null
+}
+
+/** Ciclo 85: lo que pide el alta de un repartidor. */
+export interface NewDriverInput {
+  firstName: string
+  lastName: string
+  email: string
+  phone: string
+  vehiclePlate?: string
+  reason: string
+}
+
+/**
+ * El enlace para que el repartidor cree su contraseña.
+ *
+ * Es una credencial: sirve una sola vez y vence. El panel lo muestra para
+ * mandarlo por WhatsApp o SMS cuando el correo no basta (`emailSent: false`).
+ */
+export interface DriverInvitation {
+  link: string
+  expiresAt: string
+  emailSent: boolean
 }
 
 /**
