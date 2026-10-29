@@ -10,6 +10,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -38,6 +39,7 @@ function formatearDistancia(km: number): string {
 }
 
 export const PromotionsScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const { location } = useDeviceLocation()
   const [filter, setFilter] = useState<PromotionsFilter>('Todos')
@@ -167,7 +169,7 @@ export const PromotionsScreen = () => {
           </View>
         )}
 
-        <View style={styles.bottomSpacer} />
+        <View style={{ height: bottomSpace.scroll }} />
       </ScrollView>
     </View>
   )
@@ -262,8 +264,5 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: 'rgba(255,255,255,0.8)',
     marginTop: 2,
-  },
-  bottomSpacer: {
-    height: spacing.xl,
   },
 })

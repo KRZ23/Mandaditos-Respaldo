@@ -20,6 +20,7 @@ import { useOrderStore } from '../../store/orderStore'
 import { formatCurrency } from '../../utils'
 import type { Order, OrderStatus } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type CourierTrackingRouteProp = RouteProp<CourierStackParamList, 'CourierTracking'>
 
@@ -68,6 +69,7 @@ function medioDePago(order: Order): string | null {
 const CONTACT_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 export const CourierTrackingScreen = () => {
+  const bottomSpace = useBottomSpace()
   const route = useRoute<CourierTrackingRouteProp>()
   const { orderId } = route.params
   const [order, setOrder] = useState<Order | null>(null)
@@ -193,6 +195,7 @@ export const CourierTrackingScreen = () => {
     <View style={styles.container}>
       <ScrollView
         style={styles.scroll}
+        contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />

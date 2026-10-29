@@ -25,6 +25,7 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 import { PagoQrManual } from '../../components/PagoQrManual'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -79,6 +80,8 @@ function tituloDelRechazo(code: string | undefined): string {
 }
 
 export const CheckoutScreen = () => {
+  // El botón de pagar queda por encima de la barra del sistema.
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
 
   const items = useCartStore((s) => s.items)
@@ -424,7 +427,7 @@ export const CheckoutScreen = () => {
         <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      <View style={[styles.bottomBar, clayShadow]}>
+      <View style={[styles.bottomBar, clayShadow, { paddingBottom: bottomSpace.footer }]}>
         <TouchableOpacity accessibilityRole="button"
           style={[styles.payButton, clayShadow, placing && styles.payButtonDisabled]}
           onPress={handlePlaceOrder}

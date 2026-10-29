@@ -10,11 +10,13 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import type { Merchant, MerchantMenu } from '../../services'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
 type MerchantRouteProp = RouteProp<CourierStackParamList, 'Merchant'>
 
 export const MerchantScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<MerchantRouteProp>()
   const { id } = route.params
@@ -194,7 +196,7 @@ export const MerchantScreen = () => {
           </View>
         )}
 
-        <View style={styles.bottomSpacer} />
+        <View style={{ height: bottomSpace.scroll }} />
       </ScrollView>
     </View>
   )
@@ -305,8 +307,5 @@ const styles = StyleSheet.create({
   },
   addButton: {
     marginLeft: spacing.sm,
-  },
-  bottomSpacer: {
-    height: spacing.xl,
   },
 })

@@ -10,6 +10,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Category'>
 type CategoryRouteProp = RouteProp<CourierStackParamList, 'Category'>
@@ -29,6 +30,7 @@ const kindByCategory: Record<string, string> = {
 }
 
 export const CategoryScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<CategoryRouteProp>()
   const { type } = route.params
@@ -120,7 +122,7 @@ export const CategoryScreen = () => {
         data={merchants}
         renderItem={renderMerchant}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: bottomSpace.scroll }]}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="storefront-outline" size={64} color={Colors.textDisabled} />

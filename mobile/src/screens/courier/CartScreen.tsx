@@ -8,10 +8,13 @@ import { typography, clayShadow, radius, spacing } from '../../theme/claymorphis
 import type { CourierStackParamList } from '../../types/navigation'
 import { useCartStore, cartItemKey } from '../../store/cartStore'
 import type { CartItem } from '../../store/cartStore'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
 
 export const CartScreen = () => {
+  // El resumen y su botón quedan por encima de la barra del sistema.
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const cartItems = useCartStore((s) => s.items)
   const updateQuantity = useCartStore((s) => s.updateQuantity)
@@ -89,7 +92,7 @@ export const CartScreen = () => {
         }
       />
 
-      <View style={[styles.summaryCard, clayShadow]}>
+      <View style={[styles.summaryCard, clayShadow, { marginBottom: bottomSpace.footer }]}>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Comida</Text>
           <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>

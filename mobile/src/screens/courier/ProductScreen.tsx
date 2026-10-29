@@ -19,6 +19,7 @@ import { notify } from '../../store/feedbackStore'
 import { merchantService } from '../../services'
 import type { MenuItem, MenuOptionGroup } from '../../services'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Product'>
 type ProductRouteProp = RouteProp<CourierStackParamList, 'Product'>
@@ -35,6 +36,8 @@ interface ProductData {
 }
 
 export const ProductScreen = () => {
+  // El botón de agregar queda por encima de la barra del sistema.
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<ProductRouteProp>()
   const { merchantId, productId } = route.params
@@ -302,7 +305,7 @@ export const ProductScreen = () => {
         <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      <View style={[styles.bottomBar, clayShadow]}>
+      <View style={[styles.bottomBar, clayShadow, { paddingBottom: bottomSpace.footer }]}>
         <View style={styles.quantityContainer}>
           <TouchableOpacity accessibilityLabel="Una menos" accessibilityRole="button"
             style={styles.quantityButton}

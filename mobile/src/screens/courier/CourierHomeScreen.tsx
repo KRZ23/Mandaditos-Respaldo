@@ -28,6 +28,7 @@ import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { responsiveCardWidth } from '../../utils/responsive'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MerchantListItem } from '../../services'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -55,6 +56,7 @@ function formatearDistancia(km: number): string {
 }
 
 export const CourierHomeScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const user = useAuthStore((s) => s.user)
   const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
@@ -422,7 +424,7 @@ export const CourierHomeScreen = () => {
           </>
         )}
 
-        <View style={styles.bottomSpacer} />
+        <View style={{ height: bottomSpace.scroll }} />
       </ScrollView>
       <ModuleSwitchFAB target="mandados" />
     </View>
@@ -705,8 +707,5 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     paddingVertical: spacing.xxl,
-  },
-  bottomSpacer: {
-    height: spacing.xl,
   },
 })

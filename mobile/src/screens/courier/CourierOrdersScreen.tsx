@@ -10,6 +10,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import type { Order, OrderStatus } from '../../types'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 type Tab = 'activos' | 'historial'
@@ -89,6 +90,7 @@ function formatDate(dateStr: string): string {
 }
 
 export const CourierOrdersScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const [tab, setTab] = useState<Tab>('activos')
   const [orders, setOrders] = useState<Order[]>([])
@@ -158,6 +160,7 @@ export const CourierOrdersScreen = () => {
     <View style={styles.container}>
       <ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />

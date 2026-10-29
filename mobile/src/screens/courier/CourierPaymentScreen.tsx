@@ -13,6 +13,7 @@ import type { MetodoDePago } from '../../hooks/useMercadoPago'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { useCourierStore } from '../../store/courierStore'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'CourierPayment'>
 type Props = { route: RouteProp<CourierStackParamList, 'CourierPayment'> }
@@ -26,6 +27,7 @@ const MINUTOS_PARA_PAGAR = 35
  * pagar, la cocina y la flota no lo vieron, y no hay nada que devolver.
  */
 export const CourierPaymentScreen = ({ route }: Props) => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const { orderId } = route.params
   const [monto, setMonto] = useState<number | null>(null)
@@ -95,7 +97,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
 
   if (qrManual) {
     return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
         <PagoQrManual
           orderId={orderId}
           onSuccess={pagado}
@@ -131,7 +133,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
       <View style={[styles.aviso, clayShadow]}>
         <Ionicons name="time-outline" size={20} color={Colors.warning} />
         <Text style={styles.avisoTexto}>
@@ -198,7 +200,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: spacing.margin, gap: spacing.md, paddingBottom: spacing.xxl },
+  content: { padding: spacing.margin, gap: spacing.md },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background },
   aviso: {
     flexDirection: 'row',
