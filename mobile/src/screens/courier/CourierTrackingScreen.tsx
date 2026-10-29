@@ -429,7 +429,7 @@ export const CourierTrackingScreen = () => {
 
         {/* Entregado: el cliente confirma, como en un mandado. */}
         {entregado && (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.confirmButton, clayShadow]}
             onPress={confirmarRecibido}
             disabled={confirmando}
@@ -441,11 +441,11 @@ export const CourierTrackingScreen = () => {
 
         {(entregado || completado) && order.driverId && (
           <View style={styles.afterActions}>
-            <TouchableOpacity style={styles.rateButton} onPress={() => setCalificando(true)}>
+            <TouchableOpacity accessibilityRole="button" style={styles.rateButton} onPress={() => setCalificando(true)}>
               <Ionicons name="star-outline" size={20} color="#FFFFFF" />
               <Text style={styles.rateText}>Calificar repartidor</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.profileButton}
               onPress={() => navigation.navigate('DriverProfile', { driverId: order.driverId })}
             >
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
   },
   cancelledText: {
     ...typography.bodyBold,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   liveBadge: {
     position: 'absolute',
@@ -492,6 +492,7 @@ const styles = StyleSheet.create({
   },
   liveText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   liveAgo: {
@@ -618,7 +619,7 @@ const styles = StyleSheet.create({
   },
   profileText: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   container: {
     flex: 1,
@@ -671,7 +672,8 @@ const styles = StyleSheet.create({
   },
   statusText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     fontSize: 10,
     textTransform: 'uppercase',
@@ -703,7 +705,7 @@ const styles = StyleSheet.create({
   },
   bidsErrorText: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
     flex: 1,
   },
   sectionTitle: {

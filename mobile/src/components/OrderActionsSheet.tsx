@@ -68,10 +68,10 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
     <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
       {/* Tocar fuera cierra. `Pressable` y no `TouchableOpacity`: no debe
           atenuarse al tocarlo, solo cerrar. */}
-      <Pressable style={styles.backdrop} onPress={close}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={close}>
         {/* Este `Pressable` interno para el gesto en la hoja: sin él, tocar
             dentro también cerraría. */}
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
 
           <View style={styles.header}>
@@ -90,7 +90,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
                 </Text>
               </View>
 
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[styles.action, styles.actionDanger]}
                 onPress={() => {
                   onDelete(order)
@@ -101,7 +101,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
                 <Text style={styles.actionDangerText}>Sí, eliminar mandado</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.action} onPress={() => setConfirmingDelete(false)}>
+              <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => setConfirmingDelete(false)}>
                 <Ionicons name="arrow-back" size={20} color={Colors.textPrimary} />
                 <Text style={styles.actionText}>Volver</Text>
               </TouchableOpacity>
@@ -116,13 +116,13 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
               )}
 
               {puedeEliminar && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.action}
                   onPress={() => setConfirmingDelete(true)}
                 >
                   <Ionicons name="trash-outline" size={20} color={Colors.error} />
                   <View style={styles.actionTexts}>
-                    <Text style={[styles.actionText, { color: Colors.error }]}>
+                    <Text style={[styles.actionText, { color: Colors.errorText }]}>
                       Eliminar mandado
                     </Text>
                     <Text style={styles.actionHint}>
@@ -135,7 +135,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
               )}
 
               {puedeOcultar && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.action}
                   onPress={() => {
                     onHide(order)
@@ -152,7 +152,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
                 </TouchableOpacity>
               )}
 
-              <TouchableOpacity style={styles.action} onPress={close}>
+              <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={close}>
                 <Ionicons name="close" size={20} color={Colors.textSecondary} />
                 <Text style={[styles.actionText, { color: Colors.textSecondary }]}>Cerrar</Text>
               </TouchableOpacity>
@@ -215,11 +215,13 @@ const styles = StyleSheet.create({
   },
   actionText: {
     ...typography.body,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textPrimary,
   },
   actionDangerText: {
     ...typography.body,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },

@@ -23,7 +23,7 @@ export const OnlineToggle = ({
 }: OnlineToggleProps) => {
   if (shiftRequired) {
     return (
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.container, styles.shiftRequiredBg]}
         onPress={onPressShiftRequired}
         activeOpacity={0.7}
@@ -86,6 +86,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 16,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textPrimary,
   },
@@ -94,8 +95,9 @@ const styles = StyleSheet.create({
   },
   shiftRequiredText: {
     fontSize: 14,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
-    color: Colors.warning,
+    color: Colors.warningText,
     flex: 1,
   },
 })

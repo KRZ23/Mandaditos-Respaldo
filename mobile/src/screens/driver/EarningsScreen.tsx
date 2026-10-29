@@ -139,6 +139,7 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   infoText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textPrimary,
     flex: 1,

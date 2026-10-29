@@ -116,6 +116,7 @@ export const MerchantScreen = () => {
             {category.items.map((product) => (
               <TouchableOpacity
                 key={product.id}
+                accessibilityRole="button"
                 style={[styles.productCard, clayShadow]}
                 onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
                 activeOpacity={0.7}
@@ -137,6 +138,10 @@ export const MerchantScreen = () => {
                   </View>
                 </View>
                 <TouchableOpacity
+                  // Hace lo mismo que tocar la tarjeta: para el lector de pantalla
+                  // sería un segundo botón idéntico.
+                  accessible={false}
+                  importantForAccessibility="no"
                   style={styles.addButton}
                   onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
                 >
@@ -153,6 +158,7 @@ export const MerchantScreen = () => {
             {menu.uncategorized.map((product) => (
               <TouchableOpacity
                 key={product.id}
+                accessibilityRole="button"
                 style={[styles.productCard, clayShadow]}
                 onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
                 activeOpacity={0.7}
@@ -174,6 +180,10 @@ export const MerchantScreen = () => {
                   </View>
                 </View>
                 <TouchableOpacity
+                  // Hace lo mismo que tocar la tarjeta: para el lector de pantalla
+                  // sería un segundo botón idéntico.
+                  accessible={false}
+                  importantForAccessibility="no"
                   style={styles.addButton}
                   onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
                 >
@@ -291,7 +301,7 @@ const styles = StyleSheet.create({
   },
   productPrice: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   addButton: {
     marginLeft: spacing.sm,

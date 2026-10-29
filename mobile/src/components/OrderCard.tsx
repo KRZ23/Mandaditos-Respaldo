@@ -132,7 +132,7 @@ export const OrderCard = ({
           {order.merchantStatus === 'PREPARING' && (
             <View style={[styles.tag, { backgroundColor: Colors.warningBg }]}>
               <Ionicons name="time-outline" size={12} color={Colors.warning} />
-              <Text style={[styles.tagText, { color: Colors.warning }]}>Preparándose</Text>
+              <Text style={[styles.tagText, { color: Colors.warningText }]}>Preparándose</Text>
             </View>
           )}
         </View>
@@ -222,7 +222,7 @@ export const OrderCard = ({
           <View style={styles.bidWaiting}>
             <Countdown expiresAt={myBid.expiresAt} />
             {onWithdraw && (
-              <TouchableOpacity style={styles.withdrawButton} onPress={() => onWithdraw(order.id)}>
+              <TouchableOpacity accessibilityRole="button" style={styles.withdrawButton} onPress={() => onWithdraw(order.id)}>
                 <Ionicons name="close" size={16} color={Colors.error} />
                 <Text style={styles.withdrawText}>Retirar</Text>
               </TouchableOpacity>
@@ -236,7 +236,7 @@ export const OrderCard = ({
             <Text style={styles.outcomeText}>{OUTCOME_TEXT[bidOutcome]}</Text>
           </View>
           {onDismissOutcome && (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.withdrawButton}
               onPress={() => onDismissOutcome(order.id)}
             >
@@ -253,13 +253,13 @@ export const OrderCard = ({
           {showAccept && (
             <View style={styles.actionsRow}>
               {onBid && (
-                <TouchableOpacity style={styles.bidButton} onPress={() => onBid(order)}>
+                <TouchableOpacity accessibilityRole="button" style={styles.bidButton} onPress={() => onBid(order)}>
                   <Ionicons name="pricetag-outline" size={18} color={Colors.primary} />
                   <Text style={styles.bidText}>Ofertar</Text>
                 </TouchableOpacity>
               )}
               {onAccept && (
-                <TouchableOpacity style={styles.acceptButton} onPress={() => onAccept(order.id)}>
+                <TouchableOpacity accessibilityRole="button" style={styles.acceptButton} onPress={() => onAccept(order.id)}>
                   <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
                   <Text style={styles.acceptText}>Aceptar</Text>
                 </TouchableOpacity>
@@ -326,6 +326,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   distanceBadge: {
@@ -339,11 +340,13 @@ const styles = StyleSheet.create({
   },
   distanceText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   description: {
     fontSize: 16,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textPrimary,
     marginBottom: 12,
@@ -365,6 +368,7 @@ const styles = StyleSheet.create({
   },
   tagText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textSecondary,
   },
@@ -376,6 +380,7 @@ const styles = StyleSheet.create({
   },
   noteText: {
     flex: 1,
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 12,
     color: Colors.textDisabled,
     fontStyle: 'italic',
@@ -397,6 +402,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   relevoTitulo: {
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   // La dirección de origen se tacha: sigue siendo un dato del mandado, pero ya
@@ -433,10 +439,12 @@ const styles = StyleSheet.create({
   },
   tripText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textDisabled,
   },
   addressText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textSecondary,
     flex: 1,
@@ -450,13 +458,15 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   payLabel: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 12,
     color: Colors.textDisabled,
   },
   payAmount: {
     fontSize: 18,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.success,
+    color: Colors.successText,
   },
   actionsRow: {
     flexDirection: 'row',
@@ -475,6 +485,7 @@ const styles = StyleSheet.create({
   },
   acceptText: {
     fontSize: 15,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },
@@ -491,8 +502,9 @@ const styles = StyleSheet.create({
   },
   bidText: {
     fontSize: 15,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   bidWaiting: {
     alignItems: 'flex-end',
@@ -500,9 +512,10 @@ const styles = StyleSheet.create({
   },
   countdown: {
     fontSize: 16,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   withdrawButton: {
     flexDirection: 'row',
@@ -515,13 +528,15 @@ const styles = StyleSheet.create({
   },
   withdrawText: {
     fontSize: 13,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.error,
+    color: Colors.errorText,
   },
   retryText: {
     fontSize: 13,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   outcomeRow: {
     flexDirection: 'row',
@@ -530,6 +545,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   outcomeText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textSecondary,
     flex: 1,

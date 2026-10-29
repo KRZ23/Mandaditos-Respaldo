@@ -80,7 +80,7 @@ export const MyErrandsScreen = () => {
   const handleLongPress = useCallback((order: Order) => setActionsOrder(order), [])
 
   const renderOrder = useCallback(({ item }: { item: Order }) => (
-    <TouchableOpacity
+    <TouchableOpacity accessibilityRole="button"
       style={styles.card}
       onPress={() => navigation.navigate('Tracking', { orderId: item.id })}
       onLongPress={() => handleLongPress(item)}
@@ -149,7 +149,7 @@ export const MyErrandsScreen = () => {
         )}
         {/* Ocultar sin forma de deshacer sería una trampa. */}
         {hiddenCount > 0 && (
-          <TouchableOpacity style={styles.showHiddenButton} onPress={showAll}>
+          <TouchableOpacity accessibilityRole="button" style={styles.showHiddenButton} onPress={showAll}>
             <Ionicons name="eye-outline" size={16} color={Colors.primary} />
             <Text style={styles.showHiddenText}>
               Mostrar {hiddenCount} {hiddenCount === 1 ? 'oculto' : 'ocultos'}
@@ -159,7 +159,7 @@ export const MyErrandsScreen = () => {
       </View>
 
       {deleteError && (
-        <TouchableOpacity style={styles.errorBanner} onPress={() => setDeleteError(null)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.errorBanner} onPress={() => setDeleteError(null)}>
           <Ionicons name="warning-outline" size={16} color={Colors.error} />
           <Text style={styles.errorText}>{deleteError}</Text>
           <Ionicons name="close" size={16} color={Colors.error} />
@@ -230,8 +230,9 @@ const styles = StyleSheet.create({
   },
   showHiddenText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -246,7 +247,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
     flex: 1,
   },
   list: {
@@ -268,7 +269,7 @@ const styles = StyleSheet.create({
   },
   amount: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   cardBody: {
     gap: 8,
@@ -282,6 +283,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   address: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 14,
     color: Colors.textPrimary,
     flex: 1,
@@ -303,10 +305,12 @@ const styles = StyleSheet.create({
   },
   paymentBadgeText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
-    color: Colors.error,
+    color: Colors.errorText,
   },
   costText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textSecondary,
   },
@@ -322,7 +326,7 @@ const styles = StyleSheet.create({
   trackText: {
     ...typography.bodyBold,
     flex: 1,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   unreadBadge: {
     minWidth: 18,
@@ -336,6 +340,7 @@ const styles = StyleSheet.create({
   unreadText: {
     fontSize: 10,
     lineHeight: 12,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.surface,
   },

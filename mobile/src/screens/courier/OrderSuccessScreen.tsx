@@ -54,7 +54,7 @@ export const OrderSuccessScreen = ({ route }: Props) => {
         </Text>
 
         {!pagado && (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.button, clayShadow]}
             onPress={() => navigation.replace('CourierPayment', { orderId })}
           >
@@ -62,13 +62,13 @@ export const OrderSuccessScreen = ({ route }: Props) => {
           </TouchableOpacity>
         )}
 
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.button, clayShadow]}
           onPress={() => navigation.popToTop()}
         >
           <Text style={styles.buttonText}>Volver al inicio</Text>
         </TouchableOpacity>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.secondaryButton]}
           onPress={() => navigation.replace('CourierTracking', { orderId })}
         >
@@ -138,6 +138,6 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
 })

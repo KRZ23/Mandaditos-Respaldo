@@ -76,8 +76,8 @@ export const ReleaseOrderSheet = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={busy ? undefined : onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={busy ? undefined : onClose}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
 
           <Text style={styles.title}>¿Qué pasó?</Text>
@@ -91,7 +91,7 @@ export const ReleaseOrderSheet = ({
             {MOTIVOS.map((m) => {
               const activo = reason === m.code
               return (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   key={m.code}
                   style={[styles.motivo, activo && styles.motivoActivo]}
                   onPress={() => setReason(m.code)}
@@ -142,10 +142,10 @@ export const ReleaseOrderSheet = ({
           {error && <Text style={styles.error}>{error}</Text>}
 
           <View style={styles.acciones}>
-            <TouchableOpacity style={styles.volver} onPress={onClose} disabled={busy}>
+            <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={onClose} disabled={busy}>
               <Text style={styles.volverText}>Volver</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.confirmar, !puedeConfirmar && styles.confirmarInactivo]}
               onPress={() => reason && onConfirm(reason, notes.trim())}
               disabled={!puedeConfirmar}
@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   contadorCorto: {
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   avisoCustodia: {
     flexDirection: 'row',
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
   },
   error: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   acciones: {
     flexDirection: 'row',

@@ -127,7 +127,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
           <View style={styles.codeValueRow}>
             <Text style={styles.codeValue}>{deliveryCode}</Text>
             <View style={styles.codeActionsRow}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.codeCopyButton}
                 onPress={handleCopyCode}
                 accessibilityLabel="Copiar código de entrega"
@@ -139,7 +139,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
                 />
                 <Text style={styles.codeButtonText}>{copied ? 'Copiado' : 'Copiar'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.codeShareButton}
                 onPress={handleShareCode}
                 accessibilityLabel="Compartir código de entrega"
@@ -172,7 +172,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
           </View>
         </>
       ) : (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.codeGenerateButton}
           onPress={handleGenerateCode}
           disabled={generatingCode}
@@ -255,6 +255,7 @@ const styles = StyleSheet.create({
   },
   codeButtonText: {
     ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },

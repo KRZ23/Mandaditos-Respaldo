@@ -106,13 +106,13 @@ export const DocumentosScreen = () => {
         {item.vehicle_plate && <Text style={styles.meta}>{item.vehicle_plate}</Text>}
       </View>
 
-      <TouchableOpacity style={styles.verArchivo} onPress={() => abrirVisor(item)}>
+      <TouchableOpacity accessibilityRole="button" style={styles.verArchivo} onPress={() => abrirVisor(item)}>
         <Ionicons name="eye-outline" size={16} color={Colors.textPrimary} />
         <Text style={styles.verArchivoTexto}>Ver el documento</Text>
       </TouchableOpacity>
 
       <View style={styles.acciones}>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.accion, styles.accionRoja]}
           onPress={() => {
             setError(null)
@@ -120,11 +120,11 @@ export const DocumentosScreen = () => {
           }}
         >
           <Ionicons name="close" size={16} color={Colors.error} />
-          <Text style={[styles.accionTexto, { color: Colors.error }]}>Rechazar</Text>
+          <Text style={[styles.accionTexto, { color: Colors.errorText }]}>Rechazar</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.accion, styles.accionVerde]} onPress={() => aprobar(item)}>
+        <TouchableOpacity accessibilityRole="button" style={[styles.accion, styles.accionVerde]} onPress={() => aprobar(item)}>
           <Ionicons name="checkmark" size={16} color={Colors.success} />
-          <Text style={[styles.accionTexto, { color: Colors.success }]}>Aprobar</Text>
+          <Text style={[styles.accionTexto, { color: Colors.successText }]}>Aprobar</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -168,7 +168,7 @@ export const DocumentosScreen = () => {
 
       <Modal visible={viendo !== null} animationType="fade" onRequestClose={() => setViendo(null)}>
         <View style={[styles.visor, { paddingTop: insets.top + 12 }]}>
-          <TouchableOpacity style={styles.cerrarVisor} onPress={() => setViendo(null)}>
+          <TouchableOpacity accessibilityLabel="Cerrar documento" accessibilityRole="button" style={styles.cerrarVisor} onPress={() => setViendo(null)}>
             <Ionicons name="close" size={24} color="#FFFFFF" />
           </TouchableOpacity>
           {viendo && (
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
   },
   accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
   accionVerde: { backgroundColor: 'rgba(52, 199, 89, 0.10)' },
-  accionTexto: { ...typography.small, fontWeight: '700' },
+  accionTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   visor: { flex: 1, backgroundColor: '#000000', alignItems: 'center' },
   cerrarVisor: { alignSelf: 'flex-end', marginRight: 16, marginBottom: 8, padding: 8 },
   imagen: { flex: 1, width: '100%' },

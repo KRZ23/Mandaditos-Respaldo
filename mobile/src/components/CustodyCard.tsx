@@ -106,7 +106,7 @@ export const CustodyCard = ({ custody, currentLocation, onRefresh }: CustodyCard
       )}
 
       <View style={styles.acciones}>
-        <TouchableOpacity style={styles.accion} onPress={handleMoveHere} disabled={moving}>
+        <TouchableOpacity accessibilityRole="button" style={styles.accion} onPress={handleMoveHere} disabled={moving}>
           {moving ? (
             <ActivityIndicator size="small" color={Colors.textPrimary} />
           ) : (
@@ -117,7 +117,7 @@ export const CustodyCard = ({ custody, currentLocation, onRefresh }: CustodyCard
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.accion}
           onPress={() => navigation.navigate('Chat', { orderId: custody.orderId })}
         >
@@ -126,7 +126,7 @@ export const CustodyCard = ({ custody, currentLocation, onRefresh }: CustodyCard
         </TouchableOpacity>
       </View>
 
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.codeButton, !custody.hasRelief && styles.codeButtonSecundario]}
         onPress={handleGenerate}
         disabled={generating}
@@ -203,6 +203,7 @@ const styles = StyleSheet.create({
   },
   code: {
     fontSize: 34,
+    fontFamily: 'NunitoSans_800ExtraBold',
     fontWeight: '800',
     letterSpacing: 8,
     color: Colors.textPrimary,

@@ -241,7 +241,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
             {/* Sin salida cuando es obligatorio: la única forma de seguir es
                 aceptar, y la de no aceptar es cerrar sesión. */}
             {obligatorio ? null : (
-              <TouchableOpacity onPress={onClose} style={styles.closeButton} accessibilityLabel="Cerrar">
+              <TouchableOpacity accessibilityRole="button" onPress={onClose} style={styles.closeButton} accessibilityLabel="Cerrar">
                 <Ionicons name="close" size={24} color={Colors.textPrimary} />
               </TouchableOpacity>
             )}
@@ -249,7 +249,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
           {/* Selector de Pestaña */}
           <View style={styles.tabBar}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.tab, activeTab === 'terms' && styles.activeTab]}
               onPress={() => setActiveTab('terms')}
             >
@@ -257,7 +257,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                 Términos y Condiciones
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.tab, activeTab === 'privacy' && styles.activeTab]}
               onPress={() => setActiveTab('privacy')}
             >
@@ -266,7 +266,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               </Text>
             </TouchableOpacity>
             {conAddenda && (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[styles.tab, activeTab === 'rol' && styles.activeTab]}
                 onPress={() => setActiveTab('rol')}
               >
@@ -404,7 +404,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                   Puedes ejercer tus derechos de Acceso, Rectificación, Cancelación y Oposición solicitando el borrado de tu cuenta o contactando a nuestro canal de soporte legal.
                 </Text>
 
-                <TouchableOpacity style={styles.webLinkButton} onPress={handleOpenWebPrivacy}>
+                <TouchableOpacity accessibilityRole="button" style={styles.webLinkButton} onPress={handleOpenWebPrivacy}>
                   <Ionicons name="globe-outline" size={18} color={Colors.primary} />
                   <Text style={styles.webLinkText}>Ver Política de Privacidad Completa en la Web</Text>
                 </TouchableOpacity>
@@ -414,13 +414,13 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
           {/* Footer Actions */}
           <View style={styles.footer}>
-            <TouchableOpacity style={styles.acceptButton} onPress={handleAccept}>
+            <TouchableOpacity accessibilityRole="button" style={styles.acceptButton} onPress={handleAccept}>
               <Text style={styles.acceptButtonText}>
                 {obligatorio ? 'Aceptar y continuar' : 'Entendido y Aceptar'}
               </Text>
             </TouchableOpacity>
             {obligatorio && onRechazar ? (
-              <TouchableOpacity style={styles.rechazarButton} onPress={onRechazar}>
+              <TouchableOpacity accessibilityRole="button" style={styles.rechazarButton} onPress={onRechazar}>
                 <Text style={styles.rechazarText}>No acepto — cerrar sesión</Text>
               </TouchableOpacity>
             ) : null}
@@ -482,6 +482,7 @@ const styles = StyleSheet.create({
   tabText: {
     ...typography.small,
     color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   activeTabText: {
@@ -521,10 +522,12 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   enfasis: {
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   enlace: {
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textDecorationLine: 'underline',
   },
@@ -540,6 +543,7 @@ const styles = StyleSheet.create({
   destacadaEtiqueta: {
     ...typography.caption,
     color: Colors.primaryDark,
+    fontFamily: 'NunitoSans_800ExtraBold',
     fontWeight: '800',
     letterSpacing: 1,
   },
@@ -558,7 +562,8 @@ const styles = StyleSheet.create({
   },
   webLinkText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   footer: {

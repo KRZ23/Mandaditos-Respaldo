@@ -197,7 +197,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
           El local no confirmó tu pago. Si sí pagaste, escríbenos desde Ayuda: tenemos la captura que subiste.
         </Text>
         {onCancel && (
-          <TouchableOpacity style={styles.secundario} onPress={onCancel}>
+          <TouchableOpacity accessibilityRole="button" style={styles.secundario} onPress={onCancel}>
             <Text style={styles.secundarioTexto}>Volver</Text>
           </TouchableOpacity>
         )}
@@ -215,7 +215,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
         </Text>
         {plazo && <Text style={styles.plazo}>Le quedan {cuentaRegresiva(plazo)} min para confirmar</Text>}
         {onCancel && (
-          <TouchableOpacity style={styles.secundario} onPress={onCancel}>
+          <TouchableOpacity accessibilityRole="button" style={styles.secundario} onPress={onCancel}>
             <Text style={styles.secundarioTexto}>Seguir esperando en "Mis pedidos"</Text>
           </TouchableOpacity>
         )}
@@ -232,12 +232,12 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
           <Image source={{ uri: cfg.qrUrl }} style={styles.qr} resizeMode="contain" />
           {cfg.holder && <Text style={styles.titular}>{cfg.holder}</Text>}
           {cfg.phone && (
-            <TouchableOpacity style={styles.fila} onPress={() => copiar(cfg.phone!, 'Número')}>
+            <TouchableOpacity accessibilityRole="button" style={styles.fila} onPress={() => copiar(cfg.phone!, 'Número')}>
               <Text style={styles.dato}>{cfg.phone}</Text>
               <Ionicons name="copy-outline" size={16} color={Colors.primary} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity style={styles.fila} onPress={() => copiar(cfg.code, 'Código')}>
+          <TouchableOpacity accessibilityRole="button" style={styles.fila} onPress={() => copiar(cfg.code, 'Código')}>
             <Text style={styles.texto}>En el mensaje del yapeo escribe: </Text>
             <Text style={styles.dato}>{cfg.code}</Text>
             <Ionicons name="copy-outline" size={16} color={Colors.primary} />
@@ -253,12 +253,12 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
         {captura ? (
           <Image source={{ uri: captura }} style={styles.preview} resizeMode="contain" />
         ) : null}
-        <TouchableOpacity style={styles.secundarioBorde} onPress={elegirCaptura}>
+        <TouchableOpacity accessibilityRole="button" style={styles.secundarioBorde} onPress={elegirCaptura}>
           <Ionicons name="image-outline" size={18} color={Colors.primary} />
           <Text style={styles.secundarioBordeTexto}>{captura ? 'Cambiar captura' : 'Elegir captura'}</Text>
         </TouchableOpacity>
         {error && <Text style={styles.error}>{error}</Text>}
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.primario, (!captura || estado === 'subiendo') && styles.deshabilitado]}
           onPress={enviar}
           disabled={!captura || estado === 'subiendo'}
@@ -272,7 +272,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
       </View>
 
       {onCancel && (
-        <TouchableOpacity style={styles.secundario} onPress={onCancel}>
+        <TouchableOpacity accessibilityRole="button" style={styles.secundario} onPress={onCancel}>
           <Text style={styles.secundarioTexto}>Pagar después</Text>
         </TouchableOpacity>
       )}
@@ -288,13 +288,13 @@ const styles = StyleSheet.create({
   titulo: { ...typography.title, color: Colors.textPrimary, textAlign: 'center' },
   subtitulo: { ...typography.bodyBold, color: Colors.textPrimary, alignSelf: 'flex-start' },
   texto: { ...typography.caption, color: Colors.textSecondary, textAlign: 'center' },
-  plazo: { ...typography.bodyBold, color: Colors.warning },
+  plazo: { ...typography.bodyBold, color: Colors.warningText },
   qr: { width: 220, height: 220, borderRadius: radius.md },
   preview: { width: '100%', height: 220, borderRadius: radius.md, backgroundColor: Colors.background },
   titular: { ...typography.bodyBold, color: Colors.textPrimary },
   fila: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap', justifyContent: 'center' },
-  dato: { ...typography.bodyBold, color: Colors.primary },
-  error: { ...typography.caption, color: Colors.error },
+  dato: { ...typography.bodyBold, color: Colors.primaryText },
+  error: { ...typography.caption, color: Colors.errorText },
   primario: {
     alignSelf: 'stretch',
     alignItems: 'center',
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
   },
-  secundarioBordeTexto: { ...typography.bodyBold, color: Colors.primary },
+  secundarioBordeTexto: { ...typography.bodyBold, color: Colors.primaryText },
   secundario: { alignItems: 'center', paddingVertical: spacing.sm },
   secundarioTexto: { ...typography.bodyBold, color: Colors.textSecondary },
 })

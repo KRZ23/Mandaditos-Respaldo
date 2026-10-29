@@ -86,7 +86,7 @@ function Hoja({
             </Text>
             {subtitulo ? <Text style={styles.subtitulo}>{subtitulo}</Text> : null}
           </View>
-          <TouchableOpacity onPress={onClose} style={styles.cerrar} accessibilityLabel="Cerrar">
+          <TouchableOpacity accessibilityRole="button" onPress={onClose} style={styles.cerrar} accessibilityLabel="Cerrar">
             <Ionicons name="close" size={22} color={Colors.textPrimary} />
           </TouchableOpacity>
         </View>
@@ -310,7 +310,7 @@ export function DetalleComercioModal({
                     <Text style={styles.itemTitulo}>
                       {r.tipo} · {r.motivo}
                     </Text>
-                    <Text style={[styles.itemMonto, r.estado === 'FAILED' && { color: Colors.error }]}>
+                    <Text style={[styles.itemMonto, r.estado === 'FAILED' && { color: Colors.errorText }]}>
                       {soles(r.monto)}
                     </Text>
                   </View>
@@ -348,7 +348,7 @@ const styles = StyleSheet.create({
   alertas: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   alerta: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
     backgroundColor: Colors.warningBg,
     paddingHorizontal: 8,
     paddingVertical: 3,

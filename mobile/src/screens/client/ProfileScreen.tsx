@@ -113,7 +113,7 @@ export const ProfileScreen = () => {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>
-        <TouchableOpacity style={styles.logoutButton} onPress={logout}>
+        <TouchableOpacity accessibilityRole="button" style={styles.logoutButton} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
@@ -244,6 +244,7 @@ const styles = StyleSheet.create({
   infoValue: {
     fontSize: 15,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   divider: {
@@ -260,6 +261,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   enlaceLegalText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 14,
     color: Colors.textSecondary,
   },
@@ -274,6 +276,7 @@ const styles = StyleSheet.create({
   borrarCuentaText: {
     fontSize: 14,
     color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   logoutButton: {
@@ -288,7 +291,8 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontSize: 15,
-    color: Colors.error,
+    color: Colors.errorText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     flex: 1,
   },
@@ -315,16 +319,19 @@ const styles = StyleSheet.create({
   },
   historyAddress: {
     flex: 1,
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textPrimary,
   },
   historyAmount: {
     fontSize: 13,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
-    color: Colors.primary,
+    color: Colors.primaryText,
     marginLeft: 8,
   },
   emptyText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textSecondary,
     textAlign: 'center',

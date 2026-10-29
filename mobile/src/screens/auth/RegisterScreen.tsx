@@ -229,7 +229,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   termsLink: {
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textDecorationLine: 'underline',
   },

@@ -105,7 +105,7 @@ export const PromotionsScreen = () => {
           contentContainerStyle={styles.filtersContainer}
         >
           {PROMOTIONS_FILTERS.map((f) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={f}
               style={[
                 styles.filterChip,
@@ -139,7 +139,7 @@ export const PromotionsScreen = () => {
         {!loading && !error && filteredPromotions.length > 0 && (
           <View style={styles.promosList}>
             {filteredPromotions.map((merchant) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={merchant.id}
                 style={[styles.promoCard, clayShadow]}
                 onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
@@ -205,6 +205,7 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   promosList: {
@@ -247,6 +248,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: '#FFFFFF',
     fontSize: 10,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.8,

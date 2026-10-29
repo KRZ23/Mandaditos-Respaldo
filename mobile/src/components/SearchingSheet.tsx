@@ -135,7 +135,7 @@ export const SearchingSheet = ({
           <Text style={styles.hint}>Elige con quién quieres hacer tu mandado</Text>
 
           {chooseError ? (
-            <TouchableOpacity style={styles.errorCard} onPress={onDismissChooseError}>
+            <TouchableOpacity accessibilityRole="button" style={styles.errorCard} onPress={onDismissChooseError}>
               <Ionicons name="alert-circle" size={18} color={Colors.error} />
               <Text style={styles.errorText}>{chooseError}</Text>
             </TouchableOpacity>
@@ -152,7 +152,7 @@ export const SearchingSheet = ({
           <Text style={styles.hint}>{advice.text}</Text>
 
           {advice.raiseTo != null && (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.suggestionButton}
               onPress={() => onRaiseFee(advice.raiseTo!)}
               disabled={busy}
@@ -188,7 +188,7 @@ export const SearchingSheet = ({
         {hasBids ? (
           <Text style={styles.feeNote}>Elige una oferta de arriba</Text>
         ) : (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.raiseButton}
           onPress={() => onRaiseFee(Math.max(MIN_FEE, Math.round((fee + FEE_STEP) * 2) / 2))}
           disabled={busy}
@@ -199,7 +199,7 @@ export const SearchingSheet = ({
         )}
       </View>
 
-      <TouchableOpacity style={styles.cancelButton} onPress={onCancel} disabled={busy}>
+      <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={onCancel} disabled={busy}>
         {busy ? (
           <ActivityIndicator size="small" color={Colors.error} />
         ) : (
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   },
   feeValue: {
     ...typography.metric,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   feeNote: {
     ...typography.small,
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
   },
   raiseText: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   cancelButton: {
     flexDirection: 'row',
@@ -301,7 +301,7 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     ...typography.bodyBold,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   // ── Ofertas (ciclo 27) ──
   bidList: {

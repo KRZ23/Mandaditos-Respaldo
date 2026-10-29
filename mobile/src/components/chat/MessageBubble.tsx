@@ -109,6 +109,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   time: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 10,
   },
   timeMine: {

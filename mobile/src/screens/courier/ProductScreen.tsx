@@ -266,7 +266,7 @@ export const ProductScreen = () => {
               {group.options.map((option) => {
                 const selected = chosen.includes(option.id)
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={option.id}
                     style={[styles.optionChoice, selected && styles.optionSelected]}
                     onPress={() => toggleOption(group, option.id)}
@@ -304,19 +304,19 @@ export const ProductScreen = () => {
 
       <View style={[styles.bottomBar, clayShadow]}>
         <View style={styles.quantityContainer}>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityLabel="Una menos" accessibilityRole="button"
             style={styles.quantityButton}
             onPress={() => setQuantity(Math.max(1, quantity - 1))}
           >
             <Ionicons name="remove-circle" size={32} color={Colors.primary} />
           </TouchableOpacity>
           <Text style={styles.quantityText}>{quantity}</Text>
-          <TouchableOpacity style={styles.quantityButton} onPress={() => setQuantity(quantity + 1)}>
+          <TouchableOpacity accessibilityLabel="Una más" accessibilityRole="button" style={styles.quantityButton} onPress={() => setQuantity(quantity + 1)}>
             <Ionicons name="add-circle" size={32} color={Colors.primary} />
           </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.addButton, clayShadow, !data.merchantOpen && styles.addButtonDisabled]}
           onPress={handleAddToCart}
           disabled={!data.merchantOpen}
@@ -365,7 +365,7 @@ const styles = StyleSheet.create({
   },
   productPrice: {
     ...typography.title,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   listPrice: {
     ...typography.body,
@@ -374,12 +374,12 @@ const styles = StyleSheet.create({
   },
   promoTag: {
     ...typography.small,
-    color: Colors.success,
+    color: Colors.successText,
     marginTop: 4,
   },
   ageWarning: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
     marginTop: 4,
   },
   closedBanner: {
@@ -412,7 +412,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   required: {
-    color: Colors.error,
+    color: Colors.errorText,
   },
   optionChoice: {
     flexDirection: 'row',

@@ -94,8 +94,8 @@ export const ReasonSheet = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={busy ? undefined : onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={busy ? undefined : onClose}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.description}>{description}</Text>
@@ -106,7 +106,7 @@ export const ReasonSheet = ({
               {choices.map((opcion) => {
                 const elegida = choice === opcion.value
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={opcion.value}
                     style={[styles.tramo, elegida && styles.tramoElegido]}
                     onPress={() => setChoice(opcion.value)}
@@ -147,10 +147,10 @@ export const ReasonSheet = ({
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <View style={styles.acciones}>
-            <TouchableOpacity style={styles.volver} onPress={onClose} disabled={busy}>
+            <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={onClose} disabled={busy}>
               <Text style={styles.volverText}>Volver</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[
                 styles.confirmar,
                 destructive && styles.confirmarDestructivo,
@@ -234,8 +234,8 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 8,
   },
-  contadorCorto: { color: Colors.warning },
-  error: { ...typography.small, color: Colors.error },
+  contadorCorto: { color: Colors.warningText },
+  error: { ...typography.small, color: Colors.errorText },
   acciones: { flexDirection: 'row', gap: 12, marginTop: 4 },
   volver: {
     flex: 1,

@@ -193,7 +193,7 @@ export const MerchantsScreen = () => {
   )
 
   const renderMerchant = ({ item }: { item: AdminMerchant }) => (
-    <TouchableOpacity style={styles.card} onPress={() => abrirDetalle(item)} activeOpacity={0.7}>
+    <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => abrirDetalle(item)} activeOpacity={0.7}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleRow}>
           <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>
@@ -216,7 +216,7 @@ export const MerchantsScreen = () => {
             <Text style={styles.statLabel}>Docs OK</Text>
           </View>
           <View style={styles.stat}>
-            <Text style={[styles.statValue, item.docs_pendientes > 0 && { color: Colors.warning }]}>
+            <Text style={[styles.statValue, item.docs_pendientes > 0 && { color: Colors.warningText }]}>
               {item.docs_pendientes}
             </Text>
             <Text style={styles.statLabel}>Pendientes</Text>
@@ -236,7 +236,7 @@ export const MerchantsScreen = () => {
       <Modal visible animationType="slide" presentationStyle="pageSheet">
         <View style={[styles.detalleContainer, { paddingTop: insets.top }]}>
           <View style={styles.detalleHeader}>
-            <TouchableOpacity onPress={() => setDetalle(null)} style={styles.closeButton}>
+            <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.closeButton}>
               <Ionicons name="close" size={24} color={Colors.textPrimary} />
             </TouchableOpacity>
             <Text style={styles.detalleTitle} numberOfLines={1}>{detalle.name}</Text>
@@ -301,7 +301,7 @@ export const MerchantsScreen = () => {
             {/* Acciones */}
             <View style={styles.accionesContainer}>
               {detalle.status === 'PENDING_REVIEW' && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.accionBoton, { backgroundColor: Colors.success }]}
                   onPress={() => setAccion({ tipo: 'approve', merchant: detalle })}
                 >
@@ -310,7 +310,7 @@ export const MerchantsScreen = () => {
                 </TouchableOpacity>
               )}
               {detalle.status === 'ACTIVE' && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.accionBoton, { backgroundColor: Colors.error }]}
                   onPress={() => setAccion({ tipo: 'suspend', merchant: detalle })}
                 >
@@ -319,7 +319,7 @@ export const MerchantsScreen = () => {
                 </TouchableOpacity>
               )}
               {detalle.status === 'SUSPENDED' && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.accionBoton, { backgroundColor: Colors.success }]}
                   onPress={() => setAccion({ tipo: 'restore', merchant: detalle })}
                 >
@@ -381,7 +381,7 @@ export const MerchantsScreen = () => {
       )}
 
       {/* FAB para crear comercio */}
-      <TouchableOpacity
+      <TouchableOpacity accessibilityLabel="Nuevo comercio" accessibilityRole="button"
         style={[styles.fab, { bottom: insets.bottom + 16 }]}
         onPress={() => setShowCreate(true)}
         activeOpacity={0.8}
@@ -398,7 +398,7 @@ export const MerchantsScreen = () => {
           >
             <View style={[styles.createContainer, { paddingTop: insets.top }]}>
               <View style={styles.createHeader}>
-                <TouchableOpacity onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
+                <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
                   <Ionicons name="close" size={24} color={Colors.textPrimary} />
                 </TouchableOpacity>
                 <Text style={styles.createTitle}>Nuevo Comercio</Text>
@@ -421,7 +421,7 @@ export const MerchantsScreen = () => {
                 <Text style={styles.createLabel}>Tipo *</Text>
                 <View style={styles.createKindRow}>
                   {(['RESTAURANTE', 'BODEGA', 'LICORERIA', 'FARMACIA', 'OTRO'] as const).map((k) => (
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       key={k}
                       style={[styles.createKindChip, form.kind === k && styles.createKindChipActive]}
                       onPress={() => setForm({ ...form, kind: k })}
@@ -526,7 +526,7 @@ export const MerchantsScreen = () => {
                   </View>
                 )}
 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.createSubmitBtn, formSending && { opacity: 0.6 }]}
                   onPress={handleCreate}
                   disabled={formSending}
@@ -595,6 +595,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   cardKind: {
@@ -689,7 +690,7 @@ const styles = StyleSheet.create({
   },
   docExpiry: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   docStatus: {
     paddingHorizontal: 8,
@@ -699,6 +700,7 @@ const styles = StyleSheet.create({
   },
   docStatusText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   userItem: {
@@ -826,7 +828,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   createKindTextActive: {
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   createErrorBox: {
     backgroundColor: Colors.error + '10',
@@ -838,7 +840,7 @@ const styles = StyleSheet.create({
   },
   createErrorText: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   createSubmitBtn: {
     flexDirection: 'row',

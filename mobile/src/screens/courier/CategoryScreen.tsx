@@ -78,7 +78,7 @@ export const CategoryScreen = () => {
   }, [fetchMerchants])
 
   const renderMerchant = ({ item }: { item: MerchantListItem }) => (
-    <TouchableOpacity
+    <TouchableOpacity accessibilityRole="button"
       style={[styles.merchantCard, clayShadow]}
       onPress={() => navigation.navigate('Merchant', { id: item.id })}
       activeOpacity={0.7}
@@ -190,7 +190,8 @@ const styles = StyleSheet.create({
   },
   merchantPromo: {
     ...typography.small,
-    color: Colors.success,
+    color: Colors.successText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   emptyContainer: {

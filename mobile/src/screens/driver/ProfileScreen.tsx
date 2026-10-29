@@ -183,7 +183,7 @@ export const ProfileScreen = () => {
             </View>
           </View>
           <View style={styles.plateActions}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.actionButton, styles.saveButton]}
               onPress={savePlate}
               disabled={savingPlate}
@@ -192,7 +192,7 @@ export const ProfileScreen = () => {
                 {savingPlate ? 'Guardando...' : 'Guardar matrícula'}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.actionButton, styles.viewButton]}
               onPress={() => navigation.navigate('DriverProfile', { driverId: user.id })}
             >
@@ -207,7 +207,7 @@ export const ProfileScreen = () => {
         <Text style={styles.sectionTitle}>Cuenta</Text>
         {/* Ciclo 40: cambiar la app de navegación. Se elige la primera vez al
             tocar "Navegar"; acá se puede corregir sin tener que reinstalar. */}
-        <TouchableOpacity style={styles.documentosButton} onPress={() => setEligiendoNav(true)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.documentosButton} onPress={() => setEligiendoNav(true)}>
           <Ionicons name="navigate-outline" size={20} color={Colors.textPrimary} />
           <Text style={styles.documentosText}>App de navegación</Text>
           <Text style={styles.navActual}>
@@ -219,7 +219,7 @@ export const ProfileScreen = () => {
         {/* Ciclo 39: sin este acceso, un repartidor al que le falta un papel no
             tendría dónde subirlo — solo un interruptor que le devuelve un 403
             sin más explicación. */}
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.documentosButton}
           onPress={() => navigation.navigate('MisDocumentos')}
         >
@@ -229,7 +229,7 @@ export const ProfileScreen = () => {
           <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.logoutButton} onPress={logout}>
+        <TouchableOpacity accessibilityRole="button" style={styles.logoutButton} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
@@ -334,7 +334,7 @@ const styles = StyleSheet.create({
   },
   roleText: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   section: {
     paddingHorizontal: 20,
@@ -370,6 +370,7 @@ const styles = StyleSheet.create({
   infoValue: {
     fontSize: 15,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   divider: {
@@ -401,6 +402,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   enlaceLegalText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 14,
     color: Colors.textSecondary,
   },
@@ -415,6 +417,7 @@ const styles = StyleSheet.create({
   borrarCuentaText: {
     fontSize: 14,
     color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   logoutButton: {
@@ -429,7 +432,8 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontSize: 15,
-    color: Colors.error,
+    color: Colors.errorText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     flex: 1,
   },
@@ -456,9 +460,10 @@ const styles = StyleSheet.create({
   statValue: {
     ...typography.metric,
     fontSize: 20,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   statLabel: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 11,
     color: Colors.textSecondary,
     marginTop: 4,
@@ -504,7 +509,8 @@ const styles = StyleSheet.create({
   },
   viewButtonText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
 })

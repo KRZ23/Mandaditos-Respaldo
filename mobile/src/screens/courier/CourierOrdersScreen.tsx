@@ -165,7 +165,7 @@ export const CourierOrdersScreen = () => {
       >
         <View style={styles.tabsContainer}>
           {(['activos', 'historial'] as Tab[]).map((t) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={t}
               style={[styles.tab, tab === t && styles.tabActive]}
               onPress={() => setTab(t)}
@@ -191,7 +191,7 @@ export const CourierOrdersScreen = () => {
               <View style={styles.emptyContainer}>
                 <Ionicons name="bag-check-outline" size={48} color={Colors.textDisabled} />
                 <Text style={styles.emptyText}>No tienes pedidos activos</Text>
-                <TouchableOpacity onPress={() => navigation.navigate('CourierHome')}>
+                <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('CourierHome')}>
                   <Text style={styles.emptyAction}>Explorar comercios</Text>
                 </TouchableOpacity>
               </View>
@@ -201,6 +201,7 @@ export const CourierOrdersScreen = () => {
                 // preparación, recogido o entregado no había ninguno.
                 <TouchableOpacity
                   key={order.id}
+                  accessibilityRole="button"
                   activeOpacity={0.85}
                   style={[styles.activeOrderCard, clayShadow]}
                   onPress={() =>
@@ -233,7 +234,7 @@ export const CourierOrdersScreen = () => {
                   </View>
 
                   {faltaPagar(order) ? (
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       style={[styles.trackButton, clayShadow]}
                       onPress={() => navigation.navigate('CourierPayment', { orderId: order.id })}
                     >
@@ -275,7 +276,7 @@ export const CourierOrdersScreen = () => {
                       ninguno justo en ese estado: el pedido quedaba listo y la
                       tarjeta solo informaba "Buscando repartidor". */}
                   {(
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       style={[styles.trackButton, clayShadow]}
                       onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
                     >
@@ -318,6 +319,7 @@ export const CourierOrdersScreen = () => {
                 {historyOrders.map((order) => (
                   <TouchableOpacity
                     key={order.id}
+                    accessibilityRole="button"
                     activeOpacity={0.85}
                     style={[styles.historyCard, clayShadow]}
                     onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
@@ -337,7 +339,7 @@ export const CourierOrdersScreen = () => {
                       </View>
                     </View>
                     {order.status === 'COMPLETED_CONFIRMED' && order.merchantId && (
-                      <TouchableOpacity
+                      <TouchableOpacity accessibilityRole="button"
                         style={[styles.reorderButton, clayShadow]}
                         onPress={() => navigation.navigate('Merchant', { id: order.merchantId! })}
                       >
@@ -389,6 +391,7 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   section: {
@@ -411,7 +414,7 @@ const styles = StyleSheet.create({
   },
   emptyAction: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   activeOrderCard: {
     backgroundColor: Colors.surface,
@@ -446,7 +449,8 @@ const styles = StyleSheet.create({
   },
   statusText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     fontSize: 10,
     textTransform: 'uppercase',
@@ -548,7 +552,8 @@ const styles = StyleSheet.create({
   },
   historyTotal: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   reorderButton: {
@@ -563,7 +568,8 @@ const styles = StyleSheet.create({
   },
   reorderButtonText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
 })

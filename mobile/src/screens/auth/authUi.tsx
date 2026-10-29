@@ -358,7 +358,8 @@ const styles = StyleSheet.create({
   linkText: {
     ...typography.small,
     fontSize: 14,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
 })

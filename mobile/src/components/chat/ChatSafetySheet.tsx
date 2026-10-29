@@ -115,14 +115,14 @@ export const ChatSafetySheet = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={ocupado ? undefined : onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={ocupado ? undefined : onClose}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
 
           {modo === 'menu' && (
             <>
               <Text style={styles.title}>{nombre}</Text>
-              <TouchableOpacity style={styles.opcion} onPress={() => setModo('reportar')}>
+              <TouchableOpacity accessibilityRole="button" style={styles.opcion} onPress={() => setModo('reportar')}>
                 <Ionicons name="flag-outline" size={22} color={Colors.error} />
                 <View style={styles.opcionTexto}>
                   <Text style={styles.opcionLabel}>Reportar</Text>
@@ -130,7 +130,7 @@ export const ChatSafetySheet = ({
                 </View>
               </TouchableOpacity>
               {blockedByMe ? (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.opcion}
                   disabled={ocupado}
                   onPress={() => correr(onUnblock, 'No se pudo desbloquear')}
@@ -143,7 +143,7 @@ export const ChatSafetySheet = ({
                   {ocupado ? <ActivityIndicator size="small" color={Colors.primary} /> : null}
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity style={styles.opcion} onPress={() => setModo('bloquear')}>
+                <TouchableOpacity accessibilityRole="button" style={styles.opcion} onPress={() => setModo('bloquear')}>
                   <Ionicons name="ban-outline" size={22} color={Colors.error} />
                   <View style={styles.opcionTexto}>
                     <Text style={styles.opcionLabel}>Bloquear</Text>
@@ -152,7 +152,7 @@ export const ChatSafetySheet = ({
                 </TouchableOpacity>
               )}
               {error ? <Text style={styles.error}>{error}</Text> : null}
-              <TouchableOpacity style={styles.volver} onPress={onClose} disabled={ocupado}>
+              <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={onClose} disabled={ocupado}>
                 <Text style={styles.volverText}>Cerrar</Text>
               </TouchableOpacity>
             </>
@@ -167,10 +167,10 @@ export const ChatSafetySheet = ({
               </Text>
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <View style={styles.acciones}>
-                <TouchableOpacity style={styles.volver} onPress={() => setModo('menu')} disabled={ocupado}>
+                <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={() => setModo('menu')} disabled={ocupado}>
                   <Text style={styles.volverText}>Volver</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.confirmar, styles.confirmarDestructivo, ocupado && styles.inactivo]}
                   onPress={() => correr(onBlock, 'No se pudo bloquear')}
                   disabled={ocupado}
@@ -193,7 +193,7 @@ export const ChatSafetySheet = ({
                 {MOTIVOS.map((m) => {
                   const elegido = motivo === m.value
                   return (
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       key={m.value}
                       style={[styles.chip, elegido && styles.chipElegido]}
                       onPress={() => setMotivo(m.value)}
@@ -254,10 +254,10 @@ export const ChatSafetySheet = ({
               {error ? <Text style={styles.error}>{error}</Text> : null}
 
               <View style={styles.acciones}>
-                <TouchableOpacity style={styles.volver} onPress={() => setModo('menu')} disabled={ocupado}>
+                <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={() => setModo('menu')} disabled={ocupado}>
                   <Text style={styles.volverText}>Volver</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.confirmar, (!motivo || ocupado) && styles.inactivo]}
                   onPress={enviarReporte}
                   disabled={!motivo || ocupado}
@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
   },
   chipElegido: { borderColor: Colors.primary, backgroundColor: Colors.chipBg },
   chipText: { ...typography.small, color: Colors.textPrimary },
-  chipTextElegido: { ...typography.small, fontFamily: 'NunitoSans_700Bold', color: Colors.primary },
+  chipTextElegido: { ...typography.small, fontFamily: 'NunitoSans_700Bold', color: Colors.primaryText },
   box: { backgroundColor: Colors.surface, borderRadius: radius.md, padding: 16 },
   input: {
     ...typography.body,
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
   toggleTexto: { flex: 1 },
   toggleLabel: { ...typography.bodyBold, color: Colors.textPrimary },
   toggleHint: { ...typography.small, color: Colors.textSecondary, marginTop: 2 },
-  error: { ...typography.small, color: Colors.error },
+  error: { ...typography.small, color: Colors.errorText },
   acciones: { flexDirection: 'row', gap: 12, marginTop: 4 },
   volver: {
     flex: 1,

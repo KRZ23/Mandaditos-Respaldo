@@ -42,7 +42,7 @@ export const ChatInput = ({ disabled, onSend, onSendPhoto }: ChatInputProps) => 
       {/* A la izquierda del campo, no al lado de Enviar: adjuntar es una
           acción previa a escribir, no una alternativa a mandar. */}
       {onSendPhoto && (
-        <TouchableOpacity style={styles.adjuntar} onPress={onSendPhoto} disabled={disabled}>
+        <TouchableOpacity accessibilityLabel="Enviar una foto" accessibilityRole="button" style={styles.adjuntar} onPress={onSendPhoto} disabled={disabled}>
           <Ionicons name="camera-outline" size={22} color={Colors.textSecondary} />
         </TouchableOpacity>
       )}
@@ -58,7 +58,7 @@ export const ChatInput = ({ disabled, onSend, onSendPhoto }: ChatInputProps) => 
         maxLength={2000}
         onSubmitEditing={handleSend}
       />
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.sendButton, !canSend && styles.sendButtonDisabled]}
         onPress={handleSend}
         disabled={!canSend}

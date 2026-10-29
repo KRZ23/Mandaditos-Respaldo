@@ -156,7 +156,7 @@ export const OfertaEntranteSheet = () => {
           <BidRow key={bid.id} bid={bid} onChoose={elegir} busy={eligiendo} />
         ))}
 
-        <TouchableOpacity style={styles.verTodas} onPress={verTodas}>
+        <TouchableOpacity accessibilityRole="button" style={styles.verTodas} onPress={verTodas}>
           <Text style={styles.verTodasText}>
             {sobran > 0 ? `Ver las ${bids.length} en el pedido` : 'Ver el pedido'}
           </Text>
@@ -213,7 +213,8 @@ const styles = StyleSheet.create({
   },
   verTodasText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
 })

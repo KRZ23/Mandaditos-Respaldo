@@ -103,7 +103,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.container, { paddingTop: insets.top }]}>
           <View style={styles.header}>
-            <TouchableOpacity onPress={cerrar} style={styles.cerrar} accessibilityLabel="Cerrar">
+            <TouchableOpacity accessibilityRole="button" onPress={cerrar} style={styles.cerrar} accessibilityLabel="Cerrar">
               <Ionicons name="close" size={24} color={Colors.textPrimary} />
             </TouchableOpacity>
             <Text style={styles.titulo}>Nuevo repartidor</Text>
@@ -192,7 +192,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
               </View>
             ) : null}
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.enviar, enviando && { opacity: 0.6 }]}
               onPress={crear}
               disabled={enviando}
@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
     padding: 12,
     marginTop: 16,
   },
-  errorTexto: { ...typography.small, color: Colors.error },
+  errorTexto: { ...typography.small, color: Colors.errorText },
   enviar: {
     alignItems: 'center',
     justifyContent: 'center',

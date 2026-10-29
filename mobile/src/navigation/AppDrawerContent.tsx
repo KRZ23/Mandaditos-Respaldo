@@ -191,7 +191,7 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
               accessibilityLabel="Cerrar sesión"
             >
               <Ionicons name="log-out-outline" size={22} color={Colors.error} />
-              <Text style={[styles.label, { color: Colors.error }]}>Cerrar sesión</Text>
+              <Text style={[styles.label, { color: Colors.errorText }]}>Cerrar sesión</Text>
             </TouchableOpacity>
           </>
         )}
@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   camara: {
     position: 'absolute',
@@ -291,6 +291,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontSize: 11,
     lineHeight: 15,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },

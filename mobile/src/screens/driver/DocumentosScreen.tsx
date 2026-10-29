@@ -176,7 +176,7 @@ export const DriverDocumentosScreen = () => {
 
             {doc?.reject_reason && <Text style={styles.rechazo}>{doc.reject_reason}</Text>}
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.boton, doc?.status === 'APPROVED' && !doc.vencido && styles.botonSecundario]}
               onPress={() => elegirArchivo(t.kind, t.vence)}
               disabled={estaSubiendo}
@@ -218,14 +218,14 @@ export const DriverDocumentosScreen = () => {
             />
             {fechaError && <Text style={styles.modalError}>{fechaError}</Text>}
             <View style={styles.modalBotones}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalCancelar}
                 onPress={() => setPidiendoFecha(null)}
                 disabled={subiendo !== null}
               >
                 <Text style={styles.botonTexto}>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalConfirmar}
                 onPress={confirmarFecha}
                 disabled={subiendo !== null}
@@ -264,10 +264,10 @@ const styles = StyleSheet.create({
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   tipoNombre: { ...typography.bodyBold, color: Colors.textPrimary, flex: 1 },
-  estado: { ...typography.small, fontWeight: '700' },
+  estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   vence: { ...typography.small, color: Colors.textSecondary },
-  venceMal: { color: Colors.error, fontWeight: '700' },
-  rechazo: { ...typography.small, color: Colors.error },
+  venceMal: { color: Colors.errorText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
+  rechazo: { ...typography.small, color: Colors.errorText },
   boton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -303,7 +303,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  modalError: { ...typography.small, color: Colors.error },
+  modalError: { ...typography.small, color: Colors.errorText },
   modalBotones: { flexDirection: 'row', gap: 10 },
   modalCancelar: {
     flex: 1,

@@ -78,7 +78,7 @@ export const PhotoBubble = ({ refAdjunto, orderId, isMine }: PhotoBubbleProps) =
 
   return (
     <>
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.marco, isMine ? styles.mia : styles.suya]}
         onPress={() => setAmpliada(true)}
         activeOpacity={0.85}
@@ -97,7 +97,7 @@ export const PhotoBubble = ({ refAdjunto, orderId, isMine }: PhotoBubbleProps) =
 
       <Modal visible={ampliada} animationType="fade" onRequestClose={() => setAmpliada(false)}>
         <View style={[styles.visor, { paddingTop: insets.top + 12 }]}>
-          <TouchableOpacity style={styles.cerrar} onPress={() => setAmpliada(false)}>
+          <TouchableOpacity accessibilityLabel="Cerrar foto" accessibilityRole="button" style={styles.cerrar} onPress={() => setAmpliada(false)}>
             <Ionicons name="close" size={26} color="#FFFFFF" />
           </TouchableOpacity>
           <Image source={{ uri }} style={styles.fotoGrande} resizeMode="contain" />
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 10,
   },
-  etiquetaTexto: { ...typography.small, color: '#FFFFFF', fontWeight: '700' },
+  etiquetaTexto: { ...typography.small, color: '#FFFFFF', fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   marcoCargando: {
     width: 220,
     height: 220,
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: Colors.surface,
   },
-  errorTexto: { ...typography.small, color: Colors.error, textAlign: 'center' },
+  errorTexto: { ...typography.small, color: Colors.errorText, textAlign: 'center' },
   visor: { flex: 1, backgroundColor: '#000000' },
   cerrar: { alignSelf: 'flex-end', padding: 12, marginRight: 8 },
   fotoGrande: { flex: 1, width: '100%' },

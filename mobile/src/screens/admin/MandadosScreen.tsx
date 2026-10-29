@@ -131,7 +131,7 @@ export const MandadosScreen = () => {
 
         <View style={styles.acciones}>
           {tieneRepartidor && (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.accion}
               onPress={() => {
                 setError(null)
@@ -142,7 +142,7 @@ export const MandadosScreen = () => {
               <Text style={styles.accionTexto}>Reasignar</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.accion, styles.accionRoja]}
             onPress={() => {
               setError(null)
@@ -231,9 +231,9 @@ const styles = StyleSheet.create({
   // Un mandado que lleva demasiado vivo se marca: es el que hay que mirar.
   tarjetaVieja: { borderWidth: 1, borderColor: 'rgba(255, 149, 0, 0.4)' },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  estado: { ...typography.small, fontWeight: '700', color: Colors.textSecondary },
+  estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700', color: Colors.textSecondary },
   tiempo: { ...typography.small, color: Colors.textSecondary },
-  tiempoViejo: { color: Colors.warning, fontWeight: '700' },
+  tiempoViejo: { color: Colors.warningText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   descripcion: { ...typography.body, color: Colors.textPrimary },
   metaFila: { flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
   meta: { ...typography.small, color: Colors.textSecondary, marginRight: 6 },
@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 10,
   },
-  chipAviso: { color: Colors.warning },
+  chipAviso: { color: Colors.warningText },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
     flex: 1,
@@ -260,5 +260,5 @@ const styles = StyleSheet.create({
   },
   accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
   accionTexto: { ...typography.small, color: Colors.textPrimary },
-  accionTextoRojo: { color: Colors.error },
+  accionTextoRojo: { color: Colors.errorText },
 })

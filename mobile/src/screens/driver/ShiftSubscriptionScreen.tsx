@@ -134,7 +134,7 @@ export const ShiftSubscriptionScreen = () => {
       </View>
 
       {/* Botón deshabilitado */}
-      <TouchableOpacity style={styles.buyButtonDisabled} disabled>
+      <TouchableOpacity accessibilityRole="button" style={styles.buyButtonDisabled} disabled>
         <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} />
         <Text style={styles.buyButtonTextDisabled}>Compra externa</Text>
       </TouchableOpacity>
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   pendingHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  pendingTitle: { ...typography.bodyBold, color: Colors.warning },
+  pendingTitle: { ...typography.bodyBold, color: Colors.warningText },
   pendingDetail: { ...typography.caption, marginBottom: 2 },
   sectionTitle: { ...typography.title, marginBottom: 12 },
   shiftCard: {
@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
   shiftInfo: { flex: 1 },
   shiftLabel: { ...typography.bodyBold },
   shiftHours: { ...typography.caption },
-  shiftPrice: { ...typography.title, color: Colors.primary },
+  shiftPrice: { ...typography.title, color: Colors.primaryText },
   currentBadge: {
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
@@ -189,14 +189,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     marginTop: 8,
   },
-  currentBadgeText: { ...typography.small, fontWeight: '600' },
+  currentBadgeText: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },
   subscribedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     marginTop: 8,
   },
-  subscribedText: { ...typography.small, color: Colors.success },
+  subscribedText: { ...typography.small, color: Colors.successText },
   noteCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',

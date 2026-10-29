@@ -452,7 +452,7 @@ export const HomeScreen = () => {
         }
       />
 
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={styles.earningsButton}
         onPress={() => navigation.navigate('Earnings')}
       >

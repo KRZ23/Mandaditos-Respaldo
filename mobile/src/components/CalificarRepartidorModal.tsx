@@ -57,7 +57,7 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
 
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((star) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={star}
                 onPress={() => setRating(star)}
                 accessibilityLabel={`${star} estrellas`}
@@ -82,10 +82,10 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
           />
 
           <View style={styles.buttons}>
-            <TouchableOpacity style={styles.later} onPress={onClose} disabled={enviando}>
+            <TouchableOpacity accessibilityRole="button" style={styles.later} onPress={onClose} disabled={enviando}>
               <Text style={styles.laterText}>Después</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.submit} onPress={enviar} disabled={enviando}>
+            <TouchableOpacity accessibilityRole="button" style={styles.submit} onPress={enviar} disabled={enviando}>
               <Text style={styles.submitText}>{enviando ? 'Enviando...' : 'Calificar'}</Text>
             </TouchableOpacity>
           </View>

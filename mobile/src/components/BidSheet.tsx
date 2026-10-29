@@ -70,8 +70,8 @@ export const BidSheet = ({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
 
           <Text style={styles.errand} numberOfLines={1}>{order.itemDescription}</Text>
@@ -103,7 +103,7 @@ export const BidSheet = ({
           <Text style={styles.label}>Tu oferta</Text>
 
           <View style={styles.stepperRow}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityLabel="Bajar la oferta" accessibilityRole="button"
               style={[styles.stepButton, amount <= MIN_FEE && styles.stepButtonDisabled]}
               onPress={() => step(-BID_STEP)}
               disabled={amount <= MIN_FEE}
@@ -113,7 +113,7 @@ export const BidSheet = ({
 
             <Text style={styles.amount}>{formatCurrency(amount)}</Text>
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityLabel="Subir la oferta" accessibilityRole="button"
               style={[styles.stepButton, amount >= max && styles.stepButtonDisabled]}
               onPress={() => step(BID_STEP)}
               disabled={amount >= max}
@@ -124,7 +124,7 @@ export const BidSheet = ({
 
           <View style={styles.chipRow}>
             {quickOptions.map((value) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={value}
                 style={[styles.chip, amount === value && styles.chipActive]}
                 onPress={() => setAmount(value)}
@@ -148,7 +148,7 @@ export const BidSheet = ({
             </View>
           ) : null}
 
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.submit}
             onPress={() => onSubmit(amount)}
             disabled={busy}
@@ -161,7 +161,7 @@ export const BidSheet = ({
             <Text style={styles.submitText}>Enviar oferta</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.cancel} onPress={onClose} disabled={busy}>
+          <TouchableOpacity accessibilityRole="button" style={styles.cancel} onPress={onClose} disabled={busy}>
             <Text style={styles.cancelText}>Cancelar</Text>
           </TouchableOpacity>
         </Pressable>
@@ -218,6 +218,7 @@ const styles = StyleSheet.create({
   },
   distanceChipText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textSecondary,
   },
@@ -242,7 +243,7 @@ const styles = StyleSheet.create({
   amount: {
     ...typography.metric,
     fontSize: 34,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   chipRow: {
     flexDirection: 'row',
@@ -263,11 +264,12 @@ const styles = StyleSheet.create({
   },
   chipText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textSecondary,
   },
   chipTextActive: {
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   hint: {
     ...typography.small,

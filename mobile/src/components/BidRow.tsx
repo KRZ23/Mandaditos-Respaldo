@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
   bidAmount: {
     ...typography.bodyBold,
     fontSize: 18,
-    color: Colors.success,
+    color: Colors.successText,
   },
   chooseButton: {
     paddingHorizontal: 16,
@@ -115,6 +115,7 @@ const styles = StyleSheet.create({
   },
   chooseText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },

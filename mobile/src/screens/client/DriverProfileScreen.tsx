@@ -79,7 +79,7 @@ export const DriverProfileScreen = () => {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
+        <TouchableOpacity accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
           <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Perfil del repartidor</Text>
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...typography.body,
-    color: Colors.error,
+    color: Colors.errorText,
     textAlign: 'center',
   },
   content: {
@@ -218,6 +218,7 @@ const styles = StyleSheet.create({
   },
   ratingValue: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textPrimary,
     marginLeft: 4,
@@ -248,7 +249,7 @@ const styles = StyleSheet.create({
   statValue: {
     ...typography.title,
     fontSize: 18,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   statLabel: {
     ...typography.small,
@@ -285,6 +286,7 @@ const styles = StyleSheet.create({
   },
   reviewAuthor: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textPrimary,
   },

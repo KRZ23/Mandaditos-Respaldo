@@ -95,14 +95,14 @@ export const ErrandExtrasSheet = ({
     <View style={styles.content}>
       <View style={styles.header}>
         <Text style={styles.title}>Detalles de la solicitud</Text>
-        <TouchableOpacity style={styles.closeButton} onPress={onDone}>
+        <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={onDone}>
           <Ionicons name="close" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
       </View>
 
       <View style={styles.segmented}>
         {DELIVERY_MODES.map((mode) => (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             key={mode}
             style={[styles.segment, deliveryMode === mode && styles.segmentActive]}
             onPress={() => setDeliveryMode(mode)}
@@ -153,7 +153,7 @@ export const ErrandExtrasSheet = ({
 
       <View style={[styles.segmented, { marginTop: 8 }]}>
         {RECIPIENT_TYPES.map((type) => (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             key={type}
             style={[styles.segment, recipientType === type && styles.segmentActive]}
             onPress={() => setRecipientType(type)}
@@ -206,7 +206,7 @@ export const ErrandExtrasSheet = ({
         <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.contactIcon} />
       </View>
 
-      <TouchableOpacity style={styles.addStopButton}>
+      <TouchableOpacity accessibilityRole="button" style={styles.addStopButton}>
         <Ionicons name="add-circle-outline" size={20} color={Colors.textPrimary} />
         <Text style={styles.addStopText}>Añadir paradas</Text>
       </TouchableOpacity>
@@ -219,7 +219,7 @@ export const ErrandExtrasSheet = ({
         {ERRAND_CATEGORIES.map((category) => {
           const active = itemCategory === category
           return (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={category}
               style={[styles.chip, active && styles.chipActive]}
               onPress={() => setItemCategory(active ? null : category)}
@@ -253,7 +253,7 @@ export const ErrandExtrasSheet = ({
 
       <View style={styles.footer}>
         <Text style={styles.footerPrice}>desde S/ {fee.toFixed(2)}</Text>
-        <TouchableOpacity style={styles.saveButton} onPress={onDone}>
+        <TouchableOpacity accessibilityRole="button" style={styles.saveButton} onPress={onDone}>
           <Text style={styles.saveButtonText}>Guardar</Text>
         </TouchableOpacity>
       </View>
@@ -351,6 +351,7 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   flagEmoji: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 20,
   },
   phoneContent: {
@@ -380,7 +381,7 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   inputInvalid: {
-    color: Colors.error,
+    color: Colors.errorText,
   },
   contactIcon: {
     paddingLeft: 12,
@@ -421,6 +422,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textPrimary,
   },

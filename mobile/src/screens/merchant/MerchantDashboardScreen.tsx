@@ -125,7 +125,7 @@ export const MerchantDashboardScreen = () => {
               {merchant.available.abierto ? 'Abierto' : 'Cerrado'}
             </Text>
           </View>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.toggleButton, { backgroundColor: merchant.available.abierto ? Colors.error : Colors.success }]}
             onPress={toggleOpen}
           >

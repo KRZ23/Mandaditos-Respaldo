@@ -31,13 +31,13 @@ export const NavAppSheet = ({ visible, onClose, onSelect }: NavAppSheetProps) =>
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={onClose}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
           <Text style={styles.title}>¿Con qué app navegas?</Text>
 
           {NAV_APPS.map((app) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={app.id}
               style={styles.opcion}
               onPress={() => onSelect(app.id, recordar)}

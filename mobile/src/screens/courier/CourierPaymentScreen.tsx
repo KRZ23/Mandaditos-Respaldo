@@ -109,20 +109,20 @@ export const CourierPaymentScreen = ({ route }: Props) => {
               <Text style={styles.confirmarTitulo}>¿Cancelar el pedido?</Text>
               <Text style={styles.confirmarTexto}>Si todavía no le pagaste al local, no se te cobra nada.</Text>
               <View style={styles.confirmarFila}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.botonSecundario}
                   onPress={() => setConfirmandoCancelar(false)}
                   disabled={cancelando}
                 >
                   <Text style={styles.botonSecundarioTexto}>Volver</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
+                <TouchableOpacity accessibilityRole="button" style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
                   <Text style={styles.botonPeligroTexto}>{cancelando ? 'Cancelando…' : 'Sí, cancelar'}</Text>
                 </TouchableOpacity>
               </View>
             </View>
           ) : (
-            <TouchableOpacity style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
+            <TouchableOpacity accessibilityRole="button" style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
               <Text style={styles.cancelarTexto}>Ya no lo quiero, cancelar pedido</Text>
             </TouchableOpacity>
           ))}
@@ -143,7 +143,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
       <Text style={styles.label}>¿Cómo quieres pagar?</Text>
       <View style={styles.metodos}>
         {(['TARJETA', 'YAPE'] as MetodoDePago[]).map((m) => (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             key={m}
             style={[styles.metodo, metodo === m && styles.metodoActivo]}
             onPress={() => setMetodo(m)}
@@ -175,20 +175,20 @@ export const CourierPaymentScreen = ({ route }: Props) => {
           <Text style={styles.confirmarTitulo}>¿Cancelar el pedido?</Text>
           <Text style={styles.confirmarTexto}>No se te cobra nada y el local no lo prepara.</Text>
           <View style={styles.confirmarFila}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.botonSecundario}
               onPress={() => setConfirmandoCancelar(false)}
               disabled={cancelando}
             >
               <Text style={styles.botonSecundarioTexto}>Volver</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
+            <TouchableOpacity accessibilityRole="button" style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
               <Text style={styles.botonPeligroTexto}>{cancelando ? 'Cancelando…' : 'Sí, cancelar'}</Text>
             </TouchableOpacity>
           </View>
         </View>
       ) : (
-        <TouchableOpacity style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
           <Text style={styles.cancelarTexto}>Ya no lo quiero, cancelar pedido</Text>
         </TouchableOpacity>
       )}
@@ -224,9 +224,9 @@ const styles = StyleSheet.create({
   },
   metodoActivo: { borderColor: Colors.primary },
   metodoTexto: { ...typography.bodyBold, color: Colors.textSecondary },
-  metodoTextoActivo: { color: Colors.primary },
+  metodoTextoActivo: { color: Colors.primaryText },
   cancelar: { alignItems: 'center', paddingVertical: spacing.sm },
-  cancelarTexto: { ...typography.caption, color: Colors.error },
+  cancelarTexto: { ...typography.caption, color: Colors.errorText },
   confirmar: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
   confirmarTitulo: { ...typography.bodyBold, color: Colors.textPrimary },
   confirmarTexto: { ...typography.caption, color: Colors.textSecondary },

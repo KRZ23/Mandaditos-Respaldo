@@ -101,5 +101,5 @@ export const UserAvatar = ({
 
 const styles = StyleSheet.create({
   centro: { alignItems: 'center', justifyContent: 'center' },
-  iniciales: { fontWeight: '700' },
+  iniciales: { fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
 })

@@ -727,7 +727,7 @@ export const HomeScreen = () => {
   const pickingContent = (
     <>
       {step === 'delivery' && (
-        <TouchableOpacity style={styles.fixedRow} onPress={handleBack}>
+        <TouchableOpacity accessibilityRole="button" style={styles.fixedRow} onPress={handleBack}>
           <Ionicons name="cube" size={16} color={Colors.mapStore} />
           <Text style={styles.fixedRowText} numberOfLines={1}>{pickupAddress}</Text>
           <Ionicons name="create-outline" size={16} color={Colors.textDisabled} />
@@ -752,7 +752,7 @@ export const HomeScreen = () => {
         </View>
       )}
 
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.button, { backgroundColor: copy.color }, !canConfirm && styles.buttonDisabled]}
         onPress={handleConfirm}
         disabled={!canConfirm}
@@ -804,7 +804,7 @@ export const HomeScreen = () => {
         renderToHardwareTextureAndroid
       >
         <View style={styles.topHeaderRow}>
-          <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
+          <TouchableOpacity accessibilityLabel="Abrir menú" accessibilityRole="button" style={styles.menuButton} onPress={() => navigation.openDrawer()}>
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>
           {/* Ciclo 64: la cara del usuario donde antes no había nada suyo.
@@ -826,7 +826,7 @@ export const HomeScreen = () => {
           </TouchableOpacity>
           <View style={styles.topCardInner}>
             {step !== 'pickup' && !isSearching && (
-              <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+              <TouchableOpacity accessibilityLabel="Volver al paso anterior" accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
                 <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
               </TouchableOpacity>
             )}
@@ -890,7 +890,7 @@ export const HomeScreen = () => {
           ]}
           pointerEvents="box-none"
         >
-          <TouchableOpacity style={styles.locateButton} onPress={handleLocateMe}>
+          <TouchableOpacity accessibilityLabel="Centrar en mi ubicación" accessibilityRole="button" style={styles.locateButton} onPress={handleLocateMe}>
             <Ionicons name="locate" size={20} color={Colors.primary} />
           </TouchableOpacity>
         </Animated.View>
@@ -1078,6 +1078,7 @@ const styles = StyleSheet.create({
   rutaPillText: {
     ...typography.small,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   activeBanner: {

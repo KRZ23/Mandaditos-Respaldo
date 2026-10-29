@@ -324,7 +324,7 @@ export const CheckoutScreen = () => {
         <Ionicons name="cart-outline" size={64} color={Colors.textDisabled} />
         <Text style={styles.emptyTitle}>Tu carrito está vacío</Text>
         <Text style={styles.emptySubtitle}>Agrega productos para poder pagar</Text>
-        <TouchableOpacity style={[styles.payButton, clayShadow]} onPress={() => navigation.popToTop()}>
+        <TouchableOpacity accessibilityRole="button" style={[styles.payButton, clayShadow]} onPress={() => navigation.popToTop()}>
           <Text style={styles.payButtonText}>Ir a comprar</Text>
         </TouchableOpacity>
       </View>
@@ -346,7 +346,7 @@ export const CheckoutScreen = () => {
               setAddress(text)
             }}
           />
-          <TouchableOpacity style={styles.locationRow} onPress={handleUseMyLocation} disabled={locating}>
+          <TouchableOpacity accessibilityRole="button" style={styles.locationRow} onPress={handleUseMyLocation} disabled={locating}>
             {locating || isResolving ? (
               <ActivityIndicator size="small" color={Colors.primary} />
             ) : (
@@ -374,7 +374,7 @@ export const CheckoutScreen = () => {
           <Text style={styles.sectionTitle}>Método de pago</Text>
 
           {metodos.map((option) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={option.id}
               style={[styles.paymentOption, method === option.id && styles.paymentSelected]}
               onPress={() => setMethod(option.id)}
@@ -425,7 +425,7 @@ export const CheckoutScreen = () => {
       </ScrollView>
 
       <View style={[styles.bottomBar, clayShadow]}>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.payButton, clayShadow, placing && styles.payButtonDisabled]}
           onPress={handlePlaceOrder}
           disabled={placing}
@@ -489,11 +489,11 @@ const styles = StyleSheet.create({
   },
   locationText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   locationWarning: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
     marginBottom: spacing.sm,
   },
   paymentOption: {
@@ -570,7 +570,7 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     ...typography.title,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   bottomBar: {
     backgroundColor: Colors.surface,
