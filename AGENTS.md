@@ -1385,18 +1385,26 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 ## Frontend — UI (Claymorphism)
 
 ### Paleta de colores
+La fuente de verdad es `mobile/src/theme/colors.ts`; esta tabla la refleja desde el ciclo 88.
+
 | Token | Valor | Uso |
 |---|---|---|
 | `background` | `#FFF5F0` | Fondo warm cream |
 | `surface` | `#FFFFFF` | Tarjetas, cards |
-| `textPrimary` | `#2D1B4E` | Texto principal (deep purple) |
-| `textSecondary` | `#6B5B7B` | Texto secundario |
-| `primary` | `#FF6B40` | CTA coral |
-| `primaryDark` | `#E85A30` | CTA pressed |
-| `success` | `#00BFA6` | Teal positivo |
-| `warning` | `#FFB020` | Ámbar |
-| `error` | `#FF4757` | Error |
+| `textPrimary` | `#1A1853` | Texto principal (navy) |
+| `textSecondary` | `#5E6B7E` | Texto secundario (5.0:1 sobre crema) |
+| `textDisabled` | `#7C8AA0` | Pistas, placeholders, deshabilitado (3.3:1) |
+| `primary` | `#F15A24` | CTA naranja: rellenos, iconos, bordes |
+| `primaryDark` | `#D14A1A` | CTA pressed |
+| `success` | `#00BFA6` | Teal positivo: rellenos, iconos |
+| `warning` | `#F7941D` | Ámbar: rellenos, iconos |
+| `error` | `#FF4757` | Error: rellenos, iconos |
 | `border` | `#F0E6F6` | Borde suave lavanda |
+| `primaryText` · `successText` · `warningText` · `errorText` · `infoText` | `#BD3F17` · `#007A6B` · `#A85200` · `#CC2B3B` · `#2563EB` | **Texto** de color (≥ 4.5:1) |
+
+> **Un acento nunca es color de letra** (ciclo 88): como texto el naranja da 3.1:1 sobre crema y
+> el teal 2.3:1. El texto de color usa la variante `*Text`, y una insignia cuyo color sale de un
+> mapa por estado usa `legible(color)` para la letra (el punto y el fondo siguen con el acento).
 
 ### Tipografía (NunitoSans)
 | Nivel | Font | Size | Weight |
@@ -1416,6 +1424,27 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 - **Inputs:** White bg, borderRadius 16, borderWidth 1, borderColor `#F0E6F6`
 - **Headers:** Rounded bottom corners (24px), soft shadow
 - **Tab Bar:** Shadow-based, no border
+
+### Reglas de la pasada visual (ciclo 88)
+
+Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
+
+- **La barra del sistema es de cada pantalla.** Expo 56 dibuja de borde a borde en Android y no hay
+  tab bar inferior que absorba el inset: con los tres botones la barra mide 48 dp y se come lo de
+  abajo. Todo final de scroll y todo pie fijo usa `useBottomSpace()` (`scroll`, `scrollWithFab`,
+  `footer`). **Nunca un `paddingBottom` o `bottom` de final de pantalla con un número a mano.**
+- **`SafeAreaView` de `react-native`, no:** solo existe en iOS. En Android no hace nada.
+- **Teclado:** `KeyboardAvoidingView` con `behavior={Platform.OS === 'ios' ? 'padding' : undefined}`.
+  En Android el sistema achica la ventana (`adjustResize`, también dentro de los `Modal`): sumar
+  `padding` desplaza dos veces. Lo pegado al borde deja de sumar el inset con el teclado abierto
+  (`useKeyboardVisible`).
+- **`Modal` con `presentationStyle="pageSheet"`:** el margen superior es `usePageSheetTop()`. En iOS
+  la hoja ya nace bajo la barra de estado; en Android ocupa toda la pantalla.
+- **Todo estilo de texto lleva su `fontFamily` NunitoSans** del peso que pide. Sin ella sale la
+  fuente del sistema; con un `fontWeight` distinto al de la familia, un grosor falso.
+- **Tocables:** `accessibilityRole` siempre, `accessibilityLabel` si es solo un ícono, y 44 px de área
+  (con `hitSlop` si el dibujo es más chico). Los fondos de hojas y modales van con
+  `accessible={false}`: si no, agrupan la hoja entera en un solo elemento.
 
 ---
 

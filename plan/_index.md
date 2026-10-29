@@ -140,6 +140,7 @@
 | Alta de repartidores desde el panel: el registro público queda solo para clientes y el repartidor crea su contraseña con un enlace que se comparte por correo o por WhatsApp — plan sin implementar | [`85-alta-repartidores.md`](85-alta-repartidores.md) |
 | Finanzas en el panel: cuánto ganó cada repartidor y cada comercio, cuánto entra a la plataforma y qué está trabado; arreglo de `v_rendimiento_conductores` — plan sin implementar | [`86-finanzas-admin.md`](86-finanzas-admin.md) |
 | Correos con diseño: una plantilla HTML con la paleta de la app, sin adornos, y el texto plano de respaldo — plan sin implementar | [`87-correos-con-diseno.md`](87-correos-con-diseno.md) |
+| Pulido visual: la barra de tres botones de Android, contraste de texto, tipografía NunitoSans en todo el texto y lector de pantalla — implementado | [`88-pulido-visual.md`](88-pulido-visual.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |
