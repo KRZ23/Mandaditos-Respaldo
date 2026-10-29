@@ -139,8 +139,8 @@
 | La app con cartas y locales (paso 5 del 83): tarjeta por carta, local automático, carrito por carta, carta en el pedido y opciones del local — plan sin implementar | [`84-app-cartas-y-locales.md`](84-app-cartas-y-locales.md) |
 | Alta de repartidores desde el panel: el registro público queda solo para clientes y el repartidor crea su contraseña con un enlace que se comparte por correo o por WhatsApp — plan sin implementar | [`85-alta-repartidores.md`](85-alta-repartidores.md) |
 | Finanzas en el panel: cuánto ganó cada repartidor y cada comercio, cuánto entra a la plataforma y qué está trabado; arreglo de `v_rendimiento_conductores` — plan sin implementar | [`86-finanzas-admin.md`](86-finanzas-admin.md) |
-| Correos con diseño: una plantilla HTML con la paleta de la app, sin adornos, y el texto plano de respaldo — plan sin implementar | [`87-correos-con-diseno.md`](87-correos-con-diseno.md) |
 | Un repartidor puede pasar a modo cliente y volver, y el admin convierte la cuenta de un cliente en repartidor (`is_driver` + `POST /auth/switch-role`) — implementado | [`89-cambio-de-rol.md`](89-cambio-de-rol.md) |
+| Correos con diseño: una plantilla HTML con la paleta de la app, sin adornos, y el texto plano de respaldo — plan sin implementar | [`87-correos-con-diseno.md`](87-correos-con-diseno.md) |
 | Variables de entorno y deploy (sin URLs hardcodeadas) | [`13-deploy.md`](13-deploy.md) |
 | Mapas MapLibre + OpenFreeMap, rutas navegables, geocoding gratuito | [`14-maplibre-migration.md`](14-maplibre-migration.md) |
 | Teléfono de contacto y chat cifrado de punta a punta | [`15-chat.md`](15-chat.md) |

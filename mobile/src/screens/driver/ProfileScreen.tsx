@@ -23,6 +23,7 @@ import { useAuthStore } from '../../store/authStore'
 import { authService, driverService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { CambiarModoButton } from '../../components/CambiarModoButton'
 import { AppHeader } from '../../components/AppHeader'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
@@ -30,7 +31,6 @@ import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { RootStackParamList } from '../../types/navigation'
-import { CambiarModoButton } from '../../components/CambiarModoButton'
 
 type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'>
 
