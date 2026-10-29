@@ -31,7 +31,12 @@ export const CompuertaTerminos = () => {
     setEnviando(true)
     try {
       await authService.acceptTerms(TERMS_VERSION)
-      updateUser({ termsVersion: TERMS_VERSION })
+      // Desde el modo repartidor lo aceptado incluye la adenda (ciclo 89).
+      updateUser(
+        user?.role === 'DRIVER'
+          ? { termsVersion: TERMS_VERSION, driverTermsVersion: TERMS_VERSION }
+          : { termsVersion: TERMS_VERSION },
+      )
     } catch (err) {
       // Sin constancia en el servidor no se cierra: aceptar y que no quede
       // registrado es justo el agujero que este ciclo viene a tapar.
@@ -39,10 +44,13 @@ export const CompuertaTerminos = () => {
     } finally {
       setEnviando(false)
     }
-  }, [enviando, updateUser])
+  }, [enviando, updateUser, user?.role])
 
   if (!user || user.role === 'PLATFORM_ADMIN') return null
-  if (user.termsVersion === TERMS_VERSION) return null
+  // Ciclo 89: en modo repartidor vale la versión aceptada con la adenda. Un
+  // cliente convertido ya tenía `termsVersion`, pero la adenda nunca la vio.
+  const aceptada = user.role === 'DRIVER' ? user.driverTermsVersion : user.termsVersion
+  if (aceptada === TERMS_VERSION) return null
 
   return (
     <TermsModal

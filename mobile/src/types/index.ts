@@ -26,6 +26,13 @@ export interface User {
    * crea el panel —repartidores y comercios— hasta que entran por primera vez.
    */
   termsVersion?: string | null
+  /**
+   * Ciclo 89: el admin lo habilitó como repartidor. `role` es el modo en que
+   * usa la app ahora (CLIENT o DRIVER), y con esto puede cambiarlo.
+   */
+  isDriver?: boolean
+  /** Ciclo 89: versión aceptada desde el modo repartidor, con la adenda. */
+  driverTermsVersion?: string | null
 }
 
 export type OrderStatus =

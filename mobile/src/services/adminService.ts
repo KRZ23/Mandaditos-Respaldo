@@ -102,6 +102,17 @@ export class AdminService {
     return this.api.post('/admin/drivers', data)
   }
 
+  /**
+   * Ciclo 89: habilitar como repartidor a un cliente que ya tiene cuenta.
+   * Conserva su contraseña y su historial; no hay enlace de invitación.
+   */
+  async enableDriver(
+    userId: string,
+    data: { reason: string; vehiclePlate?: string; phone?: string },
+  ): Promise<{ userId: string; accountStatus: AdminUser['account_status'] }> {
+    return this.api.post(`/admin/users/${userId}/enable-driver`, data)
+  }
+
   /** Un enlace nuevo; el anterior deja de servir. Solo con la invitación pendiente. */
   async renewDriverInvitation(userId: string, reason: string): Promise<{ invitation: DriverInvitation }> {
     return this.api.post(`/admin/drivers/${userId}/invitation`, { reason })
