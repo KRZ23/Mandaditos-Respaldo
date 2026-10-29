@@ -46,7 +46,7 @@ export interface Disponibilidad {
  * de la fila y de `now()`).
  */
 /** ¿Tiene el comercio `m` a dónde mandar el pago de la comida? */
-const SQL_PUEDE_COBRAR = `(
+export const SQL_PUEDE_COBRAR = `(
   CASE m.payment_mode
     WHEN 'QR_MANUAL' THEN m.payment_qr_file_name IS NOT NULL
     ELSE EXISTS (

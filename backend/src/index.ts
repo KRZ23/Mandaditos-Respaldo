@@ -11,6 +11,7 @@ import offlineRoutes from './routes/offline'
 import pushRoutes from './routes/push'
 import adminRoutes from './routes/admin'
 import adminActionRoutes from './routes/adminActions'
+import adminFinanceRoutes from './routes/adminFinance'
 import documentRoutes from './routes/documents'
 import profilePhotoRoutes from './routes/profilePhoto'
 import accountDeletionRoutes from './routes/accountDeletion'
@@ -126,6 +127,8 @@ app.use(offlineRoutes)
 app.use(pushRoutes)
 app.use(adminRoutes)
 app.use(adminActionRoutes)
+// Ciclo 86: cuánto ganó cada quien. Solo lectura.
+app.use(adminFinanceRoutes)
 app.use(documentRoutes)
 app.use(profilePhotoRoutes)
 // Ciclo 66: borrado de cuenta (app, página pública y bandeja del panel).

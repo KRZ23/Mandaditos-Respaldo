@@ -1,8 +1,10 @@
 # Ciclo 86 — Finanzas en el panel: cuánto ganó cada quien
 
-> **Estado: plan, sin implementar.** Rama `claude/finanzas-admin`. Toca backend y
-> app; la app necesita build (EAS). Una migración: el arreglo de
-> `v_rendimiento_conductores`.
+> **Estado: implementado en la rama `claude/finanzas-admin`, sin desplegar.** Toca
+> backend y app; la app necesita build (EAS). Una migración: el arreglo de
+> `v_rendimiento_conductores`. Las preguntas P1-P4 no tenían respuesta al
+> implementar y se tomó lo que el plan asumía (ver "Lo que se decidió al
+> implementar", al final).
 
 ## Por qué
 
@@ -224,3 +226,27 @@ el siguiente) y que todo número llegue como número.
    puede aplicar en cualquier momento).
 2. Desplegar el backend.
 3. Build de la app.
+
+## Lo que se decidió al implementar (2026-10-29)
+
+- **P1:** los turnos cuentan como ingreso de la plataforma. Los cancelados se
+  muestran aparte y no suman.
+- **P2:** en un relevo la tarifa es entera de quien entrega.
+- **P3:** la cancelación tardía no le suma nada al repartidor (no hay de dónde
+  sacarlo).
+- **P4:** exportar es un CSV por `Share` del segmento visible. El panel web
+  sigue en pendientes.
+- **Cancelaciones desde el DW, no desde `order_audit`.** Al revisar el código no
+  todas las vías escriben ahí: la cancelación del admin deja fila solo en
+  `admin_audit`, la del incidente del local no deja ninguna, y las expiraciones
+  del barrido quedan como `ORDER_EXPIRED`, no `ORDER_CANCELLED`. El trigger del
+  hecho las ve todas. Se usa
+  `fact_pedidos.fue_cancelado` con su motivo, fechado por `fecha_actualizacion`
+  (para un cancelado, la cancelación).
+- **El rango a mano son dos campos AAAA-MM-DD**, no un selector de fechas: la app
+  no tiene librería de calendario y no vale la pena una dependencia nativa (y una
+  build) para esto.
+- **Hallazgo:** `fn_sincronizar_pedido` toma la primera entrega del pedido sin
+  filtrar `released_at IS NULL`, así que en un relevo el DW puede atribuirle el
+  pedido a quien lo soltó. No afecta a Finanzas (base operativa). Queda anotado en
+  `AGENTS.md`; arreglarlo es reescribir esa función, con el cuidado que pide.

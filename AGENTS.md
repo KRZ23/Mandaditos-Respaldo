@@ -628,7 +628,7 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | /admin/reports/resumen-diario | `v_resumen_diario`, 90 días |
-| GET | /admin/reports/conductores | `v_rendimiento_conductores` |
+| GET | /admin/reports/conductores | `v_rendimiento_conductores`. Ciclo 86: devolvía cero filas (filtraba por el cliente); `83_vista_rendimiento_conductores.sql` la arregla |
 | GET | /admin/reports/ubicaciones | `v_analisis_ubicaciones` |
 | GET | /admin/reports/financiero | `v_flujo_financiero`, 90 días |
 | GET | /admin/reports/hora-pico | `v_hora_pico` |
@@ -637,6 +637,11 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | GET | /admin/reports/categorias | `v_categorias_populares` |
 | GET | /admin/reports/destinatarios | `v_destinatario_resumen` |
 | GET | /admin/reports/auditoria/:orderId | `v_auditoria_pedidos` de un pedido |
+| GET | /admin/finance/summary | **Ciclo 86:** los tres bolsillos (repartidores, comercios, plataforma), por método, por día, cancelaciones por motivo y alertas de hoy. `?from&to` (AAAA-MM-DD, Lima; 30 días sin fechas, tope 366) |
+| GET | /admin/finance/drivers | Una fila por repartidor: ganado, turno pagado, neto, entregas, km, abandonos, alertas (`paga_y_no_gana`…). `?sort=ganado\|neto\|entregas\|abandonos` |
+| GET | /admin/finance/drivers/:id | Lo de la fila + sus entregas, turnos y ganancia por día |
+| GET | /admin/finance/merchants | Una fila por comercio: cobrado, neto, reembolsos por bolsillo, cocina real vs prometida, alertas. `?groupBy=group` consolida por grupo |
+| GET | /admin/finance/merchants/:id | Lo de la fila + productos más vendidos, por día, por método y reembolsos |
 | GET | /admin/orders | Mandados vivos, con `minutos_de_vida` y estado de custodia |
 | POST | /admin/orders/:id/cancel | Cancelar uno atascado. Motivo `ADMIN` en el DW. Ciclo 81: `{ reason, fault? }`; si era comida pagada la **reembolsa entera** (`fault` decide quién la absorbe, por defecto `PLATFORM`) |
 | GET | /admin/refunds?status= | Ciclo 81: reembolsos de comida (`FAILED` para la bandeja de pendientes) |
@@ -1164,6 +1169,30 @@ Dos defectos viejos que aparecieron al armarlo:
 > **Push de oferta:** el backend la manda con `type: 'new_bid'` y el rubro del pedido. Ojo con el
 > entorno de pruebas: `cliente@mandaditos.pe` no tiene fila en `push_tokens`, así que en ese
 > emulador la notificación no llega aunque el servidor la envíe.
+
+### Finanzas en el panel (ciclo 86)
+
+Pestaña **Finanzas** del admin (`FinanzasScreen`), con `routes/adminFinance.ts` y las cuentas en
+`services/finanzas.ts`. Ver [`plan/86-finanzas-admin.md`](plan/86-finanzas-admin.md).
+
+**Tres bolsillos que no se mezclan:** el repartidor (la tarifa aceptada, que se cobra **en la
+puerta**: es lo declarado, no un cobro que la app vea), el comercio (`merchant_charges`, que entra
+a su cuenta; neto = lo que le llegó − reembolsos `borne_by = 'MERCHANT'`) y la plataforma (turnos
++ comisiones − reembolsos `borne_by = 'PLATFORM'`).
+
+- **Todo sale de la base operativa**, porque los completados, los cobros y los reembolsos no se
+  borran. La excepción son las **cancelaciones**, que salen del hecho del DW: el mandado cancelado
+  sin dinero se borra, y `order_audit` no las tiene todas (la del admin va solo a `admin_audit`,
+  la del incidente del local no deja fila y las expiraciones son `ORDER_EXPIRED`).
+- **Gana quien entrega** (la fila viva de `deliveries`); en un relevo, quien soltó no gana nada.
+- **Los días se cortan en hora de Lima**; las columnas `timestamp` sin zona se leen con
+  `AT TIME ZONE 'UTC'`.
+- `83_vista_rendimiento_conductores.sql` arregla la vista, que unía por el **cliente** del pedido.
+
+> ⚠ `fn_sincronizar_pedido` toma `FROM deliveries WHERE order_id = NEW.id LIMIT 1` **sin**
+> `released_at IS NULL`: en un relevo, el DW puede atribuirle el pedido a quien lo soltó. Afecta a
+> `v_rendimiento_conductores` y a todo reporte del DW por repartidor; Finanzas no, porque lee la
+> base operativa. No se tocó: es la función que no se reemplaza sin leerla de la base primero.
 
 ---
 

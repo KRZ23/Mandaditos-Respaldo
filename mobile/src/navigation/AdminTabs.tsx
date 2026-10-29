@@ -22,6 +22,7 @@ export const AdminTabs = () => {
   const items = useMemo<DrawerItem[]>(
     () => [
       { route: 'Resumen', label: 'Resumen', icon: 'stats-chart-outline' },
+      { route: 'Finanzas', label: 'Finanzas', icon: 'wallet-outline' },
       { route: 'Mandados', label: 'Mandados', icon: 'cube-outline' },
       { route: 'Personas', label: 'Personas', icon: 'people-outline' },
       { route: 'Documentos', label: 'Documentos', icon: 'document-text-outline', dividerBefore: true },
