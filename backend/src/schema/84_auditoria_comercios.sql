@@ -13,6 +13,10 @@
 -- Solo se toca si el CHECK actual no admite 'MERCHANT'. Si alguien ya lo
 -- amplió a mano en una base —quizá con más valores que estos cuatro—, se deja
 -- como está: reemplazarlo podría quitarle valores que ya usa.
+--
+-- Producción ya lo tenía (comprobado el 2026-10-29: alguien lo amplió a mano y
+-- ningún archivo lo registró). Ahí este archivo no hace nada; existe para que
+-- una base reconstruida desde `src/schema/` no vuelva a tener el 500.
 -- ============================================================
 
 BEGIN;
