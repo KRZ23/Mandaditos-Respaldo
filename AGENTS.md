@@ -284,7 +284,9 @@ CREATE TABLE admin_audit (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     admin_id UUID NOT NULL REFERENCES users(id),
     action VARCHAR(40) NOT NULL,
-    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('ORDER','USER','DOCUMENT')),
+    -- 'MERCHANT' desde 84_auditoria_comercios.sql: sin él, toda acción del panel sobre un comercio
+    -- se hacía y respondía 500 (se audita después de escribir).
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('ORDER','USER','DOCUMENT','MERCHANT')),
     target_id UUID NOT NULL,
     reason TEXT,
     snapshot JSONB,                      -- lo único que queda si el objetivo se borra
@@ -1706,6 +1708,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | ~~Rotar `CULQI_WEBHOOK_PASS`~~ / ~~split de Culqi~~ | Sin efecto (ciclo 81): Culqi salió del código. Culqi confirmó que no tiene split |
 | **Cuenta negocio de Mercado Pago + aplicación Marketplace**: crearla, activar PKCE, registrar Redirect URL y webhook (tópicos Pagos y `mp-connect`), y poner en Railway `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_REDIRECT_URI`, `MP_WEBHOOK_SECRET`, `APP_URL`, `MERCHANT_PANEL_URL` y `PAYMENT_TOKEN_KEY`. Sin esto **ningún comercio aparece en Courier** | **Alta** — bloquea Courier |
 | **Aplicar `76_mercadopago_split.sql`, `77_cobro_courier_cierre.sql` y `78_cobro_qr_manual.sql` en producción** antes de desplegar el backend del ciclo 81: el catálogo consulta `merchant_payment_accounts` y el barrido usa el motivo `SIN_PAGO` | **Alta** — al desplegar |
+| ~~Aplicar `84_auditoria_comercios.sql` en producción~~ | ✅ No hace falta (comprobado 2026-10-29): producción ya tenía `MERCHANT` en `admin_audit_target_type_check`, agregado a mano. La 84 existe para que una base reconstruida desde los archivos no vuelva a tener el 500; en producción no hace nada |
 | **Respaldar `PAYMENT_TOKEN_KEY`**: perderla deja ilegibles los tokens y obliga a cada comercio a reconectarse | **Alta** |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |
