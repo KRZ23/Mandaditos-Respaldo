@@ -1,7 +1,8 @@
 # Ciclo 87 — Correos con diseño
 
-> **Estado: plan, sin implementar.** Rama `claude/correos-con-diseno`. Solo
-> backend: no necesita build de la app.
+> **Estado: implementado en la rama `claude/correos-con-diseno`, sin desplegar.**
+> Solo backend: no necesita build de la app ni migraciones. Falta la prueba en
+> Gmail y Outlook de verdad (ver "Cómo se comprueba").
 
 ## Por qué
 
@@ -103,9 +104,10 @@ ahí. Es un cambio de una línea, que va en el commit que integre las dos ramas.
 
 ## Cómo se comprueba
 
-- Un script `scripts/vista-correos.ts` escribe los cinco correos como `.html` en
-  una carpeta temporal para abrirlos en el navegador, y se capturan con el
-  Chromium del entorno, a 375 px y a 800 px de ancho.
+- `npx tsx scripts/vista-correos.ts <carpeta>` escribe cada correo como `.html`
+  para abrirlo en el navegador (cuatro en esta rama; la invitación se suma al
+  juntarse con el plan 85). No manda nada: intercepta el envío a Resend. Se
+  revisaron capturas a 375 px y a 800 px de ancho.
 - `tsc --noEmit`.
 - Antes de darlo por bueno en producción: mandar uno de cada uno a una cuenta de
   Gmail y a una de Outlook (con `RESEND_API_KEY`), porque ningún navegador
