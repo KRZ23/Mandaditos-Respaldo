@@ -1,5 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, TextInput } from 'react-native'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  StyleSheet,
+  Linking,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -38,6 +50,7 @@ import {
 import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
 import type { DriverScreensParamList } from '../../types/navigation'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /** Mientras el mandado está en curso los teléfonos se muestran; después no. */
 const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
@@ -73,6 +86,8 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 }
 
 export const ActiveDeliveryScreen = () => {
+  const bottomSpace = useBottomSpace()
+  const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
   const navigation = useNavigation<MaterialTopTabNavigationProp<DriverScreensParamList, 'ActiveDelivery'>>()
@@ -464,7 +479,7 @@ export const ActiveDeliveryScreen = () => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}>
       {/* En Courier lo que ubica al repartidor es el local del que recoge, no
           la descripción del encargo: el título lo dice antes de entrar. */}
       <AppHeader
@@ -524,7 +539,7 @@ export const ActiveDeliveryScreen = () => {
         <View style={styles.fullscreenMap}>
           <DeliveryMap {...mapProps} />
           <TouchableOpacity accessibilityRole="button"
-            style={styles.collapseButton}
+            style={[styles.collapseButton, { top: insets.top + spacing.sm }]}
             onPress={() => setMapExpanded(false)}
             accessibilityLabel="Cerrar mapa"
           >
@@ -866,7 +881,8 @@ export const ActiveDeliveryScreen = () => {
           setHandoffCodeError(null)
         }}
       >
-        <View style={styles.codeModalBackdrop}>
+        <KeyboardAvoidingView style={styles.codeModalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.codeModalCard}>
             <Text style={styles.codeModalTitle}>Código del repartidor</Text>
             <Text style={styles.codeModalHint}>
@@ -911,7 +927,7 @@ export const ActiveDeliveryScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
@@ -925,7 +941,8 @@ export const ActiveDeliveryScreen = () => {
           setCodeError(null)
         }}
       >
-        <View style={styles.codeModalBackdrop}>
+        <KeyboardAvoidingView style={styles.codeModalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.codeModalCard}>
             <Text style={styles.codeModalTitle}>Código de confirmación</Text>
             <Text style={styles.codeModalHint}>
@@ -973,7 +990,7 @@ export const ActiveDeliveryScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   )
@@ -983,9 +1000,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  content: {
-    paddingBottom: 40,
   },
   title: {
     ...typography.headline,
@@ -1020,7 +1034,6 @@ const styles = StyleSheet.create({
   },
   collapseButton: {
     position: 'absolute',
-    top: 50,
     left: 20,
     width: 44,
     height: 44,

@@ -17,6 +17,7 @@ import { clay, typography, spacing, radius, clayShadow } from '../../theme/claym
 import type { ShiftType } from '../../store/shiftStore'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 import type { DriverScreensParamList } from '../../types/navigation'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type Nav = MaterialTopTabNavigationProp<DriverScreensParamList, 'ShiftSubscription'>
 
@@ -27,6 +28,7 @@ const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: num
 }
 
 export const ShiftSubscriptionScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<Nav>()
   const { activeSubscription, pendingSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
 
@@ -54,7 +56,7 @@ export const ShiftSubscriptionScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Mi Turno" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
 
       {/* Estado actual */}
       <View style={[styles.statusCard, isActive ? styles.statusActive : styles.statusInactive]}>
@@ -145,7 +147,7 @@ export const ShiftSubscriptionScreen = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { padding: 16 },
   pantalla: { flex: 1, backgroundColor: Colors.background },
   statusCard: {
     alignItems: 'center',

@@ -10,6 +10,7 @@ import { notifyError } from '../../utils/errorMessage'
 import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Mis documentos (ciclo 39).
@@ -52,6 +53,7 @@ const ESTADO_COLOR: Record<Doc['status'], string> = {
 }
 
 export const DriverDocumentosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<Doc[]>([])
   const [estado, setEstado] = React.useState<string>('ACTIVE')
@@ -134,7 +136,7 @@ export const DriverDocumentosScreen = () => {
       {/* Se llega con un push desde Perfil y se monta en el stack raíz, fuera
           del drawer: corresponde volver, no abrir menú. */}
       <AppHeader title="Mis documentos" leading="back" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.contenido}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.contenido, { paddingBottom: bottomSpace.scroll }]}>
 
       {estado === 'PENDING_REVIEW' && (
         <View style={styles.aviso}>
@@ -248,7 +250,7 @@ export const DriverDocumentosScreen = () => {
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
   container: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
+  contenido: { paddingHorizontal: 20, gap: 12 },
   aviso: {
     flexDirection: 'row',
     gap: 10,

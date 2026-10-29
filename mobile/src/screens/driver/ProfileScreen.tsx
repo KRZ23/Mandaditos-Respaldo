@@ -30,10 +30,12 @@ import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import type { RootStackParamList } from '../../types/navigation'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'>
 
 export const ProfileScreen = () => {
+  const bottomSpace = useBottomSpace()
   const { user, updateUser, logout } = useAuthStore()
   const navigation = useNavigation<ProfileNavProp>()
   const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
@@ -91,7 +93,7 @@ export const ProfileScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Perfil" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}>
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.avatarBoton}
@@ -287,9 +289,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  scrollContent: {
-    paddingBottom: 40,
   },
   header: {
     alignItems: 'center',

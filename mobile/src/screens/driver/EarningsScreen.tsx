@@ -9,8 +9,10 @@ import { formatCurrency } from '../../utils'
 import { orderService } from '../../services'
 import { notifyError } from '../../utils/errorMessage'
 import type { CompletedDelivery } from '../../services/orderService'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 export const EarningsScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [deliveries, setDeliveries] = useState<CompletedDelivery[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
 
@@ -46,7 +48,7 @@ export const EarningsScreen = () => {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
       refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
     >
       <AppHeader title="Mis Ganancias" />
@@ -91,9 +93,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  content: {
-    paddingBottom: 40,
   },
   title: {
     ...typography.headline,

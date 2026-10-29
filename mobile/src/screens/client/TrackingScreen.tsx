@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet, RefreshControl } from 'react-native'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Modal,
+  ScrollView,
+  TextInput,
+  StyleSheet,
+  RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
@@ -269,7 +280,7 @@ export const TrackingScreen = () => {
         <View style={styles.fullscreenMap}>
           <DeliveryMap {...mapProps} />
           <TouchableOpacity accessibilityRole="button"
-            style={styles.collapseButton}
+            style={[styles.collapseButton, { top: insets.top + spacing.sm }]}
             onPress={() => setMapExpanded(false)}
             accessibilityLabel="Cerrar mapa"
           >
@@ -413,7 +424,8 @@ export const TrackingScreen = () => {
         transparent
         onRequestClose={() => setConfirmCancelVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
               {encargoYaRecogido ? '¿Cancelar con tu encargo ya recogido?' : '¿Cancelar el pedido?'}
@@ -461,7 +473,7 @@ export const TrackingScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       {/* Ciclo 77: la cláusula completa, a un toque del botón que la dispara. */}
       <TermsModal
@@ -479,7 +491,8 @@ export const TrackingScreen = () => {
         transparent
         onRequestClose={() => setReviewVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Calificar al repartidor</Text>
             <Text style={styles.modalBody}>
@@ -531,7 +544,7 @@ export const TrackingScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   )
@@ -603,7 +616,6 @@ const styles = StyleSheet.create({
   },
   collapseButton: {
     position: 'absolute',
-    top: 50,
     left: 20,
     width: 44,
     height: 44,
