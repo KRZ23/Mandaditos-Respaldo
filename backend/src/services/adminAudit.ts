@@ -30,6 +30,9 @@ export type AdminAction =
   // Ciclo 81: reembolsos de comida pagada.
   | 'REFUND_REQUESTED'
   | 'REFUND_RETRIED'
+  // Ciclo 85: alta de repartidores desde el panel.
+  | 'DRIVER_CREATED'
+  | 'DRIVER_INVITE_RENEWED'
 
 export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
 

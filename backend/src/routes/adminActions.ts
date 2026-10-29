@@ -1,6 +1,8 @@
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
-import { query, queryOne } from '../db'
+import bcrypt from 'bcrypt'
+import { randomBytes } from 'crypto'
+import { query, queryOne, withTransaction } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { notifyUser } from '../services/notifications'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
@@ -15,6 +17,9 @@ import {
 } from '../config/sanctions'
 import { borrarPedidoSiNoTieneDinero } from '../services/orderRemoval'
 import { reembolsarComida, reintentarReembolso, listarReembolsos } from '../services/reembolsos'
+import { estadoInicial } from '../config/accounts'
+import { createResetToken, INVITE_TTL_MS } from '../services/resetPassword'
+import { enlaceActivacion, sendDriverInvitationEmail } from '../services/correoInvitacion'
 
 // ============================================================
 // MANDADITOS SAC - Lo que el admin puede HACER (ciclo 39)
@@ -249,6 +254,9 @@ router.get('/admin/users', async (req: Request, res: Response) => {
       `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
               u.account_status, u.suspended_reason, u.suspended_at, u.suspended_until,
               u.created_at, u.vehicle_plate,
+              -- Ciclo 85: con invited_at y sin activated_at, la invitación
+              -- está pendiente y el panel puede mandar un enlace nuevo.
+              u.invited_at, u.activated_at,
               -- El peso de abandonos de las últimas 24 h, que es lo que decide
               -- si puede ofertar. Sin esto, el panel muestra el total histórico
               -- —que solo crece— y no dice nada sobre cómo va hoy.
@@ -494,6 +502,188 @@ router.get('/admin/drivers/:id/incidents', async (req: Request, res: Response) =
     res.json({ resumen, incidentes, auditoria })
   } catch (err) {
     console.error('[Admin] incidents error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Alta de repartidores (ciclo 85) ──
+//
+// El registro público es solo para clientes. Un repartidor lo da de alta el
+// admin, y la persona crea su contraseña con un enlace: el admin nunca la
+// conoce. Ver `plan/85-alta-repartidores.md`.
+
+const altaRepartidorSchema = z.object({
+  firstName: z.string().trim().min(1, 'Falta el nombre').max(100),
+  lastName: z.string().trim().min(1, 'Falta el apellido').max(100),
+  email: z.string().trim().toLowerCase().pipe(z.string().email('Ese correo no es válido').max(255)),
+  phone: z.string().trim().min(6, 'Falta el teléfono').max(20),
+  vehiclePlate: z.string().trim().max(20).optional(),
+  reason: motivo,
+})
+
+/** Base de los enlaces: `APP_URL`, o el host por el que entró el admin. */
+function baseEnlaces(req: Request): string {
+  return process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+}
+
+/**
+ * Crea el enlace de invitación y manda el correo.
+ *
+ * El token es una credencial: va al correo y a la respuesta del panel —para
+ * compartirlo por otro medio—, nunca a la auditoría. `createResetToken` borra
+ * los enlaces sin usar de la cuenta, así que uno nuevo mata el anterior.
+ */
+async function emitirInvitacion(
+  req: Request,
+  u: { id: string; email: string; first_name: string },
+): Promise<{ link: string; expiresAt: string; emailSent: boolean }> {
+  const { token, expiresAt } = await createResetToken(u.id, INVITE_TTL_MS)
+  const link = enlaceActivacion(baseEnlaces(req), token)
+  const emailSent = await sendDriverInvitationEmail({
+    to: u.email,
+    firstName: u.first_name,
+    link,
+    expiresAt,
+  })
+  return { link, expiresAt: expiresAt.toISOString(), emailSent }
+}
+
+/**
+ * Dar de alta un repartidor.
+ *
+ * Nace con una contraseña que nadie conoce (bcrypt de 32 bytes al azar), así
+ * que no puede entrar hasta usar el enlace. `terms_version` queda vacío: la
+ * compuerta del ciclo 72 le pide aceptar sus términos al primer ingreso. Y con
+ * la revisión encendida nace en `PENDING_REVIEW`, como cualquier repartidor.
+ */
+router.post('/admin/drivers', async (req: Request, res: Response) => {
+  const parsed = altaRepartidorSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.errors[0].message })
+    return
+  }
+  const data = parsed.data
+
+  try {
+    // Al admin no hay nada que ocultarle: decir que el correo existe no es
+    // enumeración. Un correo es una cuenta con un rol; un cliente que quiere
+    // repartir necesita otro correo.
+    const existente = await queryOne<{ role: string }>(
+      'SELECT role FROM users WHERE lower(email) = $1 AND deleted_at IS NULL',
+      [data.email],
+    )
+    if (existente) {
+      res.status(409).json({ error: 'Ya hay una cuenta con ese correo', code: 'email_taken' })
+      return
+    }
+
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12)
+    const accountStatus = estadoInicial('DRIVER')
+
+    const creado = await withTransaction(async (client) => {
+      const fila = await client.query<{ id: string }>(
+        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+                            vehicle_plate, account_status, invited_by, invited_at)
+         VALUES ($1, $2, $3, $4, $5, 'DRIVER', $6, $7, $8, now())
+         RETURNING id`,
+        [data.email, passwordHash, data.firstName, data.lastName, data.phone,
+         data.vehiclePlate || null, accountStatus, req.user!.userId],
+      )
+      const id = fila.rows[0].id
+      await auditarAdmin(
+        {
+          adminId: req.user!.userId,
+          action: 'DRIVER_CREATED',
+          targetType: 'USER',
+          targetId: id,
+          reason: data.reason,
+          snapshot: {
+            email: data.email,
+            firstName: data.firstName,
+            lastName: data.lastName,
+            phone: data.phone,
+            vehiclePlate: data.vehiclePlate ?? null,
+            accountStatus,
+          },
+        },
+        client,
+      )
+      return id
+    })
+
+    const invitation = await emitirInvitacion(req, {
+      id: creado,
+      email: data.email,
+      first_name: data.firstName,
+    })
+    res.status(201).json({ userId: creado, accountStatus, invitation })
+  } catch (err) {
+    // Dos altas del mismo correo a la vez: la segunda choca con el UNIQUE.
+    if ((err as { code?: string }).code === '23505') {
+      res.status(409).json({ error: 'Ya hay una cuenta con ese correo', code: 'email_taken' })
+      return
+    }
+    console.error('[Admin] alta de repartidor error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Un enlace nuevo para una invitación pendiente.
+ *
+ * SOLO pendiente: si el panel pudiera pedirlo siempre, cualquier admin podría
+ * fijar la contraseña de un repartidor activo y entrar como él. Ya activa, la
+ * cuenta se recupera con "olvidé mi contraseña", que va a su propio correo.
+ */
+router.post('/admin/drivers/:id/invitation', async (req: Request, res: Response) => {
+  const parsed = z.object({ reason: motivo }).safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.errors[0].message })
+    return
+  }
+
+  try {
+    const u = await queryOne<{
+      id: string
+      email: string
+      first_name: string
+      invited_at: Date | null
+      activated_at: Date | null
+    }>(
+      `SELECT id, email, first_name, invited_at, activated_at
+         FROM users
+        WHERE id = $1 AND role = 'DRIVER' AND deleted_at IS NULL`,
+      [String(req.params.id)],
+    )
+    if (!u) {
+      res.status(404).json({ error: 'Repartidor no encontrado' })
+      return
+    }
+    if (!u.invited_at) {
+      res.status(409).json({
+        error: 'Esta cuenta no la creó el panel: se recupera con "¿Olvidaste tu contraseña?"',
+        code: 'not_invited',
+      })
+      return
+    }
+    if (u.activated_at) {
+      res.status(409).json({
+        error: 'Ya creó su contraseña. Si la olvidó, que use "¿Olvidaste tu contraseña?" en la app',
+        code: 'already_active',
+      })
+      return
+    }
+
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'DRIVER_INVITE_RENEWED',
+      targetType: 'USER',
+      targetId: u.id,
+      reason: parsed.data.reason,
+    })
+    res.json({ invitation: await emitirInvitacion(req, u) })
+  } catch (err) {
+    console.error('[Admin] renovar invitación error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

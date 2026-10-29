@@ -45,8 +45,16 @@ async function main() {
     ],
   })
 
+  const { sendDriverInvitationEmail } = await import('../src/services/correoInvitacion')
+  await sendDriverInvitationEmail({
+    to: 'carlos@ejemplo.pe',
+    firstName: 'Carlos',
+    link: `${process.env.APP_URL ?? 'https://api.mandaditos.codigma.pe'}/activar-cuenta?token=${'b7e1'.repeat(16)}`,
+    expiresAt: new Date(ahora.getTime() + 72 * 3_600_000),
+  })
+
   await mkdir(salida, { recursive: true })
-  const nombres = ['verificacion', 'recuperar', 'cuenta-existente', 'reclamo']
+  const nombres = ['verificacion', 'recuperar', 'cuenta-existente', 'reclamo', 'invitacion']
   for (const [i, c] of capturados.entries()) {
     const archivo = path.join(salida, `${String(i + 1).padStart(2, '0')}-${nombres[i] ?? 'correo'}.html`)
     await writeFile(archivo, c.html ?? `<pre>${c.text}</pre>`)

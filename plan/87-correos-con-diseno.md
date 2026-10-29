@@ -101,9 +101,8 @@ La constancia del reclamo muestra el resumen como una tabla de dos columnas
 **Ojo con el botón de recuperación.** Gmail quita de los enlaces HTML los
 esquemas que no son `http(s)`, así que el botón `mandaditos://` puede no hacer
 nada en Gmail. Por eso el correo de recuperación conserva el código como
-respaldo y, cuando el plan 85 esté en `main`, el botón pasa a apuntar a la página
-`/activar-cuenta`, que sirve igual para recuperar y ofrece abrir la app desde
-ahí. Es un cambio de una línea, que va en el commit que integre las dos ramas.
+respaldo. **Hecho en la rama del plan 85** (que trae esta): con `APP_URL`, el
+botón apunta a la página puente `/activar-cuenta`, que abre la app.
 
 ## Cómo se comprueba
 

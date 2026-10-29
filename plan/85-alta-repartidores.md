@@ -1,7 +1,8 @@
 # Ciclo 85 — Alta de repartidores desde el panel
 
-> **Estado: plan, sin implementar.** Rama `claude/alta-repartidores`. Toca backend
-> y app; la app necesita build (EAS) para que el admin vea el formulario.
+> **Estado: implementado en la rama `claude/alta-repartidores`, sin desplegar.**
+> Toca backend y app; la app necesita build (EAS) para que el admin vea el
+> formulario. Falta aplicar `82_alta_repartidores.sql` en producción (§10).
 
 ## Por qué
 
@@ -32,9 +33,9 @@ Dos decisiones del dueño (2026-10-29):
 | Esquema | `82_alta_repartidores.sql`: `users.invited_by`, `invited_at`, `activated_at` |
 | Backend — registro | `/auth/register` rechaza todo rol que no sea `CLIENT` |
 | Backend — admin | `POST /admin/drivers` (alta) y `POST /admin/drivers/:id/invitation` (enlace nuevo) |
-| Backend — web | `GET`/`POST /activar-cuenta`: página pública para crear la contraseña |
-| Backend — correo | Correo de invitación, en archivo propio |
-| Mobile | "Nuevo repartidor" en Personas, hoja con el enlace (compartir / copiar), chip "Invitación pendiente" y "Nuevo enlace" |
+| Backend — web | `GET /activar-cuenta`: página puente que abre la app (la contraseña se crea en la app) |
+| Backend — correo | Correo de invitación "Confirma tu cuenta", con la plantilla del plan 87 |
+| Mobile | Pantalla de nueva contraseña en modo "Confirma tu cuenta"; "Nuevo repartidor" en Personas, hoja con el enlace (compartir / copiar), chip "Invitación pendiente" y "Nuevo enlace" |
 | Pruebas | `test/altaRepartidor.test.ts` contra la base local |
 
 Fuera de alcance, a propósito:
@@ -152,48 +153,44 @@ lista sepa qué tarjetas marcar.
 
 ## 5. El enlace: `GET /activar-cuenta?token=…`
 
-**Por qué una página web y no `mandaditos://reset?token=…`.** El enlace de la app
-funciona tocándolo desde el correo en el teléfono. Pegado en WhatsApp **no se
-puede tocar**: WhatsApp solo vuelve enlace lo que empieza con `http(s)`. Y quien
-abre el correo en la computadora no tiene la app ahí.
+> **Cambio del 2026-10-29 (dueño):** la primera versión tenía un formulario web
+> para crear la contraseña. Se quitó: la contraseña se crea **en la app**. El
+> correo dice "Confirma tu cuenta" con un botón, y el botón abre la app.
 
-La página vive en el backend como `/borrar-cuenta` y `/privacidad` (mismo
-`envolverPagina`, sin dependencias):
+**Por qué igual hace falta una página y no basta con `mandaditos://reset?token=…`.**
+Gmail quita de los enlaces de un correo HTML los esquemas que no son `http(s)`, así
+que un botón `mandaditos://` no hace nada. Y pegado en WhatsApp ese enlace no se
+puede tocar. El botón apunta a esta página, que es solo un puente:
 
-- `GET` busca el token por su hash. Válido → *"Hola, Carlos. Crea tu contraseña
-  para entrar a Mandaditos como repartidor"*, con el correo de la cuenta, el
-  formulario (contraseña + repetirla) y un botón secundario **"Abrir en la app"**
-  (`mandaditos://reset?token=…`) para quien ya la tiene instalada. Vencido o
-  usado → *"Este enlace ya no sirve. Pídele a Mandaditos uno nuevo"*, sin datos
+- **Android:** la página intenta abrir la app sola (`<meta refresh>` a un
+  `intent://reset?token=…&bienvenida=1#Intent;scheme=mandaditos;package=pe.mandaditos.app;…`).
+  Si el navegador no la deja abrirse sin un toque, queda el botón **"Abrir
+  Mandaditos"**. Si la app no está instalada, el intent vuelve a la página con
+  `sinapp=1`, que avisa y ofrece descargarla —sin reintentar, para no entrar en
+  bucle—.
+- **Otros (escritorio, iOS):** el mismo botón con `mandaditos://`, sin intento
+  automático, y el aviso de abrir el enlace en el teléfono.
+- La app abre la pantalla de nueva contraseña con el token puesto. Con
+  `bienvenida=1` se titula "Confirma tu cuenta" y el botón dice "Confirmar mi
+  cuenta"; el campo del código se oculta porque ya viene en el enlace. Guarda
+  con `POST /auth/reset-password`, como cualquier recuperación.
+- `GET` **no consume nada**: WhatsApp y los clientes de correo piden la URL para
+  armar la vista previa. Vencido o usado → *"Este enlace ya no sirve"*, sin datos
   de la cuenta.
-- La página sirve **cualquier** token de `password_resets`, no solo invitaciones:
-  con una invitación pendiente da la bienvenida; con un reset normal dice
-  "Cambia tu contraseña". Así el correo de recuperación también puede apuntar
-  acá (plan 87) y quien lo abre en la computadora tiene dónde hacerlo.
-- `GET` **no consume nada**. WhatsApp y los clientes de correo piden la URL para
-  armar la vista previa; si el GET gastara el token, el enlace llegaría muerto.
-- `POST /activar-cuenta` (`urlencoded`, `resetPasswordLimiter`): mismas reglas que
-  `/auth/reset-password` —8 caracteres y la lista de fáciles— y luego
-  `resetPassword()`. Éxito → *"Listo. Abre la app de Mandaditos e inicia sesión
-  con tu correo …"*.
-- `Cache-Control: no-store`. Helmet ya manda `Referrer-Policy: no-referrer`: el
-  token no se filtra a ningún enlace que salga de la página.
+- La página sirve **cualquier** token de `password_resets`: con una invitación
+  pendiente da la bienvenida; con un reset normal dice "Cambia tu contraseña". El
+  botón del correo de recuperación también apunta acá ahora (con `APP_URL`).
+- `Cache-Control: no-store`. Helmet ya manda `Referrer-Policy: no-referrer`.
 
-El enlace se arma con `APP_URL` (ya existe: `https://api.mandaditos.codigma.pe`).
-Sin `APP_URL` el backend no puede dar un enlace que funcione fuera de la red
-local; en ese caso se usa `http://localhost:PORT` y se avisa en el log.
+El enlace se arma con `APP_URL` (`https://api.mandaditos.codigma.pe`). Sin
+`APP_URL` se usa el host por el que entró la petición del admin.
 
 ## 6. Correo de invitación
 
-En `services/correoInvitacion.ts`, **no** en `mailer.ts`, para no chocar con la
-rama de correos ([`87-correos-con-diseno.md`](87-correos-con-diseno.md)), que
-reescribe ese archivo. Usa `enviarCorreo` tal como existe hoy (texto plano).
-Cuando las dos ramas estén en `main`, la invitación pasa a la plantilla nueva:
-un cambio de pocas líneas, anotado en el plan 87.
-
-Contenido: quién lo invita (Mandaditos, no el nombre del admin), el enlace, que
-vence en 72 horas, y los tres pasos que siguen: crear la contraseña, instalar la
-app e iniciar sesión, subir sus documentos.
+`services/correoInvitacion.ts`, con la plantilla del plan 87 (la rama de correos
+se juntó en esta). Logo arriba, "Confirma tu cuenta", el botón **"Confirmar mi
+cuenta"**, qué sigue (iniciar sesión, términos, documentos) y cuándo vence. El
+texto plano va igual, con el enlace.
 
 ## 7. App — Personas
 

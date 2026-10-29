@@ -82,9 +82,16 @@ interface Pagina {
   contenido: string
   /** Fecha de última actualización, para los documentos que la necesitan. */
   actualizado?: string
+  /**
+   * HTML extra para el `<head>`, ya armado. Ciclo 85: la página de
+   * `/activar-cuenta` lo usa para intentar abrir la app sola.
+   */
+  cabecera?: string
+  /** Ciclo 85: el logo encima del título (`/marca/logo-correo.png`). */
+  logo?: boolean
 }
 
-export function envolverPagina({ titulo, contenido, actualizado }: Pagina): string {
+export function envolverPagina({ titulo, contenido, actualizado, cabecera, logo }: Pagina): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -93,9 +100,11 @@ export function envolverPagina({ titulo, contenido, actualizado }: Pagina): stri
 <meta name="robots" content="noindex" />
 <title>${escapar(titulo)} — ${APP}</title>
 <style>${ESTILOS}</style>
+${cabecera ?? ''}
 </head>
 <body>
 <main>
+  ${logo ? `<img src="/marca/logo-correo.png" width="63" height="80" alt="${APP}" style="display:block;margin:0 0 16px" />` : ''}
   <h1>${escapar(titulo)}</h1>
   <p class="marca">${EMPRESA}${DOMICILIO ? ` · ${DOMICILIO}` : ''}${actualizado ? ` · Actualizada el ${escapar(actualizado)}` : ''}</p>
   ${contenido}

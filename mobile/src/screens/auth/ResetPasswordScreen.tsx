@@ -22,6 +22,11 @@ export const ResetPasswordScreen = () => {
   const route = useRoute<RouteProp<AuthStackParamList, 'ResetPassword'>>()
 
   const [token, setToken] = useState(route.params?.token ?? '')
+  // Ciclo 85: un repartidor que llega desde su invitación no está "recuperando"
+  // nada: está creando su primera contraseña. Mismo token, otras palabras.
+  const bienvenida = route.params?.bienvenida === true
+  // Con el token puesto por el enlace, el campo del código solo estorba.
+  const tokenDelEnlace = Boolean(route.params?.token)
   const [newPassword, setNewPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
@@ -70,8 +75,12 @@ export const ResetPasswordScreen = () => {
     return (
       <AuthScreen
         showLogo={false}
-        title="Contraseña actualizada"
-        subtitle="Ya puedes iniciar sesión con tu contraseña nueva."
+        title={bienvenida ? 'Cuenta confirmada' : 'Contraseña actualizada'}
+        subtitle={
+          bienvenida
+            ? 'Inicia sesión con tu correo y la contraseña que acabas de crear.'
+            : 'Ya puedes iniciar sesión con tu contraseña nueva.'
+        }
       >
         <AuthButton label="Iniciar sesión" onPress={() => navigate('Login')} />
       </AuthScreen>
@@ -80,16 +89,24 @@ export const ResetPasswordScreen = () => {
 
   return (
     <AuthScreen
-      title="Nueva contraseña"
-      subtitle="Ingresa el código del correo y tu contraseña nueva."
+      title={bienvenida ? 'Confirma tu cuenta' : 'Nueva contraseña'}
+      subtitle={
+        bienvenida
+          ? 'Crea la contraseña con la que vas a entrar a Mandaditos.'
+          : tokenDelEnlace
+            ? 'Elige tu contraseña nueva.'
+            : 'Ingresa el código del correo y tu contraseña nueva.'
+      }
       footer={<AuthLink back label="Volver al inicio de sesión" onPress={() => navigate('Login')} />}
     >
-      <AuthField
-        label="Código de recuperación"
-        value={token}
-        onChangeText={setToken}
-        placeholder="Pégalo desde el correo"
-      />
+      {tokenDelEnlace ? null : (
+        <AuthField
+          label="Código de recuperación"
+          value={token}
+          onChangeText={setToken}
+          placeholder="Pégalo desde el correo"
+        />
+      )}
       <AuthField
         label="Contraseña nueva"
         value={newPassword}
@@ -111,7 +128,11 @@ export const ResetPasswordScreen = () => {
 
       {error ? <FormMessage kind="error">{error}</FormMessage> : null}
 
-      <AuthButton label="Restablecer contraseña" onPress={handleReset} loading={isSubmitting} />
+      <AuthButton
+        label={bienvenida ? 'Confirmar mi cuenta' : 'Restablecer contraseña'}
+        onPress={handleReset}
+        loading={isSubmitting}
+      />
     </AuthScreen>
   )
 }

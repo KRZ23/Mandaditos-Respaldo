@@ -55,7 +55,8 @@ export type AuthStackParamList = {
   Login: undefined
   Register: undefined
   ForgotPassword: undefined
-  ResetPassword: { token?: string } | undefined
+  /** Ciclo 85: `bienvenida` = invitación de repartidor; la pantalla dice "Confirma tu cuenta". */
+  ResetPassword: { token?: string; bienvenida?: boolean } | undefined
   /** Ciclo 76: el código que llegó al correo al registrarse o al entrar sin verificar. */
   VerifyEmail: { email: string; retryAfter: number }
 }

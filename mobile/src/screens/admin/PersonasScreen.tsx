@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
@@ -11,6 +11,8 @@ import { FilterChips } from '../../components/admin/FilterChips'
 import { EmptyState } from '../../components/EmptyState'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
+import { NewDriverForm } from '../../components/admin/NewDriverForm'
+import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
@@ -20,6 +22,7 @@ import {
   SUSPENSION_HINTS,
   type AdminUser,
   type DriverIncidents,
+  type DriverInvitation,
   type SuspensionDuration,
 } from '../../types/admin'
 
@@ -45,6 +48,12 @@ const FILTROS = [
   { valor: 'CLIENT', etiqueta: 'Clientes' },
 ] as const
 
+/**
+ * Ciclo 85: la cuenta la creó el panel y la persona todavía no creó su
+ * contraseña. Solo así el servidor acepta mandar un enlace nuevo.
+ */
+const invitacionPendiente = (u: AdminUser) => u.invited_at !== null && u.activated_at === null
+
 const COLOR_ESTADO: Record<AdminUser['account_status'], string> = {
   ACTIVE: Colors.success,
   PENDING_REVIEW: Colors.warning,
@@ -54,7 +63,27 @@ const COLOR_ESTADO: Record<AdminUser['account_status'], string> = {
 export const PersonasScreen = () => {
   const insets = useSafeAreaInsets()
   const [rol, setRol] = React.useState<string | undefined>('DRIVER')
-  const [accion, setAccion] = React.useState<{ tipo: 'suspend' | 'restore'; user: AdminUser } | null>(null)
+  const [accion, setAccion] = React.useState<{ tipo: 'suspend' | 'restore' | 'invite'; user: AdminUser } | null>(
+    null,
+  )
+  const [altaAbierta, setAltaAbierta] = React.useState(false)
+  // El enlace recién creado. Vive solo en memoria: es una credencial y no se
+  // guarda en ningún caché.
+  const [invitacion, setInvitacion] = React.useState<{
+    nombre: string
+    invitation: DriverInvitation
+    enRevision: boolean
+  } | null>(null)
+
+  /**
+   * Abre la hoja del enlace cuando la anterior —el formulario o la del
+   * motivo— ya se fue. En iOS, presentar un `Modal` mientras otro se está
+   * cerrando hace que el nuevo no aparezca.
+   */
+  const mostrarInvitacion = (datos: NonNullable<typeof invitacion>) => {
+    if (Platform.OS === 'ios') setTimeout(() => setInvitacion(datos), 450)
+    else setInvitacion(datos)
+  }
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [detalle, setDetalle] = React.useState<{ user: AdminUser; datos: DriverIncidents } | null>(null)
@@ -123,6 +152,13 @@ export const PersonasScreen = () => {
             .filter(Boolean)
             .join(' '),
         )
+      } else if (accion.tipo === 'invite') {
+        const r = await adminService.renewDriverInvitation(accion.user.id, reason)
+        mostrarInvitacion({
+          nombre: accion.user.first_name,
+          invitation: r.invitation,
+          enRevision: accion.user.account_status === 'PENDING_REVIEW',
+        })
       } else {
         await adminService.restore(accion.user.id, reason)
         notify.success('Cuenta restaurada', 'Tendrá que volver a iniciar sesión.')
@@ -175,6 +211,9 @@ export const PersonasScreen = () => {
             )}
             {item.calificacion != null && <Text style={styles.chip}>★ {item.calificacion}</Text>}
             {item.vehicle_plate && <Text style={styles.chip}>{item.vehicle_plate}</Text>}
+            {invitacionPendiente(item) && (
+              <Text style={[styles.chip, styles.chipAviso]}>Invitación pendiente</Text>
+            )}
           </View>
         )}
 
@@ -227,12 +266,23 @@ export const PersonasScreen = () => {
                 <Text style={[styles.accionTexto, { color: Colors.error }]}>Suspender</Text>
               </TouchableOpacity>
             )}
-            {esRepartidor && (
+            {esRepartidor && invitacionPendiente(item) ? (
+              <TouchableOpacity
+                style={styles.accion}
+                onPress={() => {
+                  setError(null)
+                  setAccion({ tipo: 'invite', user: item })
+                }}
+              >
+                <Ionicons name="link-outline" size={16} color={Colors.textPrimary} />
+                <Text style={styles.accionTexto}>Nuevo enlace</Text>
+              </TouchableOpacity>
+            ) : esRepartidor ? (
               <TouchableOpacity style={styles.accion} onPress={() => abrirIncidentes(item)}>
                 <Ionicons name="document-text-outline" size={16} color={Colors.textPrimary} />
                 <Text style={styles.accionTexto}>Historial</Text>
               </TouchableOpacity>
-            )}
+            ) : null}
           </View>
         )}
       </TouchableOpacity>
@@ -273,15 +323,56 @@ export const PersonasScreen = () => {
         }
       />
 
+      {/* Alta de repartidores (ciclo 85). Con el filtro de clientes no se
+          ofrece: un cliente se registra solo desde la app. */}
+      {rol !== 'CLIENT' && (
+        <TouchableOpacity
+          style={[styles.fab, { bottom: insets.bottom + 16 }]}
+          onPress={() => setAltaAbierta(true)}
+          activeOpacity={0.8}
+          accessibilityLabel="Nuevo repartidor"
+        >
+          <Ionicons name="person-add-outline" size={24} color="#FFFFFF" />
+        </TouchableOpacity>
+      )}
+
+      <NewDriverForm
+        visible={altaAbierta}
+        onClose={() => setAltaAbierta(false)}
+        onCreated={({ nombre, accountStatus, invitation }) => {
+          setAltaAbierta(false)
+          mostrarInvitacion({ nombre, invitation, enRevision: accountStatus === 'PENDING_REVIEW' })
+          cargar()
+        }}
+      />
+
+      <DriverInvitationSheet
+        visible={invitacion !== null}
+        nombre={invitacion?.nombre ?? ''}
+        invitation={invitacion?.invitation ?? null}
+        enRevision={invitacion?.enRevision}
+        onClose={() => setInvitacion(null)}
+      />
+
       <ReasonSheet
         visible={accion !== null}
-        title={accion?.tipo === 'suspend' ? '¿Suspender esta cuenta?' : '¿Restaurar la cuenta?'}
+        title={
+          accion?.tipo === 'suspend'
+            ? '¿Suspender esta cuenta?'
+            : accion?.tipo === 'invite'
+              ? '¿Mandar un enlace nuevo?'
+              : '¿Restaurar la cuenta?'
+        }
         description={
           accion?.tipo === 'suspend'
             ? 'Se cierra su sesión de inmediato y no podrá volver a entrar. Si tiene un mandado en curso, vuelve a la bolsa.'
-            : 'Podrá volver a entrar. Tendrá que iniciar sesión de nuevo.'
+            : accion?.tipo === 'invite'
+              ? 'El enlace anterior deja de servir. Le mandamos el nuevo por correo y te lo mostramos para compartirlo.'
+              : 'Podrá volver a entrar. Tendrá que iniciar sesión de nuevo.'
         }
-        confirmLabel={accion?.tipo === 'suspend' ? 'Suspender' : 'Restaurar'}
+        confirmLabel={
+          accion?.tipo === 'suspend' ? 'Suspender' : accion?.tipo === 'invite' ? 'Mandar enlace' : 'Restaurar'
+        }
         destructive={accion?.tipo === 'suspend'}
         choices={accion?.tipo === 'suspend' ? OPCIONES_SUSPENSION : undefined}
         choiceLabel="¿Cuánto dura?"
@@ -360,7 +451,19 @@ const styles = StyleSheet.create({
   // de lado a lado. El margen vive ahora en el contenido de la lista.
   container: { flex: 1, backgroundColor: Colors.background },
   titulo: { ...typography.headline, color: Colors.textPrimary, marginBottom: 12 },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  // El fondo deja sitio al botón de alta, que flota sobre la última tarjeta.
+  lista: { paddingHorizontal: 20, paddingBottom: 96, gap: 12 },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   nombre: { ...typography.bodyBold, color: Colors.textPrimary, flex: 1 },

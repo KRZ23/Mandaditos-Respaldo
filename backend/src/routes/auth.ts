@@ -31,7 +31,13 @@ import {
   verificarCodigo,
   REENVIO_SEGUNDOS,
 } from '../services/emailVerification'
-import { createResetToken, resetPassword, InvalidResetTokenError } from '../services/resetPassword'
+import {
+  createResetToken,
+  resetPassword,
+  buscarEnlaceVigente,
+  InvalidResetTokenError,
+} from '../services/resetPassword'
+import { paginaActivacion } from '../views/activarCuenta'
 import { createRefreshToken, consumeRefreshToken, revokeRefreshToken } from '../services/refreshTokens'
 import { borrarCookieRefresh, refreshDeCookie, responderSesion } from '../services/webSession'
 import type { DbUser } from '../types/db'
@@ -143,7 +149,19 @@ const registerSchema = z.object({
   firstName: z.string().min(1),
   lastName: z.string().min(1),
   phone: z.string().min(1),
-  role: z.enum(['CLIENT', 'DRIVER']),
+  /**
+   * Ciclo 85: el registro público es solo para clientes.
+   *
+   * Aceptaba `DRIVER`, y aunque la app nunca lo mandara, cualquiera que llamara
+   * a la API se creaba una cuenta de repartidor — que con la revisión apagada
+   * nacía activa, sin un papel presentado. Los repartidores los da de alta el
+   * panel (`POST /admin/drivers`).
+   */
+  role: z.literal('CLIENT', {
+    errorMap: () => ({
+      message: 'Las cuentas de repartidor las crea Mandaditos. Escríbenos para sumarte.',
+    }),
+  }),
   /**
    * Ciclo 71: la versión de términos que el usuario vio y aceptó.
    *
@@ -336,7 +354,7 @@ router.post('/auth/forgot-password', forgotPasswordLimiter, async (req: Request,
     const user = await queryOne<{ id: string }>('SELECT id FROM users WHERE lower(email) = $1', [email])
 
     if (user) {
-      const token = await createResetToken(user.id)
+      const { token } = await createResetToken(user.id)
       // El correo arma solo el enlace mandaditos://reset?token=… — el código en
       // texto va de respaldo para la web (ver services/mailer.ts).
       await sendPasswordResetEmail({ to: email, token })
@@ -389,6 +407,50 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
     }
     console.error('[Auth] reset-password error:', err)
     res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Del correo a la app (ciclo 85) ──
+//
+// El botón del correo de invitación (y el de recuperar contraseña) apunta acá y
+// no a `mandaditos://`: Gmail quita los esquemas que no son http(s) y WhatsApp
+// no los vuelve tocables. Esta página abre la app, y la contraseña se escribe
+// en la app (`POST /auth/reset-password`), no en la web.
+
+/** Un token es 64 caracteres hex. Lo demás ni se busca. */
+const tokenEnlace = z.string().regex(/^[0-9a-f]{64}$/)
+
+/**
+ * Mirar el enlace NO lo gasta: WhatsApp y los clientes de correo piden la URL
+ * para la vista previa, y si eso lo consumiera llegaría muerto. Lo gasta la
+ * app al guardar la contraseña.
+ */
+router.get('/activar-cuenta', async (req: Request, res: Response) => {
+  // El enlace lleva una credencial en la URL: que ningún intermediario guarde
+  // la página. `Referrer-Policy: no-referrer` ya lo pone helmet.
+  res.set('Cache-Control', 'no-store')
+  const token = tokenEnlace.safeParse(req.query.token)
+  try {
+    const enlace = token.success ? await buscarEnlaceVigente(token.data) : null
+    if (!enlace) {
+      res.status(410).type('html').send(paginaActivacion({ estado: 'vencido' }))
+      return
+    }
+    const base = process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+    res.type('html').send(
+      paginaActivacion({
+        estado: 'abrir',
+        token: token.data!,
+        firstName: enlace.firstName,
+        invitacionPendiente: enlace.invitacionPendiente,
+        android: /Android/i.test(req.get('user-agent') ?? ''),
+        sinApp: req.query.sinapp === '1',
+        urlPagina: `${base}/activar-cuenta?token=${token.data}`,
+      }),
+    )
+  } catch (err) {
+    console.error('[Auth] activar-cuenta error:', err)
+    res.status(500).type('html').send(paginaActivacion({ estado: 'falla' }))
   }
 })
 
