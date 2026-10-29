@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet, RefreshControl } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -53,6 +54,7 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
+  const bottomSpace = useBottomSpace()
   const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navRoute = useRoute<TrackingRouteProp>()
@@ -199,7 +201,7 @@ export const TrackingScreen = () => {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab }}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
@@ -539,9 +541,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  content: {
-    paddingBottom: 48,
   },
   navBar: {
     flexDirection: 'row',

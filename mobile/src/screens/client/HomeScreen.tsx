@@ -23,6 +23,7 @@ import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
 import { ErrandSummarySheet } from '../../components/ErrandSummarySheet'
 import { PriceOfferSheet } from '../../components/PriceOfferSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
+import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
 import {
   MAPS_ENABLED,
   toLngLat,
@@ -48,7 +49,7 @@ import { useNavigation } from '@react-navigation/native'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
-import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import type { Coordinates, Order } from '../../types'
 
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
@@ -692,6 +693,13 @@ export const HomeScreen = () => {
     [fadeAnim, mapInset, insets.bottom],
   )
 
+  // La hoja llega hasta el borde de la pantalla: sin el inset, el botón de
+  // crear y el de cancelar la búsqueda quedaban bajo la barra de tres botones.
+  const sheetContentStyle = useMemo(
+    () => [styles.sheetContent, { paddingBottom: insets.bottom + spacing.lg }],
+    [insets.bottom],
+  )
+
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
@@ -890,6 +898,7 @@ export const HomeScreen = () => {
           ]}
           pointerEvents="box-none"
         >
+          <ModuleSwitchFAB target="courier" inline />
           <TouchableOpacity accessibilityLabel="Centrar en mi ubicación" accessibilityRole="button" style={styles.locateButton} onPress={handleLocateMe}>
             <Ionicons name="locate" size={20} color={Colors.primary} />
           </TouchableOpacity>
@@ -930,7 +939,7 @@ export const HomeScreen = () => {
           {isSearching ? (
             // Scroll y no vista fija: con varias ofertas la hoja crece más allá
             // de su snap point y las últimas quedarían fuera de alcance.
-            <BottomSheetScrollView contentContainerStyle={styles.sheetContent}>
+            <BottomSheetScrollView contentContainerStyle={sheetContentStyle}>
               <SearchingSheet
                 fee={fee}
                 pickupAddress={pickupAddress}
@@ -949,7 +958,7 @@ export const HomeScreen = () => {
             </BottomSheetScrollView>
           ) : step === 'price' ? (
             <BottomSheetScrollView
-              contentContainerStyle={styles.sheetContent}
+              contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
               <PriceOfferSheet
@@ -960,7 +969,7 @@ export const HomeScreen = () => {
             </BottomSheetScrollView>
           ) : step === 'extras' ? (
             <BottomSheetScrollView
-              contentContainerStyle={styles.sheetContent}
+              contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
               <ErrandExtrasSheet // now contains details as well
@@ -970,7 +979,7 @@ export const HomeScreen = () => {
               />
             </BottomSheetScrollView>
           ) : step === 'details' ? (
-            <BottomSheetView style={styles.sheetContent}>
+            <BottomSheetView style={sheetContentStyle}>
               <ErrandSummarySheet
                 pickupAddress={pickupAddress}
                 deliveryAddress={deliveryAddress}
@@ -984,7 +993,7 @@ export const HomeScreen = () => {
               />
             </BottomSheetView>
           ) : (
-            <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
+            <BottomSheetView style={sheetContentStyle}>{pickingContent}</BottomSheetView>
           )}
         </BottomSheet>
         </GestureDetector>
@@ -1115,6 +1124,8 @@ const styles = StyleSheet.create({
   locateWrapper: {
     position: 'absolute',
     right: 16,
+    alignItems: 'center',
+    gap: spacing.md,
   },
   locateButton: {
     width: 46,
@@ -1138,7 +1149,6 @@ const styles = StyleSheet.create({
   sheetContent: {
     paddingHorizontal: 20,
     paddingTop: 4,
-    paddingBottom: 24,
     gap: 10,
   },
   // Sin mapa (web) la hoja es la pantalla entera: el pedido tiene que poder

@@ -13,7 +13,17 @@ import { FAB_SIZE } from '../hooks/useBottomSpace'
  * - En Mandados (ClientDrawer): muestra storefront → navega a CourierModule
  * - En Courier (CourierStack): muestra bicycle → navega a ClientTabs
  */
-export const ModuleSwitchFAB = ({ target }: { target: 'courier' | 'mandados' }) => {
+interface ModuleSwitchFABProps {
+  target: 'courier' | 'mandados'
+  /**
+   * Sin posición propia: lo coloca quien lo usa. El mapa del cliente lo apila
+   * sobre el botón de centrar para que viaje con el borde de la hoja; fijo en
+   * la esquina tapaba el botón de confirmar de la hoja.
+   */
+  inline?: boolean
+}
+
+export const ModuleSwitchFAB = ({ target, inline = false }: ModuleSwitchFABProps) => {
   const navigation = useNavigation()
   // Fijo a 24 px quedaba debajo de la barra de tres botones de Android (48 dp).
   const { bottom } = useSafeAreaInsets()
@@ -29,7 +39,8 @@ export const ModuleSwitchFAB = ({ target }: { target: 'courier' | 'mandados' }) 
     <TouchableOpacity
       style={[
         styles.fab,
-        { bottom: bottom + spacing.md },
+        !inline && styles.flotante,
+        !inline && { bottom: bottom + spacing.md },
         isCourier ? styles.fabCourier : styles.fabMandados,
         clayPrimaryShadow,
       ]}
@@ -48,15 +59,17 @@ export const ModuleSwitchFAB = ({ target }: { target: 'courier' | 'mandados' }) 
 }
 
 const styles = StyleSheet.create({
-  fab: {
+  flotante: {
     position: 'absolute',
     right: 20,
+    zIndex: 999,
+  },
+  fab: {
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 999,
   },
   fabCourier: {
     backgroundColor: Colors.primary,

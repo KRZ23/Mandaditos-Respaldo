@@ -16,6 +16,7 @@ import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
 import { AppHeader } from '../../components/AppHeader'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
@@ -28,6 +29,9 @@ export const ProfileScreen = () => {
   const { orders } = useOrderStore()
   const { ocupado, elegirOrigen } = useProfilePhoto()
   const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
+  // El FAB de Courier tapaba "Política de privacidad", y con tres botones
+  // también la barra del sistema.
+  const bottomSpace = useBottomSpace()
   // Historial solo con pedidos completados (y pagados): las canceladas se
   // borran de la BD y nunca aparecen acá.
   const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
@@ -37,7 +41,7 @@ export const ProfileScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Perfil" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab }}>
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.avatarBoton}
@@ -161,9 +165,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  scrollContent: {
-    paddingBottom: 40,
   },
   header: {
     alignItems: 'center',

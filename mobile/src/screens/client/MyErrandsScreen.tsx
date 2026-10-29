@@ -11,6 +11,7 @@ import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { OrderActionsSheet } from '../../components/OrderActionsSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { AppHeader } from '../../components/AppHeader'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
@@ -18,6 +19,8 @@ import type { Order } from '../../types'
 
 export const MyErrandsScreen = () => {
   const navigation = useNavigation<any>()
+  // El FAB de Courier flota sobre el final de la lista.
+  const bottomSpace = useBottomSpace()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
   const allOrders = useOrderStore(useShallow(selectErrandOrders))
@@ -183,7 +186,7 @@ export const MyErrandsScreen = () => {
           data={orders}
           keyExtractor={(item) => item.id}
           renderItem={renderOrder}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: bottomSpace.scrollWithFab }]}
           refreshControl={
             <RefreshControl
               refreshing={isLoading}
@@ -252,7 +255,6 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: 16,
-    paddingBottom: 100,
   },
   card: {
     backgroundColor: Colors.surface,

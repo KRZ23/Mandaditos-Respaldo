@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { driverService } from '../../services'
 import { notifyError } from '../../utils/errorMessage'
 import { Colors } from '../../theme/colors'
-import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import type { DriverProfile } from '../../services/driverService'
 import type { RootStackParamList } from '../../types/navigation'
 
@@ -26,7 +26,14 @@ function Stars({ rating, size = 16 }: { rating: number | null; size?: number }) 
     )
   }
   return (
-    <View style={styles.starsRow}>
+    // Cinco iconos sueltos no le dicen nada a un lector de pantalla: el grupo
+    // se anuncia como un solo dato.
+    <View
+      style={styles.starsRow}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${rating.toFixed(1)} de 5 estrellas`}
+    >
       {[1, 2, 3, 4, 5].map((i) => (
         <Ionicons
           key={i}
@@ -94,7 +101,7 @@ export const DriverProfileScreen = () => {
           <ActivityIndicator color={Colors.primary} />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]}>
           <View style={styles.profileCard}>
             <View style={styles.avatar}>
               <Ionicons name="bicycle" size={36} color={Colors.primary} />
@@ -187,7 +194,6 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 16,
-    paddingBottom: 40,
     gap: 16,
   },
   profileCard: {
