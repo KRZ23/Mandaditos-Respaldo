@@ -40,7 +40,7 @@ contenido:
 
 ```
 ┌──────────────────────────────── fondo #FFF5F0 ┐
-│   Mandaditos                    ← marca, texto │
+│          [logo]                 ← 80 px, centrado │
 │  ┌──────────────── tarjeta blanca, radio 16 ┐  │
 │  │ Título                                   │  │
 │  │ Párrafo                                  │  │
@@ -57,9 +57,12 @@ contenido:
 - **Tablas y estilos en línea.** Es lo único que Gmail, Outlook y los clientes de
   Android respetan. Ancho máximo de 560 px y centrado; en el teléfono ocupa todo
   el ancho.
-- **La marca es texto**, no una imagen: no hay URL pública de imágenes (el ciclo
-  28 retiró los estáticos), y una imagen bloqueada deja un hueco donde iba el
-  logo.
+- **El logo arriba, centrado** (pedido del dueño, 2026-10-29): `logo-lockup.png`
+  reducido a 151×192 (`backend/assets/logo-correo.png`) y mostrado a 80 px de
+  alto. Gmail no muestra imágenes incrustadas, así que se pide por URL a
+  `GET /marca/logo-correo.png` (`routes/marca.ts`): un archivo fijo por su
+  nombre, no un `express.static`. Con las imágenes bloqueadas se lee su `alt`
+  ("Mandaditos"), y sin `APP_URL` el encabezado vuelve al nombre en texto.
 - **Preencabezado oculto** (`preheader`): la línea que el cliente de correo
   muestra junto al asunto. Hoy muestra el primer renglón del cuerpo.
 - **El código** (verificación, reclamo) va en una caja propia, grande y con

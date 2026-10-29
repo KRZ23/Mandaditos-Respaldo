@@ -11,9 +11,8 @@ import { APP, EMPRESA, SOPORTE, escapar } from '../views/legalLayout'
 // clientes de Android respetan. Un `<style>` en la cabecera Gmail lo descarta
 // en parte, y Outlook pinta los `div` como le parece.
 //
-// La marca va como texto y no como logo: no hay URL pública de imágenes (el
-// ciclo 28 retiró los estáticos), y una imagen bloqueada deja un hueco donde
-// iba el nombre.
+// El logo se pide por URL (`/marca/logo-correo.png`): Gmail no muestra imágenes
+// incrustadas. Con las imágenes bloqueadas se lee su `alt`, que es la marca.
 
 /** La paleta de la app. Si cambia allá, cambia acá. */
 const C = {
@@ -24,6 +23,31 @@ const C = {
   primario: '#F15A24', // primary
   borde: '#F0E6F6', // border
   chip: '#FEF0E8', // chipBg
+}
+
+/**
+ * El logo, servido por `routes/marca.ts`. Sin `APP_URL` no hay una dirección
+ * pública que el cliente de correo pueda pedir, y el encabezado cae al nombre
+ * en texto.
+ */
+function urlLogo(): string | null {
+  const base = process.env.APP_URL?.trim().replace(/\/$/, '')
+  return base ? `${base}/marca/logo-correo.png` : null
+}
+
+/**
+ * Logo centrado, a 80 px de alto (el archivo es el doble, para pantallas
+ * densas). El `alt` es la marca: con las imágenes bloqueadas, que es lo que
+ * hace Outlook por defecto, se lee "Mandaditos" en vez de un hueco.
+ */
+function encabezado(): string {
+  const logo = urlLogo()
+  if (!logo) {
+    return `<td style="padding:0 8px 18px;font-family:${FUENTE};font-size:20px;font-weight:800;color:${C.primario}">${APP}</td>`
+  }
+  return `<td align="center" style="padding:0 8px 20px">
+        <img src="${logo}" width="63" height="80" alt="${APP}" style="display:block;border:0;outline:none;width:63px;height:80px;font-family:${FUENTE};font-size:20px;font-weight:800;color:${C.primario}">
+      </td>`
 }
 
 const FUENTE = `'Nunito Sans', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`
@@ -120,7 +144,7 @@ export function plantillaCorreo(c: ContenidoCorreo): string {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.fondo}">
   <tr><td align="center" style="padding:28px 12px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-      <tr><td style="padding:0 8px 16px;font-family:${FUENTE};font-size:20px;font-weight:800;color:${C.primario}">${APP}</td></tr>
+      <tr>${encabezado()}</tr>
       <tr><td style="background:${C.tarjeta};border-radius:16px;padding:28px 26px;border:1px solid ${C.borde}">
 ${cuerpo}
       </td></tr>
