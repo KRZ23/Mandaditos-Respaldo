@@ -38,7 +38,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | **DB principal** | **Postgres 17 + pg_cron** — local en Docker para pruebas, Railway en producción (ver "Base de Datos") | ✅ Migrada desde Supabase (ciclo 78) |
 | **Real-time** | **Socket.IO** (rooms, auth, backoff reconnect) | ✅ Implementado |
 | **Offline queue** | **QueueManager** (FIFO, AsyncStorage, retry backoff) | ✅ Implementado |
-| **Pagos** | **Mercado Pago Split de Pagos 1:1** (ciclo 81). Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta (Checkout Pro) o Yape — sin efectivo ni Plin. Cada comercio conecta SU cuenta por OAuth y el dinero entra directo a ella; Mandaditos nunca lo recibe. La tarifa de reparto se paga en la puerta. **Culqi quedó descartado**: no tiene split y cobrar ventas ajenas con una sola cuenta incumple su contrato y las normas de SUNAT | ✅ Implementado, falta la cuenta de Mercado Pago |
+| **Pagos** | **Mercado Pago Split de Pagos 1:1** (ciclo 81). Se cobra EN LA APP solo en Courier y solo **la comida** (`merchant_charges`), con tarjeta (Checkout Pro) o Yape — sin efectivo ni Plin. Cada comercio conecta SU cuenta por OAuth y el dinero entra directo a ella; Mandaditos nunca lo recibe. La tarifa de reparto se paga en la puerta. **Culqi quedó descartado**: no tiene split y cobrar ventas ajenas con una sola cuenta incumple su contrato y las normas de SUNAT | ✅ Implementado y activo en producción (`MP_TEST_MODE=false`, variables en Railway, v4 en Play). Falta que cada comercio conecte su cuenta o suba su QR; sin eso el local no aparece en Courier (`sin_cobro`) |
 | **Upload fotos** | Multer (multipart, max 5MB) | ✅ Implementado |
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
@@ -444,7 +444,7 @@ CREATE TABLE driver_gps_history (
 Los tres comparten la misma contraseña (`password123`) y quedan sembrados por
 `00_oltp_base.sql`. No hay que preguntar por ellas nunca más:
 
-| Email | Rol | Password | Nombre | Teléfono |
+| Email | Rol | Password (solo base local) | Nombre | Teléfono |
 |---|---|---|---|---|
 | cliente@mandaditos.pe | CLIENT | password123 | Ana García | 999111222 |
 | driver@mandaditos.pe | DRIVER | password123 | Carlos López | 999333444 |
@@ -1665,15 +1665,15 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 | Tarea | Prioridad |
 |---|---|
-| **Regenerar `google-services.json`** para `pe.mandaditos.app` (ciclo 47): el identificador ya cambió en `app.json`, pero el archivo sigue emitido para el anterior y **el build de Android está roto** hasta que se rehaga en Firebase | **Alta** — bloquea compilar |
-| **Respaldar el keystore de firma** (`eas credentials`): perderlo es no poder actualizar nunca la app publicada | **Alta** — antes del primer AAB |
+| ~~Regenerar `google-services.json` para `pe.mandaditos.app`~~ | ✅ Hecho (confirmado por el dueño, 2026-10-27). Para el login con Google (plan 85) hay que **volver a bajarlo** tras registrar las tres SHA-1: el archivo solo trae el `oauth_client` cuando ya están |
+| ~~Respaldar el keystore de firma~~ | ✅ Hecho (confirmado por el dueño, 2026-10-27) |
 | **Política de privacidad publicada + formulario de Seguridad de los Datos**: la app recoge ubicación precisa, fotos, teléfono y datos de pago. Sin esto el envío se queda bloqueado en la consola | **Alta** — antes del primer AAB |
 | **`eas.json` apunta a `https://REEMPLAZAR-CON-LA-URL-DEL-SERVIDOR`** en `preview` y `production`: una build de producción hoy sale sin backend, y arreglarlo es otra build y otra revisión | **Alta** |
 | ~~`usesCleartextTraffic: true`~~ | ✅ Hecho (ciclo 47): `app.config.js` lo deja en `true` solo en desarrollo |
 | ~~Rotar `CULQI_WEBHOOK_PASS`~~ / ~~split de Culqi~~ | Sin efecto (ciclo 81): Culqi salió del código. Culqi confirmó que no tiene split |
-| **Cuenta negocio de Mercado Pago + aplicación Marketplace**: crearla, activar PKCE, registrar Redirect URL y webhook (tópicos Pagos y `mp-connect`), y poner en Railway `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_REDIRECT_URI`, `MP_WEBHOOK_SECRET`, `APP_URL`, `MERCHANT_PANEL_URL` y `PAYMENT_TOKEN_KEY`. Sin esto **ningún comercio aparece en Courier** | **Alta** — bloquea Courier |
-| **Aplicar `76_mercadopago_split.sql`, `77_cobro_courier_cierre.sql` y `78_cobro_qr_manual.sql` en producción** antes de desplegar el backend del ciclo 81: el catálogo consulta `merchant_payment_accounts` y el barrido usa el motivo `SIN_PAGO` | **Alta** — al desplegar |
-| **Respaldar `PAYMENT_TOKEN_KEY`**: perderla deja ilegibles los tokens y obliga a cada comercio a reconectarse | **Alta** |
+| ~~Cuenta negocio de Mercado Pago + aplicación Marketplace~~ | ✅ Hecho: variables `MP_*`, `APP_URL`, `MERCHANT_PANEL_URL` y `PAYMENT_TOKEN_KEY` en Railway, `MP_TEST_MODE=false`. **Queda por comercio**: conectar su cuenta (OAuth) o subir su QR de Yape. Sin eso no aparece en Courier. No sé si algún comercio ya lo hizo: se ve en el panel |
+| ~~Aplicar `76_`, `77_` y `78_` en producción~~ | ✅ Hecho (2026-10-23). Después se borraron los datos de las cuentas, no el esquema: las migraciones siguen aplicadas |
+| ~~Respaldar `PAYMENT_TOKEN_KEY`~~ | ✅ Hecho (confirmado por el dueño, 2026-10-27). Perderla deja ilegibles los tokens y obliga a cada comercio a reconectarse |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |
 | **Permisos del manifiesto**: revisar el manifiesto FUSIONADO (no `app.json`) antes de cada release. ~~Divulgación destacada (Prominent Disclosure) en la app~~ ✅ Hecho (`backgroundLocation.ts`). Queda pendiente: grabar vídeo demostrativo de 30-60s y llenar formulario de declaración de ubicación en Google Play Console | **Alta** — bloquea aprobación en Play |
