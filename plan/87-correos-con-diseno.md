@@ -1,7 +1,8 @@
 # Ciclo 87 — Correos con diseño
 
-> **Estado: plan, sin implementar.** Rama `claude/correos-con-diseno`. Solo
-> backend: no necesita build de la app.
+> **Estado: implementado en la rama `claude/correos-con-diseno`, sin desplegar.**
+> Solo backend: no necesita build de la app ni migraciones. Falta la prueba en
+> Gmail y Outlook de verdad (ver "Cómo se comprueba").
 
 ## Por qué
 
@@ -39,7 +40,7 @@ contenido:
 
 ```
 ┌──────────────────────────────── fondo #FFF5F0 ┐
-│   Mandaditos                    ← marca, texto │
+│          [logo]                 ← 80 px, centrado │
 │  ┌──────────────── tarjeta blanca, radio 16 ┐  │
 │  │ Título                                   │  │
 │  │ Párrafo                                  │  │
@@ -56,9 +57,12 @@ contenido:
 - **Tablas y estilos en línea.** Es lo único que Gmail, Outlook y los clientes de
   Android respetan. Ancho máximo de 560 px y centrado; en el teléfono ocupa todo
   el ancho.
-- **La marca es texto**, no una imagen: no hay URL pública de imágenes (el ciclo
-  28 retiró los estáticos), y una imagen bloqueada deja un hueco donde iba el
-  logo.
+- **El logo arriba, centrado** (pedido del dueño, 2026-10-29): `logo-lockup.png`
+  reducido a 151×192 (`backend/assets/logo-correo.png`) y mostrado a 80 px de
+  alto. Gmail no muestra imágenes incrustadas, así que se pide por URL a
+  `GET /marca/logo-correo.png` (`routes/marca.ts`): un archivo fijo por su
+  nombre, no un `express.static`. Con las imágenes bloqueadas se lee su `alt`
+  ("Mandaditos"), y sin `APP_URL` el encabezado vuelve al nombre en texto.
 - **Preencabezado oculto** (`preheader`): la línea que el cliente de correo
   muestra junto al asunto. Hoy muestra el primer renglón del cuerpo.
 - **El código** (verificación, reclamo) va en una caja propia, grande y con
@@ -103,9 +107,10 @@ ahí. Es un cambio de una línea, que va en el commit que integre las dos ramas.
 
 ## Cómo se comprueba
 
-- Un script `scripts/vista-correos.ts` escribe los cinco correos como `.html` en
-  una carpeta temporal para abrirlos en el navegador, y se capturan con el
-  Chromium del entorno, a 375 px y a 800 px de ancho.
+- `npx tsx scripts/vista-correos.ts <carpeta>` escribe cada correo como `.html`
+  para abrirlo en el navegador (cuatro en esta rama; la invitación se suma al
+  juntarse con el plan 85). No manda nada: intercepta el envío a Resend. Se
+  revisaron capturas a 375 px y a 800 px de ancho.
 - `tsc --noEmit`.
 - Antes de darlo por bueno en producción: mandar uno de cada uno a una cuenta de
   Gmail y a una de Outlook (con `RESEND_API_KEY`), porque ningún navegador

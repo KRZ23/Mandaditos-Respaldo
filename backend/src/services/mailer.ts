@@ -7,6 +7,7 @@
 // 76) se dejó: el envío transaccional no venía en el plan de Zoho Mail.
 
 import { SOPORTE } from '../views/legalLayout'
+import { plantillaCorreo } from './correoPlantilla'
 
 const KEY_CRUDA = (process.env.RESEND_API_KEY ?? '').trim()
 /**
@@ -22,7 +23,10 @@ if (!API_KEY && process.env.NODE_ENV === 'production') {
   console.warn('[MAIL] Sin RESEND_API_KEY: los correos solo se imprimen en el log y nadie los recibe.')
 }
 
-/** Sin clave (desarrollo): el "correo" se imprime en consola. */
+/**
+ * Sin clave (desarrollo): el "correo" se imprime en consola. Solo el texto: el
+ * HTML se mira con `scripts/vista-correos.ts`.
+ */
 function logFallback(to: string, subject: string, body: string): void {
   console.log(`\n[MAIL] → ${to} (sin RESEND_API_KEY, correo solo en consola)`)
   console.log(`[MAIL] Asunto: ${subject}`)
@@ -35,9 +39,19 @@ function logFallback(to: string, subject: string, body: string): void {
  * convertirse en un error para el usuario. Si falla, queda en el log y el
  * usuario pide otro.
  *
+ * Ciclo 87: con `html` el correo sale con las dos versiones
+ * (`multipart/alternative`). El texto se manda siempre: es lo que ve quien no
+ * muestra HTML, y lo que leen los filtros de spam para decidir.
+ *
  * @returns si Resend aceptó el correo. Lo usa el script de prueba.
  */
-export async function enviarCorreo(to: string, subject: string, textbody: string, contexto: string): Promise<boolean> {
+export async function enviarCorreo(
+  to: string,
+  subject: string,
+  textbody: string,
+  contexto: string,
+  html?: string,
+): Promise<boolean> {
   if (!API_KEY) {
     logFallback(to, subject, textbody)
     return false
@@ -58,6 +72,7 @@ export async function enviarCorreo(to: string, subject: string, textbody: string
         reply_to: SOPORTE,
         subject,
         text: textbody,
+        ...(html ? { html } : {}),
       }),
       signal: AbortSignal.timeout(15_000),
     })
@@ -112,7 +127,25 @@ export async function sendPasswordResetEmail({ to, token }: PasswordResetMail): 
     `${token}\n\n` +
     `El enlace y el código expiran en 30 minutos. Si no fuiste tú, ignora este correo.`
 
-  await enviarCorreo(to, subject, body, 'recuperación de contraseña')
+  // El botón abre la app. Gmail quita de los enlaces los esquemas que no son
+  // http(s), así que el código queda debajo como respaldo, igual que en el texto.
+  const html = plantillaCorreo({
+    preencabezado: 'Tu enlace para cambiar la contraseña vence en 30 minutos.',
+    titulo: 'Cambia tu contraseña',
+    parrafos: [
+      'Recibimos una solicitud para cambiar la contraseña de tu cuenta.',
+      'Abre este correo en el teléfono donde tienes la app y toca el botón.',
+    ],
+    boton: { texto: 'Cambiar contraseña en la app', url: deepLink },
+    codigo: { valor: token, etiqueta: 'Si el botón no abre la app, copia este código', chico: true },
+    notas: [
+      'El botón y el código vencen en 30 minutos y sirven una sola vez.',
+      'Si no fuiste tú, ignora este correo: tu contraseña sigue igual.',
+    ],
+    motivo: 'Te escribimos porque alguien pidió cambiar la contraseña de esta cuenta.',
+  })
+
+  await enviarCorreo(to, subject, body, 'recuperación de contraseña', html)
 }
 
 // ============================================================
@@ -152,7 +185,28 @@ export async function sendClaimReceiptEmail(m: ClaimReceiptMail): Promise<void> 
     `\n\nPresentar un reclamo no te impide acudir a otras vías de solución de controversias ` +
     `ni es requisito previo para denunciar ante el INDECOPI.`
 
-  await enviarCorreo(m.to, subject, body, 'constancia de reclamo')
+  const respondeAntes = m.respondeAntesDe.toLocaleDateString('es-PE', {
+    dateStyle: 'long',
+    timeZone: 'America/Lima',
+  })
+  const html = plantillaCorreo({
+    preencabezado: `Código ${m.code}. Te respondemos a más tardar el ${respondeAntes}.`,
+    titulo: m.kind === 'RECLAMO' ? 'Registramos tu reclamo' : 'Registramos tu queja',
+    parrafos: [`Tu ${tipo} quedó registrado en el Libro de Reclamaciones de ${m.proveedor}. Guarda este correo: es tu constancia.`],
+    codigo: { valor: m.code, etiqueta: `Código de tu ${tipo}` },
+    tabla: [
+      ['Fecha de registro', fechaLima(m.registradoEl)],
+      ['Respuesta a más tardar', respondeAntes],
+      ...m.resumen,
+    ],
+    notas: [
+      'Te respondemos a este mismo correo.',
+      'Presentar un reclamo no te impide acudir a otras vías de solución de controversias ni es requisito previo para denunciar ante el INDECOPI.',
+    ],
+    motivo: 'Te escribimos porque registraste un reclamo o una queja con este correo.',
+  })
+
+  await enviarCorreo(m.to, subject, body, 'constancia de reclamo', html)
 }
 
 // ============================================================
@@ -168,7 +222,18 @@ export async function sendVerificationCodeEmail(to: string, codigo: string): Pro
     `${codigo}\n\n` +
     `Vence en 10 minutos. Si no fuiste tú quien creó la cuenta, ignora este correo: ` +
     `sin el código nadie puede usarla.`
-  await enviarCorreo(to, subject, body, 'código de verificación')
+  const html = plantillaCorreo({
+    preencabezado: `Tu código es ${codigo}. Vence en 10 minutos.`,
+    titulo: 'Confirma tu correo',
+    parrafos: ['Escribe este código en la app para terminar de crear tu cuenta.'],
+    codigo: { valor: codigo },
+    notas: [
+      'Vence en 10 minutos.',
+      'Si no fuiste tú quien creó la cuenta, ignora este correo: sin el código nadie puede usarla.',
+    ],
+    motivo: 'Te escribimos porque alguien creó una cuenta de Mandaditos con este correo.',
+  })
+  await enviarCorreo(to, subject, body, 'código de verificación', html)
 }
 
 /**
@@ -186,5 +251,15 @@ export async function sendAccountExistsEmail(to: string): Promise<void> {
     `Si fuiste tú, inicia sesión en la app. Si no recuerdas tu contraseña, usa ` +
     `"¿Olvidaste tu contraseña?" en la pantalla de inicio.\n\n` +
     `Si no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.`
-  await enviarCorreo(to, subject, body, 'aviso de cuenta existente')
+  const html = plantillaCorreo({
+    preencabezado: 'Alguien intentó registrarse con tu correo. Tu cuenta sigue igual.',
+    titulo: 'Ya tienes una cuenta',
+    parrafos: [
+      'Alguien intentó crear una cuenta en Mandaditos con este correo, pero ya tienes una.',
+      'Si fuiste tú, inicia sesión en la app. Si no recuerdas tu contraseña, usa “¿Olvidaste tu contraseña?” en la pantalla de inicio.',
+    ],
+    notas: ['Si no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.'],
+    motivo: 'Te escribimos porque se intentó registrar una cuenta con este correo.',
+  })
+  await enviarCorreo(to, subject, body, 'aviso de cuenta existente', html)
 }
