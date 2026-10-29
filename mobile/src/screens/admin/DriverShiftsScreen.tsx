@@ -28,9 +28,10 @@ import { FilterChips } from '../../components/admin/FilterChips'
 import type { AdminUser } from '../../types/admin'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { Colors, tint } from '../../theme/colors'
-import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
 type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'
@@ -70,6 +71,7 @@ const STATUS_FILTERS = [
 ] as const satisfies readonly { valor: StatusFilter; etiqueta: string }[]
 
 export const DriverShiftsScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [page, setPage] = React.useState(1)
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('ALL')
 
@@ -263,7 +265,7 @@ export const DriverShiftsScreen = () => {
           data={subscriptions}
           keyExtractor={(item) => item.id}
           renderItem={renderSubscription}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: bottomSpace.scroll }]}
           ListEmptyComponent={
             falloSubs ? (
               <TouchableOpacity accessibilityRole="button" style={styles.empty} onPress={refrescarSubs}>
@@ -289,7 +291,7 @@ export const DriverShiftsScreen = () => {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <Pressable accessible={false} style={styles.modalOverlay} onPress={() => setAssignModalVisible(false)}>
-            <Pressable accessible={false} style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+            <Pressable accessible={false} style={[styles.modalContent, { paddingBottom: bottomSpace.footer + spacing.md }]} onPress={(e) => e.stopPropagation()}>
               <Text style={styles.modalTitle}>Asignar Turno</Text>
 
               <Text style={styles.fieldLabel}>Repartidor</Text>
@@ -370,7 +372,7 @@ const styles = StyleSheet.create({
   },
   assignButtonText: { ...typography.bodyBold, color: Colors.surface },
   loader: { marginTop: 40 },
-  list: { padding: 16, paddingBottom: 100 },
+  list: { padding: 16 },
   // Cards
   card: {
     backgroundColor: Colors.surface,
@@ -403,7 +405,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 24,
-    paddingBottom: 40,
   },
   modalTitle: { ...typography.title, marginBottom: 20 },
   fieldLabel: { ...typography.caption, marginBottom: 6, marginTop: 16, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },

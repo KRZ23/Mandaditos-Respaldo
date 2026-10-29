@@ -25,6 +25,7 @@ import {
   type DriverInvitation,
   type SuspensionDuration,
 } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /** Los tramos, en el orden en que se leen: del más suave al más duro. */
 const OPCIONES_SUSPENSION = SUSPENSION_DURATIONS.map((valor) => ({
@@ -61,6 +62,7 @@ const COLOR_ESTADO: Record<AdminUser['account_status'], string> = {
 }
 
 export const PersonasScreen = () => {
+  const bottomSpace = useBottomSpace()
   const insets = useSafeAreaInsets()
   const [rol, setRol] = React.useState<string | undefined>('DRIVER')
   const [accion, setAccion] = React.useState<{ tipo: 'suspend' | 'restore' | 'invite'; user: AdminUser } | null>(
@@ -305,7 +307,7 @@ export const PersonasScreen = () => {
         data={users}
         keyExtractor={(u) => u.id}
         renderItem={renderUser}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scrollWithFab }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -390,12 +392,12 @@ export const PersonasScreen = () => {
         <View style={[styles.modal, { paddingTop: insets.top + 16 }]}>
           <View style={styles.modalCabecera}>
             <Text style={styles.titulo}>{detalle?.user.first_name} {detalle?.user.last_name}</Text>
-            <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.cerrar}>
+            <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.cerrar}>
               <Ionicons name="close" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView contentContainerStyle={styles.modalContenido}>
+          <ScrollView contentContainerStyle={[styles.modalContenido, { paddingBottom: bottomSpace.scroll }]}>
             {detalle?.datos.resumen && (
               <View style={styles.resumenFila}>
                 <View style={styles.resumenCaja}>
@@ -453,7 +455,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   titulo: { ...typography.headline, color: Colors.textPrimary, marginBottom: 12 },
   // El fondo deja sitio al botón de alta, que flota sobre la última tarjeta.
-  lista: { paddingHorizontal: 20, paddingBottom: 96, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   fab: {
     position: 'absolute',
     right: 20,
@@ -506,7 +508,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.surface,
   },
-  modalContenido: { paddingBottom: 32, gap: 10 },
+  modalContenido: { gap: 10 },
   resumenFila: { flexDirection: 'row', gap: 10, marginBottom: 8 },
   resumenCaja: {
     flex: 1,

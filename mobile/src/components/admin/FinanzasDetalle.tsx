@@ -86,7 +86,7 @@ function Hoja({
             </Text>
             {subtitulo ? <Text style={styles.subtitulo}>{subtitulo}</Text> : null}
           </View>
-          <TouchableOpacity accessibilityRole="button" onPress={onClose} style={styles.cerrar} accessibilityLabel="Cerrar">
+          <TouchableOpacity hitSlop={8} accessibilityRole="button" onPress={onClose} style={styles.cerrar} accessibilityLabel="Cerrar">
             <Ionicons name="close" size={22} color={Colors.textPrimary} />
           </TouchableOpacity>
         </View>

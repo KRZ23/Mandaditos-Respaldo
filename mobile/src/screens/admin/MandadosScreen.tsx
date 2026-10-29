@@ -13,6 +13,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminOrder } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Los mandados vivos, con las dos salidas de emergencia (ciclo 39).
@@ -37,6 +38,7 @@ const FILTROS = [
 const MINUTOS_SOSPECHOSO = 45
 
 export const MandadosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [filtro, setFiltro] = React.useState<string | undefined>(undefined)
   const [accion, setAccion] = React.useState<{ tipo: 'cancel' | 'release'; order: AdminOrder } | null>(null)
   const [enviando, setEnviando] = React.useState(false)
@@ -172,7 +174,7 @@ export const MandadosScreen = () => {
         data={orders}
         keyExtractor={(o) => o.id}
         renderItem={renderOrder}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -220,7 +222,7 @@ const styles = StyleSheet.create({
   // con las esquinas redondeadas flotando, y los filtros no podían desplazarse
   // de lado a lado. El margen vive ahora en el contenido de la lista.
   container: { flex: 1, backgroundColor: Colors.background },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: {
     backgroundColor: Colors.surface,
     borderRadius: radius.lg,

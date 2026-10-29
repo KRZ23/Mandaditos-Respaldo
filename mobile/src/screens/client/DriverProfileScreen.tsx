@@ -86,7 +86,7 @@ export const DriverProfileScreen = () => {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <TouchableOpacity accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
+        <TouchableOpacity hitSlop={8} accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
           <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Perfil del repartidor</Text>

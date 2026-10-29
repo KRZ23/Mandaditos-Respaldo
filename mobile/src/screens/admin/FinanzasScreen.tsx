@@ -51,6 +51,7 @@ import type {
   OrdenRepartidores,
   AlertasFinanzas,
 } from '../../types/adminFinance'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Cuánto ganó cada quien (ciclo 86).
@@ -102,6 +103,8 @@ const ALERTAS_GENERALES: {
 ]
 
 export const FinanzasScreen = () => {
+  const bottomSpace = useBottomSpace()
+  const contenidoStyle = [styles.contenido, { paddingBottom: bottomSpace.scroll }]
   const navigation = useNavigation<NavigationProp<AdminScreensParamList>>()
   const [preset, setPreset] = React.useState<PresetPeriodo | 'otro'>('30d')
   const [rango, setRango] = React.useState({ from: '', to: '' })
@@ -244,7 +247,7 @@ export const FinanzasScreen = () => {
       />
 
       {segmento === 'general' && (
-        <ScrollView contentContainerStyle={styles.contenido} refreshControl={refresco}>
+        <ScrollView contentContainerStyle={contenidoStyle} refreshControl={refresco}>
           {cabeceraFiltros}
           {resumen ? (
             <General r={resumen} onAlerta={(destino) => navigation.navigate(destino)} />
@@ -258,7 +261,7 @@ export const FinanzasScreen = () => {
         <FlatList
           data={repartidores}
           keyExtractor={(f) => f.driverId}
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={contenidoStyle}
           refreshControl={refresco}
           ListHeaderComponent={cabeceraFiltros}
           ListEmptyComponent={vacioOFallo('people-outline', 'Sin repartidores')}
@@ -272,7 +275,7 @@ export const FinanzasScreen = () => {
         <FlatList
           data={comercios}
           keyExtractor={(f) => f.merchantId}
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={contenidoStyle}
           refreshControl={refresco}
           ListHeaderComponent={cabeceraFiltros}
           ListEmptyComponent={vacioOFallo('storefront-outline', 'Sin comercios')}
@@ -286,7 +289,7 @@ export const FinanzasScreen = () => {
         <FlatList
           data={grupos}
           keyExtractor={(g) => g.grupoId ?? g.locales[0].merchantId}
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={contenidoStyle}
           refreshControl={refresco}
           ListHeaderComponent={cabeceraFiltros}
           ListEmptyComponent={vacioOFallo('storefront-outline', 'Sin comercios')}
@@ -541,7 +544,7 @@ function TarjetaGrupo({ g, onLocal }: { g: FilaGrupo; onLocal: (l: FilaComercio)
 
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
+  contenido: { paddingHorizontal: 20, gap: 12 },
   // Los filtros van dentro del scroll para no comerse media pantalla de teléfono.
   filtros: { gap: 8, marginHorizontal: -20 },
   periodo: { ...typography.small, color: Colors.textSecondary, paddingHorizontal: 20 },

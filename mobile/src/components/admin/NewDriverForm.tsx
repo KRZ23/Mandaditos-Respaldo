@@ -11,13 +11,13 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { adminService } from '../../services'
 import { errorMessage } from '../../utils/errorMessage'
 import { Colors } from '../../theme/colors'
 import { typography, radius } from '../../theme/claymorphism'
 import type { AdminUser, DriverInvitation } from '../../types/admin'
+import { useBottomSpace, usePageSheetTop } from '../../hooks/useBottomSpace'
 
 /**
  * Alta de un repartidor desde el panel (ciclo 85).
@@ -44,7 +44,8 @@ const VACIO = { firstName: '', lastName: '', email: '', phone: '', vehiclePlate:
 const MIN_MOTIVO = 10
 
 export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
-  const insets = useSafeAreaInsets()
+  const sheetTop = usePageSheetTop()
+  const bottomSpace = useBottomSpace()
   const [form, setForm] = React.useState(VACIO)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -101,7 +102,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={cerrar}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.container, { paddingTop: insets.top }]}>
+        <View style={[styles.container, { paddingTop: sheetTop }]}>
           <View style={styles.header}>
             <TouchableOpacity accessibilityRole="button" onPress={cerrar} style={styles.cerrar} accessibilityLabel="Cerrar">
               <Ionicons name="close" size={24} color={Colors.textPrimary} />
@@ -110,7 +111,11 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
             <View style={{ width: 32 }} />
           </View>
 
-          <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+            keyboardShouldPersistTaps="handled"
+          >
             <Text style={styles.nota}>
               Le mandamos un correo para que confirme su cuenta: el botón abre la app y ahí crea su
               contraseña. También te mostramos el enlace al terminar, por si se lo quieres pasar por

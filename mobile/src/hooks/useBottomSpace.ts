@@ -1,3 +1,4 @@
+import { Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { spacing } from '../theme/claymorphism'
 
@@ -29,4 +30,17 @@ export function useBottomSpace() {
     /** `paddingBottom` de un pie fijo: botón de acción, resumen, campo de texto. */
     footer: bottom + spacing.md,
   }
+}
+
+/**
+ * Margen superior del contenido de un `Modal` con `presentationStyle="pageSheet"`.
+ *
+ * En iOS esa hoja ya nace debajo de la barra de estado: sumarle `insets.top`
+ * dejaba un hueco de ~47 px sobre el encabezado. En Android `pageSheet` no
+ * existe y el modal ocupa la pantalla entera, de borde a borde, así que ahí
+ * el inset sí hace falta.
+ */
+export function usePageSheetTop() {
+  const { top } = useSafeAreaInsets()
+  return Platform.OS === 'ios' ? 0 : top
 }

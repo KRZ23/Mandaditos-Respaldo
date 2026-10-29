@@ -22,6 +22,7 @@ import {
   type AdminMerchant,
   type AdminMerchantDocument,
 } from '../../types/admin'
+import { useBottomSpace, usePageSheetTop } from '../../hooks/useBottomSpace'
 
 const FILTROS_STATUS = [
   { valor: undefined, etiqueta: 'Todos' },
@@ -57,6 +58,8 @@ const COLOR_DOC_ESTADO: Record<AdminMerchantDocument['status'], string> = {
  * y gestionar cada uno: aprobar, suspender, reactivar, y revisar documentos.
  */
 export const MerchantsScreen = () => {
+  const bottomSpace = useBottomSpace()
+  const sheetTop = usePageSheetTop()
   const insets = useSafeAreaInsets()
   const [merchants, setMerchants] = React.useState<AdminMerchant[]>([])
   const [filtroStatus, setFiltroStatus] = React.useState<string | undefined>(undefined)
@@ -234,7 +237,7 @@ export const MerchantsScreen = () => {
     if (!detalle) return null
     return (
       <Modal visible animationType="slide" presentationStyle="pageSheet">
-        <View style={[styles.detalleContainer, { paddingTop: insets.top }]}>
+        <View style={[styles.detalleContainer, { paddingTop: sheetTop }]}>
           <View style={styles.detalleHeader}>
             <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.closeButton}>
               <Ionicons name="close" size={24} color={Colors.textPrimary} />
@@ -247,7 +250,10 @@ export const MerchantsScreen = () => {
             </View>
           </View>
 
-          <ScrollView style={styles.detalleScroll}>
+          <ScrollView
+            style={styles.detalleScroll}
+            contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+          >
             {/* Info básica */}
             <View style={styles.detalleSection}>
               <Text style={styles.detalleSectionTitle}>Información</Text>
@@ -343,7 +349,7 @@ export const MerchantsScreen = () => {
         data={merchants}
         keyExtractor={(item) => item.id}
         renderItem={renderMerchant}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomSpace.scrollWithFab }]}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
         ListEmptyComponent={
           !cargando ? (
@@ -396,7 +402,7 @@ export const MerchantsScreen = () => {
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <View style={[styles.createContainer, { paddingTop: insets.top }]}>
+            <View style={[styles.createContainer, { paddingTop: sheetTop }]}>
               <View style={styles.createHeader}>
                 <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
                   <Ionicons name="close" size={24} color={Colors.textPrimary} />
@@ -405,7 +411,11 @@ export const MerchantsScreen = () => {
                 <View style={{ width: 32 }} />
               </View>
 
-              <ScrollView style={styles.createScroll} keyboardShouldPersistTaps="handled">
+              <ScrollView
+                style={styles.createScroll}
+                contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+                keyboardShouldPersistTaps="handled"
+              >
                 {/* Sección: Comercio */}
                 <Text style={styles.createSectionTitle}>Datos del comercio</Text>
 
@@ -564,7 +574,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
-    paddingBottom: 100,
   },
   card: {
     backgroundColor: Colors.surface,

@@ -9,6 +9,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { ResumenDiario, DemandaPerdida } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Cómo va el negocio (ciclo 39).
@@ -37,6 +38,7 @@ const Tarjeta = ({
 )
 
 export const ResumenScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [dias, setDias] = React.useState<ResumenDiario[]>([])
   const [perdida, setPerdida] = React.useState<DemandaPerdida[]>([])
   const [cargando, setCargando] = React.useState(false)
@@ -90,7 +92,7 @@ export const ResumenScreen = () => {
       <AppHeader title="Resumen" />
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.contenido}
+        contentContainerStyle={[styles.contenido, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
       >
 
@@ -185,7 +187,7 @@ export const ResumenScreen = () => {
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
   container: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 12 },
+  contenido: { paddingHorizontal: 20, paddingTop: 16, gap: 12 },
   seccion: { ...typography.bodyBold, color: Colors.textSecondary, marginTop: 8 },
   fila: { flexDirection: 'row', gap: 10 },
   tarjeta: {

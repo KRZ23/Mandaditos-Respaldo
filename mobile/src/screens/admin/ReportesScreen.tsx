@@ -11,6 +11,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { CHAT_REPORT_LABELS, type ChatReport } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * La bandeja de reportes del chat (ciclo 79).
@@ -33,6 +34,7 @@ const ROLES: Record<string, string> = {
 type Cierre = { reporte: ChatReport; outcome: 'RESOLVED' | 'DISMISSED' }
 
 export const ReportesScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [reportes, setReportes] = React.useState<ChatReport[]>([])
   const [cargando, setCargando] = React.useState(false)
   const [cerrando, setCerrando] = React.useState<Cierre | null>(null)
@@ -141,7 +143,7 @@ export const ReportesScreen = () => {
         data={reportes}
         keyExtractor={(r) => r.id}
         renderItem={renderReporte}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -177,7 +179,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     marginTop: 4,
   },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   motivo: { ...typography.bodyBold, color: Colors.errorText },

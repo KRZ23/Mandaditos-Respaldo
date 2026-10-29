@@ -14,6 +14,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { DOCUMENT_LABELS, type PendingDocument } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * La bandeja de revisión (ciclo 39).
@@ -26,6 +27,7 @@ import { DOCUMENT_LABELS, type PendingDocument } from '../../types/admin'
  * el dueño o un admin.
  */
 export const DocumentosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const insets = useSafeAreaInsets()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<PendingDocument[]>([])
@@ -141,7 +143,7 @@ export const DocumentosScreen = () => {
         data={docs}
         keyExtractor={(d) => d.id}
         renderItem={renderDoc}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -200,7 +202,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   subtitulo: {
     paddingHorizontal: 20, ...typography.small, color: Colors.textSecondary, marginBottom: 12, marginTop: 4 },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tipo: { ...typography.bodyBold, color: Colors.textPrimary },

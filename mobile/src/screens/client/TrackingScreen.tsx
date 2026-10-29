@@ -243,7 +243,7 @@ export const TrackingScreen = () => {
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
 
-        <TouchableOpacity accessibilityRole="button"
+        <TouchableOpacity hitSlop={8} accessibilityRole="button"
           style={styles.expandButton}
           onPress={() => setMapExpanded(true)}
           accessibilityLabel="Ver mapa en pantalla completa"

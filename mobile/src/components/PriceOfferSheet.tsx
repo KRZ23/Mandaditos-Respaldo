@@ -101,7 +101,7 @@ export const PriceOfferSheet = ({
     <View style={styles.content}>
       <View style={styles.header}>
         <Text style={styles.title}>Ofrece tu precio</Text>
-        <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={onDone}>
+        <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={onDone}>
           <Ionicons name="close" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
       </View>

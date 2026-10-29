@@ -834,7 +834,7 @@ export const HomeScreen = () => {
           </TouchableOpacity>
           <View style={styles.topCardInner}>
             {step !== 'pickup' && !isSearching && (
-              <TouchableOpacity accessibilityLabel="Volver al paso anterior" accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
+              <TouchableOpacity hitSlop={8} accessibilityLabel="Volver al paso anterior" accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
                 <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
               </TouchableOpacity>
             )}
