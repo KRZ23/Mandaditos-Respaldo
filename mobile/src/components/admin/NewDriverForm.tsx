@@ -112,8 +112,9 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
 
           <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
             <Text style={styles.nota}>
-              Le mandamos un enlace para que cree su contraseña. También te lo mostramos al terminar,
-              para que se lo pases por WhatsApp si el correo no le llega.
+              Le mandamos un correo para que confirme su cuenta: el botón abre la app y ahí crea su
+              contraseña. También te mostramos el enlace al terminar, por si se lo quieres pasar por
+              WhatsApp.
             </Text>
 
             <View style={styles.fila}>

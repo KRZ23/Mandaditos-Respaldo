@@ -7,7 +7,7 @@ import { RegisterScreen } from '../screens/auth/RegisterScreen'
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen'
 import { ResetPasswordScreen } from '../screens/auth/ResetPasswordScreen'
 import { VerifyEmailScreen } from '../screens/auth/VerifyEmailScreen'
-import { extractResetToken } from '../utils/deepLink'
+import { extractResetToken, isWelcomeLink } from '../utils/deepLink'
 import type { AuthStackParamList, RootStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<AuthStackParamList>()
@@ -31,14 +31,16 @@ export const AuthStack = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>()
 
   useEffect(() => {
-    Linking.getInitialURL().then((url) => {
+    const abrir = (url: string | null) => {
       const token = extractResetToken(url)
-      if (token) navigation.navigate('AuthStack', { screen: 'ResetPassword', params: { token } })
-    })
-    const sub = Linking.addEventListener('url', (e) => {
-      const token = extractResetToken(e.url)
-      if (token) navigation.navigate('AuthStack', { screen: 'ResetPassword', params: { token } })
-    })
+      if (!token) return
+      navigation.navigate('AuthStack', {
+        screen: 'ResetPassword',
+        params: { token, bienvenida: isWelcomeLink(url) },
+      })
+    }
+    Linking.getInitialURL().then(abrir)
+    const sub = Linking.addEventListener('url', (e) => abrir(e.url))
     return () => sub.remove()
   }, [navigation])
 

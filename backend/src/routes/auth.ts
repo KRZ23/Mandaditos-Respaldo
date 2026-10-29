@@ -1,5 +1,4 @@
-import express, { Router, Request, Response } from 'express'
-import rateLimit from 'express-rate-limit'
+import { Router, Request, Response } from 'express'
 // `bcrypt` nativo y no `bcryptjs` (2026-10-07). El de JavaScript puro hashea en
 // el mismo hilo que atiende todas las peticiones: con k6, 290 logins en 10 s
 // dejaron 201 sin respuesta en 60 s y subieron a 14 s el p95 de TODA la API.
@@ -411,44 +410,25 @@ router.post('/auth/reset-password', resetPasswordLimiter, async (req: Request, r
   }
 })
 
-// ── Página para crear la contraseña (ciclo 85) ──
+// ── Del correo a la app (ciclo 85) ──
 //
-// La abre el enlace de la invitación del repartidor. Sirve también para
-// cualquier token de recuperación: así un correo de "olvidé mi contraseña"
-// abierto en la computadora tiene dónde terminar. HTML servido por el backend,
-// como `/borrar-cuenta`.
-
-/**
- * El límite del reset, pero respondiendo HTML: el JSON que manda el de la API
- * se vería como texto suelto en el navegador.
- */
-const activarCuentaLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: (_req, res) => {
-    res.status(429).type('html').send(paginaActivacion({ estado: 'limite' }))
-  },
-})
+// El botón del correo de invitación (y el de recuperar contraseña) apunta acá y
+// no a `mandaditos://`: Gmail quita los esquemas que no son http(s) y WhatsApp
+// no los vuelve tocables. Esta página abre la app, y la contraseña se escribe
+// en la app (`POST /auth/reset-password`), no en la web.
 
 /** Un token es 64 caracteres hex. Lo demás ni se busca. */
 const tokenEnlace = z.string().regex(/^[0-9a-f]{64}$/)
 
 /**
- * El enlace lleva una credencial en la URL: que ningún intermediario guarde la
- * página. `Referrer-Policy: no-referrer` ya lo pone helmet.
- */
-function sinCache(res: Response): void {
-  res.set('Cache-Control', 'no-store')
-}
-
-/**
  * Mirar el enlace NO lo gasta: WhatsApp y los clientes de correo piden la URL
- * para la vista previa, y si eso lo consumiera llegaría muerto.
+ * para la vista previa, y si eso lo consumiera llegaría muerto. Lo gasta la
+ * app al guardar la contraseña.
  */
 router.get('/activar-cuenta', async (req: Request, res: Response) => {
-  sinCache(res)
+  // El enlace lleva una credencial en la URL: que ningún intermediario guarde
+  // la página. `Referrer-Policy: no-referrer` ya lo pone helmet.
+  res.set('Cache-Control', 'no-store')
   const token = tokenEnlace.safeParse(req.query.token)
   try {
     const enlace = token.success ? await buscarEnlaceVigente(token.data) : null
@@ -456,68 +436,23 @@ router.get('/activar-cuenta', async (req: Request, res: Response) => {
       res.status(410).type('html').send(paginaActivacion({ estado: 'vencido' }))
       return
     }
-    res.type('html').send(paginaActivacion({ estado: 'formulario', token: token.data!, ...enlace }))
+    const base = process.env.APP_URL?.replace(/\/$/, '') || `${req.protocol}://${req.get('host')}`
+    res.type('html').send(
+      paginaActivacion({
+        estado: 'abrir',
+        token: token.data!,
+        firstName: enlace.firstName,
+        invitacionPendiente: enlace.invitacionPendiente,
+        android: /Android/i.test(req.get('user-agent') ?? ''),
+        sinApp: req.query.sinapp === '1',
+        urlPagina: `${base}/activar-cuenta?token=${token.data}`,
+      }),
+    )
   } catch (err) {
-    console.error('[Auth] activar-cuenta GET error:', err)
+    console.error('[Auth] activar-cuenta error:', err)
     res.status(500).type('html').send(paginaActivacion({ estado: 'falla' }))
   }
 })
-
-const activarSchema = z.object({
-  token: tokenEnlace,
-  password: z.string(),
-  confirm: z.string(),
-})
-
-router.post(
-  '/activar-cuenta',
-  activarCuentaLimiter,
-  // Solo acá: el formulario HTML manda `application/x-www-form-urlencoded`.
-  express.urlencoded({ extended: false, limit: '8kb' }),
-  async (req: Request, res: Response) => {
-    sinCache(res)
-    const parsed = activarSchema.safeParse(req.body)
-    if (!parsed.success) {
-      res.status(410).type('html').send(paginaActivacion({ estado: 'vencido' }))
-      return
-    }
-    const { token, password, confirm } = parsed.data
-
-    try {
-      const enlace = await buscarEnlaceVigente(token)
-      if (!enlace) {
-        res.status(410).type('html').send(paginaActivacion({ estado: 'vencido' }))
-        return
-      }
-
-      // Mismas reglas que `/auth/reset-password`: la página no es una puerta
-      // trasera para una contraseña que la app rechazaría.
-      const error =
-        password.length < 8
-          ? 'La contraseña tiene que tener al menos 8 caracteres.'
-          : password !== confirm
-            ? 'Las dos contraseñas no coinciden.'
-            : motivoContraseñaFacil(password)
-      if (error) {
-        res.status(400).type('html').send(paginaActivacion({ estado: 'formulario', token, ...enlace, error }))
-        return
-      }
-
-      await resetPassword(token, password)
-      res.type('html').send(
-        paginaActivacion({ estado: 'listo', email: enlace.email, invitacionPendiente: enlace.invitacionPendiente }),
-      )
-    } catch (err) {
-      if (err instanceof InvalidResetTokenError) {
-        // Otro envío con el mismo enlace ganó la carrera.
-        res.status(410).type('html').send(paginaActivacion({ estado: 'vencido' }))
-        return
-      }
-      console.error('[Auth] activar-cuenta POST error:', err)
-      res.status(500).type('html').send(paginaActivacion({ estado: 'falla' }))
-    }
-  },
-)
 
 /**
  * Piso de tiempo del registro (ciclo 76). Los tres caminos —cuenta nueva,

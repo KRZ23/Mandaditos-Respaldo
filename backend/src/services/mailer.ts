@@ -127,8 +127,12 @@ export async function sendPasswordResetEmail({ to, token }: PasswordResetMail): 
     `${token}\n\n` +
     `El enlace y el código expiran en 30 minutos. Si no fuiste tú, ignora este correo.`
 
-  // El botón abre la app. Gmail quita de los enlaces los esquemas que no son
-  // http(s), así que el código queda debajo como respaldo, igual que en el texto.
+  // Ciclo 85: el botón va a la página puente `/activar-cuenta`, que abre la
+  // app. Un botón `mandaditos://` no hace nada en Gmail —quita de los enlaces
+  // los esquemas que no son http(s)—. Sin `APP_URL` no hay página pública y
+  // queda el esquema. El código sigue debajo como respaldo.
+  const base = process.env.APP_URL?.trim().replace(/\/$/, '')
+  const botonUrl = base ? `${base}/activar-cuenta?token=${token}` : deepLink
   const html = plantillaCorreo({
     preencabezado: 'Tu enlace para cambiar la contraseña vence en 30 minutos.',
     titulo: 'Cambia tu contraseña',
@@ -136,7 +140,7 @@ export async function sendPasswordResetEmail({ to, token }: PasswordResetMail): 
       'Recibimos una solicitud para cambiar la contraseña de tu cuenta.',
       'Abre este correo en el teléfono donde tienes la app y toca el botón.',
     ],
-    boton: { texto: 'Cambiar contraseña en la app', url: deepLink },
+    boton: { texto: 'Cambiar contraseña en la app', url: botonUrl },
     codigo: { valor: token, etiqueta: 'Si el botón no abre la app, copia este código', chico: true },
     notas: [
       'El botón y el código vencen en 30 minutos y sirven una sola vez.',

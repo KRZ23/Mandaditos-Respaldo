@@ -9,7 +9,8 @@ import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { DriverInvitation } from '../../types/admin'
 
 /**
- * El enlace para que un repartidor nuevo cree su contraseña (ciclo 85).
+ * El enlace para que un repartidor nuevo confirme su cuenta (ciclo 85): abre
+ * la app en la pantalla de crear contraseña.
  *
  * Sale al terminar el alta y al pedir un enlace nuevo. El correo ya se mandó,
  * pero no siempre llega —o se lee tarde—, y por eso el enlace se muestra para
@@ -45,7 +46,8 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
 
   const mensaje =
     `Hola, ${nombre}. Ya tienes tu cuenta de repartidor en Mandaditos. ` +
-    `Crea tu contraseña en este enlace (sirve una sola vez y vence el ${fechaVence(invitation.expiresAt)}):\n\n` +
+    `Ábrela desde tu teléfono para confirmarla: se abre la app y ahí creas tu contraseña ` +
+    `(sirve una sola vez y vence el ${fechaVence(invitation.expiresAt)}):\n\n` +
     invitation.link
 
   const copiar = async () => {

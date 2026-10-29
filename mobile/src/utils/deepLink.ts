@@ -14,3 +14,18 @@ export function extractResetToken(url: string | null): string | undefined {
     return undefined
   }
 }
+
+/**
+ * Ciclo 85: el enlace de invitación de un repartidor lleva `bienvenida=1`. Es el
+ * mismo token de un solo uso que el de recuperación —crear la primera
+ * contraseña y cambiarla son la misma operación—, pero la pantalla tiene que
+ * decir "Confirma tu cuenta" y no "Nueva contraseña".
+ */
+export function isWelcomeLink(url: string | null): boolean {
+  if (!url) return false
+  try {
+    return new URL(url).searchParams.get('bienvenida') === '1'
+  } catch {
+    return false
+  }
+}

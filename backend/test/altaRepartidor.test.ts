@@ -31,12 +31,11 @@ describe('alta de repartidores', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
       body: JSON.stringify(b),
     })
 
-  const formulario = (campos: Record<string, string>) =>
-    fetch(`${base}/activar-cuenta`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(campos).toString(),
-    })
+  /** Lo que hace la app al guardar la contraseña con el token del enlace. */
+  const crearContraseña = (token: string, newPassword: string) =>
+    post('/auth/reset-password', { token, newPassword }, '')
+
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36'
 
   const tokenDe = (link: string) => new URL(link).searchParams.get('token')!
 
@@ -194,30 +193,44 @@ describe('alta de repartidores', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     assert.equal(r.status, 403)
   })
 
-  test('mirar el enlace no lo gasta; crear la contraseña activa la cuenta', async () => {
+  test('el enlace abre la app sin gastarse; la contraseña se crea en la app', async () => {
     const r = await alta('activa')
     const token = tokenDe(r.invitation.link)
 
     // Dos GET —la vista previa de WhatsApp y la persona— y el enlace sigue vivo.
     for (let i = 0; i < 2; i++) {
-      const pagina = await fetch(`${base}/activar-cuenta?token=${token}`)
+      const pagina = await fetch(`${base}/activar-cuenta?token=${token}`, { headers: { 'User-Agent': ANDROID } })
       assert.equal(pagina.status, 200)
       assert.equal(pagina.headers.get('cache-control'), 'no-store')
       const html = await pagina.text()
-      assert.match(html, /Te damos la bienvenida/)
+      assert.match(html, /Confirma tu cuenta/)
       assert.match(html, /Lucía/)
+      assert.doesNotMatch(html, /type="password"/, 'la contraseña no se escribe en la web')
+      // En Android: intent que abre la app en la pantalla de bienvenida, y si
+      // no está, vuelve a esta página con sinapp=1.
+      assert.match(html, new RegExp(`intent://reset\\?token=${token}&amp;bienvenida=1#Intent;scheme=mandaditos;package=pe\\.mandaditos\\.app`))
+      assert.match(html, /S\.browser_fallback_url=.*sinapp%3D1/)
+      assert.match(html, /http-equiv="refresh"/)
     }
 
-    const distintas = await formulario({ token, password: 'una-clave-larga-9', confirm: 'otra-clave-larga-9' })
-    assert.equal(distintas.status, 400)
-    assert.match(await distintas.text(), /no coinciden/)
+    // Fuera de Android: el esquema de la app, sin intentar abrirla sola.
+    const escritorio = await (await fetch(`${base}/activar-cuenta?token=${token}`)).text()
+    assert.match(escritorio, new RegExp(`mandaditos://reset\\?token=${token}&amp;bienvenida=1`))
+    assert.doesNotMatch(escritorio, /http-equiv="refresh"/)
 
-    const facil = await formulario({ token, password: '12345678', confirm: '12345678' })
+    // De vuelta sin la app: no se reintenta (sería un bucle) y se ofrece descargarla.
+    const sinApp = await (
+      await fetch(`${base}/activar-cuenta?token=${token}&sinapp=1`, { headers: { 'User-Agent': ANDROID } })
+    ).text()
+    assert.doesNotMatch(sinApp, /http-equiv="refresh"/)
+    assert.match(sinApp, /No encontramos la app/)
+    assert.match(sinApp, /play\.google\.com\/store\/apps\/details\?id=pe\.mandaditos\.app/)
+
+    const facil = await crearContraseña(token, '12345678')
     assert.equal(facil.status, 400)
 
-    const ok = await formulario({ token, password: 'una-clave-larga-9', confirm: 'una-clave-larga-9' })
+    const ok = await crearContraseña(token, 'una-clave-larga-9')
     assert.equal(ok.status, 200)
-    assert.match(await ok.text(), /Contraseña guardada/)
 
     const u = await db.queryOne<{ activated_at: Date | null }>(`SELECT activated_at FROM users WHERE id = $1`, [r.userId])
     assert.ok(u?.activated_at, 'queda activada')
@@ -234,6 +247,16 @@ describe('alta de repartidores', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     const renovar = await post(`/admin/drivers/${r.userId}/invitation`, { reason: motivo })
     assert.equal(renovar.status, 409)
     assert.equal(((await renovar.json()) as { code: string }).code, 'already_active')
+  })
+
+  test('un enlace de recuperación normal abre la app sin la bienvenida', async () => {
+    const driver = await db.queryOne<{ id: string }>(`SELECT id FROM users WHERE email = 'driver@mandaditos.pe'`)
+    const { createResetToken } = await import('../src/services/resetPassword')
+    const { token } = await createResetToken(driver!.id)
+    const html = await (await fetch(`${base}/activar-cuenta?token=${token}`)).text()
+    assert.match(html, /Cambia tu contraseña/)
+    assert.match(html, new RegExp(`mandaditos://reset\\?token=${token}"`), 'sin bienvenida=1')
+    await db.query(`DELETE FROM password_resets WHERE user_id = $1 AND used_at IS NULL`, [driver!.id])
   })
 
   test('un enlace nuevo mata el anterior mientras la invitación está pendiente', async () => {
