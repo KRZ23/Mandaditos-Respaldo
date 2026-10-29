@@ -39,6 +39,8 @@ import {
 } from '../services/resetPassword'
 import { paginaActivacion } from '../views/activarCuenta'
 import { createRefreshToken, consumeRefreshToken, revokeRefreshToken } from '../services/refreshTokens'
+import { cambiarDeModo, CambioDeRolError } from '../services/cambioDeRol'
+import { getIo } from '../ws/io'
 import { borrarCookieRefresh, refreshDeCookie, responderSesion } from '../services/webSession'
 import type { DbUser } from '../types/db'
 
@@ -86,7 +88,7 @@ async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOG
 
 /** Columnas de `users` que arman una sesión. Mismas para login y verificación. */
 const COLUMNAS_SESION =
-  'id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name, terms_version, email_verification_required, email_verified_at'
+  'id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name, terms_version, email_verification_required, email_verified_at, is_driver, driver_terms_version'
 
 /**
  * Lo que devuelve abrir una sesión.
@@ -121,6 +123,10 @@ async function payloadDeSesion(user: DbUser) {
       accountStatus: user.account_status,
       photoFileName: user.photo_file_name ?? null,
       termsVersion: user.terms_version ?? null,
+      // Ciclo 89: si puede cambiar de modo, y qué versión aceptó con la
+      // adenda de repartidor (la compuerta la exige en modo repartidor).
+      isDriver: Boolean(user.is_driver),
+      driverTermsVersion: user.driver_terms_version ?? null,
     },
     token,
     refreshToken,
@@ -679,7 +685,7 @@ router.post('/auth/logout', refreshLimiter, async (req: Request, res: Response) 
 router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = await queryOne<DbUser>(
-      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status, photo_file_name, terms_version FROM users WHERE id = $1',
+      'SELECT id, email, first_name, last_name, phone, role, public_key, vehicle_plate, account_status, photo_file_name, terms_version, is_driver, driver_terms_version FROM users WHERE id = $1',
       [req.user!.userId]
     )
 
@@ -702,6 +708,8 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       // Ciclo 64: la app pinta la foto si hay nombre, y la inicial si no.
       photoFileName: user.photo_file_name ?? null,
       termsVersion: user.terms_version ?? null,
+      isDriver: Boolean(user.is_driver),
+      driverTermsVersion: user.driver_terms_version ?? null,
       // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
       // un documento pudo vencérsele mientras la app estaba cerrada.
       accountStatus: user.account_status,
@@ -709,6 +717,44 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Auth] me error:', err)
     res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Pasar de modo repartidor a modo cliente, o al revés (ciclo 89).
+ *
+ * Solo para cuentas con `is_driver`. Devuelve una sesión nueva —el mismo
+ * payload que el login— porque la anterior queda inválida: el rol va dentro
+ * del JWT. Ver `services/cambioDeRol.ts` para cuándo se niega.
+ */
+router.post('/auth/switch-role', requireAuth, async (req: Request, res: Response) => {
+  const userId = req.user!.userId
+  try {
+    await cambiarDeModo(userId)
+  } catch (err) {
+    if (err instanceof CambioDeRolError) {
+      res.status(err.status).json({ error: err.message, code: err.code })
+      return
+    }
+    console.error('[Auth] switch-role error:', err)
+    res.status(500).json({ error: 'No se pudo cambiar de modo' })
+    return
+  }
+
+  try {
+    // Los sockets abiertos se autenticaron con el modo anterior: el de
+    // repartidor está en la room `drivers` y seguiría recibiendo mandados
+    // nuevos. La app se reconecta sola con el token nuevo.
+    try {
+      getIo().in(`user:${userId}`).disconnectSockets(true)
+    } catch {
+      // Sin socket montado (pruebas): no hay nada que cortar.
+    }
+    const user = await queryOne<DbUser>(`SELECT ${COLUMNAS_SESION} FROM users WHERE id = $1`, [userId])
+    responderSesion(req, res, await payloadDeSesion(user!))
+  } catch (err) {
+    console.error('[Auth] switch-role sesión error:', err)
+    res.status(500).json({ error: 'Cambiaste de modo, pero no se pudo abrir la sesión: vuelve a iniciar sesión.' })
   }
 })
 
@@ -740,18 +786,31 @@ router.post('/auth/accept-terms', requireAuth, async (req: Request, res: Respons
   }
 
   try {
-    const fila = await queryOne<{ terms_version: string; terms_accepted_at: Date }>(
+    // Ciclo 89: desde el modo repartidor lo que se acepta trae la adenda, y
+    // queda aparte. Un cliente convertido ya tenía `terms_version` pero nunca
+    // vio la adenda: la compuerta, en modo repartidor, mira esta otra columna.
+    const fila = await queryOne<{
+      terms_version: string
+      terms_accepted_at: Date
+      driver_terms_version: string | null
+    }>(
       `UPDATE users
-          SET terms_accepted_at = now(), terms_version = $2
+          SET terms_accepted_at = now(), terms_version = $2,
+              driver_terms_version = CASE WHEN $3 THEN $2 ELSE driver_terms_version END,
+              driver_terms_accepted_at = CASE WHEN $3 THEN now() ELSE driver_terms_accepted_at END
         WHERE id = $1
-        RETURNING terms_version, terms_accepted_at`,
-      [req.user!.userId, parsed.data.termsVersion],
+        RETURNING terms_version, terms_accepted_at, driver_terms_version`,
+      [req.user!.userId, parsed.data.termsVersion, req.user!.role === 'DRIVER'],
     )
     if (!fila) {
       res.status(404).json({ error: 'Usuario no encontrado' })
       return
     }
-    res.json({ termsVersion: fila.terms_version, termsAcceptedAt: fila.terms_accepted_at })
+    res.json({
+      termsVersion: fila.terms_version,
+      termsAcceptedAt: fila.terms_accepted_at,
+      driverTermsVersion: fila.driver_terms_version,
+    })
   } catch (err) {
     console.error('[Auth] accept-terms error:', err)
     res.status(500).json({ error: 'No se pudo registrar la aceptación' })

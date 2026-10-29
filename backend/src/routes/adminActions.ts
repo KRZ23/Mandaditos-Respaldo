@@ -251,7 +251,7 @@ router.get('/admin/users', async (req: Request, res: Response) => {
       .parse(req.query)
 
     const rows = await query(
-      `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role,
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.phone, u.role, u.is_driver,
               u.account_status, u.suspended_reason, u.suspended_at, u.suspended_until,
               u.created_at, u.vehicle_plate,
               -- Ciclo 85: con invited_at y sin activated_at, la invitación
@@ -270,7 +270,13 @@ router.get('/admin/users', async (req: Request, res: Response) => {
                 WHERE d.driver_id = u.id AND d.release_reason IS NOT NULL) AS abandonos,
               (SELECT round(avg(r.rating), 1) FROM driver_reviews r WHERE r.driver_id = u.id) AS calificacion
          FROM users u
-        WHERE ($1::text IS NULL OR u.role = $1)
+        -- Ciclo 89: "repartidores" es quien ES repartidor (is_driver), esté
+        -- en el modo que esté; si no, desaparece del filtro mientras pide algo.
+        -- Y "clientes" son los que no lo son.
+        WHERE ($1::text IS NULL
+               OR ($1 = 'DRIVER' AND u.is_driver)
+               OR ($1 = 'CLIENT' AND u.role = 'CLIENT' AND NOT u.is_driver)
+               OR ($1 NOT IN ('DRIVER', 'CLIENT') AND u.role = $1))
           AND ($2::text IS NULL OR u.account_status = $2)
         ORDER BY u.created_at DESC
         LIMIT 200`,
@@ -566,12 +572,23 @@ router.post('/admin/drivers', async (req: Request, res: Response) => {
 
   try {
     // Al admin no hay nada que ocultarle: decir que el correo existe no es
-    // enumeración. Un correo es una cuenta con un rol; un cliente que quiere
-    // repartir necesita otro correo.
-    const existente = await queryOne<{ role: string }>(
-      'SELECT role FROM users WHERE lower(email) = $1 AND deleted_at IS NULL',
+    // enumeración.
+    const existente = await queryOne<{ id: string; role: string; is_driver: boolean; nombre: string }>(
+      `SELECT id, role, is_driver, first_name || ' ' || last_name AS nombre
+         FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
       [data.email],
     )
+    // Ciclo 89: si es un cliente, no hace falta otra cuenta: el panel ofrece
+    // habilitarlo con la suya (POST /admin/users/:id/enable-driver).
+    if (existente && existente.role === 'CLIENT' && !existente.is_driver) {
+      res.status(409).json({
+        error: `Ese correo es de un cliente (${existente.nombre}). Puedes habilitarlo como repartidor con su misma cuenta.`,
+        code: 'cuenta_cliente',
+        userId: existente.id,
+        nombre: existente.nombre,
+      })
+      return
+    }
     if (existente) {
       res.status(409).json({ error: 'Ya hay una cuenta con ese correo', code: 'email_taken' })
       return
@@ -582,9 +599,9 @@ router.post('/admin/drivers', async (req: Request, res: Response) => {
 
     const creado = await withTransaction(async (client) => {
       const fila = await client.query<{ id: string }>(
-        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, is_driver,
                             vehicle_plate, account_status, invited_by, invited_at)
-         VALUES ($1, $2, $3, $4, $5, 'DRIVER', $6, $7, $8, now())
+         VALUES ($1, $2, $3, $4, $5, 'DRIVER', true, $6, $7, $8, now())
          RETURNING id`,
         [data.email, passwordHash, data.firstName, data.lastName, data.phone,
          data.vehiclePlate || null, accountStatus, req.user!.userId],
@@ -652,7 +669,7 @@ router.post('/admin/drivers/:id/invitation', async (req: Request, res: Response)
     }>(
       `SELECT id, email, first_name, invited_at, activated_at
          FROM users
-        WHERE id = $1 AND role = 'DRIVER' AND deleted_at IS NULL`,
+        WHERE id = $1 AND is_driver AND deleted_at IS NULL`,
       [String(req.params.id)],
     )
     if (!u) {
@@ -684,6 +701,93 @@ router.post('/admin/drivers/:id/invitation', async (req: Request, res: Response)
     res.json({ invitation: await emitirInvitacion(req, u) })
   } catch (err) {
     console.error('[Admin] renovar invitación error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Habilitar como repartidor a un cliente que ya tiene cuenta (ciclo 89).
+ *
+ * Conserva su contraseña, su historial y sus datos: no hay invitación porque
+ * ya sabe entrar. Sigue en modo cliente; pasa a repartir con el botón de su
+ * perfil (`POST /auth/switch-role`). Con la revisión encendida queda en
+ * `PENDING_REVIEW`, que en modo cliente no le cambia nada: solo le impide
+ * ponerse en línea hasta que se aprueben sus documentos, como a cualquier
+ * repartidor nuevo.
+ */
+const habilitarSchema = z.object({
+  reason: motivo,
+  vehiclePlate: z.string().trim().max(20).optional(),
+  phone: z.string().trim().min(6).max(20).optional(),
+})
+
+router.post('/admin/users/:id/enable-driver', async (req: Request, res: Response) => {
+  const parsed = habilitarSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.errors[0].message })
+    return
+  }
+  const data = parsed.data
+  const userId = String(req.params.id)
+
+  try {
+    const habilitado = await withTransaction(async (client) => {
+      const { rows } = await client.query<{
+        role: string
+        is_driver: boolean
+        account_status: string
+        first_name: string
+        email: string
+      }>(
+        `SELECT role, is_driver, account_status, first_name, email
+           FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+        [userId],
+      )
+      const u = rows[0]
+      if (!u) return { status: 404, body: { error: 'Usuario no encontrado' } }
+      if (u.is_driver) {
+        return { status: 409, body: { error: 'Ya es repartidor', code: 'already_driver' } }
+      }
+      if (u.role !== 'CLIENT') {
+        return { status: 409, body: { error: 'Solo una cuenta de cliente se puede habilitar como repartidor', code: 'not_client' } }
+      }
+
+      // Una suspensión no se levanta por habilitarlo: se respeta tal cual.
+      const estado = u.account_status === 'SUSPENDED' ? 'SUSPENDED' : estadoInicial('DRIVER')
+      await client.query(
+        `UPDATE users
+            SET is_driver = true,
+                vehicle_plate = COALESCE($2, vehicle_plate),
+                phone = COALESCE($3, phone),
+                account_status = $4
+          WHERE id = $1`,
+        [userId, data.vehiclePlate || null, data.phone || null, estado],
+      )
+      await auditarAdmin(
+        {
+          adminId: req.user!.userId,
+          action: 'DRIVER_ENABLED',
+          targetType: 'USER',
+          targetId: userId,
+          reason: data.reason,
+          snapshot: { email: u.email, vehiclePlate: data.vehiclePlate ?? null, accountStatus: estado },
+        },
+        client,
+      )
+      return { status: 200, body: { userId, accountStatus: estado }, nombre: u.first_name }
+    })
+
+    if (habilitado.status === 200) {
+      notifyUser(
+        userId,
+        'Ya puedes repartir',
+        'Tu cuenta quedó habilitada como repartidor. Cambia a modo repartidor desde tu perfil.',
+        { type: 'driver_enabled' },
+      ).catch(() => {})
+    }
+    res.status(habilitado.status).json(habilitado.body)
+  } catch (err) {
+    console.error('[Admin] habilitar repartidor error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
