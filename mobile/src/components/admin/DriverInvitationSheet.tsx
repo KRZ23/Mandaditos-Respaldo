@@ -28,6 +28,11 @@ interface Props {
   invitation: DriverInvitation | null
   /** Nace en revisión: tiene que subir sus papeles antes de poder repartir. */
   enRevision?: boolean
+  /**
+   * El dueño de un comercio crea su contraseña en el panel web y no en la app:
+   * cambian el mensaje y los pasos, el enlace es el mismo tipo de credencial.
+   */
+  comercio?: string
   onClose: () => void
 }
 
@@ -40,15 +45,20 @@ const fechaVence = (iso: string) =>
     minute: '2-digit',
   })
 
-export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision, onClose }: Props) => {
+export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision, comercio, onClose }: Props) => {
   const insets = useSafeAreaInsets()
   if (!invitation) return null
 
-  const mensaje =
-    `Hola, ${nombre}. Ya tienes tu cuenta de repartidor en Mandaditos. ` +
-    `Ábrela desde tu teléfono para confirmarla: se abre la app y ahí creas tu contraseña ` +
-    `(sirve una sola vez y vence el ${fechaVence(invitation.expiresAt)}):\n\n` +
-    invitation.link
+  const vence = fechaVence(invitation.expiresAt)
+  const mensaje = comercio
+    ? `Hola, ${nombre}. Ya está la cuenta de ${comercio} en Mandaditos. ` +
+      `Abre este enlace para crear tu contraseña del panel de comercios ` +
+      `(sirve una sola vez y vence el ${vence}):\n\n` +
+      invitation.link
+    : `Hola, ${nombre}. Ya tienes tu cuenta de repartidor en Mandaditos. ` +
+      `Ábrela desde tu teléfono para confirmarla: se abre la app y ahí creas tu contraseña ` +
+      `(sirve una sola vez y vence el ${vence}):\n\n` +
+      invitation.link
 
   const copiar = async () => {
     await Clipboard.setStringAsync(invitation.link)
@@ -105,7 +115,13 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
 
           <View style={styles.pasos}>
             <Text style={styles.paso}>• Sirve una sola vez. Mándaselo solo a {nombre}.</Text>
-            <Text style={styles.paso}>• Asígnale un turno en Turnos: sin turno no puede ponerse en línea.</Text>
+            {comercio ? (
+              <Text style={styles.paso}>
+                • Con su contraseña entra al panel de comercios con este correo.
+              </Text>
+            ) : (
+              <Text style={styles.paso}>• Asígnale un turno en Turnos: sin turno no puede ponerse en línea.</Text>
+            )}
             {enRevision ? (
               <Text style={styles.paso}>
                 • Su cuenta está en revisión hasta que suba sus documentos y los apruebes.

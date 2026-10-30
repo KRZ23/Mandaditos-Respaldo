@@ -11,7 +11,9 @@ import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { LocationPickerField } from '../../components/LocationPickerField'
 import { FilterChips } from '../../components/admin/FilterChips'
+import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
 import type { Coordinates } from '../../types'
+import type { DriverInvitation } from '../../types/admin'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
@@ -70,8 +72,18 @@ export const MerchantsScreen = () => {
   const [showCreate, setShowCreate] = React.useState(false)
   const [form, setForm] = React.useState({
     merchantName: '', kind: 'RESTAURANTE' as string, address: '', phone: '',
-    email: '', password: '', firstName: '', lastName: '', userPhone: '',
+    email: '', firstName: '', lastName: '', userPhone: '',
   })
+  /**
+   * El enlace para que el dueño cree su contraseña, al terminar el alta.
+   *
+   * El admin ya no la escribe: el campo la ocultaba sin forma de verla, el
+   * teclado le cambiaba la primera letra, y el primer comercio dado de alta
+   * así no pudo entrar al panel con la que le dieron.
+   */
+  const [invitacion, setInvitacion] = React.useState<
+    { nombre: string; comercio: string; invitation: DriverInvitation } | null
+  >(null)
   /** Punto elegido en el mapa. Reemplaza los campos de latitud y longitud. */
   const [ubicacion, setUbicacion] = React.useState<Coordinates | null>(null)
   const [formError, setFormError] = React.useState<string | null>(null)
@@ -133,12 +145,8 @@ export const MerchantsScreen = () => {
   }
 
   const handleCreate = async () => {
-    if (!form.merchantName.trim() || !form.address.trim() || !form.email.trim() || !form.password.trim() || !form.firstName.trim() || !form.lastName.trim()) {
-      setFormError('Nombre comercio, dirección, email, contraseña, nombre y apellido son obligatorios')
-      return
-    }
-    if (form.password.length < 8) {
-      setFormError('La contraseña debe tener al menos 8 caracteres')
+    if (!form.merchantName.trim() || !form.address.trim() || !form.email.trim() || !form.firstName.trim() || !form.lastName.trim()) {
+      setFormError('Nombre comercio, dirección, email, nombre y apellido son obligatorios')
       return
     }
     if (!ubicacion) {
@@ -149,7 +157,7 @@ export const MerchantsScreen = () => {
     setFormSending(true)
     setFormError(null)
     try {
-      await adminService.createMerchantWithUser({
+      const creado = await adminService.createMerchantWithUser({
         merchantName: form.merchantName.trim(),
         kind: form.kind,
         address: form.address.trim(),
@@ -157,7 +165,6 @@ export const MerchantsScreen = () => {
         lat: ubicacion.latitude,
         lng: ubicacion.longitude,
         email: form.email.trim().toLowerCase(),
-        password: form.password,
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         userPhone: form.userPhone.trim() || undefined,
@@ -165,7 +172,18 @@ export const MerchantsScreen = () => {
       })
       notify.success('Comercio y usuario creados correctamente')
       setShowCreate(false)
-      setForm({ merchantName: '', kind: 'RESTAURANTE', address: '', phone: '', email: '', password: '', firstName: '', lastName: '', userPhone: '' })
+      if (creado.invitation?.link) {
+        setInvitacion({
+          nombre: form.firstName.trim(),
+          comercio: form.merchantName.trim(),
+          invitation: {
+            link: creado.invitation.link,
+            expiresAt: creado.invitation.expiresAt,
+            emailSent: creado.invitation.emailSent,
+          },
+        })
+      }
+      setForm({ merchantName: '', kind: 'RESTAURANTE', address: '', phone: '', email: '', firstName: '', lastName: '', userPhone: '' })
       setUbicacion(null)
       cargar()
     } catch (err) {
@@ -475,17 +493,9 @@ export const MerchantsScreen = () => {
                   placeholderTextColor={Colors.textSecondary + '80'}
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoCorrect={false}
                 />
 
-                <Text style={styles.createLabel}>Contraseña *</Text>
-                <TextInput
-                  style={styles.createInput}
-                  value={form.password}
-                  onChangeText={(t) => setForm({ ...form, password: t })}
-                  placeholder="Mínimo 8 caracteres"
-                  placeholderTextColor={Colors.textSecondary + '80'}
-                  secureTextEntry
-                />
 
                 <View style={styles.createRow}>
                   <View style={styles.createHalf}>
@@ -548,6 +558,14 @@ export const MerchantsScreen = () => {
           </KeyboardAvoidingView>
         </Modal>
       )}
+
+      <DriverInvitationSheet
+        visible={invitacion !== null}
+        nombre={invitacion?.nombre ?? ''}
+        comercio={invitacion?.comercio}
+        invitation={invitacion?.invitation ?? null}
+        onClose={() => setInvitacion(null)}
+      />
     </View>
   )
 }

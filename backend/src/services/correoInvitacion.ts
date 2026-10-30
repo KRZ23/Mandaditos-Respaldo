@@ -81,3 +81,68 @@ export async function sendDriverInvitationEmail(m: {
 
   return enviarCorreo(m.to, subject, body, 'invitación de repartidor', html)
 }
+
+/**
+ * El enlace del correo de un comercio: el login del panel web con el token, que
+ * lo abre directo en "Nueva contraseña".
+ *
+ * Al panel y no a `/activar-cuenta`: esa página abre la app móvil, y la cuenta
+ * de un comercio se usa en el panel. Sin `MERCHANT_PANEL_URL` no hay a dónde
+ * mandar el botón y el correo lleva solo el código.
+ */
+export function enlacePanelComercio(token: string): string | null {
+  const panel = process.env.MERCHANT_PANEL_URL?.trim().replace(/\/$/, '')
+  return panel ? `${panel}/login?token=${token}` : null
+}
+
+/**
+ * Bienvenida del comercio que da de alta el admin, con un enlace para que el
+ * dueño cree SU contraseña.
+ *
+ * Existe porque la contraseña que escribía el admin en la app llegaba alterada
+ * o con un error que nadie podía ver —el campo la ocultaba, sin repetirla ni
+ * mostrarla—, y el comercio recibía "credenciales inválidas" el primer día
+ * sin forma de saber por qué. Con el enlace, lo que haya escrito el admin deja
+ * de importar.
+ *
+ * @returns si el correo salió. Sin `RESEND_API_KEY` es `false`.
+ */
+export async function sendMerchantInvitationEmail(m: {
+  to: string
+  firstName: string
+  merchantName: string
+  token: string
+  expiresAt: Date
+}): Promise<boolean> {
+  const subject = `Tu panel de ${m.merchantName} en Mandaditos`
+  const vence = fechaLima(m.expiresAt)
+  const link = enlacePanelComercio(m.token)
+  const body =
+    `Hola, ${m.firstName}:\n\n` +
+    `Mandaditos creó la cuenta de ${m.merchantName} con este correo. ` +
+    `Crea tu contraseña para entrar al panel de comercios:\n\n` +
+    (link ? `${link}\n\n` : '') +
+    `Si el enlace no abre, entra al panel, toca "Olvidé mi contraseña" > ` +
+    `"Ya tengo un código" y pega este código:\n\n${m.token}\n\n` +
+    `Vence el ${vence} (hora de Perú) y sirve una sola vez. Si se te pasa, ` +
+    `usa "Olvidé mi contraseña" en el panel.\n\n` +
+    `Si no esperabas este correo, ignóralo.`
+
+  const html = plantillaCorreo({
+    preencabezado: `Crea tu contraseña para entrar al panel de ${m.merchantName}.`,
+    titulo: 'Crea tu contraseña',
+    parrafos: [
+      `Hola, ${m.firstName}. Mandaditos creó la cuenta de ${m.merchantName} con este correo.`,
+      'Toca el botón para crear tu contraseña. Después entras al panel de comercios con este correo y esa contraseña.',
+    ],
+    ...(link ? { boton: { texto: 'Crear mi contraseña', url: link } } : {}),
+    codigo: { valor: m.token, etiqueta: 'Si el botón no abre, pega este código en el panel', chico: true },
+    notas: [
+      `El botón y el código vencen el ${vence} (hora de Perú) y sirven una sola vez.`,
+      'Si se te pasa, usa "Olvidé mi contraseña" en el panel.',
+    ],
+    motivo: 'Te escribimos porque Mandaditos dio de alta tu comercio.',
+  })
+
+  return enviarCorreo(m.to, subject, body, 'invitación de comercio', html)
+}

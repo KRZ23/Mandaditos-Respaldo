@@ -7,6 +7,9 @@ import { despachoInmediatoPorRubro } from '../config/merchants'
 import { query, queryOne, withTransaction } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { auditarAdmin } from '../services/adminAudit'
+import { sendMerchantInvitationEmail, enlacePanelComercio } from '../services/correoInvitacion'
+import { createResetToken, INVITE_TTL_MS } from '../services/resetPassword'
+import { randomBytes } from 'crypto'
 import {
   UPLOADS_DIR,
   DOCUMENT_MAX_BYTES,
@@ -224,6 +227,12 @@ router.post('/merchants', async (req: Request, res: Response) => {
  * los vínculos en merchant_users y los horarios por defecto.
  *
  * El admin define todo en un solo paso desde la pantalla de admin.
+ *
+ * El dueño recibe además un enlace para crear SU contraseña. La que escribe el
+ * admin es opcional (la versión 4 de la app todavía la manda) y no se puede
+ * confiar en ella: el campo la ocultaba sin forma de verla ni repetirla, y el
+ * teclado del teléfono podía cambiarle la primera letra. El primer comercio
+ * dado de alta así recibió 401 en el panel con la contraseña que le dieron.
  */
 router.post('/merchants/create-with-user', async (req: Request, res: Response) => {
   try {
@@ -239,8 +248,8 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
         deliveryRadiusKm: z.number().min(1).max(15).default(5),
         defaultPrepMinutes: z.number().min(5).max(120).default(30),
         // Datos del usuario
-        email: z.string().email().trim().toLowerCase(),
-        password: z.string().min(8).max(100),
+        email: z.string().trim().toLowerCase().pipe(z.string().email()),
+        password: z.string().min(8).max(100).optional(),
         firstName: z.string().trim().min(1).max(100),
         lastName: z.string().trim().min(1).max(100),
         userPhone: z.string().trim().min(8).max(20).optional(),
@@ -254,7 +263,7 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
 
     // Verificar email único
     const existente = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE lower(email) = $1`,
+      `SELECT id FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
       [data.email],
     )
     if (existente) {
@@ -264,13 +273,21 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
 
     const result = await withTransaction(async (client) => {
       // 1. Crear usuario con rol MERCHANT
+      // Sin contraseña del admin, una que nadie conoce: entra con el enlace.
       const SALT_ROUNDS = 12
-      const passwordHash = await bcrypt.hash(data.password, SALT_ROUNDS)
+      const passwordHash = await bcrypt.hash(
+        data.password ?? randomBytes(32).toString('hex'),
+        SALT_ROUNDS,
+      )
+      // `invited_at` (ciclo 85): la cuenta la creó el panel y su dueño todavía
+      // no eligió contraseña. `resetPassword()` escribe `activated_at`.
       const user = await client.query<{ id: string }>(
-        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role, account_status)
-         VALUES ($1, $2, $3, $4, $5, 'MERCHANT', 'ACTIVE')
+        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+                            account_status, invited_by, invited_at)
+         VALUES ($1, $2, $3, $4, $5, 'MERCHANT', 'ACTIVE', $6, now())
          RETURNING id`,
-        [data.email, passwordHash, data.firstName, data.lastName, data.userPhone ?? null],
+        [data.email, passwordHash, data.firstName, data.lastName, data.userPhone ?? null,
+         req.user!.userId],
       ).then((r) => r.rows[0])
 
       // 2. Crear comercio
@@ -315,13 +332,35 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
       targetType: 'MERCHANT',
       targetId: result.merchantId,
       reason: data.reason,
-      snapshot: { ...data, password: '[REDACTED]', userId: result.userId },
+      snapshot: {
+        ...data,
+        password: data.password ? '[REDACTED]' : null,
+        userId: result.userId,
+      },
+    })
+
+    // Después del COMMIT: el token apunta a un usuario que tiene que existir.
+    // El token es una credencial: va al correo y a la respuesta, nunca a la
+    // auditoría. Si el correo no sale, el admin comparte el enlace.
+    const { token, expiresAt } = await createResetToken(result.userId, INVITE_TTL_MS)
+    const emailSent = await sendMerchantInvitationEmail({
+      to: data.email,
+      firstName: data.firstName,
+      merchantName: data.merchantName,
+      token,
+      expiresAt,
     })
 
     res.status(201).json({
       merchantId: result.merchantId,
       userId: result.userId,
       status: 'ACTIVE',
+      invitation: {
+        link: enlacePanelComercio(token),
+        code: token,
+        expiresAt: expiresAt.toISOString(),
+        emailSent,
+      },
     })
   } catch (err) {
     if (err instanceof z.ZodError) {
