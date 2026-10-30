@@ -33,6 +33,7 @@ export type AdminAction =
   // Ciclo 85: alta de repartidores desde el panel.
   | 'DRIVER_CREATED'
   | 'DRIVER_INVITE_RENEWED'
+  | 'MERCHANT_INVITE_RENEWED'
 
 export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
 

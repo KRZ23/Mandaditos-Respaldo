@@ -1,15 +1,16 @@
 import { Router, Request, Response } from 'express'
 import multer from 'multer'
 import fs from 'fs/promises'
-import bcrypt from 'bcrypt'
 import { z } from 'zod'
 import { despachoInmediatoPorRubro } from '../config/merchants'
 import { query, queryOne, withTransaction } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { auditarAdmin } from '../services/adminAudit'
-import { sendMerchantInvitationEmail, enlacePanelComercio } from '../services/correoInvitacion'
-import { createResetToken, INVITE_TTL_MS } from '../services/resetPassword'
-import { randomBytes } from 'crypto'
+import {
+  hashInaccesible,
+  emitirInvitacionComercio,
+  buscarDuenoComercio,
+} from '../services/invitacionComercio'
 import {
   UPLOADS_DIR,
   DOCUMENT_MAX_BYTES,
@@ -228,11 +229,12 @@ router.post('/merchants', async (req: Request, res: Response) => {
  *
  * El admin define todo en un solo paso desde la pantalla de admin.
  *
- * El dueño recibe además un enlace para crear SU contraseña. La que escribe el
- * admin es opcional (la versión 4 de la app todavía la manda) y no se puede
- * confiar en ella: el campo la ocultaba sin forma de verla ni repetirla, y el
- * teclado del teléfono podía cambiarle la primera letra. El primer comercio
- * dado de alta así recibió 401 en el panel con la contraseña que le dieron.
+ * El dueño recibe un enlace para crear SU contraseña, y es la única forma de
+ * entrar. La que escribe el admin se acepta (la versión 4 de la app todavía la
+ * manda) pero se IGNORA: el campo la ocultaba sin forma de verla ni repetirla,
+ * el teclado podía cambiarle la primera letra, y el primer comercio dado de
+ * alta así recibió 401 en el panel. Además, el admin no tiene por qué conocer
+ * la contraseña de nadie: es la regla del ciclo 85 para los repartidores.
  */
 router.post('/merchants/create-with-user', async (req: Request, res: Response) => {
   try {
@@ -249,7 +251,8 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
         defaultPrepMinutes: z.number().min(5).max(120).default(30),
         // Datos del usuario
         email: z.string().trim().toLowerCase().pipe(z.string().email()),
-        password: z.string().min(8).max(100).optional(),
+        // Ignorada: ver arriba. Se sigue aceptando para no romper la v4.
+        password: z.string().max(100).optional(),
         firstName: z.string().trim().min(1).max(100),
         lastName: z.string().trim().min(1).max(100),
         userPhone: z.string().trim().min(8).max(20).optional(),
@@ -273,12 +276,8 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
 
     const result = await withTransaction(async (client) => {
       // 1. Crear usuario con rol MERCHANT
-      // Sin contraseña del admin, una que nadie conoce: entra con el enlace.
-      const SALT_ROUNDS = 12
-      const passwordHash = await bcrypt.hash(
-        data.password ?? randomBytes(32).toString('hex'),
-        SALT_ROUNDS,
-      )
+      // Una contraseña que nadie conoce: entra con el enlace.
+      const passwordHash = await hashInaccesible()
       // `invited_at` (ciclo 85): la cuenta la creó el panel y su dueño todavía
       // no eligió contraseña. `resetPassword()` escribe `activated_at`.
       const user = await client.query<{ id: string }>(
@@ -334,33 +333,25 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
       reason: data.reason,
       snapshot: {
         ...data,
-        password: data.password ? '[REDACTED]' : null,
+        password: undefined,
         userId: result.userId,
       },
     })
 
     // Después del COMMIT: el token apunta a un usuario que tiene que existir.
-    // El token es una credencial: va al correo y a la respuesta, nunca a la
-    // auditoría. Si el correo no sale, el admin comparte el enlace.
-    const { token, expiresAt } = await createResetToken(result.userId, INVITE_TTL_MS)
-    const emailSent = await sendMerchantInvitationEmail({
-      to: data.email,
-      firstName: data.firstName,
-      merchantName: data.merchantName,
-      token,
-      expiresAt,
+    // Si el correo no sale, el admin comparte el enlace.
+    const invitation = await emitirInvitacionComercio({
+      id: result.userId,
+      email: data.email,
+      first_name: data.firstName,
+      merchant_name: data.merchantName,
     })
 
     res.status(201).json({
       merchantId: result.merchantId,
       userId: result.userId,
       status: 'ACTIVE',
-      invitation: {
-        link: enlacePanelComercio(token),
-        code: token,
-        expiresAt: expiresAt.toISOString(),
-        emailSent,
-      },
+      invitation,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -368,6 +359,61 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
       return
     }
     console.error('[AdminMerchants] create-with-user error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ── Enlace nuevo para el dueño ──
+
+/**
+ * Otro enlace para que el dueño cree su contraseña, si el primero venció o no
+ * le llegó.
+ *
+ * SOLO con la invitación pendiente, igual que el de repartidores: si el admin
+ * pudiera pedirlo siempre, podría fijar la contraseña de un comercio activo y
+ * entrar como él. Ya activa, la cuenta se recupera con "Olvidé mi contraseña",
+ * que va al correo del dueño.
+ */
+router.post('/merchants/:id/invitation', async (req: Request, res: Response) => {
+  const parsed = z.object({ reason: motivo }).safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.errors[0].message })
+    return
+  }
+
+  try {
+    const merchantId = String(req.params.id)
+    const dueno = await buscarDuenoComercio(merchantId)
+    if (!dueno) {
+      res.status(404).json({ error: 'Ese comercio no tiene dueño con cuenta' })
+      return
+    }
+    if (!dueno.invited_at) {
+      res.status(409).json({
+        error: 'Esta cuenta no la creó el panel: se recupera con "Olvidé mi contraseña"',
+        code: 'not_invited',
+      })
+      return
+    }
+    if (dueno.activated_at) {
+      res.status(409).json({
+        error: 'Ya creó su contraseña. Si la olvidó, que use "Olvidé mi contraseña" en el panel',
+        code: 'already_active',
+      })
+      return
+    }
+
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'MERCHANT_INVITE_RENEWED',
+      targetType: 'MERCHANT',
+      targetId: merchantId,
+      reason: parsed.data.reason,
+      snapshot: { userId: dueno.id },
+    })
+    res.json({ invitation: await emitirInvitacionComercio(dueno) })
+  } catch (err) {
+    console.error('[AdminMerchants] renovar invitación error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
