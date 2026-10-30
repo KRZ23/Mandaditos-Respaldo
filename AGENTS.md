@@ -661,6 +661,12 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | POST | /admin/documents/:id/approve | Aprobar. El último **activa la cuenta sola** |
 | POST | /admin/documents/:id/reject | Rechazar con motivo → el repartidor pasa a `PENDING_REVIEW` |
 
+> **Alta desde la terminal:** `cd backend && npm run crear-repartidor` (o `-- --api=http://localhost:3000`
+> para la base local) pide los datos —obligatorios: correo, nombre, celular y placa— y llama a
+> `POST /admin/drivers`; opcionalmente asigna el turno y deja puesta la contraseña. Sin dependencias;
+> la sesión de admin sale de `ADMIN_TOKEN` o se pide sin mostrar la contraseña. Ojo con el límite de
+> login (10 cada 15 min): varias altas seguidas van en una sola sesión, contestando "sí" a "¿Crear otro?".
+
 > **Toda ruta que escribe exige `reason` de 10-500 caracteres** y deja fila en `admin_audit`. Sin
 > excepción: un panel que suspende cuentas y cancela pedidos sin dejar rastro concentra poder sin
 > contrapeso.
