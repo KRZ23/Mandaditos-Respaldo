@@ -170,14 +170,19 @@ export class AdminService {
     deliveryRadiusKm?: number
     defaultPrepMinutes?: number
     email: string
-    password: string
     firstName: string
     lastName: string
     userPhone?: string
     opensAt?: string
     closesAt?: string
     reason: string
-  }): Promise<{ merchantId: string; userId: string; status: string }> {
+  }): Promise<{
+    merchantId: string
+    userId: string
+    status: string
+    /** Para que el dueño cree su contraseña en el panel. `link` es null sin `MERCHANT_PANEL_URL`. */
+    invitation?: { link: string | null; code: string; expiresAt: string; emailSent: boolean }
+  }> {
     return this.api.post('/admin/merchants/create-with-user', data)
   }
 
