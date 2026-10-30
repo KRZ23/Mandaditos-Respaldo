@@ -23,6 +23,7 @@ import { useAuthStore } from '../../store/authStore'
 import { authService, driverService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { CambiarModoButton } from '../../components/CambiarModoButton'
 import { AppHeader } from '../../components/AppHeader'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
@@ -204,6 +205,15 @@ export const ProfileScreen = () => {
           </View>
         </View>
       </View>
+
+      {/* Ciclo 89: solo para quien el admin habilitó como repartidor. Sin la
+          condición acá, la sección vacía dejaría su margen en el perfil de
+          cualquier cliente. */}
+      {user?.isDriver ? (
+        <View style={styles.section}>
+          <CambiarModoButton />
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>

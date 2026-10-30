@@ -477,7 +477,7 @@ SELECT u.id AS "driverId",
   LEFT JOIN turnos t ON t.driver_id = u.id
   LEFT JOIN abandonos ab ON ab.driver_id = u.id
   LEFT JOIN driver_gps_track g ON g.driver_id = u.id
- WHERE (u.role = 'DRIVER' AND u.deleted_at IS NULL) OR pd.driver_id IS NOT NULL`
+ WHERE (u.is_driver AND u.deleted_at IS NULL) OR pd.driver_id IS NOT NULL`
 
 type FilaCruda = Omit<FilaRepartidor, 'mandados' | 'courier' | 'promedioPorEntrega' | 'neto' | 'alertas'> & {
   m_entregas: number

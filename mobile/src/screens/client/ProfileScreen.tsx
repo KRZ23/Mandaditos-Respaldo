@@ -22,6 +22,7 @@ import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { CambiarModoButton } from '../../components/CambiarModoButton'
 
 export const ProfileScreen = () => {
   const navigation = useNavigation<any>()
@@ -114,6 +115,15 @@ export const ProfileScreen = () => {
           ))
         )}
       </View>
+
+      {/* Ciclo 89: solo para quien el admin habilitó como repartidor. Sin la
+          condición acá, la sección vacía dejaría su margen en el perfil de
+          cualquier cliente. */}
+      {user?.isDriver ? (
+        <View style={styles.section}>
+          <CambiarModoButton />
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>

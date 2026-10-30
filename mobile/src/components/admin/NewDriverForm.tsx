@@ -38,25 +38,60 @@ interface Props {
     accountStatus: AdminUser['account_status']
     invitation: DriverInvitation
   }) => void
+  /** Ciclo 89: el correo era de un cliente y se lo habilitó con su cuenta. */
+  onEnabled: (r: { nombre: string; accountStatus: AdminUser['account_status'] }) => void
 }
 
 const VACIO = { firstName: '', lastName: '', email: '', phone: '', vehiclePlate: '', reason: '' }
 const MIN_MOTIVO = 10
 
-export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
+export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props) => {
   const sheetTop = usePageSheetTop()
   const bottomSpace = useBottomSpace()
   const [form, setForm] = React.useState(VACIO)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  // Ciclo 89: el correo es de alguien que ya usa la app como cliente.
+  const [cliente, setCliente] = React.useState<{ userId: string; nombre: string } | null>(null)
 
-  const campo = (k: keyof typeof VACIO) => (t: string) => setForm((f) => ({ ...f, [k]: t }))
+  const campo = (k: keyof typeof VACIO) => (t: string) => {
+    setForm((f) => ({ ...f, [k]: t }))
+    // Otro correo, otra persona: el aviso del cliente ya no corresponde.
+    if (k === 'email') setCliente(null)
+  }
 
   const cerrar = () => {
     if (enviando) return
     setForm(VACIO)
     setError(null)
+    setCliente(null)
     onClose()
+  }
+
+  /** Ciclo 89: el correo era de un cliente; se le habilita la cuenta que ya tiene. */
+  const habilitar = async () => {
+    if (!cliente) return
+    if (form.reason.trim().length < MIN_MOTIVO) {
+      setError(`El motivo necesita al menos ${MIN_MOTIVO} caracteres`)
+      return
+    }
+    setEnviando(true)
+    setError(null)
+    try {
+      const r = await adminService.enableDriver(cliente.userId, {
+        reason: form.reason.trim(),
+        vehiclePlate: form.vehiclePlate.trim() || undefined,
+        phone: form.phone.trim().length >= 6 ? form.phone.trim() : undefined,
+      })
+      const nombre = cliente.nombre
+      setForm(VACIO)
+      setCliente(null)
+      onEnabled({ nombre, accountStatus: r.accountStatus })
+    } catch (err) {
+      setError(errorMessage(err, 'No se pudo habilitar'))
+    } finally {
+      setEnviando(false)
+    }
   }
 
   const crear = async () => {
@@ -93,6 +128,12 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
       setForm(VACIO)
       onCreated({ nombre, accountStatus: r.accountStatus, invitation: r.invitation })
     } catch (err) {
+      const datos = (err as { code?: string; datos?: { userId?: string; nombre?: string } } | null) ?? {}
+      if (datos.code === 'cuenta_cliente' && datos.datos?.userId) {
+        // No es un error: se ofrece habilitarlo con su misma cuenta.
+        setCliente({ userId: datos.datos.userId, nombre: datos.datos.nombre ?? 'este cliente' })
+        return
+      }
       setError(errorMessage(err, 'No se pudo crear el repartidor'))
     } finally {
       setEnviando(false)
@@ -191,6 +232,30 @@ export const NewDriverForm = ({ visible, onClose, onCreated }: Props) => {
               maxLength={500}
             />
 
+            {/* Ciclo 89. Antes esto era un "ya hay una cuenta con ese correo" y
+                había que pedirle otro: terminaba con dos cuentas. */}
+            {cliente ? (
+              <View style={styles.clienteCaja}>
+                <Text style={styles.clienteTitulo}>{cliente.nombre} ya usa la app como cliente</Text>
+                <Text style={styles.clienteTexto}>
+                  Puedes habilitar su misma cuenta como repartidor: conserva su contraseña y su
+                  historial, y no le llega enlace. Pasa a repartir desde su perfil.
+                </Text>
+                <TouchableOpacity
+                  style={[styles.habilitar, enviando && { opacity: 0.6 }]}
+                  onPress={habilitar}
+                  disabled={enviando}
+                  accessibilityRole="button"
+                >
+                  {enviando ? (
+                    <ActivityIndicator color={Colors.primary} />
+                  ) : (
+                    <Text style={styles.habilitarTexto}>Habilitar como repartidor</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
             {error ? (
               <View style={styles.errorCaja}>
                 <Text style={styles.errorTexto}>{error}</Text>
@@ -261,4 +326,23 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   enviarTexto: { ...typography.bodyBold, color: '#FFFFFF' },
+  clienteCaja: {
+    backgroundColor: Colors.chipBg,
+    borderRadius: radius.md,
+    padding: 14,
+    marginTop: 16,
+    gap: 6,
+  },
+  clienteTitulo: { ...typography.bodyBold, color: Colors.textPrimary },
+  clienteTexto: { ...typography.caption, color: Colors.textSecondary },
+  habilitar: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderRadius: radius.lg,
+    paddingVertical: 12,
+    marginTop: 6,
+  },
+  habilitarTexto: { ...typography.bodyBold, color: Colors.primary },
 })

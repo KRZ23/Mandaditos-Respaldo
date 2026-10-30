@@ -66,7 +66,10 @@ export interface AdminUser {
   first_name: string
   last_name: string
   phone: string | null
+  /** El modo en que usa la app ahora (ciclo 89). Quién reparte lo dice `is_driver`. */
   role: 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN' | 'MERCHANT'
+  /** Ciclo 89: habilitado como repartidor, esté en el modo que esté. */
+  is_driver: boolean
   account_status: 'ACTIVE' | 'PENDING_REVIEW' | 'SUSPENDED'
   suspended_reason: string | null
   suspended_at: string | null

@@ -144,12 +144,13 @@ router.post('/', async (req: Request, res: Response) => {
     return;
   }
 
-  // Verificar que el driver existe y es DRIVER
-  const driver = await queryOne<{ id: string; role: string }>(
-    `SELECT id, role FROM users WHERE id = $1`,
+  // Que sea repartidor. Ciclo 89: por `is_driver`, no por el modo; el turno se
+  // le puede asignar aunque ahora esté pidiendo algo en modo cliente.
+  const driver = await queryOne<{ id: string; is_driver: boolean }>(
+    `SELECT id, is_driver FROM users WHERE id = $1 AND deleted_at IS NULL`,
     [driverId],
   );
-  if (!driver || driver.role !== 'DRIVER') {
+  if (!driver || !driver.is_driver) {
     res.status(404).json({ error: 'Repartidor no encontrado' });
     return;
   }

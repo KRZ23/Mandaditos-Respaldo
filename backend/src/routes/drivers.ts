@@ -35,7 +35,7 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
               (SELECT count(*) FROM driver_reviews r
                 WHERE r.driver_id = u.id) AS review_count
        FROM users u
-       WHERE u.id = $1 AND u.role = 'DRIVER'`,
+       WHERE u.id = $1 AND u.is_driver`,
       [req.params.id]
     )
 
