@@ -24,6 +24,10 @@ export interface DbUser {
   /** Ciclo 76: true = no recibe sesión hasta verificar. */
   email_verification_required?: boolean;
   terms_accepted_at?: Date | null;
+  /** Ciclo 89. Habilitado como repartidor; `role` es el modo actual. */
+  is_driver?: boolean;
+  /** Ciclo 89. Versión de los términos aceptada desde el modo repartidor (con la adenda). */
+  driver_terms_version?: string | null;
   /**
    * Ciclo 39. ACTIVE opera normal; PENDING_REVIEW puede entrar pero no ponerse
    * en línea (le falta un documento o se le venció); SUSPENDED no entra.

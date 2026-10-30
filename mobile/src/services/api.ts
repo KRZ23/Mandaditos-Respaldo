@@ -43,6 +43,11 @@ interface ApiError {
   retryAfterMinutes?: number
   /** Ciclo 76: segundos para poder pedir otro código de verificación. */
   retryAfter?: number
+  /**
+   * Ciclo 89: el cuerpo entero de la respuesta, para los errores que traen
+   * algo más que el mensaje (el `cuenta_cliente` del alta trae a quién es).
+   */
+  datos?: Record<string, unknown>
 }
 
 interface RequestOptions {
@@ -209,6 +214,7 @@ class ApiService {
           code: payload?.code,
           retryAfterMinutes: payload?.retryAfterMinutes,
           retryAfter: payload?.retryAfter,
+          datos: payload ?? undefined,
         } as ApiError
       }
 

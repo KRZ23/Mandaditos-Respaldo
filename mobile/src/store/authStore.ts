@@ -86,6 +86,11 @@ interface AuthState {
   /** @returns segundos para poder pedir otro. */
   resendVerification: (email: string) => Promise<number>
   updateUser: (patch: Partial<User>) => void
+  /**
+   * Ciclo 89: cambia entre modo repartidor y modo cliente. Solo para
+   * `user.isDriver`. Lanza el error del servidor si algo en curso lo impide.
+   */
+  switchRole: () => Promise<void>
   logout: () => void
   restoreSession: () => Promise<void>
 }
@@ -140,6 +145,46 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   updateUser: (patch) => {
     set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }))
+  },
+
+  switchRole: async () => {
+    const res = await authService.switchRole()
+    // La sesión anterior ya no vale en el servidor: se reemplaza antes que nada.
+    apiService.setTokens(res.token, res.refreshToken)
+    await setTokens(res.token, res.refreshToken)
+
+    const [
+      { detenerUbicacionSegundoPlano },
+      { useOrderStore },
+      { useBidStore },
+      { useOfertasStore },
+      { useChatStore },
+      { useErrandDraftStore },
+    ] = await Promise.all([
+      import('../tasks/backgroundLocation'),
+      import('./orderStore'),
+      import('./bidStore'),
+      import('./ofertasStore'),
+      import('./chatStore'),
+      import('./errandDraftStore'),
+    ])
+    // En modo cliente no se reparte: seguir mandando la ubicación sería
+    // rastrear a alguien que ya no está trabajando.
+    if (res.user.role !== 'DRIVER') await detenerUbicacionSegundoPlano().catch(() => {})
+    // Lo cargado pertenece al modo anterior: los pedidos de un repartidor no
+    // son los de un cliente, y un borrador a medias no sobrevive al cambio.
+    useOrderStore.setState({ orders: [], activeOrder: null })
+    useBidStore.getState().reset()
+    useOfertasStore.getState().reset()
+    useChatStore.getState().reset()
+    useErrandDraftStore.getState().reset()
+
+    // El `RootNavigator` elige las pantallas por `user.role`: con esto ya
+    // muestra las del otro modo, sin navegar a mano.
+    set({ user: res.user, token: res.token })
+    // El servidor cortó el socket del modo anterior (el de repartidor está en
+    // la room `drivers`); se vuelve a conectar con el token nuevo.
+    refreshSocketToken()
   },
 
   logout: async () => {

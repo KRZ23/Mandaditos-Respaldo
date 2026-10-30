@@ -116,6 +116,14 @@ class AuthService {
     return this.api.post('/auth/accept-terms', { termsVersion })
   }
 
+  /**
+   * Ciclo 89: pasar de modo repartidor a modo cliente, o al revés. Devuelve
+   * una sesión nueva: la anterior deja de valer porque el rol va en el JWT.
+   */
+  async switchRole(): Promise<AuthResponse> {
+    return this.api.post<AuthResponse>('/auth/switch-role', {})
+  }
+
   /** Ciclo 66: borrar mi cuenta. No tiene vuelta atrás. */
   async deleteAccount(): Promise<{ success: boolean }> {
     return this.api.delete<{ success: boolean }>('/users/me')

@@ -471,6 +471,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. Ciclo 76: una cuenta sin verificar queda verificada (el enlace llegó a su buzón). 10/15 min por IP |
 | GET | /activar-cuenta?token= | No | Ciclo 85: página puente del correo a la app (Gmail no deja tocar `mandaditos://`). En Android intenta abrir la app sola con un `intent://` (`…&bienvenida=1` si es invitación); si no está, `sinapp=1` ofrece descargarla. **No gasta** el token (vistas previas de WhatsApp); la contraseña se crea en la app con `/auth/reset-password`. Invitación: 72 h |
+| POST | /auth/switch-role | JWT | **Ciclo 89:** pasa de modo repartidor a modo cliente o al revés, solo con `is_driver` (si no, 403 `not_driver`). Devuelve una sesión nueva —payload del login— y sube `token_version`: el JWT del modo anterior muere. 409 con `entrega_en_curso` / `custodia_pendiente` / `oferta_viva` (desde repartidor) o `pedido_abierto` (desde cliente). Al pasar a cliente lo saca de línea y le corta los sockets |
 | POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
 
 Verificación de correo (ciclo 76, `73_verificacion_de_correo.sql`): solo las cuentas del registro
@@ -657,6 +658,7 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | GET | /admin/drivers/:id/incidents | Sus abandonos, con el texto que escribió (ciclo 38) |
 | POST | /admin/drivers | **Ciclo 85:** alta de repartidor `{ firstName, lastName, email, phone, vehiclePlate?, reason }`. Nace sin contraseña conocida y con `invited_at`; devuelve `invitation: { link, expiresAt, emailSent }` para compartirla. 409 `email_taken` |
 | POST | /admin/drivers/:id/invitation | Enlace nuevo (mata el anterior). **Solo con la invitación pendiente**: 409 `already_active` / `not_invited` |
+| POST | /admin/users/:id/enable-driver | **Ciclo 89:** habilita como repartidor a un cliente que ya tiene cuenta `{ reason, vehiclePlate?, phone? }`. Conserva contraseña e historial, sin invitación; con la revisión encendida queda en `PENDING_REVIEW`. Audita `DRIVER_ENABLED`. `POST /admin/drivers` con el correo de un cliente responde 409 `cuenta_cliente` con `{ userId, nombre }` para ofrecer esto |
 | GET | /admin/documents/pending | Bandeja de revisión |
 | POST | /admin/documents/:id/approve | Aprobar. El último **activa la cuenta sola** |
 | POST | /admin/documents/:id/reject | Rechazar con motivo → el repartidor pasa a `PENDING_REVIEW` |
@@ -1181,6 +1183,22 @@ Dos defectos viejos que aparecieron al armarlo:
 > entorno de pruebas: `cliente@mandaditos.pe` no tiene fila en `push_tokens`, así que en ese
 > emulador la notificación no llega aunque el servidor la envíe.
 
+### Un repartidor puede pasar a modo cliente (ciclo 89)
+
+Ver [`plan/89-cambio-de-rol.md`](plan/89-cambio-de-rol.md). **`users.role` es el modo en que la persona
+usa la app ahora; `users.is_driver`, si es repartidora.** Solo el admin escribe `is_driver` (alta o
+`enable-driver`); el modo lo cambia la persona con el botón de su perfil (`CambiarModoButton` →
+`POST /auth/switch-role`).
+
+- **Lo que pregunta "qué puede hacer este token" sigue con `role`**: `requireRole`, la room `drivers`,
+  `orderMapper`, el `RootNavigator`.
+- **Lo que pregunta "es repartidor" mira `is_driver`**: el filtro de repartidores de Personas, asignar
+  turno, el perfil público y Finanzas. Si no, quien reparte desaparece del panel mientras pide algo.
+- **La adenda de repartidor se acepta aparte** (`driver_terms_version`): en modo repartidor la
+  compuerta exige esa columna. Un cliente convertido ya tenía `terms_version` y nunca la vio.
+- `dim_usuarios.rol` sigue a `role`, así que el DW muestra el modo actual; los reportes por
+  repartidor van por `conductor_id_original` y no dependen de eso.
+
 ### Finanzas en el panel (ciclo 86)
 
 Pestaña **Finanzas** del admin (`FinanzasScreen`), con `routes/adminFinance.ts` y las cuentas en
@@ -1380,6 +1398,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `80_integracion_comandas.sql` | Ciclo 82, parte 1: `group_integrations` (token de Comandas cifrado con `secretBox`), `merchant_location_links` (local ↔ sede) y la cola `merchant_order_dispatch`, sin FK a `orders` para que la anulación llegue aunque el pedido se borre. El trigger `trg_anular_comanda` encola el ANULADO venga de donde venga la cancelación. El barrido es `services/comandas.ts` (10 s, reintentos, pausa automática del local) |
 | `81_carta_sincronizada.sql` | Ciclo 82, parte 2: carta vinculada a Comandas. `menu_items.comandas_product_id/comandas_version/delivery_price/is_archived`, `menu_variant_links`, `menu_sync_snapshots` y `menu_sync_log`. `fn_carta_del_local` usa el precio delivery y descarta lo archivado. Comandas es dueño de nombre, precio base, PLU, agotado y si una sede lo vende; el panel responde 409 `se_edita_en_comandas`. Servicio: `services/cartaComandas.ts` |
 | `82_alta_repartidores.sql` | Ciclo 85: `users.invited_by/invited_at/activated_at`. Con `invited_at` y sin `activated_at` la invitación está pendiente y el panel puede mandar otro enlace; `resetPassword()` escribe `activated_at` |
+| `85_cambio_de_rol.sql` | Ciclo 89: `users.is_driver` (backfill de los repartidores), `driver_terms_version/_accepted_at`, CHECK `users_modo_repartidor_habilitado` (`role = 'DRIVER'` exige `is_driver`) y el trigger que marca habilitada a la cuenta que nace repartidora |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.

@@ -173,7 +173,8 @@ export const PersonasScreen = () => {
   }
 
   const renderUser = ({ item }: { item: AdminUser }) => {
-    const esRepartidor = item.role === 'DRIVER'
+    // Ciclo 89: un repartidor en modo cliente sigue siendo repartidor acá.
+    const esRepartidor = item.is_driver || item.role === 'DRIVER'
     const esAdmin = item.role === 'PLATFORM_ADMIN'
 
     return (
@@ -214,6 +215,7 @@ export const PersonasScreen = () => {
             {invitacionPendiente(item) && (
               <Text style={[styles.chip, styles.chipAviso]}>Invitación pendiente</Text>
             )}
+            {item.role === 'CLIENT' && <Text style={styles.chip}>En modo cliente</Text>}
           </View>
         )}
 
@@ -342,6 +344,16 @@ export const PersonasScreen = () => {
         onCreated={({ nombre, accountStatus, invitation }) => {
           setAltaAbierta(false)
           mostrarInvitacion({ nombre, invitation, enRevision: accountStatus === 'PENDING_REVIEW' })
+          cargar()
+        }}
+        onEnabled={({ nombre, accountStatus }) => {
+          setAltaAbierta(false)
+          notify.success(
+            `${nombre} ya puede repartir`,
+            accountStatus === 'PENDING_REVIEW'
+              ? 'Entra a modo repartidor desde su perfil. Antes de ponerse en línea tiene que subir sus documentos.'
+              : 'Entra a modo repartidor desde su perfil, con su misma cuenta.',
+          )
           cargar()
         }}
       />
