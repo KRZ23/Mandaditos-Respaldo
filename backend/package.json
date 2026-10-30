@@ -10,6 +10,7 @@
     "dev:tunnel": "concurrently -k -n API,NGROK -c blue,green \"tsx watch src/index.ts\" \"ngrok http --url=https://transcrystalline-leadingly-pamela.ngrok-free.dev 3000\"",
     "build": "tsc",
     "start": "node dist/index.js",
+    "migrate": "node dist/migrate.js",
     "test": "node --env-file=.env.docker --import tsx --test test/*.test.ts",
     "crear-repartidor": "node scripts/crear-repartidor.mjs"
   },

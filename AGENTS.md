@@ -227,6 +227,19 @@ y se borra el proxy apenas termina. El procedimiento completo está en `infra/po
 >
 > Respaldo de la historia anterior: `backend/scripts/migraciones_backup_20260818.tsv`.
 
+> **Las migraciones se aplican solas al desplegar (2026-10-30).** Railway corre `npm run migrate`
+> (`backend/src/migrate.ts`) como *pre-deploy*: aplica en orden los archivos de `src/schema/` que no
+> estén en la tabla `schema_migrations`, y si uno falla el despliegue se aborta y sigue la versión
+> anterior. Nació porque la 82 y la 85 se desplegaron sin su migración y la 85 tumbó todo login.
+>
+> - **Un archivo nuevo = el siguiente número.** No hace falta proxy ni `psql -f` en producción.
+> - Todo lo que había hasta `85_cambio_de_rol.sql` quedó registrado como `baseline` **sin
+>   ejecutarse** (la `00` siembra datos, la `14` está neutralizada).
+> - Lo destructivo o lo que hay que coordinar empieza con `-- migrate:manual`: el runner avisa y no
+>   lo corre.
+> - No editar un archivo ya aplicado: no se vuelve a correr (solo avisa). Va otro archivo.
+> - `npm run migrate -- --estado` lista lo pendiente sin tocar nada.
+
 ### Tablas OLTP (6)
 
 ```sql
