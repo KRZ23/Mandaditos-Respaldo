@@ -33,6 +33,8 @@ export type AdminAction =
   // Ciclo 85: alta de repartidores desde el panel.
   | 'DRIVER_CREATED'
   | 'DRIVER_INVITE_RENEWED'
+  // Enlace nuevo para el dueño de un comercio (2026-10-30).
+  | 'MERCHANT_INVITE_RENEWED'
   // Ciclo 89: un cliente existente pasa a poder repartir con su misma cuenta.
   | 'DRIVER_ENABLED'
 
