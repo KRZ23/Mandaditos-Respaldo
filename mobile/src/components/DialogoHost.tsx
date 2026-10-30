@@ -12,19 +12,19 @@ export function DialogoHost() {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => cerrable && cerrarDialogo(false)}>
-      <Pressable style={styles.overlay} onPress={() => cerrable && cerrarDialogo(false)}>
-        <Pressable style={[styles.caja, clayShadow]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={() => cerrable && cerrarDialogo(false)}>
+        <Pressable accessible={false} style={[styles.caja, clayShadow]} onPress={() => {}}>
           <Text style={styles.titulo}>{titulo}</Text>
           <ScrollView style={styles.cuerpo} contentContainerStyle={{ flexGrow: 0 }}>
             <Text style={styles.mensaje}>{mensaje}</Text>
           </ScrollView>
           <View style={styles.botones}>
             {cancelar ? (
-              <TouchableOpacity style={[styles.boton, styles.secundario]} onPress={() => cerrarDialogo(false)}>
+              <TouchableOpacity accessibilityRole="button" style={[styles.boton, styles.secundario]} onPress={() => cerrarDialogo(false)}>
                 <Text style={styles.secundarioTexto}>{cancelar}</Text>
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.boton, destructivo ? styles.peligro : styles.primario]}
               onPress={() => cerrarDialogo(true)}
             >

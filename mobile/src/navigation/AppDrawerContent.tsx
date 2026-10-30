@@ -9,7 +9,7 @@ import {
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { typography, radius, spacing } from '../theme/claymorphism'
 import { useAuthStore } from '../store/authStore'
 import { UserAvatar } from '../components/UserAvatar'
@@ -152,6 +152,9 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
         contentContainerStyle={[
           styles.itemsContent,
           { paddingTop: user ? spacing.sm : insets.top + spacing.md },
+          // Con muchas entradas (repartidor, admin) "Cerrar sesión" quedaba al
+          // final del scroll, bajo la barra de tres botones.
+          { paddingBottom: insets.bottom + spacing.lg },
         ]}
       >
         {items.map((item, index) => {
@@ -168,7 +171,7 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
                 accessibilityState={{ selected: isActive }}
               >
                 <Ionicons name={item.icon} size={22} color={color} />
-                <Text style={[styles.label, { color }]}>{item.label}</Text>
+                <Text style={[styles.label, { color: legible(color) }]}>{item.label}</Text>
                 {item.badge !== undefined && item.badge > 0 && (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>
@@ -191,7 +194,7 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout }: AppDraw
               accessibilityLabel="Cerrar sesión"
             >
               <Ionicons name="log-out-outline" size={22} color={Colors.error} />
-              <Text style={[styles.label, { color: Colors.error }]}>Cerrar sesión</Text>
+              <Text style={[styles.label, { color: Colors.errorText }]}>Cerrar sesión</Text>
             </TouchableOpacity>
           </>
         )}
@@ -224,7 +227,7 @@ const styles = StyleSheet.create({
   },
   avatarText: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   camara: {
     position: 'absolute',
@@ -291,6 +294,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontSize: 11,
     lineHeight: 15,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },

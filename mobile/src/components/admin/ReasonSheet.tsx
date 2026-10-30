@@ -8,8 +8,11 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useKeyboardVisible } from '../../hooks/useKeyboardVisible'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -78,6 +81,7 @@ export const ReasonSheet = ({
   onConfirm,
 }: ReasonSheetProps) => {
   const insets = useSafeAreaInsets()
+  const tecladoAbierto = useKeyboardVisible()
   const [reason, setReason] = React.useState('')
   const [choice, setChoice] = React.useState<string | null>(null)
 
@@ -94,85 +98,93 @@ export const ReasonSheet = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={busy ? undefined : onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
-          <View style={styles.handle} />
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.description}>{description}</Text>
+      <KeyboardAvoidingView
+        style={styles.teclado}
+        // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
+        // achica la ventana del modal (adjustResize): sumar padding la subiría dos veces.
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable accessible={false} style={styles.overlay} onPress={busy ? undefined : onClose}>
+          <Pressable accessible={false} style={[styles.sheet, { paddingBottom: (tecladoAbierto ? 0 : insets.bottom) + 20 }]} onPress={() => {}}>
+            <View style={styles.handle} />
+            <Text style={styles.title}>{title}</Text>
+            <Text style={styles.description}>{description}</Text>
 
-          {choices?.length ? (
-            <View style={styles.tramos}>
-              {choiceLabel ? <Text style={styles.tramosTitulo}>{choiceLabel}</Text> : null}
-              {choices.map((opcion) => {
-                const elegida = choice === opcion.value
-                return (
-                  <TouchableOpacity
-                    key={opcion.value}
-                    style={[styles.tramo, elegida && styles.tramoElegido]}
-                    onPress={() => setChoice(opcion.value)}
-                    disabled={busy}
-                  >
-                    <View style={[styles.radio, elegida && styles.radioElegido]}>
-                      {elegida ? <View style={styles.radioPunto} /> : null}
-                    </View>
-                    <View style={styles.tramoTexto}>
-                      <Text style={[styles.tramoLabel, elegida && styles.tramoLabelElegido]}>
-                        {opcion.label}
-                      </Text>
-                      {opcion.hint ? <Text style={styles.tramoHint}>{opcion.hint}</Text> : null}
-                    </View>
-                  </TouchableOpacity>
-                )
-              })}
+            {choices?.length ? (
+              <View style={styles.tramos}>
+                {choiceLabel ? <Text style={styles.tramosTitulo}>{choiceLabel}</Text> : null}
+                {choices.map((opcion) => {
+                  const elegida = choice === opcion.value
+                  return (
+                    <TouchableOpacity accessibilityRole="button"
+                      key={opcion.value}
+                      style={[styles.tramo, elegida && styles.tramoElegido]}
+                      onPress={() => setChoice(opcion.value)}
+                      disabled={busy}
+                    >
+                      <View style={[styles.radio, elegida && styles.radioElegido]}>
+                        {elegida ? <View style={styles.radioPunto} /> : null}
+                      </View>
+                      <View style={styles.tramoTexto}>
+                        <Text style={[styles.tramoLabel, elegida && styles.tramoLabelElegido]}>
+                          {opcion.label}
+                        </Text>
+                        {opcion.hint ? <Text style={styles.tramoHint}>{opcion.hint}</Text> : null}
+                      </View>
+                    </TouchableOpacity>
+                  )
+                })}
+              </View>
+            ) : null}
+
+            <View style={styles.box}>
+              <TextInput
+                style={styles.input}
+                value={reason}
+                onChangeText={setReason}
+                placeholder="¿Por qué? Queda registrado con tu nombre"
+                placeholderTextColor={Colors.textDisabled}
+                multiline
+                maxLength={MAX}
+                editable={!busy}
+                autoFocus
+              />
+              <Text style={[styles.contador, faltan > 0 && styles.contadorCorto]}>
+                {faltan > 0 ? `Faltan ${faltan} caracteres` : `${reason.length} / ${MAX}`}
+              </Text>
             </View>
-          ) : null}
 
-          <View style={styles.box}>
-            <TextInput
-              style={styles.input}
-              value={reason}
-              onChangeText={setReason}
-              placeholder="¿Por qué? Queda registrado con tu nombre"
-              placeholderTextColor={Colors.textDisabled}
-              multiline
-              maxLength={MAX}
-              editable={!busy}
-              autoFocus
-            />
-            <Text style={[styles.contador, faltan > 0 && styles.contadorCorto]}>
-              {faltan > 0 ? `Faltan ${faltan} caracteres` : `${reason.length} / ${MAX}`}
-            </Text>
-          </View>
+            {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-
-          <View style={styles.acciones}>
-            <TouchableOpacity style={styles.volver} onPress={onClose} disabled={busy}>
-              <Text style={styles.volverText}>Volver</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.confirmar,
-                destructive && styles.confirmarDestructivo,
-                !puede && styles.inactivo,
-              ]}
-              onPress={() => onConfirm(reason.trim(), choice ?? undefined)}
-              disabled={!puede}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.confirmarText}>{confirmLabel}</Text>
-              )}
-            </TouchableOpacity>
-          </View>
+            <View style={styles.acciones}>
+              <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={onClose} disabled={busy}>
+                <Text style={styles.volverText}>Volver</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button"
+                style={[
+                  styles.confirmar,
+                  destructive && styles.confirmarDestructivo,
+                  !puede && styles.inactivo,
+                ]}
+                onPress={() => onConfirm(reason.trim(), choice ?? undefined)}
+                disabled={!puede}
+              >
+                {busy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.confirmarText}>{confirmLabel}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
 
 const styles = StyleSheet.create({
+  teclado: { flex: 1 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
@@ -234,8 +246,8 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 8,
   },
-  contadorCorto: { color: Colors.warning },
-  error: { ...typography.small, color: Colors.error },
+  contadorCorto: { color: Colors.warningText },
+  error: { ...typography.small, color: Colors.errorText },
   acciones: { flexDirection: 'row', gap: 12, marginTop: 4 },
   volver: {
     flex: 1,

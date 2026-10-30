@@ -10,6 +10,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -38,6 +39,7 @@ function formatearDistancia(km: number): string {
 }
 
 export const PromotionsScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const { location } = useDeviceLocation()
   const [filter, setFilter] = useState<PromotionsFilter>('Todos')
@@ -105,7 +107,7 @@ export const PromotionsScreen = () => {
           contentContainerStyle={styles.filtersContainer}
         >
           {PROMOTIONS_FILTERS.map((f) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={f}
               style={[
                 styles.filterChip,
@@ -139,7 +141,7 @@ export const PromotionsScreen = () => {
         {!loading && !error && filteredPromotions.length > 0 && (
           <View style={styles.promosList}>
             {filteredPromotions.map((merchant) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={merchant.id}
                 style={[styles.promoCard, clayShadow]}
                 onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
@@ -167,7 +169,7 @@ export const PromotionsScreen = () => {
           </View>
         )}
 
-        <View style={styles.bottomSpacer} />
+        <View style={{ height: bottomSpace.scroll }} />
       </ScrollView>
     </View>
   )
@@ -205,6 +207,7 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   promosList: {
@@ -247,6 +250,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: '#FFFFFF',
     fontSize: 10,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.8,
@@ -260,8 +264,5 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: 'rgba(255,255,255,0.8)',
     marginTop: 2,
-  },
-  bottomSpacer: {
-    height: spacing.xl,
   },
 })

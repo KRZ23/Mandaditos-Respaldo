@@ -39,7 +39,7 @@ import {
   ETIQUETA_METODO,
   type PresetPeriodo,
 } from '../../utils/finanzas'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminScreensParamList } from '../../types/navigation'
 import type {
@@ -51,6 +51,7 @@ import type {
   OrdenRepartidores,
   AlertasFinanzas,
 } from '../../types/adminFinance'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Cuánto ganó cada quien (ciclo 86).
@@ -102,6 +103,8 @@ const ALERTAS_GENERALES: {
 ]
 
 export const FinanzasScreen = () => {
+  const bottomSpace = useBottomSpace()
+  const contenidoStyle = [styles.contenido, { paddingBottom: bottomSpace.scroll }]
   const navigation = useNavigation<NavigationProp<AdminScreensParamList>>()
   const [preset, setPreset] = React.useState<PresetPeriodo | 'otro'>('30d')
   const [rango, setRango] = React.useState({ from: '', to: '' })
@@ -200,7 +203,7 @@ export const FinanzasScreen = () => {
             keyboardType="numbers-and-punctuation"
             maxLength={10}
           />
-          <TouchableOpacity style={styles.aplicar} onPress={aplicarRango} accessibilityLabel="Aplicar rango">
+          <TouchableOpacity accessibilityRole="button" style={styles.aplicar} onPress={aplicarRango} accessibilityLabel="Aplicar rango">
             <Ionicons name="checkmark" size={20} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
@@ -244,7 +247,7 @@ export const FinanzasScreen = () => {
       />
 
       {segmento === 'general' && (
-        <ScrollView contentContainerStyle={styles.contenido} refreshControl={refresco}>
+        <ScrollView contentContainerStyle={contenidoStyle} refreshControl={refresco}>
           {cabeceraFiltros}
           {resumen ? (
             <General r={resumen} onAlerta={(destino) => navigation.navigate(destino)} />
@@ -258,7 +261,7 @@ export const FinanzasScreen = () => {
         <FlatList
           data={repartidores}
           keyExtractor={(f) => f.driverId}
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={contenidoStyle}
           refreshControl={refresco}
           ListHeaderComponent={cabeceraFiltros}
           ListEmptyComponent={vacioOFallo('people-outline', 'Sin repartidores')}
@@ -272,7 +275,7 @@ export const FinanzasScreen = () => {
         <FlatList
           data={comercios}
           keyExtractor={(f) => f.merchantId}
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={contenidoStyle}
           refreshControl={refresco}
           ListHeaderComponent={cabeceraFiltros}
           ListEmptyComponent={vacioOFallo('storefront-outline', 'Sin comercios')}
@@ -286,7 +289,7 @@ export const FinanzasScreen = () => {
         <FlatList
           data={grupos}
           keyExtractor={(g) => g.grupoId ?? g.locales[0].merchantId}
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={contenidoStyle}
           refreshControl={refresco}
           ListHeaderComponent={cabeceraFiltros}
           ListEmptyComponent={vacioOFallo('storefront-outline', 'Sin comercios')}
@@ -332,7 +335,7 @@ function Bolsillo({
       <View style={styles.bolsilloCabecera}>
         <Ionicons name={icono} size={20} color={color} />
         <Text style={styles.bolsilloTitulo}>{titulo}</Text>
-        <Text style={[styles.bolsilloMonto, { color }]}>{soles(monto)}</Text>
+        <Text style={[styles.bolsilloMonto, { color: legible(color) }]}>{soles(monto)}</Text>
       </View>
       {children}
     </View>
@@ -342,7 +345,7 @@ function Bolsillo({
 const Linea = ({ texto, valor, color }: { texto: string; valor: string; color?: string }) => (
   <View style={styles.linea}>
     <Text style={styles.lineaTexto}>{texto}</Text>
-    <Text style={[styles.lineaValor, color ? { color } : null]}>{valor}</Text>
+    <Text style={[styles.lineaValor, color ? { color: legible(color) } : null]}>{valor}</Text>
   </View>
 )
 
@@ -362,7 +365,7 @@ function General({
         <View style={styles.franja}>
           <Text style={styles.franjaTitulo}>Para resolver ahora</Text>
           {alertasActivas.map((a) => (
-            <TouchableOpacity key={a.clave} style={styles.franjaFila} onPress={() => onAlerta(a.destino)}>
+            <TouchableOpacity accessibilityRole="button" key={a.clave} style={styles.franjaFila} onPress={() => onAlerta(a.destino)}>
               <Ionicons name="alert-circle-outline" size={16} color={Colors.warning} />
               <Text style={styles.franjaTexto}>{a.texto(r.alertas[a.clave])}</Text>
               <Ionicons name="chevron-forward" size={16} color={Colors.textSecondary} />
@@ -460,7 +463,7 @@ function General({
 
 function TarjetaRepartidor({ f, onPress }: { f: FilaRepartidor; onPress: () => void }) {
   return (
-    <TouchableOpacity style={styles.tarjeta} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity accessibilityRole="button" style={styles.tarjeta} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.tarjetaCabecera}>
         <View style={{ flex: 1 }}>
           <Text style={styles.nombre} numberOfLines={1}>
@@ -471,12 +474,12 @@ function TarjetaRepartidor({ f, onPress }: { f: FilaRepartidor; onPress: () => v
             {f.enLinea ? ' · en línea' : ''}
           </Text>
         </View>
-        <Text style={[styles.monto, { color: Colors.success }]}>{soles(f.ganado)}</Text>
+        <Text style={[styles.monto, { color: Colors.successText }]}>{soles(f.ganado)}</Text>
       </View>
       <View style={styles.chips}>
         <Text style={styles.chip}>Turno {soles(f.turnoPagado)}</Text>
-        <Text style={[styles.chip, f.neto < 0 && { color: Colors.error }]}>Neto {soles(f.neto)}</Text>
-        {f.abandonos > 0 && <Text style={[styles.chip, { color: Colors.warning }]}>{f.abandonos} abandonos</Text>}
+        <Text style={[styles.chip, f.neto < 0 && { color: Colors.errorText }]}>Neto {soles(f.neto)}</Text>
+        {f.abandonos > 0 && <Text style={[styles.chip, { color: Colors.warningText }]}>{f.abandonos} abandonos</Text>}
         {f.calificacion != null && <Text style={styles.chip}>★ {f.calificacion}</Text>}
       </View>
       <Alertas lista={f.alertas} etiquetas={ETIQUETA_ALERTA_REPARTIDOR} />
@@ -486,7 +489,7 @@ function TarjetaRepartidor({ f, onPress }: { f: FilaRepartidor; onPress: () => v
 
 function TarjetaComercio({ f, onPress }: { f: FilaComercio; onPress: () => void }) {
   return (
-    <TouchableOpacity style={styles.tarjeta} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity accessibilityRole="button" style={styles.tarjeta} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.tarjetaCabecera}>
         <View style={{ flex: 1 }}>
           <Text style={styles.nombre} numberOfLines={1}>
@@ -501,7 +504,7 @@ function TarjetaComercio({ f, onPress }: { f: FilaComercio; onPress: () => void 
       <View style={styles.chips}>
         <Text style={styles.chip}>Cobrado {soles(f.cobrado)}</Text>
         {f.reembolsos.comercio > 0 && (
-          <Text style={[styles.chip, { color: Colors.warning }]}>Devolvió {soles(f.reembolsos.comercio)}</Text>
+          <Text style={[styles.chip, { color: Colors.warningText }]}>Devolvió {soles(f.reembolsos.comercio)}</Text>
         )}
         {f.prepReal != null && <Text style={styles.chip}>Cocina {f.prepReal} min</Text>}
         {f.calificacion != null && <Text style={styles.chip}>★ {f.calificacion}</Text>}
@@ -527,7 +530,7 @@ function TarjetaGrupo({ g, onLocal }: { g: FilaGrupo; onLocal: (l: FilaComercio)
       </View>
       <Alertas lista={g.alertas} etiquetas={ETIQUETA_ALERTA_COMERCIO} />
       {g.locales.map((l) => (
-        <TouchableOpacity key={l.merchantId} style={styles.local} onPress={() => onLocal(l)}>
+        <TouchableOpacity accessibilityRole="button" key={l.merchantId} style={styles.local} onPress={() => onLocal(l)}>
           <Text style={styles.localNombre} numberOfLines={1}>
             {l.nombre}
           </Text>
@@ -541,7 +544,7 @@ function TarjetaGrupo({ g, onLocal }: { g: FilaGrupo; onLocal: (l: FilaComercio)
 
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
+  contenido: { paddingHorizontal: 20, gap: 12 },
   // Los filtros van dentro del scroll para no comerse media pantalla de teléfono.
   filtros: { gap: 8, marginHorizontal: -20 },
   periodo: { ...typography.small, color: Colors.textSecondary, paddingHorizontal: 20 },
@@ -572,7 +575,7 @@ const styles = StyleSheet.create({
   bolsilloMonto: { ...typography.title },
   linea: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   lineaTexto: { ...typography.caption, color: Colors.textSecondary, flex: 1 },
-  lineaValor: { ...typography.caption, color: Colors.textPrimary, fontWeight: '700' },
+  lineaValor: { ...typography.caption, color: Colors.textPrimary, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   nota: { ...typography.small, color: Colors.textSecondary },
   franja: { backgroundColor: Colors.warningBg, borderRadius: radius.lg, padding: 14, gap: 8 },
   franjaTitulo: { ...typography.bodyBold, color: Colors.textPrimary },
@@ -602,5 +605,5 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.border,
   },
   localNombre: { ...typography.caption, color: Colors.textPrimary, flex: 1 },
-  localMonto: { ...typography.caption, color: Colors.textPrimary, fontWeight: '700' },
+  localMonto: { ...typography.caption, color: Colors.textPrimary, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
 })

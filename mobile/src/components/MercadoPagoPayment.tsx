@@ -156,12 +156,12 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
         <Ionicons name="close-circle" size={64} color={Colors.error} />
         <Text style={styles.title}>El pago no se completó</Text>
         <Text style={styles.text}>{error ?? 'Inténtalo de nuevo.'}</Text>
-        <TouchableOpacity style={styles.primary} onPress={reintentar}>
+        <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={reintentar}>
           <Ionicons name="refresh" size={18} color="#FFF" />
           <Text style={styles.primaryText}>Reintentar</Text>
         </TouchableOpacity>
         {onCancel && (
-          <TouchableOpacity style={styles.secondary} onPress={onCancel}>
+          <TouchableOpacity accessibilityRole="button" style={styles.secondary} onPress={onCancel}>
             <Text style={styles.secondaryText}>Pagar después</Text>
           </TouchableOpacity>
         )}
@@ -207,7 +207,7 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
             autoComplete="one-time-code"
           />
           {error && <Text style={styles.error}>{error}</Text>}
-          <TouchableOpacity style={styles.primary} onPress={pagarYape}>
+          <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={pagarYape}>
             <Ionicons name="phone-portrait-outline" size={18} color="#FFF" />
             <Text style={styles.primaryText}>Pagar con Yape</Text>
           </TouchableOpacity>
@@ -220,18 +220,18 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
             vuelves solo a la app.
           </Text>
           {error && <Text style={styles.error}>{error}</Text>}
-          <TouchableOpacity style={styles.primary} onPress={pagarTarjeta}>
+          <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={pagarTarjeta}>
             <Ionicons name="card-outline" size={18} color="#FFF" />
             <Text style={styles.primaryText}>Ir a pagar</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.secondary} onPress={() => esperarConfirmacion()}>
+          <TouchableOpacity accessibilityRole="button" style={styles.secondary} onPress={() => esperarConfirmacion()}>
             <Text style={styles.secondaryText}>Ya pagué, revisar</Text>
           </TouchableOpacity>
         </View>
       )}
 
       {onCancel && (
-        <TouchableOpacity style={styles.secondary} onPress={onCancel}>
+        <TouchableOpacity accessibilityRole="button" style={styles.secondary} onPress={onCancel}>
           <Text style={styles.secondaryText}>Pagar después</Text>
         </TouchableOpacity>
       )}
@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
   },
   error: {
     ...typography.caption,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   primary: {
     flexDirection: 'row',

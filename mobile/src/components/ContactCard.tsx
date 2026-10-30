@@ -98,22 +98,22 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
       <View style={styles.actions}>
         {contact.canCall && (
           <>
-            <TouchableOpacity style={[styles.actionButton, styles.callButton]} onPress={handleCall}>
+            <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.callButton]} onPress={handleCall}>
               <Ionicons name="call-outline" size={20} color="#FFFFFF" />
               <Text style={styles.actionText}>Llamar</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.actionButton, styles.waButton]} onPress={handleWhatsApp}>
+            <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.waButton]} onPress={handleWhatsApp}>
               <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
               <Text style={styles.actionText}>WhatsApp</Text>
             </TouchableOpacity>
           </>
         )}
-        <TouchableOpacity style={[styles.actionButton, styles.chatButton]} onPress={handleChat}>
+        <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.chatButton]} onPress={handleChat}>
           <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.textPrimary} />
           <Text style={[styles.actionText, styles.chatText]}>Chat</Text>
         </TouchableOpacity>
         {contact.counterpartRole === 'DRIVER' && (
-          <TouchableOpacity style={[styles.actionButton, styles.profileButton]} onPress={handleProfile}>
+          <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.profileButton]} onPress={handleProfile}>
             <Ionicons name="person-circle-outline" size={20} color={Colors.textPrimary} />
             <Text style={[styles.actionText, styles.profileText]}>Perfil</Text>
           </TouchableOpacity>
@@ -184,11 +184,12 @@ const styles = StyleSheet.create({
   },
   actionText: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },
   chatText: {
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   profileButton: {
     backgroundColor: Colors.surface,

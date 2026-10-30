@@ -27,10 +27,11 @@ import { DriverPicker } from '../../components/admin/DriverPicker'
 import { FilterChips } from '../../components/admin/FilterChips'
 import type { AdminUser } from '../../types/admin'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
-import { Colors, tint } from '../../theme/colors'
-import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { Colors, tint, legible } from '../../theme/colors'
+import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
 type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'
@@ -70,6 +71,7 @@ const STATUS_FILTERS = [
 ] as const satisfies readonly { valor: StatusFilter; etiqueta: string }[]
 
 export const DriverShiftsScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [page, setPage] = React.useState(1)
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('ALL')
 
@@ -209,13 +211,13 @@ export const DriverShiftsScreen = () => {
             <Text style={styles.driverName}>{item.driverName}</Text>
           </View>
           <View style={[styles.statusBadge, { backgroundColor: tint(status.color, 0x15 / 255, Colors.background) }]}>
-            <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
+            <Text style={[styles.statusText, { color: legible(status.color) }]}>{status.label}</Text>
           </View>
         </View>
         <View style={styles.cardBody}>
           <View style={styles.shiftInfo}>
             <Ionicons name={shift.icon as any} size={16} color={shift.color} />
-            <Text style={[styles.shiftLabel, { color: shift.color }]}>{shift.label}</Text>
+            <Text style={[styles.shiftLabel, { color: legible(shift.color) }]}>{shift.label}</Text>
           </View>
           <Text style={styles.amount}>S/{item.paidAmount.toFixed(2)}</Text>
         </View>
@@ -224,7 +226,7 @@ export const DriverShiftsScreen = () => {
             {new Date(item.startsAt).toLocaleDateString('es-PE')} – {new Date(item.endsAt).toLocaleDateString('es-PE')}
           </Text>
           {canCancel && (
-            <TouchableOpacity style={styles.cancelBtn} onPress={() => handleCancel(item)}>
+            <TouchableOpacity accessibilityRole="button" style={styles.cancelBtn} onPress={() => handleCancel(item)}>
               <Ionicons name="close-circle-outline" size={18} color={Colors.error} />
               <Text style={styles.cancelBtnText}>Cancelar</Text>
             </TouchableOpacity>
@@ -247,7 +249,7 @@ export const DriverShiftsScreen = () => {
       />
 
       {/* Botón asignar */}
-      <TouchableOpacity style={styles.assignButton} onPress={abrirAsignacion}>
+      <TouchableOpacity accessibilityRole="button" style={styles.assignButton} onPress={abrirAsignacion}>
         <Ionicons name="add-circle-outline" size={20} color={Colors.surface} />
         <Text style={styles.assignButtonText}>Asignar Turno</Text>
       </TouchableOpacity>
@@ -263,10 +265,10 @@ export const DriverShiftsScreen = () => {
           data={subscriptions}
           keyExtractor={(item) => item.id}
           renderItem={renderSubscription}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: bottomSpace.scroll }]}
           ListEmptyComponent={
             falloSubs ? (
-              <TouchableOpacity style={styles.empty} onPress={refrescarSubs}>
+              <TouchableOpacity accessibilityRole="button" style={styles.empty} onPress={refrescarSubs}>
                 <Ionicons name="cloud-offline-outline" size={48} color={Colors.textDisabled} />
                 <Text style={styles.emptyText}>
                   No pudimos cargar las suscripciones. Toca para reintentar.
@@ -288,8 +290,8 @@ export const DriverShiftsScreen = () => {
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Pressable style={styles.modalOverlay} onPress={() => setAssignModalVisible(false)}>
-            <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+          <Pressable accessible={false} style={styles.modalOverlay} onPress={() => setAssignModalVisible(false)}>
+            <Pressable accessible={false} style={[styles.modalContent, { paddingBottom: bottomSpace.footer + spacing.md }]} onPress={(e) => e.stopPropagation()}>
               <Text style={styles.modalTitle}>Asignar Turno</Text>
 
               <Text style={styles.fieldLabel}>Repartidor</Text>
@@ -308,7 +310,7 @@ export const DriverShiftsScreen = () => {
                   const s = SHIFT_LABELS[type]
                   const selected = selectedShiftType === type
                   return (
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       key={type}
                       style={[styles.shiftOption, selected && { borderColor: s.color, backgroundColor: tint(s.color, 0x10 / 255, Colors.background) }]}
                       onPress={() => setSelectedShiftType(type)}
@@ -328,10 +330,10 @@ export const DriverShiftsScreen = () => {
               ) : null}
 
               <View style={styles.modalActions}>
-                <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setAssignModalVisible(false)}>
+                <TouchableOpacity accessibilityRole="button" style={styles.modalCancelBtn} onPress={() => setAssignModalVisible(false)}>
                   <Text style={styles.modalCancelBtnText}>Cancelar</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.confirmBtn, (!selectedDriverId.trim() || assigning) && styles.confirmBtnDisabled]}
                   onPress={handleAssign}
                   disabled={!selectedDriverId.trim() || assigning}
@@ -370,7 +372,7 @@ const styles = StyleSheet.create({
   },
   assignButtonText: { ...typography.bodyBold, color: Colors.surface },
   loader: { marginTop: 40 },
-  list: { padding: 16, paddingBottom: 100 },
+  list: { padding: 16 },
   // Cards
   card: {
     backgroundColor: Colors.surface,
@@ -383,15 +385,15 @@ const styles = StyleSheet.create({
   cardDriver: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   driverName: { ...typography.bodyBold, flex: 1 },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.md },
-  statusText: { ...typography.small, fontWeight: '600' },
+  statusText: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },
   cardBody: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   shiftInfo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shiftLabel: { ...typography.bodyBold },
-  amount: { ...typography.bodyBold, color: Colors.primary },
+  amount: { ...typography.bodyBold, color: Colors.primaryText },
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   dates: { ...typography.caption, flex: 1 },
   cancelBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  cancelBtnText: { ...typography.small, color: Colors.error },
+  cancelBtnText: { ...typography.small, color: Colors.errorText },
   // Empty
   empty: { alignItems: 'center', marginTop: 60 },
   emptyText: { ...typography.body, color: Colors.textSecondary, marginTop: 12 },
@@ -403,10 +405,9 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 24,
-    paddingBottom: 40,
   },
   modalTitle: { ...typography.title, marginBottom: 20 },
-  fieldLabel: { ...typography.caption, marginBottom: 6, marginTop: 16, fontWeight: '600' },
+  fieldLabel: { ...typography.caption, marginBottom: 6, marginTop: 16, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },
   shiftOptions: { flexDirection: 'row', gap: 10, marginBottom: 20 },
   shiftOption: {
     flex: 1,
@@ -417,7 +418,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     gap: 4,
   },
-  shiftOptionText: { ...typography.small, fontWeight: '600' },
+  shiftOptionText: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },
   assignError: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -430,7 +431,7 @@ const styles = StyleSheet.create({
   },
   assignErrorText: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
     flex: 1,
   },
   modalActions: { flexDirection: 'row', gap: 12 },

@@ -3,7 +3,7 @@ import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Linking, Pl
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { useElegirImagenStore, terminarElegirImagen, type OpcionesElegirImagen } from '../store/elegirImagenStore'
 
@@ -91,8 +91,8 @@ export function ElegirImagenHost() {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => terminarElegirImagen(null)}>
-      <Pressable style={styles.overlay} onPress={() => terminarElegirImagen(null)}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={() => terminarElegirImagen(null)}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
 
           {fase === 'sinPermiso' ? (
@@ -132,7 +132,7 @@ export function ElegirImagenHost() {
             </>
           )}
 
-          <TouchableOpacity style={styles.cancelar} onPress={() => terminarElegirImagen(null)}>
+          <TouchableOpacity accessibilityRole="button" style={styles.cancelar} onPress={() => terminarElegirImagen(null)}>
             <Text style={styles.cancelarTexto}>Cancelar</Text>
           </TouchableOpacity>
         </Pressable>
@@ -154,9 +154,9 @@ function Opcion({
 }) {
   const color = destructivo ? Colors.error : Colors.textPrimary
   return (
-    <TouchableOpacity style={styles.opcion} onPress={onPress}>
+    <TouchableOpacity accessibilityRole="button" style={styles.opcion} onPress={onPress}>
       <Ionicons name={icon} size={22} color={destructivo ? Colors.error : Colors.primary} />
-      <Text style={[styles.opcionTexto, { color }]}>{label}</Text>
+      <Text style={[styles.opcionTexto, { color: legible(color) }]}>{label}</Text>
     </TouchableOpacity>
   )
 }

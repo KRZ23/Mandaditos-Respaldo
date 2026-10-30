@@ -13,6 +13,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminOrder } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Los mandados vivos, con las dos salidas de emergencia (ciclo 39).
@@ -37,6 +38,7 @@ const FILTROS = [
 const MINUTOS_SOSPECHOSO = 45
 
 export const MandadosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [filtro, setFiltro] = React.useState<string | undefined>(undefined)
   const [accion, setAccion] = React.useState<{ tipo: 'cancel' | 'release'; order: AdminOrder } | null>(null)
   const [enviando, setEnviando] = React.useState(false)
@@ -131,7 +133,7 @@ export const MandadosScreen = () => {
 
         <View style={styles.acciones}>
           {tieneRepartidor && (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.accion}
               onPress={() => {
                 setError(null)
@@ -142,7 +144,7 @@ export const MandadosScreen = () => {
               <Text style={styles.accionTexto}>Reasignar</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.accion, styles.accionRoja]}
             onPress={() => {
               setError(null)
@@ -172,7 +174,7 @@ export const MandadosScreen = () => {
         data={orders}
         keyExtractor={(o) => o.id}
         renderItem={renderOrder}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -220,7 +222,7 @@ const styles = StyleSheet.create({
   // con las esquinas redondeadas flotando, y los filtros no podían desplazarse
   // de lado a lado. El margen vive ahora en el contenido de la lista.
   container: { flex: 1, backgroundColor: Colors.background },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: {
     backgroundColor: Colors.surface,
     borderRadius: radius.lg,
@@ -231,9 +233,9 @@ const styles = StyleSheet.create({
   // Un mandado que lleva demasiado vivo se marca: es el que hay que mirar.
   tarjetaVieja: { borderWidth: 1, borderColor: 'rgba(255, 149, 0, 0.4)' },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  estado: { ...typography.small, fontWeight: '700', color: Colors.textSecondary },
+  estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700', color: Colors.textSecondary },
   tiempo: { ...typography.small, color: Colors.textSecondary },
-  tiempoViejo: { color: Colors.warning, fontWeight: '700' },
+  tiempoViejo: { color: Colors.warningText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   descripcion: { ...typography.body, color: Colors.textPrimary },
   metaFila: { flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
   meta: { ...typography.small, color: Colors.textSecondary, marginRight: 6 },
@@ -246,7 +248,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 10,
   },
-  chipAviso: { color: Colors.warning },
+  chipAviso: { color: Colors.warningText },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
     flex: 1,
@@ -260,5 +262,5 @@ const styles = StyleSheet.create({
   },
   accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
   accionTexto: { ...typography.small, color: Colors.textPrimary },
-  accionTextoRojo: { color: Colors.error },
+  accionTextoRojo: { color: Colors.errorText },
 })

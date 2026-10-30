@@ -198,6 +198,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
     marginBottom: 6,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   campo: {

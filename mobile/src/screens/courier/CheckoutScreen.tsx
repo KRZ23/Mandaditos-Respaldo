@@ -25,6 +25,7 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 import { PagoQrManual } from '../../components/PagoQrManual'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -79,6 +80,8 @@ function tituloDelRechazo(code: string | undefined): string {
 }
 
 export const CheckoutScreen = () => {
+  // El botón de pagar queda por encima de la barra del sistema.
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
 
   const items = useCartStore((s) => s.items)
@@ -324,7 +327,7 @@ export const CheckoutScreen = () => {
         <Ionicons name="cart-outline" size={64} color={Colors.textDisabled} />
         <Text style={styles.emptyTitle}>Tu carrito está vacío</Text>
         <Text style={styles.emptySubtitle}>Agrega productos para poder pagar</Text>
-        <TouchableOpacity style={[styles.payButton, clayShadow]} onPress={() => navigation.popToTop()}>
+        <TouchableOpacity accessibilityRole="button" style={[styles.payButton, clayShadow]} onPress={() => navigation.popToTop()}>
           <Text style={styles.payButtonText}>Ir a comprar</Text>
         </TouchableOpacity>
       </View>
@@ -346,7 +349,7 @@ export const CheckoutScreen = () => {
               setAddress(text)
             }}
           />
-          <TouchableOpacity style={styles.locationRow} onPress={handleUseMyLocation} disabled={locating}>
+          <TouchableOpacity accessibilityRole="button" style={styles.locationRow} onPress={handleUseMyLocation} disabled={locating}>
             {locating || isResolving ? (
               <ActivityIndicator size="small" color={Colors.primary} />
             ) : (
@@ -374,7 +377,7 @@ export const CheckoutScreen = () => {
           <Text style={styles.sectionTitle}>Método de pago</Text>
 
           {metodos.map((option) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={option.id}
               style={[styles.paymentOption, method === option.id && styles.paymentSelected]}
               onPress={() => setMethod(option.id)}
@@ -424,8 +427,8 @@ export const CheckoutScreen = () => {
         <View style={styles.bottomSpacer} />
       </ScrollView>
 
-      <View style={[styles.bottomBar, clayShadow]}>
-        <TouchableOpacity
+      <View style={[styles.bottomBar, clayShadow, { paddingBottom: bottomSpace.footer }]}>
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.payButton, clayShadow, placing && styles.payButtonDisabled]}
           onPress={handlePlaceOrder}
           disabled={placing}
@@ -489,11 +492,11 @@ const styles = StyleSheet.create({
   },
   locationText: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   locationWarning: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
     marginBottom: spacing.sm,
   },
   paymentOption: {
@@ -570,7 +573,7 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     ...typography.title,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   bottomBar: {
     backgroundColor: Colors.surface,

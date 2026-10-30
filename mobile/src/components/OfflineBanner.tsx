@@ -19,7 +19,7 @@ export const OfflineBanner = ({ isConnected, pendingCount = 0 }: OfflineBannerPr
         size={18}
         color={isConnected ? Colors.warning : Colors.textPrimary}
       />
-      <Text style={[styles.text, isConnected && { color: Colors.warning }]}>
+      <Text style={[styles.text, isConnected && { color: Colors.warningText }]}>
         {isConnected
           ? `Sincronizando ${pendingCount} cambio(s)...`
           : 'Sin conexión — los datos se sincronizarán automáticamente'}
@@ -46,6 +46,7 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 13,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
     flex: 1,
   },

@@ -123,6 +123,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     textAlign: 'center',
     color: Colors.textSecondary,

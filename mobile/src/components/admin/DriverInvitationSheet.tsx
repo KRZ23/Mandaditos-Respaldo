@@ -75,8 +75,8 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
+      <Pressable accessible={false} style={styles.overlay} onPress={onClose}>
+        <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
           <Text style={styles.title}>Enlace para {nombre}</Text>
 
@@ -103,11 +103,11 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
           </View>
 
           <View style={styles.acciones}>
-            <TouchableOpacity style={styles.secundario} onPress={copiar}>
+            <TouchableOpacity accessibilityRole="button" style={styles.secundario} onPress={copiar}>
               <Ionicons name="copy-outline" size={18} color={Colors.textPrimary} />
               <Text style={styles.secundarioTexto}>Copiar</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.primario} onPress={compartir}>
+            <TouchableOpacity accessibilityRole="button" style={styles.primario} onPress={compartir}>
               <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
               <Text style={styles.primarioTexto}>Compartir</Text>
             </TouchableOpacity>
@@ -129,7 +129,7 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
             ) : null}
           </View>
 
-          <TouchableOpacity style={styles.listo} onPress={onClose}>
+          <TouchableOpacity accessibilityRole="button" style={styles.listo} onPress={onClose}>
             <Text style={styles.listoTexto}>Listo</Text>
           </TouchableOpacity>
         </Pressable>

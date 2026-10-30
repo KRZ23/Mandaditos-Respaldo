@@ -11,6 +11,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { REFUND_STATUS_LABELS, type AdminRefund } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Reembolsos de comida (ciclo 81).
@@ -28,6 +29,7 @@ const CULPA: Record<AdminRefund['fault'], string> = {
 }
 
 export const ReembolsosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [soloFallidos, setSoloFallidos] = React.useState(true)
   const [lista, setLista] = React.useState<AdminRefund[]>([])
   const [cargando, setCargando] = React.useState(false)
@@ -90,7 +92,7 @@ export const ReembolsosScreen = () => {
           minute: '2-digit',
         })}</Text>
       {item.status === 'FAILED' && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.boton}
           onPress={() => {
             setError(null)
@@ -109,7 +111,7 @@ export const ReembolsosScreen = () => {
       <AppHeader title="Reembolsos" />
       <View style={styles.filtros}>
         {[true, false].map((v) => (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             key={String(v)}
             style={[styles.filtro, soloFallidos === v && styles.filtroActivo]}
             onPress={() => setSoloFallidos(v)}
@@ -125,7 +127,7 @@ export const ReembolsosScreen = () => {
         data={lista}
         keyExtractor={(r) => r.id}
         renderItem={render}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
         ListEmptyComponent={
           <EmptyState
@@ -162,14 +164,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
   },
   filtroActivo: { borderColor: Colors.primary },
-  filtroTexto: { ...typography.small, color: Colors.textSecondary, fontWeight: '700' },
-  filtroTextoActivo: { color: Colors.primary },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  filtroTexto: { ...typography.small, color: Colors.textSecondary, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
+  filtroTextoActivo: { color: Colors.primaryText },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 6, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   monto: { ...typography.title, color: Colors.textPrimary },
-  estado: { ...typography.small, color: Colors.success, fontWeight: '700' },
-  estadoFallo: { color: Colors.error },
+  estado: { ...typography.small, color: Colors.successText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
+  estadoFallo: { color: Colors.errorText },
   linea: { ...typography.body, color: Colors.textPrimary },
   meta: { ...typography.small, color: Colors.textSecondary },
   notas: { ...typography.small, color: Colors.textPrimary, fontStyle: 'italic' },
@@ -183,5 +185,5 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     marginTop: 4,
   },
-  botonTexto: { ...typography.small, fontWeight: '700', color: Colors.primary },
+  botonTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700', color: Colors.primaryText },
 })

@@ -6,6 +6,8 @@ import { ClientMainTabs } from './ClientMainTabs'
 import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { ModuleSwitchFAB } from '../components/ModuleSwitchFAB'
+import { MAPS_ENABLED } from '../components/MapViewSafe'
+import { useRutaActual } from './navigationRef'
 import { useOrderStore } from '../store/orderStore'
 import { useAuthStore } from '../store/authStore'
 import { useErrandDraftStore } from '../store/errandDraftStore'
@@ -18,6 +20,9 @@ const Drawer = createDrawerNavigator<ClientTabParamList>()
 export const ClientDrawer = () => {
   const pasoMandado = useErrandDraftStore((st) => st.step)
   const armandoMandado = pasoMandado !== 'pickup' && pasoMandado !== 'delivery'
+  // En el mapa el FAB lo dibuja el propio Home, apilado sobre el botón de
+  // centrar: así sube y baja con la hoja en vez de taparle el botón de confirmar.
+  const enMapa = useRutaActual() === 'Home' && MAPS_ENABLED
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const logout = useAuthStore((s) => s.logout)
 
@@ -80,7 +85,7 @@ export const ClientDrawer = () => {
         del botón, que tapaba el aviso de cancelación (cláusula 5) y el botón de
         crear. Solo se muestra mientras se eligen recojo y entrega.
       */}
-      {!armandoMandado && <ModuleSwitchFAB target="courier" />}
+      {!armandoMandado && !enMapa && <ModuleSwitchFAB target="courier" />}
     </View>
   )
 }

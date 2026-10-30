@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { driverService } from '../../services'
 import { notifyError } from '../../utils/errorMessage'
 import { Colors } from '../../theme/colors'
-import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import type { DriverProfile } from '../../services/driverService'
 import type { RootStackParamList } from '../../types/navigation'
 
@@ -26,7 +26,14 @@ function Stars({ rating, size = 16 }: { rating: number | null; size?: number }) 
     )
   }
   return (
-    <View style={styles.starsRow}>
+    // Cinco iconos sueltos no le dicen nada a un lector de pantalla: el grupo
+    // se anuncia como un solo dato.
+    <View
+      style={styles.starsRow}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${rating.toFixed(1)} de 5 estrellas`}
+    >
       {[1, 2, 3, 4, 5].map((i) => (
         <Ionicons
           key={i}
@@ -79,7 +86,7 @@ export const DriverProfileScreen = () => {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
+        <TouchableOpacity hitSlop={8} accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
           <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Perfil del repartidor</Text>
@@ -94,7 +101,7 @@ export const DriverProfileScreen = () => {
           <ActivityIndicator color={Colors.primary} />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]}>
           <View style={styles.profileCard}>
             <View style={styles.avatar}>
               <Ionicons name="bicycle" size={36} color={Colors.primary} />
@@ -182,12 +189,11 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...typography.body,
-    color: Colors.error,
+    color: Colors.errorText,
     textAlign: 'center',
   },
   content: {
     padding: 16,
-    paddingBottom: 40,
     gap: 16,
   },
   profileCard: {
@@ -218,6 +224,7 @@ const styles = StyleSheet.create({
   },
   ratingValue: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textPrimary,
     marginLeft: 4,
@@ -248,7 +255,7 @@ const styles = StyleSheet.create({
   statValue: {
     ...typography.title,
     fontSize: 18,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   statLabel: {
     ...typography.small,
@@ -285,6 +292,7 @@ const styles = StyleSheet.create({
   },
   reviewAuthor: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textPrimary,
   },

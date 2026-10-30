@@ -1,6 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, StyleSheet, RefreshControl } from 'react-native'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Modal,
+  ScrollView,
+  TextInput,
+  StyleSheet,
+  RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -13,7 +25,7 @@ import { TermsModal } from '../../components/TermsModal'
 import { orderService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
@@ -47,12 +59,13 @@ const isViewable = (order: Order | null | undefined): boolean =>
   isTrackable(order) || order?.status === 'COMPLETED_CONFIRMED'
 
 const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  connected: { label: 'En vivo', color: Colors.success, icon: 'radio-outline' },
+  connected: { label: 'En vivo', color: Colors.successText, icon: 'radio-outline' },
   disconnected: { label: 'Desconectado', color: Colors.textDisabled, icon: 'radio-outline' },
 }
 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
+  const bottomSpace = useBottomSpace()
   const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navRoute = useRoute<TrackingRouteProp>()
@@ -199,7 +212,7 @@ export const TrackingScreen = () => {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab }}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
@@ -207,11 +220,11 @@ export const TrackingScreen = () => {
     >
       {/* Barra de navegación */}
       <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.navButton}>
+        <TouchableOpacity accessibilityLabel="Volver" accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.navButton}>
           <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.navTitle}>Seguimiento</Text>
-        <TouchableOpacity onPress={() => navigation.openDrawer()} style={styles.navButton}>
+        <TouchableOpacity accessibilityLabel="Abrir menú" accessibilityRole="button" onPress={() => navigation.openDrawer()} style={styles.navButton}>
           <Ionicons name="menu" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
       </View>
@@ -230,7 +243,7 @@ export const TrackingScreen = () => {
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
 
-        <TouchableOpacity
+        <TouchableOpacity hitSlop={8} accessibilityRole="button"
           style={styles.expandButton}
           onPress={() => setMapExpanded(true)}
           accessibilityLabel="Ver mapa en pantalla completa"
@@ -240,7 +253,7 @@ export const TrackingScreen = () => {
 
         <View style={styles.connectionBadge}>
           <Ionicons name={connInfo.icon} size={14} color={connInfo.color} />
-          <Text style={[styles.connectionText, { color: connInfo.color }]}>{connInfo.label}</Text>
+          <Text style={[styles.connectionText, { color: legible(connInfo.color) }]}>{connInfo.label}</Text>
           {lastUpdateAgo !== null && connectionStatus === 'connected' && (
             <Text style={styles.connectionAgo}>{lastUpdateAgo}s</Text>
           )}
@@ -266,8 +279,8 @@ export const TrackingScreen = () => {
       >
         <View style={styles.fullscreenMap}>
           <DeliveryMap {...mapProps} />
-          <TouchableOpacity
-            style={styles.collapseButton}
+          <TouchableOpacity accessibilityRole="button"
+            style={[styles.collapseButton, { top: insets.top + spacing.sm }]}
             onPress={() => setMapExpanded(false)}
             accessibilityLabel="Cerrar mapa"
           >
@@ -337,7 +350,7 @@ export const TrackingScreen = () => {
       <DeliveryCodeCard order={order} />
 
       {canCancel && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.cancelledButton}
           onPress={() => {
             setCancelError(null)
@@ -353,7 +366,7 @@ export const TrackingScreen = () => {
       )}
 
       {isDelivered && !isCompleted && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.confirmButton}
           onPress={handleConfirm}
           disabled={isLoading}
@@ -375,7 +388,7 @@ export const TrackingScreen = () => {
               comentarios de otros clientes. */}
           {order.driverId && (
             <View style={styles.completedActions}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.rateButton}
                 onPress={() => {
                   setReviewRating(5)
@@ -386,7 +399,7 @@ export const TrackingScreen = () => {
                 <Ionicons name="star-outline" size={20} color="#FFFFFF" />
                 <Text style={styles.rateButtonText}>Calificar repartidor</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.profileButton}
                 onPress={() => navigation.navigate('DriverProfile', { driverId: order.driverId! })}
               >
@@ -411,7 +424,8 @@ export const TrackingScreen = () => {
         transparent
         onRequestClose={() => setConfirmCancelVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
               {encargoYaRecogido ? '¿Cancelar con tu encargo ya recogido?' : '¿Cancelar el pedido?'}
@@ -443,14 +457,14 @@ export const TrackingScreen = () => {
             )}
             {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalCancelButton}
                 onPress={() => setConfirmCancelVisible(false)}
                 disabled={isLoading}
               >
                 <Text style={styles.modalCancelText}>No, seguir</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalConfirmButton}
                 onPress={handleCancelOrder}
                 disabled={isLoading}
@@ -459,7 +473,7 @@ export const TrackingScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       {/* Ciclo 77: la cláusula completa, a un toque del botón que la dispara. */}
       <TermsModal
@@ -477,7 +491,8 @@ export const TrackingScreen = () => {
         transparent
         onRequestClose={() => setReviewVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Calificar al repartidor</Text>
             <Text style={styles.modalBody}>
@@ -486,10 +501,11 @@ export const TrackingScreen = () => {
 
             <View style={styles.starsRow}>
               {[1, 2, 3, 4, 5].map((star) => (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   key={star}
                   onPress={() => setReviewRating(star)}
-                  accessibilityLabel={`${star} estrellas`}
+                  accessibilityLabel={star === 1 ? "1 estrella" : `${star} estrellas`}
+                  accessibilityState={{ selected: star === reviewRating }}
                 >
                   <Ionicons
                     name={star <= reviewRating ? 'star' : 'star-outline'}
@@ -511,14 +527,14 @@ export const TrackingScreen = () => {
             />
 
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalCancelButton}
                 onPress={() => setReviewVisible(false)}
                 disabled={reviewSubmitting}
               >
                 <Text style={styles.modalCancelText}>Después</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.reviewSubmitButton}
                 onPress={handleSubmitReview}
                 disabled={reviewSubmitting}
@@ -529,7 +545,7 @@ export const TrackingScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   )
@@ -539,9 +555,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  content: {
-    paddingBottom: 48,
   },
   navBar: {
     flexDirection: 'row',
@@ -604,7 +617,6 @@ const styles = StyleSheet.create({
   },
   collapseButton: {
     position: 'absolute',
-    top: 50,
     left: 20,
     width: 44,
     height: 44,
@@ -631,6 +643,7 @@ const styles = StyleSheet.create({
     ...typography.small,
   },
   connectionAgo: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 11,
     color: Colors.textDisabled,
   },
@@ -660,6 +673,7 @@ const styles = StyleSheet.create({
   pinLabel: {
     fontSize: 11,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   pinDivider: {
@@ -691,11 +705,13 @@ const styles = StyleSheet.create({
   },
   stepNumber: {
     fontSize: 12,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },
   stepLabel: {
     fontSize: 10,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   stepLine: {
@@ -722,12 +738,14 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   infoLabel: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 14,
     color: Colors.textSecondary,
     flex: 1,
   },
   infoValue: {
     fontSize: 14,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textPrimary,
   },
@@ -794,7 +812,7 @@ const styles = StyleSheet.create({
   },
   profileButtonText: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   starsRow: {
     flexDirection: 'row',
@@ -830,7 +848,7 @@ const styles = StyleSheet.create({
   },
   completedText: {
     ...typography.bodyBold,
-    color: Colors.success,
+    color: Colors.successText,
   },
   cancelledButton: {
     flexDirection: 'row',
@@ -846,7 +864,7 @@ const styles = StyleSheet.create({
   },
   cancelledButtonText: {
     ...typography.bodyBold,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   cancelledBanner: {
     flexDirection: 'row',
@@ -861,7 +879,7 @@ const styles = StyleSheet.create({
   },
   cancelledBannerText: {
     ...typography.bodyBold,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   modalOverlay: {
     flex: 1,
@@ -887,13 +905,14 @@ const styles = StyleSheet.create({
   },
   modalLink: {
     ...typography.small,
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textDecorationLine: 'underline',
   },
   modalError: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
     textAlign: 'center',
   },
   modalButtons: {

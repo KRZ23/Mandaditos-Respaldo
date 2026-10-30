@@ -8,8 +8,11 @@ import {
   TextInput,
   StyleSheet,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useKeyboardVisible } from '../hooks/useKeyboardVisible'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, radius, clayShadow } from '../theme/claymorphism'
@@ -59,6 +62,7 @@ export const ReleaseOrderSheet = ({
   error,
 }: ReleaseOrderSheetProps) => {
   const insets = useSafeAreaInsets()
+  const tecladoAbierto = useKeyboardVisible()
   const [reason, setReason] = React.useState<string | null>(null)
   const [notes, setNotes] = React.useState('')
 
@@ -76,94 +80,102 @@ export const ReleaseOrderSheet = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={busy ? undefined : onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
-          <View style={styles.handle} />
+      <KeyboardAvoidingView
+        style={styles.teclado}
+        // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
+        // achica la ventana del modal (adjustResize): sumar padding la subiría dos veces.
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable accessible={false} style={styles.overlay} onPress={busy ? undefined : onClose}>
+          <Pressable accessible={false} style={[styles.sheet, { paddingBottom: (tecladoAbierto ? 0 : insets.bottom) + 20 }]} onPress={() => {}}>
+            <View style={styles.handle} />
 
-          <Text style={styles.title}>¿Qué pasó?</Text>
-          <Text style={styles.subtitle}>
-            {conEncargoEnMano
-              ? 'El encargo sigue contigo. Buscaremos a otro repartidor para que vaya a recogerlo donde estés.'
-              : 'El mandado volverá a la lista para que otro repartidor lo tome.'}
-          </Text>
-
-          <View style={styles.motivos}>
-            {MOTIVOS.map((m) => {
-              const activo = reason === m.code
-              return (
-                <TouchableOpacity
-                  key={m.code}
-                  style={[styles.motivo, activo && styles.motivoActivo]}
-                  onPress={() => setReason(m.code)}
-                  disabled={busy}
-                >
-                  <Ionicons
-                    name={m.icon as never}
-                    size={20}
-                    color={activo ? Colors.primary : Colors.textSecondary}
-                  />
-                  <Text style={[styles.motivoText, activo && styles.motivoTextActivo]}>
-                    {m.label}
-                  </Text>
-                  {activo && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
-                </TouchableOpacity>
-              )
-            })}
-          </View>
-
-          <View style={styles.notasBox}>
-            <TextInput
-              style={styles.notasInput}
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="Cuéntanos brevemente qué pasó"
-              placeholderTextColor={Colors.textDisabled}
-              multiline
-              maxLength={NOTAS_MAX}
-              editable={!busy}
-            />
-            <Text style={[styles.contador, !notasSuficientes && styles.contadorCorto]}>
-              {notes.trim().length < NOTAS_MIN
-                ? `Faltan ${NOTAS_MIN - notes.trim().length} caracteres`
-                : `${notes.length} / ${NOTAS_MAX}`}
+            <Text style={styles.title}>¿Qué pasó?</Text>
+            <Text style={styles.subtitle}>
+              {conEncargoEnMano
+                ? 'El encargo sigue contigo. Buscaremos a otro repartidor para que vaya a recogerlo donde estés.'
+                : 'El mandado volverá a la lista para que otro repartidor lo tome.'}
             </Text>
-          </View>
 
-          {conEncargoEnMano && (
-            <View style={styles.avisoCustodia}>
-              <Ionicons name="cube-outline" size={18} color={Colors.warning} />
-              <Text style={styles.avisoCustodiaText}>
-                Cuidas el encargo hasta que llegue el relevo. No podrás tomar otros mandados
-                mientras tanto.
+            <View style={styles.motivos}>
+              {MOTIVOS.map((m) => {
+                const activo = reason === m.code
+                return (
+                  <TouchableOpacity accessibilityRole="button"
+                    key={m.code}
+                    style={[styles.motivo, activo && styles.motivoActivo]}
+                    onPress={() => setReason(m.code)}
+                    disabled={busy}
+                  >
+                    <Ionicons
+                      name={m.icon as never}
+                      size={20}
+                      color={activo ? Colors.primary : Colors.textSecondary}
+                    />
+                    <Text style={[styles.motivoText, activo && styles.motivoTextActivo]}>
+                      {m.label}
+                    </Text>
+                    {activo && <Ionicons name="checkmark-circle" size={20} color={Colors.primary} />}
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+
+            <View style={styles.notasBox}>
+              <TextInput
+                style={styles.notasInput}
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Cuéntanos brevemente qué pasó"
+                placeholderTextColor={Colors.textDisabled}
+                multiline
+                maxLength={NOTAS_MAX}
+                editable={!busy}
+              />
+              <Text style={[styles.contador, !notasSuficientes && styles.contadorCorto]}>
+                {notes.trim().length < NOTAS_MIN
+                  ? `Faltan ${NOTAS_MIN - notes.trim().length} caracteres`
+                  : `${notes.length} / ${NOTAS_MAX}`}
               </Text>
             </View>
-          )}
 
-          {error && <Text style={styles.error}>{error}</Text>}
+            {conEncargoEnMano && (
+              <View style={styles.avisoCustodia}>
+                <Ionicons name="cube-outline" size={18} color={Colors.warning} />
+                <Text style={styles.avisoCustodiaText}>
+                  Cuidas el encargo hasta que llegue el relevo. No podrás tomar otros mandados
+                  mientras tanto.
+                </Text>
+              </View>
+            )}
 
-          <View style={styles.acciones}>
-            <TouchableOpacity style={styles.volver} onPress={onClose} disabled={busy}>
-              <Text style={styles.volverText}>Volver</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.confirmar, !puedeConfirmar && styles.confirmarInactivo]}
-              onPress={() => reason && onConfirm(reason, notes.trim())}
-              disabled={!puedeConfirmar}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.confirmarText}>Soltar mandado</Text>
-              )}
-            </TouchableOpacity>
-          </View>
+            {error && <Text style={styles.error}>{error}</Text>}
+
+            <View style={styles.acciones}>
+              <TouchableOpacity accessibilityRole="button" style={styles.volver} onPress={onClose} disabled={busy}>
+                <Text style={styles.volverText}>Volver</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button"
+                style={[styles.confirmar, !puedeConfirmar && styles.confirmarInactivo]}
+                onPress={() => reason && onConfirm(reason, notes.trim())}
+                disabled={!puedeConfirmar}
+              >
+                {busy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.confirmarText}>Soltar mandado</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }
 
 const styles = StyleSheet.create({
+  teclado: { flex: 1 },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -237,7 +249,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   contadorCorto: {
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   avisoCustodia: {
     flexDirection: 'row',
@@ -256,7 +268,7 @@ const styles = StyleSheet.create({
   },
   error: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   acciones: {
     flexDirection: 'row',

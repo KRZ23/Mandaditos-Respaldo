@@ -43,6 +43,7 @@ import type {
 } from '../../ws/types'
 import type { DriverScreensParamList } from '../../types/navigation'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type HomeNavProp = MaterialTopTabNavigationProp<DriverScreensParamList, 'Home'>
 
@@ -103,6 +104,8 @@ async function getCurrentCoords(): Promise<Coordinates> {
 }
 
 export const HomeScreen = () => {
+  // El botón de ganancias va al pie: con tres botones quedaba bajo la barra del sistema.
+  const bottomSpace = useBottomSpace()
   const { user } = useAuthStore()
   // useShallow: selectAvailableOrders devuelve un array nuevo en cada llamada
   // (usa .filter()), y sin comparación shallow Zustand lo ve siempre distinto
@@ -452,8 +455,8 @@ export const HomeScreen = () => {
         }
       />
 
-      <TouchableOpacity
-        style={styles.earningsButton}
+      <TouchableOpacity accessibilityRole="button"
+        style={[styles.earningsButton, { marginBottom: bottomSpace.footer }]}
         onPress={() => navigation.navigate('Earnings')}
       >
         <Ionicons name="wallet-outline" size={20} color={Colors.textPrimary} />
@@ -489,14 +492,13 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: 16,
-    paddingBottom: 100,
+    paddingBottom: 24,
   },
   earningsButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.surface,
     marginHorizontal: 16,
-    marginBottom: 16,
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: radius.lg,

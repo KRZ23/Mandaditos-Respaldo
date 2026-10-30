@@ -95,7 +95,7 @@ export function PickupCodeCard({ order }: { order: Order }) {
             Al llegar a {order.merchantName || 'el local'}, abre tu código: el local lo ingresa para
             entregarte el pedido.
           </Text>
-          <TouchableOpacity style={styles.button} onPress={generar} disabled={generando}>
+          <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={generar} disabled={generando}>
             <Ionicons name="keypad-outline" size={20} color="#FFFFFF" />
             <Text style={styles.buttonText}>
               {generando ? 'Generando...' : vencido ? 'El código venció — generar otro' : 'Mostrar mi código'}

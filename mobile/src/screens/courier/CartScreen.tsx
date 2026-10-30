@@ -8,10 +8,13 @@ import { typography, clayShadow, radius, spacing } from '../../theme/claymorphis
 import type { CourierStackParamList } from '../../types/navigation'
 import { useCartStore, cartItemKey } from '../../store/cartStore'
 import type { CartItem } from '../../store/cartStore'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
 
 export const CartScreen = () => {
+  // El resumen y su botón quedan por encima de la barra del sistema.
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const cartItems = useCartStore((s) => s.items)
   const updateQuantity = useCartStore((s) => s.updateQuantity)
@@ -41,15 +44,15 @@ export const CartScreen = () => {
           <Text style={styles.itemPrice}>S/ {(unitPrice * item.quantity).toFixed(2)}</Text>
         </View>
         <View style={styles.itemActions}>
-          <TouchableOpacity onPress={() => removeItem(key)} hitSlop={8}>
+          <TouchableOpacity accessibilityLabel={`Quitar ${item.name}`} accessibilityRole="button" onPress={() => removeItem(key)} hitSlop={12}>
             <Ionicons name="trash-outline" size={20} color={Colors.error} />
           </TouchableOpacity>
           <View style={styles.quantityContainer}>
-            <TouchableOpacity onPress={() => updateQuantity(key, item.quantity - 1)} hitSlop={8}>
+            <TouchableOpacity accessibilityLabel={`Una menos de ${item.name}`} accessibilityRole="button" onPress={() => updateQuantity(key, item.quantity - 1)} hitSlop={12}>
               <Ionicons name="remove-circle-outline" size={24} color={Colors.primary} />
             </TouchableOpacity>
             <Text style={styles.quantityText}>{item.quantity}</Text>
-            <TouchableOpacity onPress={() => updateQuantity(key, item.quantity + 1)} hitSlop={8}>
+            <TouchableOpacity accessibilityLabel={`Una más de ${item.name}`} accessibilityRole="button" onPress={() => updateQuantity(key, item.quantity + 1)} hitSlop={12}>
               <Ionicons name="add-circle-outline" size={24} color={Colors.primary} />
             </TouchableOpacity>
           </View>
@@ -64,7 +67,7 @@ export const CartScreen = () => {
         <Ionicons name="cart-outline" size={64} color={Colors.textDisabled} />
         <Text style={styles.emptyTitle}>Tu carrito está vacío</Text>
         <Text style={styles.emptySubtitle}>Agrega productos para continuar</Text>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.shopButton, clayShadow]}
           onPress={() => navigation.goBack()}
         >
@@ -82,14 +85,14 @@ export const CartScreen = () => {
         keyExtractor={cartItemKey}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
-          <TouchableOpacity style={styles.clearRow} onPress={clearCart} hitSlop={8}>
+          <TouchableOpacity accessibilityRole="button" style={styles.clearRow} onPress={clearCart} hitSlop={12}>
             <Ionicons name="close-circle-outline" size={16} color={Colors.textSecondary} />
             <Text style={styles.clearText}>Vaciar carrito</Text>
           </TouchableOpacity>
         }
       />
 
-      <View style={[styles.summaryCard, clayShadow]}>
+      <View style={[styles.summaryCard, clayShadow, { marginBottom: bottomSpace.footer }]}>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Comida</Text>
           <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
@@ -108,7 +111,7 @@ export const CartScreen = () => {
           <Text style={styles.summaryValue}>Aparte</Text>
         </View>
 
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.checkoutButton, clayShadow]}
           onPress={() => navigation.navigate('Checkout')}
         >
@@ -170,7 +173,7 @@ const styles = StyleSheet.create({
   },
   itemPrice: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   itemActions: {
     alignItems: 'flex-end',
@@ -215,7 +218,7 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     ...typography.title,
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   checkoutButton: {
     backgroundColor: Colors.primary,

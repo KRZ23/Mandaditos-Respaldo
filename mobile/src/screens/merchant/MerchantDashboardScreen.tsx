@@ -9,6 +9,7 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { useAuthStore } from '../../store/authStore'
 import { apiService } from '../../services'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 interface MerchantInfo {
   id: string
@@ -26,6 +27,7 @@ interface KitchenOrder {
 }
 
 export const MerchantDashboardScreen = () => {
+  const bottomSpace = useBottomSpace()
   const user = useAuthStore((s) => s.user)
   const { elegirOrigen } = useProfilePhoto()
   const [merchant, setMerchant] = useState<MerchantInfo | null>(null)
@@ -125,7 +127,7 @@ export const MerchantDashboardScreen = () => {
               {merchant.available.abierto ? 'Abierto' : 'Cerrado'}
             </Text>
           </View>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={[styles.toggleButton, { backgroundColor: merchant.available.abierto ? Colors.error : Colors.success }]}
             onPress={toggleOpen}
           >
@@ -174,7 +176,7 @@ export const MerchantDashboardScreen = () => {
         </View>
       )}
 
-      <View style={styles.bottomSpacer} />
+      <View style={{ height: bottomSpace.scroll }} />
       </ScrollView>
     </View>
   )
@@ -260,8 +262,5 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     paddingVertical: spacing.xl,
-  },
-  bottomSpacer: {
-    height: spacing.xxl,
   },
 })

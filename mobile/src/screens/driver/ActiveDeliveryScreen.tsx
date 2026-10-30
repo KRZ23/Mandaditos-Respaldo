@@ -1,5 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, Modal, StyleSheet, Linking, TextInput } from 'react-native'
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  StyleSheet,
+  Linking,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
@@ -38,6 +50,7 @@ import {
 import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
 import type { DriverScreensParamList } from '../../types/navigation'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /** Mientras el mandado está en curso los teléfonos se muestran; después no. */
 const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
@@ -73,6 +86,8 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 }
 
 export const ActiveDeliveryScreen = () => {
+  const bottomSpace = useBottomSpace()
+  const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
   const { isConnected, enqueue } = useOfflineSync()
   const navigation = useNavigation<MaterialTopTabNavigationProp<DriverScreensParamList, 'ActiveDelivery'>>()
@@ -464,7 +479,7 @@ export const ActiveDeliveryScreen = () => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}>
       {/* En Courier lo que ubica al repartidor es el local del que recoge, no
           la descripción del encargo: el título lo dice antes de entrar. */}
       <AppHeader
@@ -496,7 +511,7 @@ export const ActiveDeliveryScreen = () => {
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
 
-        <TouchableOpacity
+        <TouchableOpacity hitSlop={8} accessibilityRole="button"
           style={styles.expandButton}
           onPress={() => setMapExpanded(true)}
           accessibilityLabel="Ver mapa en pantalla completa"
@@ -523,8 +538,8 @@ export const ActiveDeliveryScreen = () => {
       >
         <View style={styles.fullscreenMap}>
           <DeliveryMap {...mapProps} />
-          <TouchableOpacity
-            style={styles.collapseButton}
+          <TouchableOpacity accessibilityRole="button"
+            style={[styles.collapseButton, { top: insets.top + spacing.sm }]}
             onPress={() => setMapExpanded(false)}
             accessibilityLabel="Cerrar mapa"
           >
@@ -537,7 +552,7 @@ export const ActiveDeliveryScreen = () => {
           en 200 m". Sin esto el repartidor copiaba la dirección a mano en otra
           app. El destino cambia solo según dónde esté del mandado. */}
       {navTarget && !isComplete && (
-        <TouchableOpacity style={styles.navButton} onPress={handleOpenMaps}>
+        <TouchableOpacity accessibilityRole="button" style={styles.navButton} onPress={handleOpenMaps}>
           <Ionicons name="navigate-circle" size={22} color={Colors.textPrimary} />
           <View style={styles.navTexts}>
             <Text style={styles.navTitle}>
@@ -630,7 +645,7 @@ export const ActiveDeliveryScreen = () => {
         {showContactPhones && (order.senderPhone || order.recipientPhone) ? (
           <View style={styles.phoneRow}>
             {order.senderPhone ? (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.phoneButton}
                 onPress={() => callPhone(order.senderPhone!)}
               >
@@ -639,7 +654,7 @@ export const ActiveDeliveryScreen = () => {
               </TouchableOpacity>
             ) : null}
             {order.recipientPhone ? (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.phoneButton}
                 onPress={() => callPhone(order.recipientPhone!)}
               >
@@ -756,7 +771,7 @@ export const ActiveDeliveryScreen = () => {
       )}
 
       {esRelevoPendiente && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.actionButton}
           onPress={() => {
             setHandoffCodeError(null)
@@ -773,7 +788,7 @@ export const ActiveDeliveryScreen = () => {
       {esRecojoEnLocal && <PickupCodeCard order={order} />}
 
       {currentAction && !isComplete && !esRelevoPendiente && !esRecojoEnLocal && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.actionButton}
           onPress={handleNext}
           disabled={isLoading}
@@ -795,7 +810,7 @@ export const ActiveDeliveryScreen = () => {
         bloqueaba el flujo con `needsPhoto`; esta no frena nada.
       */}
       {(order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT') && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.pruebaButton}
           onPress={enviarPrueba}
           disabled={enviandoPrueba}
@@ -814,7 +829,7 @@ export const ActiveDeliveryScreen = () => {
         toque en falso le cuesta el mandado a alguien que iba bien.
       */}
       {!isComplete && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={styles.releaseLink}
           onPress={() => {
             setReleaseError(null)
@@ -866,7 +881,8 @@ export const ActiveDeliveryScreen = () => {
           setHandoffCodeError(null)
         }}
       >
-        <View style={styles.codeModalBackdrop}>
+        <KeyboardAvoidingView style={styles.codeModalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.codeModalCard}>
             <Text style={styles.codeModalTitle}>Código del repartidor</Text>
             <Text style={styles.codeModalHint}>
@@ -889,7 +905,7 @@ export const ActiveDeliveryScreen = () => {
             />
             {handoffCodeError ? <Text style={styles.codeError}>{handoffCodeError}</Text> : null}
             <View style={styles.codeModalActions}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.codeModalCancel}
                 onPress={() => {
                   setHandoffCodeVisible(false)
@@ -900,7 +916,7 @@ export const ActiveDeliveryScreen = () => {
               >
                 <Text style={styles.codeModalCancelText}>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.codeModalConfirm}
                 onPress={handleConfirmHandoff}
                 disabled={verifyingHandoff}
@@ -911,7 +927,7 @@ export const ActiveDeliveryScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal
@@ -925,7 +941,8 @@ export const ActiveDeliveryScreen = () => {
           setCodeError(null)
         }}
       >
-        <View style={styles.codeModalBackdrop}>
+        <KeyboardAvoidingView style={styles.codeModalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.codeModalCard}>
             <Text style={styles.codeModalTitle}>Código de confirmación</Text>
             <Text style={styles.codeModalHint}>
@@ -948,7 +965,7 @@ export const ActiveDeliveryScreen = () => {
             />
             {codeError ? <Text style={styles.codeError}>{codeError}</Text> : null}
             <View style={styles.codeModalActions}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.codeModalCancel}
                 onPress={() => {
                   setCodeModalVisible(false)
@@ -959,7 +976,7 @@ export const ActiveDeliveryScreen = () => {
               >
                 <Text style={styles.codeModalCancelText}>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[
                   styles.codeModalConfirm,
                   codeInput.length !== 6 && styles.codeModalConfirmDisabled,
@@ -973,7 +990,7 @@ export const ActiveDeliveryScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   )
@@ -983,9 +1000,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  content: {
-    paddingBottom: 40,
   },
   title: {
     ...typography.headline,
@@ -1020,7 +1034,6 @@ const styles = StyleSheet.create({
   },
   collapseButton: {
     position: 'absolute',
-    top: 50,
     left: 20,
     width: 44,
     height: 44,
@@ -1070,9 +1083,11 @@ const styles = StyleSheet.create({
   },
   addressLabel: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   addressText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 14,
     color: Colors.textPrimary,
   },
@@ -1123,6 +1138,7 @@ const styles = StyleSheet.create({
   },
   detailTitle: {
     ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: Colors.textPrimary,
   },
@@ -1150,6 +1166,7 @@ const styles = StyleSheet.create({
   },
   phoneText: {
     ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   receiptCard: {
@@ -1179,7 +1196,7 @@ const styles = StyleSheet.create({
   },
   receiptTitlePaid: {
     ...typography.bodyBold,
-    color: Colors.success,
+    color: Colors.successText,
   },
   receiptSubtitle: {
     ...typography.caption,
@@ -1288,7 +1305,7 @@ const styles = StyleSheet.create({
   },
   completedText: {
     ...typography.bodyBold,
-    color: Colors.success,
+    color: Colors.successText,
   },
   codeRequiredBanner: {
     flexDirection: 'row',
@@ -1345,7 +1362,7 @@ const styles = StyleSheet.create({
   },
   codeError: {
     ...typography.caption,
-    color: Colors.error,
+    color: Colors.errorText,
     textAlign: 'center',
   },
   codeModalActions: {

@@ -23,6 +23,7 @@ import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
 import { ErrandSummarySheet } from '../../components/ErrandSummarySheet'
 import { PriceOfferSheet } from '../../components/PriceOfferSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
+import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
 import {
   MAPS_ENABLED,
   toLngLat,
@@ -48,7 +49,7 @@ import { useNavigation } from '@react-navigation/native'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
-import { clay, typography, radius, clayShadow } from '../../theme/claymorphism'
+import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import type { Coordinates, Order } from '../../types'
 
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
@@ -692,6 +693,13 @@ export const HomeScreen = () => {
     [fadeAnim, mapInset, insets.bottom],
   )
 
+  // La hoja llega hasta el borde de la pantalla: sin el inset, el botón de
+  // crear y el de cancelar la búsqueda quedaban bajo la barra de tres botones.
+  const sheetContentStyle = useMemo(
+    () => [styles.sheetContent, { paddingBottom: insets.bottom + spacing.lg }],
+    [insets.bottom],
+  )
+
   const copy = STEP_COPY[step]
   const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
 
@@ -727,7 +735,7 @@ export const HomeScreen = () => {
   const pickingContent = (
     <>
       {step === 'delivery' && (
-        <TouchableOpacity style={styles.fixedRow} onPress={handleBack}>
+        <TouchableOpacity accessibilityRole="button" style={styles.fixedRow} onPress={handleBack}>
           <Ionicons name="cube" size={16} color={Colors.mapStore} />
           <Text style={styles.fixedRowText} numberOfLines={1}>{pickupAddress}</Text>
           <Ionicons name="create-outline" size={16} color={Colors.textDisabled} />
@@ -752,7 +760,7 @@ export const HomeScreen = () => {
         </View>
       )}
 
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.button, { backgroundColor: copy.color }, !canConfirm && styles.buttonDisabled]}
         onPress={handleConfirm}
         disabled={!canConfirm}
@@ -804,7 +812,7 @@ export const HomeScreen = () => {
         renderToHardwareTextureAndroid
       >
         <View style={styles.topHeaderRow}>
-          <TouchableOpacity style={styles.menuButton} onPress={() => navigation.openDrawer()}>
+          <TouchableOpacity accessibilityLabel="Abrir menú" accessibilityRole="button" style={styles.menuButton} onPress={() => navigation.openDrawer()}>
             <Ionicons name="menu" size={24} color={Colors.textPrimary} />
           </TouchableOpacity>
           {/* Ciclo 64: la cara del usuario donde antes no había nada suyo.
@@ -826,7 +834,7 @@ export const HomeScreen = () => {
           </TouchableOpacity>
           <View style={styles.topCardInner}>
             {step !== 'pickup' && !isSearching && (
-              <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+              <TouchableOpacity hitSlop={8} accessibilityLabel="Volver al paso anterior" accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
                 <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
               </TouchableOpacity>
             )}
@@ -890,7 +898,8 @@ export const HomeScreen = () => {
           ]}
           pointerEvents="box-none"
         >
-          <TouchableOpacity style={styles.locateButton} onPress={handleLocateMe}>
+          <ModuleSwitchFAB target="courier" inline />
+          <TouchableOpacity accessibilityLabel="Centrar en mi ubicación" accessibilityRole="button" style={styles.locateButton} onPress={handleLocateMe}>
             <Ionicons name="locate" size={20} color={Colors.primary} />
           </TouchableOpacity>
         </Animated.View>
@@ -930,7 +939,7 @@ export const HomeScreen = () => {
           {isSearching ? (
             // Scroll y no vista fija: con varias ofertas la hoja crece más allá
             // de su snap point y las últimas quedarían fuera de alcance.
-            <BottomSheetScrollView contentContainerStyle={styles.sheetContent}>
+            <BottomSheetScrollView contentContainerStyle={sheetContentStyle}>
               <SearchingSheet
                 fee={fee}
                 pickupAddress={pickupAddress}
@@ -949,7 +958,7 @@ export const HomeScreen = () => {
             </BottomSheetScrollView>
           ) : step === 'price' ? (
             <BottomSheetScrollView
-              contentContainerStyle={styles.sheetContent}
+              contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
               <PriceOfferSheet
@@ -960,7 +969,7 @@ export const HomeScreen = () => {
             </BottomSheetScrollView>
           ) : step === 'extras' ? (
             <BottomSheetScrollView
-              contentContainerStyle={styles.sheetContent}
+              contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
               <ErrandExtrasSheet // now contains details as well
@@ -970,7 +979,7 @@ export const HomeScreen = () => {
               />
             </BottomSheetScrollView>
           ) : step === 'details' ? (
-            <BottomSheetView style={styles.sheetContent}>
+            <BottomSheetView style={sheetContentStyle}>
               <ErrandSummarySheet
                 pickupAddress={pickupAddress}
                 deliveryAddress={deliveryAddress}
@@ -984,7 +993,7 @@ export const HomeScreen = () => {
               />
             </BottomSheetView>
           ) : (
-            <BottomSheetView style={styles.sheetContent}>{pickingContent}</BottomSheetView>
+            <BottomSheetView style={sheetContentStyle}>{pickingContent}</BottomSheetView>
           )}
         </BottomSheet>
         </GestureDetector>
@@ -1078,6 +1087,7 @@ const styles = StyleSheet.create({
   rutaPillText: {
     ...typography.small,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   activeBanner: {
@@ -1114,6 +1124,8 @@ const styles = StyleSheet.create({
   locateWrapper: {
     position: 'absolute',
     right: 16,
+    alignItems: 'center',
+    gap: spacing.md,
   },
   locateButton: {
     width: 46,
@@ -1137,7 +1149,6 @@ const styles = StyleSheet.create({
   sheetContent: {
     paddingHorizontal: 20,
     paddingTop: 4,
-    paddingBottom: 24,
     gap: 10,
   },
   // Sin mapa (web) la hoja es la pantalla entera: el pedido tiene que poder

@@ -19,7 +19,7 @@ export const EmptyState = ({ icon, title, subtitle, buttonLabel, onButtonPress }
       <Text style={styles.title}>{title}</Text>
       {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
       {buttonLabel && onButtonPress && (
-        <TouchableOpacity style={styles.button} onPress={onButtonPress}>
+        <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={onButtonPress}>
           <Text style={styles.buttonText}>{buttonLabel}</Text>
         </TouchableOpacity>
       )}
@@ -54,6 +54,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     fontSize: 16,
   },

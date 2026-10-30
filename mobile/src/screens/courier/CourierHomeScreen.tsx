@@ -28,6 +28,7 @@ import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { responsiveCardWidth } from '../../utils/responsive'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MerchantListItem } from '../../services'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -55,6 +56,7 @@ function formatearDistancia(km: number): string {
 }
 
 export const CourierHomeScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const user = useAuthStore((s) => s.user)
   const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
@@ -152,7 +154,7 @@ export const CourierHomeScreen = () => {
   )
 
   const renderCategory = ({ item }: { item: typeof categories[0] }) => (
-    <TouchableOpacity
+    <TouchableOpacity accessibilityRole="button"
       style={[styles.categoryCard, clayShadow]}
       onPress={() => navigation.navigate('Category', { type: item.id })}
       activeOpacity={0.7}
@@ -206,13 +208,13 @@ export const CourierHomeScreen = () => {
               ¿Qué se te antoja?
             </Text>
           </View>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityLabel="Mis pedidos" accessibilityRole="button"
             style={styles.ordersButton}
             onPress={() => navigation.navigate('CourierOrders')}
           >
             <Ionicons name="receipt-outline" size={24} color={Colors.primary} />
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity accessibilityLabel="Carrito" accessibilityRole="button"
             style={styles.cartButton}
             onPress={() => navigation.navigate('Cart')}
           >
@@ -232,7 +234,7 @@ export const CourierHomeScreen = () => {
             autoCorrect={false}
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
+            <TouchableOpacity accessibilityLabel="Borrar búsqueda" accessibilityRole="button" onPress={() => setQuery('')} hitSlop={12}>
               <Ionicons name="close-circle" size={18} color={Colors.textDisabled} />
             </TouchableOpacity>
           )}
@@ -261,7 +263,7 @@ export const CourierHomeScreen = () => {
             ) : (
               <View style={styles.searchResultsList}>
                 {searchResults.map((commerce) => (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={commerce.id}
                     style={[styles.searchResultCard, clayShadow]}
                     onPress={() => navigation.navigate('Merchant', { id: commerce.id })}
@@ -313,7 +315,7 @@ export const CourierHomeScreen = () => {
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Promociones</Text>
-                <TouchableOpacity onPress={() => navigation.navigate('Promotions')}>
+                <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('Promotions')}>
                   <Text style={styles.seeAll}>Ver todas</Text>
                 </TouchableOpacity>
               </View>
@@ -324,7 +326,7 @@ export const CourierHomeScreen = () => {
                 contentContainerStyle={styles.promosContainer}
               >
                 {promotions.map((promo) => (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={promo.id}
                     style={[styles.promoCard, { width: responsiveCardWidth(screenW) }]}
                     onPress={() => navigation.navigate('Merchant', { id: promo.id })}
@@ -355,7 +357,7 @@ export const CourierHomeScreen = () => {
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Destacados</Text>
-                <TouchableOpacity onPress={() => navigation.navigate('Comercios')}>
+                <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('Comercios')}>
                   <Text style={styles.seeAll}>Ver todos</Text>
                 </TouchableOpacity>
               </View>
@@ -366,7 +368,7 @@ export const CourierHomeScreen = () => {
                 contentContainerStyle={styles.featuredContainer}
               >
                 {featured.map((merchant) => (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={merchant.id}
                     style={[styles.featuredCard, clayShadow]}
                     onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
@@ -377,7 +379,7 @@ export const CourierHomeScreen = () => {
                     {/* Abierto/cerrado no viaja en el catálogo: eso lo resuelve la
                         pantalla del comercio, que sí consulta su disponibilidad. */}
                     <View style={[styles.statusBadge, { backgroundColor: Colors.chipBg }]}>
-                      <Text style={[styles.statusText, { color: Colors.primary }]}>
+                      <Text style={[styles.statusText, { color: Colors.primaryText }]}>
                         {merchant.promoCount > 0
                           ? `${merchant.promoCount} promo${merchant.promoCount > 1 ? 's' : ''}`
                           : formatearDistancia(merchant.distanceKm)}
@@ -393,13 +395,13 @@ export const CourierHomeScreen = () => {
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Cerca de ti</Text>
-                <TouchableOpacity onPress={() => navigation.navigate('Comercios')}>
+                <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('Comercios')}>
                   <Text style={styles.seeAll}>Ver todos</Text>
                 </TouchableOpacity>
               </View>
               <View style={styles.nearbyList}>
                 {nearby.map((merchant) => (
-                  <TouchableOpacity
+                  <TouchableOpacity accessibilityRole="button"
                     key={merchant.id}
                     style={[styles.nearbyCard, clayShadow]}
                     onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
@@ -422,7 +424,7 @@ export const CourierHomeScreen = () => {
           </>
         )}
 
-        <View style={styles.bottomSpacer} />
+        <View style={{ height: bottomSpace.scroll }} />
       </ScrollView>
       <ModuleSwitchFAB target="mandados" />
     </View>
@@ -520,7 +522,7 @@ const styles = StyleSheet.create({
   },
   seeAll: {
     ...typography.bodyBold,
-    color: Colors.primary,
+    color: Colors.primaryText,
     marginBottom: spacing.md,
   },
   categoryRow: {
@@ -587,6 +589,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: '#FFFFFF',
     fontSize: 10,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.8,
@@ -661,6 +664,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   searchResults: {
@@ -703,8 +707,5 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     paddingVertical: spacing.xxl,
-  },
-  bottomSpacer: {
-    height: spacing.xl,
   },
 })

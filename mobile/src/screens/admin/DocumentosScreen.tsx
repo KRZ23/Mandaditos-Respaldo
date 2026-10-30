@@ -14,6 +14,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { DOCUMENT_LABELS, type PendingDocument } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * La bandeja de revisión (ciclo 39).
@@ -26,6 +27,7 @@ import { DOCUMENT_LABELS, type PendingDocument } from '../../types/admin'
  * el dueño o un admin.
  */
 export const DocumentosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const insets = useSafeAreaInsets()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<PendingDocument[]>([])
@@ -106,13 +108,13 @@ export const DocumentosScreen = () => {
         {item.vehicle_plate && <Text style={styles.meta}>{item.vehicle_plate}</Text>}
       </View>
 
-      <TouchableOpacity style={styles.verArchivo} onPress={() => abrirVisor(item)}>
+      <TouchableOpacity accessibilityRole="button" style={styles.verArchivo} onPress={() => abrirVisor(item)}>
         <Ionicons name="eye-outline" size={16} color={Colors.textPrimary} />
         <Text style={styles.verArchivoTexto}>Ver el documento</Text>
       </TouchableOpacity>
 
       <View style={styles.acciones}>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.accion, styles.accionRoja]}
           onPress={() => {
             setError(null)
@@ -120,11 +122,11 @@ export const DocumentosScreen = () => {
           }}
         >
           <Ionicons name="close" size={16} color={Colors.error} />
-          <Text style={[styles.accionTexto, { color: Colors.error }]}>Rechazar</Text>
+          <Text style={[styles.accionTexto, { color: Colors.errorText }]}>Rechazar</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.accion, styles.accionVerde]} onPress={() => aprobar(item)}>
+        <TouchableOpacity accessibilityRole="button" style={[styles.accion, styles.accionVerde]} onPress={() => aprobar(item)}>
           <Ionicons name="checkmark" size={16} color={Colors.success} />
-          <Text style={[styles.accionTexto, { color: Colors.success }]}>Aprobar</Text>
+          <Text style={[styles.accionTexto, { color: Colors.successText }]}>Aprobar</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -141,7 +143,7 @@ export const DocumentosScreen = () => {
         data={docs}
         keyExtractor={(d) => d.id}
         renderItem={renderDoc}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -168,7 +170,7 @@ export const DocumentosScreen = () => {
 
       <Modal visible={viendo !== null} animationType="fade" onRequestClose={() => setViendo(null)}>
         <View style={[styles.visor, { paddingTop: insets.top + 12 }]}>
-          <TouchableOpacity style={styles.cerrarVisor} onPress={() => setViendo(null)}>
+          <TouchableOpacity accessibilityLabel="Cerrar documento" accessibilityRole="button" style={styles.cerrarVisor} onPress={() => setViendo(null)}>
             <Ionicons name="close" size={24} color="#FFFFFF" />
           </TouchableOpacity>
           {viendo && (
@@ -200,7 +202,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   subtitulo: {
     paddingHorizontal: 20, ...typography.small, color: Colors.textSecondary, marginBottom: 12, marginTop: 4 },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tipo: { ...typography.bodyBold, color: Colors.textPrimary },
@@ -230,7 +232,7 @@ const styles = StyleSheet.create({
   },
   accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
   accionVerde: { backgroundColor: 'rgba(52, 199, 89, 0.10)' },
-  accionTexto: { ...typography.small, fontWeight: '700' },
+  accionTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   visor: { flex: 1, backgroundColor: '#000000', alignItems: 'center' },
   cerrarVisor: { alignSelf: 'flex-end', marginRight: 16, marginBottom: 8, padding: 8 },
   imagen: { flex: 1, width: '100%' },

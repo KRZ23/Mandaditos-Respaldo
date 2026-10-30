@@ -16,6 +16,7 @@ import { useOrderStore } from '../../store/orderStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
 import { AppHeader } from '../../components/AppHeader'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
@@ -29,6 +30,9 @@ export const ProfileScreen = () => {
   const { orders } = useOrderStore()
   const { ocupado, elegirOrigen } = useProfilePhoto()
   const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
+  // El FAB de Courier tapaba "Política de privacidad", y con tres botones
+  // también la barra del sistema.
+  const bottomSpace = useBottomSpace()
   // Historial solo con pedidos completados (y pagados): las canceladas se
   // borran de la BD y nunca aparecen acá.
   const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
@@ -38,7 +42,7 @@ export const ProfileScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Perfil" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab }}>
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.avatarBoton}
@@ -123,7 +127,7 @@ export const ProfileScreen = () => {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Cuenta</Text>
-        <TouchableOpacity style={styles.logoutButton} onPress={logout}>
+        <TouchableOpacity accessibilityRole="button" style={styles.logoutButton} onPress={logout}>
           <Ionicons name="log-out-outline" size={20} color={Colors.error} />
           <Text style={styles.logoutText}>Cerrar Sesión</Text>
           <Ionicons name="chevron-forward" size={20} color={Colors.error} />
@@ -171,9 +175,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
-  },
-  scrollContent: {
-    paddingBottom: 40,
   },
   header: {
     alignItems: 'center',
@@ -254,6 +255,7 @@ const styles = StyleSheet.create({
   infoValue: {
     fontSize: 15,
     color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   divider: {
@@ -270,6 +272,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   enlaceLegalText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 14,
     color: Colors.textSecondary,
   },
@@ -284,6 +287,7 @@ const styles = StyleSheet.create({
   borrarCuentaText: {
     fontSize: 14,
     color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_500Medium',
     fontWeight: '500',
   },
   logoutButton: {
@@ -298,7 +302,8 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontSize: 15,
-    color: Colors.error,
+    color: Colors.errorText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     flex: 1,
   },
@@ -325,16 +330,19 @@ const styles = StyleSheet.create({
   },
   historyAddress: {
     flex: 1,
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textPrimary,
   },
   historyAmount: {
     fontSize: 13,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
-    color: Colors.primary,
+    color: Colors.primaryText,
     marginLeft: 8,
   },
   emptyText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 13,
     color: Colors.textSecondary,
     textAlign: 'center',

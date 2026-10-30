@@ -13,7 +13,7 @@ import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { NewDriverForm } from '../../components/admin/NewDriverForm'
 import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
   ACCOUNT_STATUS_LABELS,
@@ -25,6 +25,7 @@ import {
   type DriverInvitation,
   type SuspensionDuration,
 } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /** Los tramos, en el orden en que se leen: del más suave al más duro. */
 const OPCIONES_SUSPENSION = SUSPENSION_DURATIONS.map((valor) => ({
@@ -61,6 +62,7 @@ const COLOR_ESTADO: Record<AdminUser['account_status'], string> = {
 }
 
 export const PersonasScreen = () => {
+  const bottomSpace = useBottomSpace()
   const insets = useSafeAreaInsets()
   const [rol, setRol] = React.useState<string | undefined>('DRIVER')
   const [accion, setAccion] = React.useState<{ tipo: 'suspend' | 'restore' | 'invite'; user: AdminUser } | null>(
@@ -179,6 +181,7 @@ export const PersonasScreen = () => {
 
     return (
       <TouchableOpacity
+        accessibilityRole={esRepartidor ? 'button' : undefined}
         style={styles.tarjeta}
         onPress={() => esRepartidor && abrirIncidentes(item)}
         disabled={!esRepartidor}
@@ -189,7 +192,7 @@ export const PersonasScreen = () => {
             {item.first_name} {item.last_name}
           </Text>
           <View style={[styles.pill, { backgroundColor: COLOR_ESTADO[item.account_status] + '22' }]}>
-            <Text style={[styles.pillTexto, { color: COLOR_ESTADO[item.account_status] }]}>
+            <Text style={[styles.pillTexto, { color: legible(COLOR_ESTADO[item.account_status]) }]}>
               {ACCOUNT_STATUS_LABELS[item.account_status]}
             </Text>
           </View>
@@ -246,7 +249,7 @@ export const PersonasScreen = () => {
         {!esAdmin && (
           <View style={styles.acciones}>
             {item.account_status === 'SUSPENDED' ? (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.accion}
                 onPress={() => {
                   setError(null)
@@ -254,10 +257,10 @@ export const PersonasScreen = () => {
                 }}
               >
                 <Ionicons name="refresh-outline" size={16} color={Colors.success} />
-                <Text style={[styles.accionTexto, { color: Colors.success }]}>Restaurar</Text>
+                <Text style={[styles.accionTexto, { color: Colors.successText }]}>Restaurar</Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={[styles.accion, styles.accionRoja]}
                 onPress={() => {
                   setError(null)
@@ -265,11 +268,11 @@ export const PersonasScreen = () => {
                 }}
               >
                 <Ionicons name="ban-outline" size={16} color={Colors.error} />
-                <Text style={[styles.accionTexto, { color: Colors.error }]}>Suspender</Text>
+                <Text style={[styles.accionTexto, { color: Colors.errorText }]}>Suspender</Text>
               </TouchableOpacity>
             )}
             {esRepartidor && invitacionPendiente(item) ? (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.accion}
                 onPress={() => {
                   setError(null)
@@ -280,7 +283,7 @@ export const PersonasScreen = () => {
                 <Text style={styles.accionTexto}>Nuevo enlace</Text>
               </TouchableOpacity>
             ) : esRepartidor ? (
-              <TouchableOpacity style={styles.accion} onPress={() => abrirIncidentes(item)}>
+              <TouchableOpacity accessibilityRole="button" style={styles.accion} onPress={() => abrirIncidentes(item)}>
                 <Ionicons name="document-text-outline" size={16} color={Colors.textPrimary} />
                 <Text style={styles.accionTexto}>Historial</Text>
               </TouchableOpacity>
@@ -306,7 +309,7 @@ export const PersonasScreen = () => {
         data={users}
         keyExtractor={(u) => u.id}
         renderItem={renderUser}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scrollWithFab }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -328,7 +331,7 @@ export const PersonasScreen = () => {
       {/* Alta de repartidores (ciclo 85). Con el filtro de clientes no se
           ofrece: un cliente se registra solo desde la app. */}
       {rol !== 'CLIENT' && (
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.fab, { bottom: insets.bottom + 16 }]}
           onPress={() => setAltaAbierta(true)}
           activeOpacity={0.8}
@@ -401,12 +404,12 @@ export const PersonasScreen = () => {
         <View style={[styles.modal, { paddingTop: insets.top + 16 }]}>
           <View style={styles.modalCabecera}>
             <Text style={styles.titulo}>{detalle?.user.first_name} {detalle?.user.last_name}</Text>
-            <TouchableOpacity onPress={() => setDetalle(null)} style={styles.cerrar}>
+            <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.cerrar}>
               <Ionicons name="close" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView contentContainerStyle={styles.modalContenido}>
+          <ScrollView contentContainerStyle={[styles.modalContenido, { paddingBottom: bottomSpace.scroll }]}>
             {detalle?.datos.resumen && (
               <View style={styles.resumenFila}>
                 <View style={styles.resumenCaja}>
@@ -414,13 +417,13 @@ export const PersonasScreen = () => {
                   <Text style={styles.resumenEtiqueta}>completados</Text>
                 </View>
                 <View style={styles.resumenCaja}>
-                  <Text style={[styles.resumenValor, { color: Colors.warning }]}>
+                  <Text style={[styles.resumenValor, { color: Colors.warningText }]}>
                     {detalle.datos.resumen.abandonos}
                   </Text>
                   <Text style={styles.resumenEtiqueta}>abandonos</Text>
                 </View>
                 <View style={styles.resumenCaja}>
-                  <Text style={[styles.resumenValor, { color: Colors.error }]}>
+                  <Text style={[styles.resumenValor, { color: Colors.errorText }]}>
                     {detalle.datos.resumen.custodias_abiertas}
                   </Text>
                   <Text style={styles.resumenEtiqueta}>encargos sin entregar</Text>
@@ -464,7 +467,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   titulo: { ...typography.headline, color: Colors.textPrimary, marginBottom: 12 },
   // El fondo deja sitio al botón de alta, que flota sobre la última tarjeta.
-  lista: { paddingHorizontal: 20, paddingBottom: 96, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   fab: {
     position: 'absolute',
     right: 20,
@@ -480,7 +483,7 @@ const styles = StyleSheet.create({
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   nombre: { ...typography.bodyBold, color: Colors.textPrimary, flex: 1 },
   pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  pillTexto: { ...typography.small, fontWeight: '700' },
+  pillTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   email: { ...typography.small, color: Colors.textSecondary },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
@@ -491,9 +494,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 10,
   },
-  chipAviso: { color: Colors.warning },
-  chipGrave: { color: Colors.error, backgroundColor: 'rgba(255, 59, 48, 0.08)' },
-  motivo: { ...typography.small, color: Colors.error },
+  chipAviso: { color: Colors.warningText },
+  chipGrave: { color: Colors.errorText, backgroundColor: 'rgba(255, 59, 48, 0.08)' },
+  motivo: { ...typography.small, color: Colors.errorText },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
     flex: 1,
@@ -517,7 +520,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Colors.surface,
   },
-  modalContenido: { paddingBottom: 32, gap: 10 },
+  modalContenido: { gap: 10 },
   resumenFila: { flexDirection: 'row', gap: 10, marginBottom: 8 },
   resumenCaja: {
     flex: 1,
@@ -533,9 +536,9 @@ const styles = StyleSheet.create({
   vacio: { ...typography.small, color: Colors.textSecondary },
   incidente: { backgroundColor: Colors.surface, borderRadius: radius.md, padding: 12, gap: 4 },
   incidenteCabecera: { flexDirection: 'row', justifyContent: 'space-between' },
-  incidenteMotivo: { ...typography.small, fontWeight: '700', color: Colors.textPrimary },
+  incidenteMotivo: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700', color: Colors.textPrimary },
   incidenteFecha: { ...typography.small, color: Colors.textSecondary },
   incidenteMandado: { ...typography.small, color: Colors.textSecondary },
   incidenteTexto: { ...typography.small, color: Colors.textPrimary },
-  incidenteAviso: { ...typography.small, color: Colors.error, fontWeight: '700' },
+  incidenteAviso: { ...typography.small, color: Colors.errorText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
 })

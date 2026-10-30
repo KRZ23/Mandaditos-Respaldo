@@ -86,13 +86,13 @@ export const ErrandSummarySheet = ({
           <Ionicons name="add" size={24} color={Colors.textSecondary} />
         </View>
 
-        <TouchableOpacity style={styles.actionRow} onPress={onOpenDetails}>
+        <TouchableOpacity accessibilityRole="button" style={styles.actionRow} onPress={onOpenDetails}>
           <Ionicons name="options-outline" size={20} color={Colors.textSecondary} />
           <Text style={styles.actionText}>Detalles de la solicitud</Text>
           <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.actionRow} onPress={onOpenPrice}>
+        <TouchableOpacity accessibilityRole="button" style={styles.actionRow} onPress={onOpenPrice}>
           <Ionicons name="cash-outline" size={20} color={Colors.textSecondary} />
           <Text style={styles.actionText}>Ofrece tu precio</Text>
           <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
@@ -118,7 +118,7 @@ export const ErrandSummarySheet = ({
       </TouchableOpacity>
       <TermsModal visible={clausulaVisible} onClose={() => setClausulaVisible(false)} irACancelacion />
 
-      <TouchableOpacity
+      <TouchableOpacity accessibilityRole="button"
         style={[styles.button, busy && styles.buttonDisabled]}
         onPress={onSearchDriver}
         disabled={busy}
@@ -223,7 +223,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary,
   },
   bannerLink: {
-    color: Colors.primary,
+    color: Colors.primaryText,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     textDecorationLine: 'underline',
   },

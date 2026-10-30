@@ -12,11 +12,12 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
 import { AppHeader } from '../../components/AppHeader'
 import { ScreenState } from '../../components/ScreenState'
-import { Colors, tint } from '../../theme/colors'
+import { Colors, tint, legible } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 import type { ShiftType } from '../../store/shiftStore'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 import type { DriverScreensParamList } from '../../types/navigation'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type Nav = MaterialTopTabNavigationProp<DriverScreensParamList, 'ShiftSubscription'>
 
@@ -27,6 +28,7 @@ const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: num
 }
 
 export const ShiftSubscriptionScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<Nav>()
   const { activeSubscription, pendingSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
 
@@ -54,7 +56,7 @@ export const ShiftSubscriptionScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Mi Turno" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
 
       {/* Estado actual */}
       <View style={[styles.statusCard, isActive ? styles.statusActive : styles.statusInactive]}>
@@ -104,14 +106,14 @@ export const ShiftSubscriptionScreen = () => {
             <View style={styles.shiftHeader}>
               <Ionicons name={cfg.icon as any} size={24} color={cfg.color} />
               <View style={styles.shiftInfo}>
-                <Text style={[styles.shiftLabel, { color: cfg.color }]}>{cfg.label}</Text>
+                <Text style={[styles.shiftLabel, { color: legible(cfg.color) }]}>{cfg.label}</Text>
                 <Text style={styles.shiftHours}>{cfg.hours}</Text>
               </View>
               <Text style={styles.shiftPrice}>S/{cfg.price}</Text>
             </View>
             {isCurrent && (
               <View style={[styles.currentBadge, { backgroundColor: tint(cfg.color, 0x15 / 255, Colors.background) }]}>
-                <Text style={[styles.currentBadgeText, { color: cfg.color }]}> turno actual</Text>
+                <Text style={[styles.currentBadgeText, { color: legible(cfg.color) }]}> turno actual</Text>
               </View>
             )}
             {isSubscribed && (
@@ -134,7 +136,7 @@ export const ShiftSubscriptionScreen = () => {
       </View>
 
       {/* Botón deshabilitado */}
-      <TouchableOpacity style={styles.buyButtonDisabled} disabled>
+      <TouchableOpacity accessibilityRole="button" style={styles.buyButtonDisabled} disabled>
         <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} />
         <Text style={styles.buyButtonTextDisabled}>Compra externa</Text>
       </TouchableOpacity>
@@ -145,7 +147,7 @@ export const ShiftSubscriptionScreen = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { padding: 16 },
   pantalla: { flex: 1, backgroundColor: Colors.background },
   statusCard: {
     alignItems: 'center',
@@ -167,7 +169,7 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   pendingHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  pendingTitle: { ...typography.bodyBold, color: Colors.warning },
+  pendingTitle: { ...typography.bodyBold, color: Colors.warningText },
   pendingDetail: { ...typography.caption, marginBottom: 2 },
   sectionTitle: { ...typography.title, marginBottom: 12 },
   shiftCard: {
@@ -181,7 +183,7 @@ const styles = StyleSheet.create({
   shiftInfo: { flex: 1 },
   shiftLabel: { ...typography.bodyBold },
   shiftHours: { ...typography.caption },
-  shiftPrice: { ...typography.title, color: Colors.primary },
+  shiftPrice: { ...typography.title, color: Colors.primaryText },
   currentBadge: {
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
@@ -189,14 +191,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     marginTop: 8,
   },
-  currentBadgeText: { ...typography.small, fontWeight: '600' },
+  currentBadgeText: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },
   subscribedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     marginTop: 8,
   },
-  subscribedText: { ...typography.small, color: Colors.success },
+  subscribedText: { ...typography.small, color: Colors.successText },
   noteCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',

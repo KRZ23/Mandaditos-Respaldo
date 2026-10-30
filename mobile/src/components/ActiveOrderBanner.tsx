@@ -28,7 +28,7 @@ const STATUS_COPY: Partial<Record<OrderStatus, string>> = {
  * camino de vuelta que se vea: este aviso y la tarjeta de "Mis Mandados".
  */
 export const ActiveOrderBanner = ({ order, unreadCount = 0, onPress }: ActiveOrderBannerProps) => (
-  <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.85}>
+  <TouchableOpacity accessibilityRole="button" style={styles.container} onPress={onPress} activeOpacity={0.85}>
     <View style={styles.icon}>
       <Ionicons name="bicycle" size={18} color={Colors.primary} />
       {unreadCount > 0 && (
@@ -85,6 +85,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 12,
     color: Colors.surface,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
   text: {

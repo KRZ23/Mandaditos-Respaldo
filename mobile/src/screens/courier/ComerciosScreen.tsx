@@ -18,6 +18,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -52,6 +53,7 @@ const KIND_ICONS: Record<string, string> = {
 }
 
 export const ComerciosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const { location } = useDeviceLocation()
   const [query, setQuery] = useState('')
@@ -124,6 +126,7 @@ export const ComerciosScreen = () => {
     <View style={styles.container}>
       <ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
@@ -142,7 +145,7 @@ export const ComerciosScreen = () => {
               autoCorrect={false}
             />
             {query.length > 0 && (
-              <TouchableOpacity onPress={() => setQuery('')} hitSlop={8}>
+              <TouchableOpacity accessibilityLabel="Borrar búsqueda" accessibilityRole="button" onPress={() => setQuery('')} hitSlop={12}>
                 <Ionicons name="close-circle" size={18} color={Colors.textDisabled} />
               </TouchableOpacity>
             )}
@@ -155,7 +158,7 @@ export const ComerciosScreen = () => {
           contentContainerStyle={styles.filtersContainer}
         >
           {COMMERCE_FILTERS.map((f) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={f}
               style={[
                 styles.filterChip,
@@ -191,7 +194,7 @@ export const ComerciosScreen = () => {
         ) : (
           <View style={styles.grid}>
             {merchants.map((merchant) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={merchant.id}
                 style={[styles.commerceCard, clayShadow]}
                 onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
@@ -279,6 +282,7 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   countContainer: {
@@ -317,6 +321,7 @@ const styles = StyleSheet.create({
   },
   commerceName: {
     ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     textAlign: 'center',
     marginBottom: spacing.xs,
@@ -330,10 +335,12 @@ const styles = StyleSheet.create({
   },
   promoText: {
     fontSize: 10,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   distanceText: {
+    fontFamily: 'NunitoSans_400Regular',
     fontSize: 10,
     color: Colors.textSecondary,
   },

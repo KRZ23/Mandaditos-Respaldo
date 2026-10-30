@@ -14,7 +14,7 @@ import { FilterChips } from '../../components/admin/FilterChips'
 import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
 import type { Coordinates } from '../../types'
 import type { DriverInvitation } from '../../types/admin'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
   MERCHANT_STATUS_LABELS,
@@ -24,6 +24,7 @@ import {
   type AdminMerchant,
   type AdminMerchantDocument,
 } from '../../types/admin'
+import { useBottomSpace, usePageSheetTop } from '../../hooks/useBottomSpace'
 
 const FILTROS_STATUS = [
   { valor: undefined, etiqueta: 'Todos' },
@@ -59,6 +60,8 @@ const COLOR_DOC_ESTADO: Record<AdminMerchantDocument['status'], string> = {
  * y gestionar cada uno: aprobar, suspender, reactivar, y revisar documentos.
  */
 export const MerchantsScreen = () => {
+  const bottomSpace = useBottomSpace()
+  const sheetTop = usePageSheetTop()
   const insets = useSafeAreaInsets()
   const [merchants, setMerchants] = React.useState<AdminMerchant[]>([])
   const [filtroStatus, setFiltroStatus] = React.useState<string | undefined>(undefined)
@@ -211,12 +214,12 @@ export const MerchantsScreen = () => {
   )
 
   const renderMerchant = ({ item }: { item: AdminMerchant }) => (
-    <TouchableOpacity style={styles.card} onPress={() => abrirDetalle(item)} activeOpacity={0.7}>
+    <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => abrirDetalle(item)} activeOpacity={0.7}>
       <View style={styles.cardHeader}>
         <View style={styles.cardTitleRow}>
           <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>
           <View style={[styles.statusBadge, { backgroundColor: COLOR_ESTADO[item.status] + '20' }]}>
-            <Text style={[styles.statusText, { color: COLOR_ESTADO[item.status] }]}>
+            <Text style={[styles.statusText, { color: legible(COLOR_ESTADO[item.status]) }]}>
               {MERCHANT_STATUS_LABELS[item.status]}
             </Text>
           </View>
@@ -234,7 +237,7 @@ export const MerchantsScreen = () => {
             <Text style={styles.statLabel}>Docs OK</Text>
           </View>
           <View style={styles.stat}>
-            <Text style={[styles.statValue, item.docs_pendientes > 0 && { color: Colors.warning }]}>
+            <Text style={[styles.statValue, item.docs_pendientes > 0 && { color: Colors.warningText }]}>
               {item.docs_pendientes}
             </Text>
             <Text style={styles.statLabel}>Pendientes</Text>
@@ -252,20 +255,23 @@ export const MerchantsScreen = () => {
     if (!detalle) return null
     return (
       <Modal visible animationType="slide" presentationStyle="pageSheet">
-        <View style={[styles.detalleContainer, { paddingTop: insets.top }]}>
+        <View style={[styles.detalleContainer, { paddingTop: sheetTop }]}>
           <View style={styles.detalleHeader}>
-            <TouchableOpacity onPress={() => setDetalle(null)} style={styles.closeButton}>
+            <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.closeButton}>
               <Ionicons name="close" size={24} color={Colors.textPrimary} />
             </TouchableOpacity>
             <Text style={styles.detalleTitle} numberOfLines={1}>{detalle.name}</Text>
             <View style={[styles.statusBadge, { backgroundColor: COLOR_ESTADO[detalle.status] + '20' }]}>
-              <Text style={[styles.statusText, { color: COLOR_ESTADO[detalle.status] }]}>
+              <Text style={[styles.statusText, { color: legible(COLOR_ESTADO[detalle.status]) }]}>
                 {MERCHANT_STATUS_LABELS[detalle.status]}
               </Text>
             </View>
           </View>
 
-          <ScrollView style={styles.detalleScroll}>
+          <ScrollView
+            style={styles.detalleScroll}
+            contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+          >
             {/* Info básica */}
             <View style={styles.detalleSection}>
               <Text style={styles.detalleSectionTitle}>Información</Text>
@@ -290,7 +296,7 @@ export const MerchantsScreen = () => {
                       )}
                     </View>
                     <View style={[styles.docStatus, { backgroundColor: COLOR_DOC_ESTADO[doc.status] + '20' }]}>
-                      <Text style={[styles.docStatusText, { color: COLOR_DOC_ESTADO[doc.status] }]}>
+                      <Text style={[styles.docStatusText, { color: legible(COLOR_DOC_ESTADO[doc.status]) }]}>
                         {MERCHANT_DOC_STATUS_LABELS[doc.status]}
                       </Text>
                     </View>
@@ -319,7 +325,7 @@ export const MerchantsScreen = () => {
             {/* Acciones */}
             <View style={styles.accionesContainer}>
               {detalle.status === 'PENDING_REVIEW' && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.accionBoton, { backgroundColor: Colors.success }]}
                   onPress={() => setAccion({ tipo: 'approve', merchant: detalle })}
                 >
@@ -328,7 +334,7 @@ export const MerchantsScreen = () => {
                 </TouchableOpacity>
               )}
               {detalle.status === 'ACTIVE' && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.accionBoton, { backgroundColor: Colors.error }]}
                   onPress={() => setAccion({ tipo: 'suspend', merchant: detalle })}
                 >
@@ -337,7 +343,7 @@ export const MerchantsScreen = () => {
                 </TouchableOpacity>
               )}
               {detalle.status === 'SUSPENDED' && (
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.accionBoton, { backgroundColor: Colors.success }]}
                   onPress={() => setAccion({ tipo: 'restore', merchant: detalle })}
                 >
@@ -361,7 +367,7 @@ export const MerchantsScreen = () => {
         data={merchants}
         keyExtractor={(item) => item.id}
         renderItem={renderMerchant}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomSpace.scrollWithFab }]}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
         ListEmptyComponent={
           !cargando ? (
@@ -399,7 +405,7 @@ export const MerchantsScreen = () => {
       )}
 
       {/* FAB para crear comercio */}
-      <TouchableOpacity
+      <TouchableOpacity accessibilityLabel="Nuevo comercio" accessibilityRole="button"
         style={[styles.fab, { bottom: insets.bottom + 16 }]}
         onPress={() => setShowCreate(true)}
         activeOpacity={0.8}
@@ -414,16 +420,20 @@ export const MerchantsScreen = () => {
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <View style={[styles.createContainer, { paddingTop: insets.top }]}>
+            <View style={[styles.createContainer, { paddingTop: sheetTop }]}>
               <View style={styles.createHeader}>
-                <TouchableOpacity onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
+                <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
                   <Ionicons name="close" size={24} color={Colors.textPrimary} />
                 </TouchableOpacity>
                 <Text style={styles.createTitle}>Nuevo Comercio</Text>
                 <View style={{ width: 32 }} />
               </View>
 
-              <ScrollView style={styles.createScroll} keyboardShouldPersistTaps="handled">
+              <ScrollView
+                style={styles.createScroll}
+                contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+                keyboardShouldPersistTaps="handled"
+              >
                 {/* Sección: Comercio */}
                 <Text style={styles.createSectionTitle}>Datos del comercio</Text>
 
@@ -439,7 +449,7 @@ export const MerchantsScreen = () => {
                 <Text style={styles.createLabel}>Tipo *</Text>
                 <View style={styles.createKindRow}>
                   {(['RESTAURANTE', 'BODEGA', 'LICORERIA', 'FARMACIA', 'OTRO'] as const).map((k) => (
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button"
                       key={k}
                       style={[styles.createKindChip, form.kind === k && styles.createKindChipActive]}
                       onPress={() => setForm({ ...form, kind: k })}
@@ -536,7 +546,7 @@ export const MerchantsScreen = () => {
                   </View>
                 )}
 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={[styles.createSubmitBtn, formSending && { opacity: 0.6 }]}
                   onPress={handleCreate}
                   disabled={formSending}
@@ -582,7 +592,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
-    paddingBottom: 100,
   },
   card: {
     backgroundColor: Colors.surface,
@@ -613,6 +622,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   cardKind: {
@@ -707,7 +717,7 @@ const styles = StyleSheet.create({
   },
   docExpiry: {
     ...typography.small,
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   docStatus: {
     paddingHorizontal: 8,
@@ -717,6 +727,7 @@ const styles = StyleSheet.create({
   },
   docStatusText: {
     fontSize: 11,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   userItem: {
@@ -844,7 +855,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   createKindTextActive: {
-    color: Colors.primary,
+    color: Colors.primaryText,
   },
   createErrorBox: {
     backgroundColor: Colors.error + '10',
@@ -856,7 +867,7 @@ const styles = StyleSheet.create({
   },
   createErrorText: {
     ...typography.small,
-    color: Colors.error,
+    color: Colors.errorText,
   },
   createSubmitBtn: {
     flexDirection: 'row',

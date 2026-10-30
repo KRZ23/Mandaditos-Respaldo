@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Switch, type TextInputProps, TextInput } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { Colors } from '../theme/colors'
+import { Colors, legible } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { useErrandDraftStore, MIN_FEE } from '../store/errandDraftStore'
 import { estadoDeOferta, porKm } from '../services'
@@ -52,7 +52,7 @@ const BadgePorKm = ({ fee, banda }: { fee: number; banda: BandaDeTarifa | null }
         S/ {km.toFixed(2)} por km
         {recargo ? <Text style={styles.badgeRecargo}> · {recargo}</Text> : null}
       </Text>
-      <Text style={[styles.badgeEstado, { color: estado.color }]}>{estado.texto}</Text>
+      <Text style={[styles.badgeEstado, { color: legible(estado.color) }]}>{estado.texto}</Text>
     </View>
   )
 }
@@ -101,7 +101,7 @@ export const PriceOfferSheet = ({
     <View style={styles.content}>
       <View style={styles.header}>
         <Text style={styles.title}>Ofrece tu precio</Text>
-        <TouchableOpacity style={styles.closeButton} onPress={onDone}>
+        <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={onDone}>
           <Ionicons name="close" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
       </View>
@@ -125,7 +125,7 @@ export const PriceOfferSheet = ({
 
       <View style={styles.separator} />
 
-      <TouchableOpacity style={styles.methodSelectorRow} onPress={() => setShowMethods(!showMethods)}>
+      <TouchableOpacity accessibilityRole="button" style={styles.methodSelectorRow} onPress={() => setShowMethods(!showMethods)}>
         <Ionicons name={activeMethod.icon} size={20} color={Colors.mapStore} />
         <Text style={styles.methodSelectorText}>{activeMethod.label}</Text>
         <Ionicons name={showMethods ? "chevron-up" : "chevron-down"} size={20} color={Colors.textSecondary} />
@@ -134,7 +134,7 @@ export const PriceOfferSheet = ({
       {showMethods && (
         <View style={styles.methodsDropdown}>
           {PAYMENT_METHODS.map((m) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={m.value}
               style={[styles.methodOption, paymentMethod === m.value && styles.methodOptionActive]}
               onPress={() => {
@@ -176,7 +176,7 @@ export const PriceOfferSheet = ({
         />
       </View>
 
-      <TouchableOpacity style={styles.button} onPress={onDone}>
+      <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={onDone}>
         <Text style={styles.buttonText}>Terminado</Text>
       </TouchableOpacity>
     </View>
@@ -212,6 +212,7 @@ const styles = StyleSheet.create({
   },
   currency: {
     fontSize: 48,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: 'bold',
     color: Colors.textPrimary,
     marginRight: 8,
@@ -219,6 +220,7 @@ const styles = StyleSheet.create({
   priceInput: {
     flex: 1,
     fontSize: 48,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: 'bold',
     color: Colors.textPrimary,
     paddingVertical: 0,
@@ -267,6 +269,7 @@ const styles = StyleSheet.create({
   },
   methodOptionText: {
     ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   methodOptionTextActive: {
@@ -283,6 +286,7 @@ const styles = StyleSheet.create({
   badgeRecargo: {
     ...typography.small,
     color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_400Regular',
     fontWeight: '400',
   },
   badgeEstado: {
@@ -305,6 +309,7 @@ const styles = StyleSheet.create({
   tagText: {
     ...typography.small,
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
   toggleRow: {

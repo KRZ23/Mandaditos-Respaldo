@@ -13,6 +13,7 @@ import type { MetodoDePago } from '../../hooks/useMercadoPago'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { useCourierStore } from '../../store/courierStore'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'CourierPayment'>
 type Props = { route: RouteProp<CourierStackParamList, 'CourierPayment'> }
@@ -26,6 +27,7 @@ const MINUTOS_PARA_PAGAR = 35
  * pagar, la cocina y la flota no lo vieron, y no hay nada que devolver.
  */
 export const CourierPaymentScreen = ({ route }: Props) => {
+  const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const { orderId } = route.params
   const [monto, setMonto] = useState<number | null>(null)
@@ -95,7 +97,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
 
   if (qrManual) {
     return (
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
         <PagoQrManual
           orderId={orderId}
           onSuccess={pagado}
@@ -109,20 +111,20 @@ export const CourierPaymentScreen = ({ route }: Props) => {
               <Text style={styles.confirmarTitulo}>¿Cancelar el pedido?</Text>
               <Text style={styles.confirmarTexto}>Si todavía no le pagaste al local, no se te cobra nada.</Text>
               <View style={styles.confirmarFila}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button"
                   style={styles.botonSecundario}
                   onPress={() => setConfirmandoCancelar(false)}
                   disabled={cancelando}
                 >
                   <Text style={styles.botonSecundarioTexto}>Volver</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
+                <TouchableOpacity accessibilityRole="button" style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
                   <Text style={styles.botonPeligroTexto}>{cancelando ? 'Cancelando…' : 'Sí, cancelar'}</Text>
                 </TouchableOpacity>
               </View>
             </View>
           ) : (
-            <TouchableOpacity style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
+            <TouchableOpacity accessibilityRole="button" style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
               <Text style={styles.cancelarTexto}>Ya no lo quiero, cancelar pedido</Text>
             </TouchableOpacity>
           ))}
@@ -131,7 +133,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
       <View style={[styles.aviso, clayShadow]}>
         <Ionicons name="time-outline" size={20} color={Colors.warning} />
         <Text style={styles.avisoTexto}>
@@ -143,7 +145,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
       <Text style={styles.label}>¿Cómo quieres pagar?</Text>
       <View style={styles.metodos}>
         {(['TARJETA', 'YAPE'] as MetodoDePago[]).map((m) => (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             key={m}
             style={[styles.metodo, metodo === m && styles.metodoActivo]}
             onPress={() => setMetodo(m)}
@@ -175,20 +177,20 @@ export const CourierPaymentScreen = ({ route }: Props) => {
           <Text style={styles.confirmarTitulo}>¿Cancelar el pedido?</Text>
           <Text style={styles.confirmarTexto}>No se te cobra nada y el local no lo prepara.</Text>
           <View style={styles.confirmarFila}>
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={styles.botonSecundario}
               onPress={() => setConfirmandoCancelar(false)}
               disabled={cancelando}
             >
               <Text style={styles.botonSecundarioTexto}>Volver</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
+            <TouchableOpacity accessibilityRole="button" style={styles.botonPeligro} onPress={cancelar} disabled={cancelando}>
               <Text style={styles.botonPeligroTexto}>{cancelando ? 'Cancelando…' : 'Sí, cancelar'}</Text>
             </TouchableOpacity>
           </View>
         </View>
       ) : (
-        <TouchableOpacity style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
+        <TouchableOpacity accessibilityRole="button" style={styles.cancelar} onPress={() => setConfirmandoCancelar(true)}>
           <Text style={styles.cancelarTexto}>Ya no lo quiero, cancelar pedido</Text>
         </TouchableOpacity>
       )}
@@ -198,7 +200,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: spacing.margin, gap: spacing.md, paddingBottom: spacing.xxl },
+  content: { padding: spacing.margin, gap: spacing.md },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background },
   aviso: {
     flexDirection: 'row',
@@ -224,9 +226,9 @@ const styles = StyleSheet.create({
   },
   metodoActivo: { borderColor: Colors.primary },
   metodoTexto: { ...typography.bodyBold, color: Colors.textSecondary },
-  metodoTextoActivo: { color: Colors.primary },
+  metodoTextoActivo: { color: Colors.primaryText },
   cancelar: { alignItems: 'center', paddingVertical: spacing.sm },
-  cancelarTexto: { ...typography.caption, color: Colors.error },
+  cancelarTexto: { ...typography.caption, color: Colors.errorText },
   confirmar: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
   confirmarTitulo: { ...typography.bodyBold, color: Colors.textPrimary },
   confirmarTexto: { ...typography.caption, color: Colors.textSecondary },

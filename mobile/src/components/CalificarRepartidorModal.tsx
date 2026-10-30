@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, Modal, StyleSheet } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, Modal, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { orderService } from '../services'
 import { notify } from '../store/feedbackStore'
@@ -50,17 +50,19 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView style={styles.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.card}>
           <Text style={styles.title}>Calificar al repartidor</Text>
           <Text style={styles.body}>¿Cómo fue la entrega de {driverName ?? 'tu repartidor'}?</Text>
 
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((star) => (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 key={star}
                 onPress={() => setRating(star)}
-                accessibilityLabel={`${star} estrellas`}
+                accessibilityLabel={star === 1 ? "1 estrella" : `${star} estrellas`}
+                accessibilityState={{ selected: star === rating }}
               >
                 <Ionicons
                   name={star <= rating ? 'star' : 'star-outline'}
@@ -82,15 +84,15 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
           />
 
           <View style={styles.buttons}>
-            <TouchableOpacity style={styles.later} onPress={onClose} disabled={enviando}>
+            <TouchableOpacity accessibilityRole="button" style={styles.later} onPress={onClose} disabled={enviando}>
               <Text style={styles.laterText}>Después</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.submit} onPress={enviar} disabled={enviando}>
+            <TouchableOpacity accessibilityRole="button" style={styles.submit} onPress={enviar} disabled={enviando}>
               <Text style={styles.submitText}>{enviando ? 'Enviando...' : 'Calificar'}</Text>
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   )
 }

@@ -11,6 +11,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { CHAT_REPORT_LABELS, type ChatReport } from '../../types/admin'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * La bandeja de reportes del chat (ciclo 79).
@@ -33,6 +34,7 @@ const ROLES: Record<string, string> = {
 type Cierre = { reporte: ChatReport; outcome: 'RESOLVED' | 'DISMISSED' }
 
 export const ReportesScreen = () => {
+  const bottomSpace = useBottomSpace()
   const [reportes, setReportes] = React.useState<ChatReport[]>([])
   const [cargando, setCargando] = React.useState(false)
   const [cerrando, setCerrando] = React.useState<Cierre | null>(null)
@@ -106,7 +108,7 @@ export const ReportesScreen = () => {
       )}
 
       <View style={styles.acciones}>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.accion, styles.accionGris]}
           onPress={() => {
             setError(null)
@@ -116,7 +118,7 @@ export const ReportesScreen = () => {
           <Ionicons name="close" size={16} color={Colors.textSecondary} />
           <Text style={[styles.accionTexto, { color: Colors.textSecondary }]}>Descartar</Text>
         </TouchableOpacity>
-        <TouchableOpacity
+        <TouchableOpacity accessibilityRole="button"
           style={[styles.accion, styles.accionVerde]}
           onPress={() => {
             setError(null)
@@ -124,7 +126,7 @@ export const ReportesScreen = () => {
           }}
         >
           <Ionicons name="checkmark" size={16} color={Colors.success} />
-          <Text style={[styles.accionTexto, { color: Colors.success }]}>Resolver</Text>
+          <Text style={[styles.accionTexto, { color: Colors.successText }]}>Resolver</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -141,7 +143,7 @@ export const ReportesScreen = () => {
         data={reportes}
         keyExtractor={(r) => r.id}
         renderItem={renderReporte}
-        contentContainerStyle={styles.lista}
+        contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
@@ -177,19 +179,19 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     marginTop: 4,
   },
-  lista: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  lista: { paddingHorizontal: 20, gap: 12 },
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  motivo: { ...typography.bodyBold, color: Colors.error },
+  motivo: { ...typography.bodyBold, color: Colors.errorText },
   fecha: { ...typography.small, color: Colors.textSecondary },
   personas: { ...typography.body, color: Colors.textPrimary },
-  nombre: { fontWeight: '700' },
+  nombre: { fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   metaFila: { flexDirection: 'row', gap: 12 },
   meta: { ...typography.small, color: Colors.textSecondary },
-  metaAlerta: { color: Colors.warning, fontWeight: '700' },
+  metaAlerta: { color: Colors.warningText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   detalle: { ...typography.body, color: Colors.textPrimary, fontStyle: 'italic' },
   extracto: { backgroundColor: Colors.background, borderRadius: radius.md, padding: 12, gap: 4 },
-  extractoTitulo: { ...typography.small, color: Colors.textSecondary, fontWeight: '700' },
+  extractoTitulo: { ...typography.small, color: Colors.textSecondary, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   extractoTexto: { ...typography.small, color: Colors.textPrimary },
   sinExtracto: { ...typography.small, color: Colors.textDisabled },
   acciones: { flexDirection: 'row', gap: 8 },
@@ -204,5 +206,5 @@ const styles = StyleSheet.create({
   },
   accionGris: { backgroundColor: Colors.background },
   accionVerde: { backgroundColor: 'rgba(52, 199, 89, 0.10)' },
-  accionTexto: { ...typography.small, fontWeight: '700' },
+  accionTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
 })

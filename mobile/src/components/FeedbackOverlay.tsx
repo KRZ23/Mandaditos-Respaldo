@@ -126,6 +126,7 @@ const styles = StyleSheet.create({
   },
   message: {
     ...typography.body,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textPrimary,
   },

@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput } from 'react-native'
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { elegirImagen } from '../../store/elegirImagenStore'
 import { useFocusEffect } from '@react-navigation/native'
@@ -8,8 +8,9 @@ import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { AppHeader } from '../../components/AppHeader'
-import { Colors } from '../../theme/colors'
+import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
  * Mis documentos (ciclo 39).
@@ -52,6 +53,7 @@ const ESTADO_COLOR: Record<Doc['status'], string> = {
 }
 
 export const DriverDocumentosScreen = () => {
+  const bottomSpace = useBottomSpace()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<Doc[]>([])
   const [estado, setEstado] = React.useState<string>('ACTIVE')
@@ -134,7 +136,7 @@ export const DriverDocumentosScreen = () => {
       {/* Se llega con un push desde Perfil y se monta en el stack raíz, fuera
           del drawer: corresponde volver, no abrir menú. */}
       <AppHeader title="Mis documentos" leading="back" />
-      <ScrollView style={styles.container} contentContainerStyle={styles.contenido}>
+      <ScrollView style={styles.container} contentContainerStyle={[styles.contenido, { paddingBottom: bottomSpace.scroll }]}>
 
       {estado === 'PENDING_REVIEW' && (
         <View style={styles.aviso}>
@@ -162,7 +164,7 @@ export const DriverDocumentosScreen = () => {
               <Ionicons name={t.icono} size={20} color={Colors.textSecondary} />
               <Text style={styles.tipoNombre}>{t.label}</Text>
               {doc && (
-                <Text style={[styles.estado, { color: ESTADO_COLOR[doc.status] }]}>
+                <Text style={[styles.estado, { color: legible(ESTADO_COLOR[doc.status]) }]}>
                   {doc.vencido ? 'Vencido' : ESTADO_TEXTO[doc.status]}
                 </Text>
               )}
@@ -176,7 +178,7 @@ export const DriverDocumentosScreen = () => {
 
             {doc?.reject_reason && <Text style={styles.rechazo}>{doc.reject_reason}</Text>}
 
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               style={[styles.boton, doc?.status === 'APPROVED' && !doc.vencido && styles.botonSecundario]}
               onPress={() => elegirArchivo(t.kind, t.vence)}
               disabled={estaSubiendo}
@@ -197,7 +199,8 @@ export const DriverDocumentosScreen = () => {
       })}
 
       <Modal visible={pidiendoFecha !== null} transparent animationType="fade">
-        <View style={styles.modalFondo}>
+        <KeyboardAvoidingView style={styles.modalFondo}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCaja}>
             <Text style={styles.modalTitulo}>¿Cuándo vence?</Text>
             <Text style={styles.modalTexto}>
@@ -218,14 +221,14 @@ export const DriverDocumentosScreen = () => {
             />
             {fechaError && <Text style={styles.modalError}>{fechaError}</Text>}
             <View style={styles.modalBotones}>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalCancelar}
                 onPress={() => setPidiendoFecha(null)}
                 disabled={subiendo !== null}
               >
                 <Text style={styles.botonTexto}>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button"
                 style={styles.modalConfirmar}
                 onPress={confirmarFecha}
                 disabled={subiendo !== null}
@@ -238,7 +241,7 @@ export const DriverDocumentosScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       </ScrollView>
     </View>
@@ -248,7 +251,7 @@ export const DriverDocumentosScreen = () => {
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
   container: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
+  contenido: { paddingHorizontal: 20, gap: 12 },
   aviso: {
     flexDirection: 'row',
     gap: 10,
@@ -264,10 +267,10 @@ const styles = StyleSheet.create({
   tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
   cabecera: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   tipoNombre: { ...typography.bodyBold, color: Colors.textPrimary, flex: 1 },
-  estado: { ...typography.small, fontWeight: '700' },
+  estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   vence: { ...typography.small, color: Colors.textSecondary },
-  venceMal: { color: Colors.error, fontWeight: '700' },
-  rechazo: { ...typography.small, color: Colors.error },
+  venceMal: { color: Colors.errorText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
+  rechazo: { ...typography.small, color: Colors.errorText },
   boton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -303,7 +306,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  modalError: { ...typography.small, color: Colors.error },
+  modalError: { ...typography.small, color: Colors.errorText },
   modalBotones: { flexDirection: 'row', gap: 10 },
   modalCancelar: {
     flex: 1,

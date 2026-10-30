@@ -15,8 +15,24 @@ export const Colors = {
 
   // Text (Secondary = Secondary color, Neutral = Neutral color)
   textPrimary: '#1A1853',    // Dark navy (Secondary)
-  textSecondary: '#64748B',  // Slate gray (Neutral)
-  textDisabled: '#94A3B8',   // Lighter slate
+  // Contraste medido sobre `background` (#FFF5F0), que es donde vive casi
+  // todo el texto: #64748B daba 4.44:1, a un pelo del 4.5 de WCAG AA.
+  textSecondary: '#5E6B7E',  // Slate gray (Neutral) — 5.0:1 sobre crema
+  // Pistas, marcadores de posición y lo deshabilitado. #94A3B8 daba 2.4:1 y
+  // las pistas no se leían al sol; esto da 3.3:1, que es lo que se pide a un
+  // icono o a un texto que no es el contenido.
+  textDisabled: '#7C8AA0',   // Lighter slate
+
+  // Texto de color sobre fondo claro (ciclo 88). Los acentos de arriba son
+  // para rellenos, iconos y bordes: como color de LETRA no llegan a 4.5:1
+  // —el naranja da 3.1 sobre crema, el teal 2.3, el ámbar 2.3—. Estas son las
+  // mismas tintas un tono más oscuras, todas ≥ 4.5:1 sobre surface, background
+  // y chipBg.
+  primaryText: '#BD3F17',
+  successText: '#007A6B',
+  warningText: '#A85200',
+  errorText: '#CC2B3B',
+  infoText: '#2563EB',
 
   // Semantic
   online: '#00BFA6',
@@ -84,4 +100,25 @@ export function tint(color: string, alpha: number, base: string = Colors.surface
   const mezclar = (a: number, b: number) => Math.round(a * (1 - alpha) + b * alpha)
   const hex = (n: number) => n.toString(16).padStart(2, '0')
   return `#${hex(mezclar(r1, r2))}${hex(mezclar(g1, g2))}${hex(mezclar(b1, b2))}`
+}
+
+const LEGIBLE: Record<string, string> = {
+  [Colors.primary]: Colors.primaryText,
+  [Colors.primaryDark]: Colors.primaryText,
+  [Colors.success]: Colors.successText,
+  [Colors.online]: Colors.successText,
+  [Colors.warning]: Colors.warningText,
+  [Colors.error]: Colors.errorText,
+  [Colors.info]: Colors.infoText,
+}
+
+/**
+ * La variante de LETRA de un acento (ciclo 88).
+ *
+ * Para las insignias y etiquetas cuyo color sale de un mapa por estado: el
+ * mismo color pinta el fondo tenue, el punto y el texto, y como texto los
+ * acentos no llegan a 4.5:1. Lo que no es un acento se devuelve igual.
+ */
+export function legible(color: string): string {
+  return LEGIBLE[color.toUpperCase()] ?? LEGIBLE[color] ?? color
 }

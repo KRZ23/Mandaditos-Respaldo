@@ -245,6 +245,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontSize: 10,
     lineHeight: 14,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
     color: '#FFFFFF',
   },

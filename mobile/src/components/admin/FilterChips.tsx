@@ -94,6 +94,7 @@ const styles = StyleSheet.create({
   },
   textoActivo: {
     color: '#FFFFFF',
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
 })

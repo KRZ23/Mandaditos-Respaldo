@@ -124,9 +124,9 @@ export const DriverPicker = ({
       </View>
 
       {fallo && (
-        <TouchableOpacity style={styles.aviso} onPress={recargar}>
+        <TouchableOpacity accessibilityRole="button" style={styles.aviso} onPress={recargar}>
           <Ionicons name="refresh-outline" size={16} color={Colors.error} />
-          <Text style={[styles.avisoTexto, { color: Colors.error }]}>
+          <Text style={[styles.avisoTexto, { color: Colors.errorText }]}>
             No pudimos cargar los repartidores. Toca para reintentar.
           </Text>
         </TouchableOpacity>
@@ -282,8 +282,9 @@ const styles = StyleSheet.create({
   chipAvisoTexto: {
     ...typography.small,
     fontSize: 10,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: Colors.warning,
+    color: Colors.warningText,
   },
   vacio: {
     ...typography.small,

@@ -129,7 +129,7 @@ export const AutocompleteInput = ({
       {results.length > 0 && (
         <View style={styles.dropdown}>
           {results.map((result) => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               key={result.placeId}
               style={styles.resultRow}
               onPress={() => handleSelect(result)}
@@ -188,6 +188,7 @@ const styles = StyleSheet.create({
   },
   resultMain: {
     ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
     color: Colors.textPrimary,
   },

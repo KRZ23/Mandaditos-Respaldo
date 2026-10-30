@@ -93,7 +93,7 @@ export const ChatScreen = () => {
       title: counterpartName,
       headerRight: counterpartId
         ? () => (
-            <TouchableOpacity
+            <TouchableOpacity accessibilityRole="button"
               onPress={() => setSeguridadAbierta(true)}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               accessibilityLabel="Reportar o bloquear"
