@@ -1,200 +1,153 @@
 # Auditoría — el comercio dado de alta desde el panel no puede entrar a "comercios"
 
-**Rama:** `auditoria/acceso-comercio-alta-admin`
+**Ramas:** `fix/acceso-comercio-alta-admin` (Mandaditos-SAC) y `fix/enlace-invitacion-comercio`
+(Restaurante-mandaditos)
 **Fecha:** 2026-10-30
-**Alcance:** causa raíz. No se cambió código de la app ni del backend.
+**Reemplaza** a la versión anterior de este archivo (commit `292b6e5`), cuya causa raíz era
+falsa. Ver la sección 5.
 
 ---
 
 ## 1. Síntoma
 
-Un comercio se da de alta desde la app de Play Store (pestaña Comercios del panel
-admin) y **el alta responde 201**. La cuenta creada, en cambio, no puede entrar a
-**`https://comercios.mandaditos.codigma.pe`**.
+El admin da de alta un comercio desde la app de Play Store (pestaña Comercios). El alta
+responde bien, pero el dueño no puede entrar a `https://comercios.mandaditos.codigma.pe`.
 
----
+## 2. Lo que pasó en producción (logs HTTP de Railway, 2026-10-30, UTC)
 
-## 2. Causa raíz
+| Hora | Origen | Petición | Respuesta |
+|---|---|---|---|
+| 04:10:51 | App del admin (okhttp) | `POST /admin/merchants/create-with-user` | **201** — comercio `6ee2fd73-…` |
+| 04:14:16 | Panel, Chrome Android (`38.255.107.109`) | `POST /auth/refresh` | 400 (sin sesión previa, normal) |
+| 04:14:40 | Panel | `POST /auth/login` | **401** + log `[Auth] login fallido` |
+| 04:15:52 | Panel | `POST /auth/login` | **401** + log `[Auth] login fallido` |
+| 04:21:07 | Misma IP, app (okhttp) | `POST /auth/register` | 201 — intentó registrarse por su cuenta |
 
-> **La base de datos de producción está detrás del backend desplegado. La migración
-> `79_grupos_cartas_locales.sql` no está aplicada, y `GET /my-merchants` depende de
-> una tabla que esa migración crea.**
+El panel **nunca llegó a pedir `/my-merchants`**. El login se cae antes, con
+`401 Invalid credentials`: el correo o la contraseña que tecleó el dueño no son los que
+quedaron guardados.
 
-`GET /my-merchants` es la **primera** consulta que hace el panel después de
-autenticar, y es un `INNER JOIN` sobre una tabla de la migración 79:
+## 3. Causa raíz
 
-```sql
--- backend/src/routes/merchants.ts:315-323
-FROM merchants m
-JOIN merchant_groups g ON g.id = m.group_id          -- ← migración 79
-LEFT JOIN merchant_users mu ON mu.merchant_id = m.id AND mu.user_id = $1
-LEFT JOIN group_users gu ON gu.group_id = g.id AND gu.user_id = $1  -- ← migración 79
-WHERE mu.user_id IS NOT NULL OR gu.user_id IS NOT NULL
+**La contraseña del comercio la elegía el admin, a ciegas, en un campo que el teclado
+podía alterar.** En `mobile/src/screens/admin/MerchantsScreen.tsx`:
+
+```tsx
+<TextInput value={form.password} secureTextEntry … />   // sin autoCapitalize="none",
+                                                         // sin autoCorrect={false},
+                                                         // sin botón para verla, sin repetirla
 ```
 
-Sin `merchant_groups`, esa consulta lanza un error de SQL y la ruta responde
-`500 "No pudimos cargar tus comercios"` (`merchants.ts:340-343`).
+- `autoCapitalize` por defecto es `"sentences"`: en varios teclados de Android la primera
+  letra sale en mayúscula aunque el campo sea de contraseña.
+- Con `secureTextEntry` y sin el ojo que sí tiene `authUi.tsx` (el login), el admin no puede
+  ver lo que quedó escrito. Un error de tipeo pasa igual.
+- Luego esa contraseña tiene que viajar al dueño por otro canal (WhatsApp, voz) y él la
+  vuelve a teclear. Tres puntos de fallo y ninguno se puede comprobar.
 
-Y el login del panel **no tolera ese fallo**:
+Bastó con uno: el backend guardó una contraseña distinta de la que el dueño escribió.
 
-```ts
-// Restaurante-mandaditos/lib/auth.tsx:83-92
-const login = useCallback(async (email, password) => {
-  const res = await api.post('/auth/login', { email, password })  // ← 200, todo bien
-  setToken(res.token)
-  setUser(res.user)
-  refreshSocketToken()
-  const mRes = await api.get('/my-merchants')                     // ← 500, lanza
-  ...
-}, [])
-```
+> Lo que **no** se puede saber sin la base de producción es cuál de los tres falló en este
+> caso. La corrección no depende de eso: el dueño ya no usa la contraseña del admin.
 
-No hay `try/catch` alrededor de `/my-merchants`. El `500` rechaza `login()` entero,
-`app/login/page.tsx` lo captura y se queda en la pantalla de login mostrando
-*"No pudimos cargar tus comercios"*.
+## 4. Descartado, con evidencia
 
-**Resultado:** el login contra `/auth/login` funciona perfectamente, pero el
-comercio nunca llega al panel. Ese es exactamente el síntoma reportado.
+| Hipótesis | Por qué no |
+|---|---|
+| Falta la migración 79 (`merchant_groups`) y `/my-merchants` da 500 | La 79 está en producción desde el 2026-10-24 (memoria del proyecto, PR #18). Y `/my-merchants` ni siquiera se llamó: el login falló antes |
+| Falta la migración 82 (`invited_at`) | Faltó entre el despliegue y las 18:33 UTC del 29-10 (`GET /admin/users` → 500). Desde las 18:55 responde 200/304. El 30-10 ya estaba aplicada |
+| Correo no verificado | Daría 403 `email_not_verified`, no 401. `create-with-user` no marca `email_verification_required` |
+| Cuenta suspendida | Daría 403 `account_suspended` |
+| CORS / URL del panel | El preflight `OPTIONS /auth/login` dio 204 y el POST llegó al backend |
+| Mayúsculas o espacios en el correo | El backend hace `trim().toLowerCase()` en el alta y en el login |
 
----
+## 5. Qué estaba mal en la auditoría anterior
 
-## 3. Por qué el alta sí funciona (y engaña)
+1. **La causa raíz.** Suponía que `/my-merchants` devolvía 500 por falta de la 79. Los logs
+   muestran 401 en `/auth/login`; nunca hubo una petición a `/my-merchants` del panel.
+2. **"La 79 no está aplicada".** Se aplicó el 2026-10-24 por proxy temporal.
+3. **"La 82 no está aplicada" y "`GET /admin/users` lleva roto".** Ya estaba arreglado ~8 h
+   antes de escribir la auditoría.
+4. **"76, 77 y 78 probablemente faltan".** Se aplicaron el 2026-10-23 (ciclo 81).
+5. La reproducción local salió bien porque en local el admin escribía la contraseña en `curl`,
+   donde no hay teclado que la cambie.
 
-`POST /admin/merchants/create-with-user` (`routes/adminMerchants.ts:228-325`) corre
-en una sola transacción y toca **cuatro** tablas:
+## 6. Corrección
 
-| Paso | Tabla | ¿Toca la migración 79? |
-|---|---|---|
-| 1. Usuario `MERCHANT` | `users` | No |
-| 2. Comercio `ACTIVE` | `merchants` | **No** — no nombra `group_id` |
-| 3. Vínculo `OWNER` | `merchant_users` | No |
-| 4. Horarios | `merchant_hours` | No |
+**Principio (el del ciclo 85 para repartidores): el dueño crea su propia contraseña; el admin
+nunca la conoce.**
 
-Ninguna columna de la migración 79 aparece en el `INSERT`. Si los **triggers**
-`trg_grupo_por_defecto` / `trg_carta_por_defecto` no existen —que es justo lo que
-pasa si la migración no se aplicó—, tampoco se interpone nadie.
+### Backend — sale con el despliegue, sin build
 
-Por eso **el alta responde 201 y el comercio aparece en la base**, pero nadie puede
-verlo: le falta el grupo que `/my-merchants` exige para devolverlo.
+`POST /admin/merchants/create-with-user` (`backend/src/routes/adminMerchants.ts`):
 
----
+- `password` pasa a **opcional**. La versión 4 de la app la sigue mandando y sigue sirviendo;
+  sin ella, la cuenta nace con una contraseña al azar que nadie conoce.
+- La cuenta nace con `invited_by` / `invited_at` (columnas de la 82); el reset escribe
+  `activated_at`.
+- Después del COMMIT se crea un enlace de un solo uso (72 h, `INVITE_TTL_MS`) y se manda
+  **al dueño** el correo `sendMerchantInvitationEmail` (`services/correoInvitacion.ts`): botón
+  a `MERCHANT_PANEL_URL/login?token=…` y el código en texto de respaldo.
+- La respuesta trae `invitation: { link, code, expiresAt, emailSent }` para compartirlo si el
+  correo no llega. El token no entra en `admin_audit`.
+- La comprobación de correo repetido ignora las cuentas borradas (`deleted_at IS NULL`), igual
+  que el login.
 
-## 4. Evidencia recogida
+Así, **aunque el admin siga usando la versión 4 y teclee mal la contraseña, al dueño le llega
+el enlace y entra con la suya.**
 
-### Lo que está confirmado
+### Panel web — sale con el despliegue, sin build
 
-| # | Hecho | Cómo se comprobó |
-|---|---|---|
-| 1 | **El código del backend no tiene el bug** | Flujo completo reproducido en local contra `mandaditos-pg-local`: `POST /admin/merchants/create-with-user` → 201, `POST /auth/login` → 200 (rol `MERCHANT`), `GET /my-merchants` → 200 con el comercio, `GET /merchant/:id` → 200, `GET /merchant/:id/orders` → 200 |
-| 2 | **El backend desplegado en producción es el código actual** | Los logs de producción emiten `[Admin] users error: error: column u.invited_at does not exist`. Ese string solo lo produce `routes/adminActions.ts:281`, con la query de la línea 259 que selecciona `u.invited_at`. Si el backend estuviera desplegado con un commit viejo, ese error no existiría |
-| 3 | **Producción no tiene la migración 82** | Misma fuente: `users.invited_at` no existe. La crea `82_alta_repartidores.sql` |
-| 4 | **CORS no es el problema** | Preflight contra producción: `access-control-allow-origin: https://comercios.mandaditos.codigma.pe` + `access-control-allow-credentials: true`. Correcto |
-| 5 | **La config del panel no es el problema** | `panel-comercios` tiene `NEXT_PUBLIC_API_URL=https://api.mandaditos.codigma.pe` |
-| 6 | **Las rutas existen en producción** | `/my-merchants`, `/merchant/:id`, `/admin/merchants` responden 401 sin token (pasa el middleware, no 404) |
-| 7 | **El rol `MERCHANT` no está bloqueado** | `LoginScreen.tsx` no filtra; `RootNavigator.tsx` sí tiene la rama `MERCHANT → MerchantDrawer`; el login del panel no filtra rol |
-| 8 | **Nada lo frena por verificación ni términos** | `email_verification_required` tiene `DEFAULT false` y las altas del admin quedan exentas; `account_status` se escribe `'ACTIVE'`; el panel web no tiene compuerta de términos |
-| 9 | **El `merchants` vacío no muestra error** | `dashboard.tsx:248` imprime *"Tienes 0 negocios registrados"*, no bloquea. Así que si `/my-merchants` devolviera 200 vacío se vería eso, no un fallo de acceso |
+`Restaurante-mandaditos/app/login/page.tsx`:
 
-### Lo que no se pudo confirmar
+- Lee `?token=` al abrir: va directo a "Nueva contraseña" con el código puesto y lo borra de
+  la barra de direcciones.
+- "Olvidé mi contraseña" ofrece **"Ya tengo un código"**: sin ese botón, pegar el código del
+  correo obligaba a pedir otro, y pedirlo invalida el anterior.
+- `Invalid credentials` se muestra como "Correo o contraseña incorrectos".
 
-**El estado real de migraciones de la base de producción.** El Postgres de Railway
-solo tiene red privada (`RAILWAY_PRIVATE_DOMAIN`, sin URL pública), y
-`railway connect` se niega con *"No supported database found in service"* porque
-la imagen es custom (`infra/postgres/Dockerfile`), no la del marketplace. El
-túnel SSH automático tampoco arranca por esa misma detección.
+### App — necesita build de Play
 
-La conclusión de la sección 2 descansa en la **convergencia** de las evidencias
-1-3 más el hecho de que `AGENTS.md` ya lista las migraciones 76, 77 y 78 como
-pendientes de aplicar en producción. **Está sin confirmar al 100 % que la 79
-específicamente sea la que falta.**
+`mobile/src/screens/admin/MerchantsScreen.tsx`:
 
----
+- Sin campo de contraseña.
+- Al terminar el alta abre `DriverInvitationSheet` (variante `comercio`) con el enlace para
+  copiar o compartir por WhatsApp.
+- Correo con `autoCorrect={false}`.
 
-## 5. Alcance: no es solo este comercio
+## 7. El comercio de hoy (`6ee2fd73-c9a9-4f61-abe8-603f3fcdb2f6`)
 
-Si la 79 no está aplicada, es casi seguro que tampoco lo estén la 76, 77, 78, 80 y
-81 — el propio `AGENTS.md` las lista como pendientes, y la 82 ya está comprobada
-como ausente. Cada una rompe algo distinto:
+No hace falta esperar a nada. El dueño entra al panel → **"Olvidé mi contraseña"** → su
+correo → le llega un código → lo pega en "Nueva contraseña" y elige la suya. Funciona hoy
+con el panel desplegado (el correo dice "en la app", pero el código vale en el panel).
 
-| Migración | Qué crea | Qué está roto sin ella |
-|---|---|---|
-| `76_mercadopago_split.sql` | `merchant_payment_accounts` | `SQL_PUEDE_COBRAR` (`services/merchantAvailability.ts:53-56`) la consulta: **ningún comercio se puede conectar a Mercado Pago y el catálogo de Courier no filtra correctamente** |
-| `77_cobro_courier_cierre.sql` | motivo `SIN_PAGO` | El barrido de pedidos sin pagar no puede cancelarlos |
-| `78_cobro_qr_manual.sql` | `merchants.payment_mode` + QR de Yape | El modo QR manual no existe |
-| **`79_grupos_cartas_locales.sql`** | **`merchant_groups`, `group_users`, `merchants.group_id`, `fn_franjas_hoy`** | **`/my-merchants` → 500. Ningún comercio puede entrar al panel.** El catálogo de Courier también usa `fn_franjas_hoy` (`SQL_COMERCIO_PEDIBLE`) |
-| `80_integracion_comandas.sql` | `group_integrations`, `merchant_order_dispatch` | Integración con Comandas |
-| `81_carta_sincronizada.sql` | `menu_variant_links`, etc. | Carta sincronizada con Comandas |
-| `82_alta_repartidores.sql` | `users.invited_at` / `activated_at` | **`GET /admin/users` → 500. Confirmado en vivo: el panel no carga la lista de personas** |
+Si a las 04:21 se registró desde la app **con el mismo correo**, no se creó nada: el registro
+responde igual y solo le avisa que la cuenta ya existe. Si usó **otro** correo, tiene además
+una cuenta de cliente suelta.
 
-> **Patrón:** el backend se desplegó con código de ciclos posteriores sin aplicar
-> las migraciones que lo acompañan. `AGENTS.md` ya avisa de esto en *Pendientes
-> para producción*: *"Aplicar `76`, `77` y `78` antes de desplegar el backend del
-> ciclo 81"* — se desplegó igual.
+## 8. Fuera de alcance, visto en los mismos logs
 
----
+- **Ráfaga de `POST /push/register`** desde la app del admin: ~150 peticiones en 13 s a las
+  04:00:05 UTC, todas 200. Algo registra el token en bucle al abrir sesión. No rompe nada,
+  pero gasta el `writeLimiter` (240/min por IP) y puede dejar sin escrituras al resto de la red.
 
-## 6. Cómo confirmarlo (paso que falta)
+## 9. Pruebas
 
-Consulta de **solo lectura** contra producción. Cualquiera de estas dos vías:
+En local (`mandaditos-pg-local`, `RESEND_API_KEY` vacía):
 
-**A. La dueña del proyecto lo comprueba** (5 segundos) en el panel de Railway →
-servicio **Postgres** → Data explorer, o con un `psql` de solo lectura:
+| Paso | Resultado |
+|---|---|
+| Alta sin contraseña | 201 con `invitation` |
+| Login antes de usar el enlace | 401 |
+| `POST /auth/reset-password` con el código | `{ ok: true }` |
+| Login con la contraseña nueva | 200, rol `MERCHANT` |
+| `GET /my-merchants` | 200 con el comercio, su grupo y `GROUP_OWNER` |
+| `invited_at` / `activated_at` | los dos escritos |
+| Alta **con** contraseña (app v4) + login | 201 / 200 |
 
-```sql
-SELECT 'merchant_groups' AS objeto,
-       to_regclass('public.merchant_groups') IS NOT NULL AS existe;
--- AUSENTE  → causa raíz confirmada
--- existe   → la 79 sí está; hay que seguir buscando
-```
+`tsc --noEmit` limpio en backend, app y panel.
 
-Ampliando el diagnóstico:
-
-```sql
-SELECT t, CASE WHEN to_regclass('public.'||t) IS NULL THEN 'AUSENTE' ELSE 'existe' END
-FROM (VALUES ('merchant_payment_accounts'),('mp_oauth_states'),('merchant_groups'),
-             ('group_users'),('menu_lists'),('merchant_order_dispatch'),
-             ('group_integrations'),('menu_variant_links'),
-             ('driver_shift_subscriptions')) AS v(t);
-
-SELECT table_name||'.'||column_name FROM information_schema.columns
-WHERE (table_name='merchants' AND column_name='group_id')
-   OR (table_name='users' AND column_name='invited_at');
-```
-
-**B. Abrir un proxy TCP temporal** siguiendo `infra/postgres/README.md`. Es un
-cambio en la infraestructura de producción, así que **no se hizo en esta
-auditoría**: requiere el visto bueno de la dueña. Se borra en cuanto termina la
-consulta.
-
----
-
-## 7. Fix recomendado
-
-1. **Aplicar en producción, en orden, las migraciones que falten** empezando por
-   la 76 y hasta la 82. Todas están escritas con `IF NOT EXISTS` / `ADD COLUMN IF
-   NOT EXISTS`, así que son seguras de re-ejecutar.
-2. **Revisar el resto de migraciones** que el código actual asume y que `AGENTS.md`
-   no lista, para no descubrir la siguiente pieza faltante en producción.
-3. **Endurecer el despliegue:** hoy el backend se puede publicar con código que
-   exige un esquema más nuevo que el de la base. Merece un paso de migración
-   explícito en el checklist de release, o un chequeo de arranque que compare el
-   esquema real contra el que el código espera.
-4. **Tolerar el fallo de `/my-merchants` en el panel:** un 500 en esa consulta
-   rompe el login entero y deja al comerciante sin diagnosticar. Merece su propio
-   `catch` con un mensaje claro, en vez de rechazar el `login()`.
-5. **`GET /admin/users`** dejará de fallar al aplicarse la 82; no requiere cambio
-   de código.
-
----
-
-## 8. Limpieza pendiente
-
-Datos de prueba creados **solo en la base local** (`mandaditos-pg-local`), listos
-para borrar:
-
-| Tipo | Correo / nombre | Id |
-|---|---|---|
-| Usuario | `audit-comercio@mandaditos.pe` | `2e1a61cf-d448-4c16-9499-a22fae86c11f` |
-| Comercio | "Audit Reproduccion" | `49f85184-e8e0-4f53-9ff7-4e02e813199f` |
-
-En producción **no se escribió nada**.
+Para aplicar las pruebas hubo que correr `82_alta_repartidores.sql` en la base local, que no
+la tenía. Datos de prueba que quedaron en local: `audit-comercio@mandaditos.pe` y los
+`prueba-alta-*@example.invalid` / `prueba-v4-*@example.invalid`. En producción no se escribió
+nada.
