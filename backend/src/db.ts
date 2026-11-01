@@ -1,4 +1,4 @@
-import { Pool, PoolClient, types } from 'pg'
+import { Pool, PoolClient, defaults, types } from 'pg'
 
 // `timestamp` SIN zona (OID 1114) se lee como UTC. La base corre en UTC y esas
 // columnas se llenan con `now()`, pero node-postgres las interpretaba en la
@@ -7,6 +7,14 @@ import { Pool, PoolClient, types } from 'pg'
 // fallo que el ciclo 69 arregló columna por columna; acá se cierra para todas.
 // `timestamptz` (1184) ya trae la zona y no cambia.
 types.setTypeParser(1114, (valor: string) => new Date(valor.replace(' ', 'T') + 'Z'))
+
+// Y al ESCRIBIR, lo mismo (2026-11-01). Sin esto, un `Date` de JavaScript que va
+// como parámetro sale en la zona del proceso ("…T01:09-05:00"); una columna
+// `timestamp` sin zona descarta el desfase y guarda la hora de Lima, que la
+// línea de arriba relee como UTC: cinco horas de atraso. Todo enlace de
+// "olvidé mi contraseña" (30 min) nacía vencido. Con esto el `Date` sale en UTC
+// y se guarda igual que `now()`. En `timestamptz` no cambia nada: lleva la zona.
+defaults.parseInputDatesAsUTC = true
 
 // SSL con `DATABASE_URL`, salvo `DB_SSL=false` (ciclo 78).
 //
