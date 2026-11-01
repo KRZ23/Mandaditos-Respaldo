@@ -91,6 +91,11 @@ export const MerchantsScreen = () => {
   const [ubicacion, setUbicacion] = React.useState<Coordinates | null>(null)
   const [formError, setFormError] = React.useState<string | null>(null)
   const [formSending, setFormSending] = React.useState(false)
+  /**
+   * El correo ya tiene cuenta (casi siempre de cliente). No es un error: se
+   * pregunta si esa persona es la dueña y, si lo es, se le liga el comercio.
+   */
+  const [cuentaExistente, setCuentaExistente] = React.useState<{ nombre: string } | null>(null)
 
   const cargar = React.useCallback(async () => {
     setCargando(true)
@@ -147,7 +152,7 @@ export const MerchantsScreen = () => {
     }
   }
 
-  const handleCreate = async () => {
+  const handleCreate = async (vincular = false) => {
     if (!form.merchantName.trim() || !form.address.trim() || !form.email.trim() || !form.firstName.trim() || !form.lastName.trim()) {
       setFormError('Nombre comercio, dirección, email, nombre y apellido son obligatorios')
       return
@@ -171,9 +176,17 @@ export const MerchantsScreen = () => {
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         userPhone: form.userPhone.trim() || undefined,
-        reason: `Admin creó comercio "${form.merchantName.trim()}" y usuario "${form.email.trim()}"`,
+        reason: vincular
+          ? `Admin creó comercio "${form.merchantName.trim()}" y lo vinculó a la cuenta existente "${form.email.trim()}"`
+          : `Admin creó comercio "${form.merchantName.trim()}" y usuario "${form.email.trim()}"`,
+        linkExistingUser: vincular || undefined,
       })
-      notify.success('Comercio y usuario creados correctamente')
+      notify.success(
+        creado.linkedExistingUser
+          ? 'Comercio creado. Su dueño entra al panel con su correo y contraseña de siempre'
+          : 'Comercio y usuario creados correctamente',
+      )
+      setCuentaExistente(null)
       setShowCreate(false)
       if (creado.invitation?.link) {
         setInvitacion({
@@ -190,6 +203,11 @@ export const MerchantsScreen = () => {
       setUbicacion(null)
       cargar()
     } catch (err) {
+      const e = (err as { code?: string; datos?: { nombre?: string } } | null) ?? {}
+      if (e.code === 'cuenta_existente') {
+        setCuentaExistente({ nombre: e.datos?.nombre ?? 'esta persona' })
+        return
+      }
       setFormError(errorMessage(err))
     } finally {
       setFormSending(false)
@@ -422,7 +440,7 @@ export const MerchantsScreen = () => {
           >
             <View style={[styles.createContainer, { paddingTop: sheetTop }]}>
               <View style={styles.createHeader}>
-                <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => { setShowCreate(false); setFormError(null) }} style={styles.closeButton}>
+                <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => { setShowCreate(false); setFormError(null); setCuentaExistente(null) }} style={styles.closeButton}>
                   <Ionicons name="close" size={24} color={Colors.textPrimary} />
                 </TouchableOpacity>
                 <Text style={styles.createTitle}>Nuevo Comercio</Text>
@@ -498,7 +516,11 @@ export const MerchantsScreen = () => {
                 <TextInput
                   style={styles.createInput}
                   value={form.email}
-                  onChangeText={(t) => setForm({ ...form, email: t })}
+                  onChangeText={(t) => {
+                    setForm({ ...form, email: t })
+                    // Otro correo, otra persona: la pregunta ya no corresponde.
+                    setCuentaExistente(null)
+                  }}
                   placeholder="restaurante@mandaditos.pe"
                   placeholderTextColor={Colors.textSecondary + '80'}
                   keyboardType="email-address"
@@ -546,9 +568,22 @@ export const MerchantsScreen = () => {
                   </View>
                 )}
 
+                {cuentaExistente && (
+                  <View style={styles.cuentaExistenteBox} accessibilityLiveRegion="polite">
+                    <Text style={styles.cuentaExistenteTitulo}>
+                      Este correo ya es la cuenta de {cuentaExistente.nombre}
+                    </Text>
+                    <Text style={styles.cuentaExistenteTexto}>
+                      Si es la dueña del comercio, vincúlalo a esa cuenta: entra al panel con su misma
+                      contraseña, sigue pidiendo como cliente en la app y puede pasar a modo comercio
+                      desde su perfil. No se le manda invitación.
+                    </Text>
+                  </View>
+                )}
+
                 <TouchableOpacity accessibilityRole="button"
                   style={[styles.createSubmitBtn, formSending && { opacity: 0.6 }]}
-                  onPress={handleCreate}
+                  onPress={() => handleCreate(cuentaExistente !== null)}
                   disabled={formSending}
                   activeOpacity={0.8}
                 >
@@ -556,8 +591,10 @@ export const MerchantsScreen = () => {
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <>
-                      <Ionicons name="checkmark-circle" size={20} color="#fff" />
-                      <Text style={styles.createSubmitText}>Crear Comercio</Text>
+                      <Ionicons name={cuentaExistente ? 'link' : 'checkmark-circle'} size={20} color="#fff" />
+                      <Text style={styles.createSubmitText}>
+                        {cuentaExistente ? 'Vincular y crear comercio' : 'Crear Comercio'}
+                      </Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -882,5 +919,20 @@ const styles = StyleSheet.create({
   createSubmitText: {
     ...typography.bodyBold,
     color: '#fff',
+  },
+  cuentaExistenteBox: {
+    backgroundColor: Colors.warning + '1A',
+    borderRadius: radius.md,
+    padding: 12,
+    marginTop: 12,
+    gap: 4,
+  },
+  cuentaExistenteTitulo: {
+    ...typography.bodyBold,
+    color: Colors.warningText,
+  },
+  cuentaExistenteTexto: {
+    ...typography.small,
+    color: Colors.textPrimary,
   },
 })

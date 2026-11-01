@@ -35,6 +35,9 @@ export interface LoginInput {
   password: string
 }
 
+/** Los modos entre los que una persona puede moverse sola. */
+export type ModoDeUso = 'CLIENT' | 'DRIVER' | 'MERCHANT'
+
 class AuthService {
   private api: ApiService
 
@@ -117,11 +120,11 @@ class AuthService {
   }
 
   /**
-   * Ciclo 89: pasar de modo repartidor a modo cliente, o al revés. Devuelve
-   * una sesión nueva: la anterior deja de valer porque el rol va en el JWT.
+   * Ciclo 89: cambiar de modo (cliente, repartidor o comercio). Devuelve una
+   * sesión nueva porque el rol va en el JWT.
    */
-  async switchRole(): Promise<AuthResponse> {
-    return this.api.post<AuthResponse>('/auth/switch-role', {})
+  async switchRole(to: ModoDeUso): Promise<AuthResponse> {
+    return this.api.post<AuthResponse>('/auth/switch-role', { to })
   }
 
   /** Ciclo 66: borrar mi cuenta. No tiene vuelta atrás. */

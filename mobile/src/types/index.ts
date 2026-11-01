@@ -33,6 +33,11 @@ export interface User {
   isDriver?: boolean
   /** Ciclo 89: versión aceptada desde el modo repartidor, con la adenda. */
   driverTermsVersion?: string | null
+  /**
+   * Maneja algún comercio (`merchant_users` o `group_users`). Como `isDriver`:
+   * dice qué puede ser, no en qué modo está. Con esto puede pasar a modo comercio.
+   */
+  isMerchant?: boolean
 }
 
 export type OrderStatus =

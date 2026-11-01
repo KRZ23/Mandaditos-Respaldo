@@ -247,20 +247,31 @@ export async function sendVerificationCodeEmail(to: string, codigo: string): Pro
  * existen—, así que la única forma de que el dueño real sepa qué pasó es
  * decírselo a él. No lleva código: la cuenta ya es suya.
  */
-export async function sendAccountExistsEmail(to: string): Promise<void> {
+export async function sendAccountExistsEmail(
+  to: string,
+  { esComercio = false }: { esComercio?: boolean } = {},
+): Promise<void> {
   const subject = 'Ya tienes una cuenta en Mandaditos'
+  // La cuenta de un comercio también sirve para pedir: no hace falta otra.
+  const comoEntrar = esComercio
+    ? [
+        'Este correo ya es la cuenta de tu comercio, y esa misma cuenta sirve para pedir como cliente.',
+        'Inicia sesión en la app con tu correo y contraseña del panel, abre el menú y toca “Pasar a modo cliente”. Para volver, “Pasar a modo comercio” en tu perfil. El panel web sigue abierto mientras tanto.',
+      ]
+    : [
+        'Si fuiste tú, inicia sesión en la app. Si no recuerdas tu contraseña, usa “¿Olvidaste tu contraseña?” en la pantalla de inicio.',
+      ]
   const body =
     `Hola,\n\n` +
     `Alguien intentó crear una cuenta en Mandaditos con este correo, pero ya tienes una.\n\n` +
-    `Si fuiste tú, inicia sesión en la app. Si no recuerdas tu contraseña, usa ` +
-    `"¿Olvidaste tu contraseña?" en la pantalla de inicio.\n\n` +
-    `Si no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.`
+    comoEntrar.map((p) => p.replace(/[“”]/g, '"')).join('\n\n') +
+    `\n\nSi no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.`
   const html = plantillaCorreo({
     preencabezado: 'Alguien intentó registrarse con tu correo. Tu cuenta sigue igual.',
     titulo: 'Ya tienes una cuenta',
     parrafos: [
       'Alguien intentó crear una cuenta en Mandaditos con este correo, pero ya tienes una.',
-      'Si fuiste tú, inicia sesión en la app. Si no recuerdas tu contraseña, usa “¿Olvidaste tu contraseña?” en la pantalla de inicio.',
+      ...comoEntrar,
     ],
     notas: ['Si no fuiste tú, no tienes que hacer nada: tu cuenta sigue igual.'],
     motivo: 'Te escribimos porque se intentó registrar una cuenta con este correo.',

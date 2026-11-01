@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { User } from '../types'
 import { authService } from '../services'
-import type { AuthResponse, RegisterResponse } from '../services/authService'
+import type { AuthResponse, RegisterResponse, ModoDeUso } from '../services/authService'
 import { apiService } from '../services'
 import { notificationService } from '../services/notifications'
 import { publishPublicKey } from '../services/keyService'
@@ -87,10 +87,11 @@ interface AuthState {
   resendVerification: (email: string) => Promise<number>
   updateUser: (patch: Partial<User>) => void
   /**
-   * Ciclo 89: cambia entre modo repartidor y modo cliente. Solo para
-   * `user.isDriver`. Lanza el error del servidor si algo en curso lo impide.
+   * Ciclo 89: cambia de modo — repartidor con `user.isDriver`, comercio con
+   * `user.isMerchant`, cliente desde cualquiera de los dos. Lanza el error del
+   * servidor si algo en curso lo impide.
    */
-  switchRole: () => Promise<void>
+  switchRole: (to: ModoDeUso) => Promise<void>
   logout: () => void
   restoreSession: () => Promise<void>
 }
@@ -147,11 +148,16 @@ export const useAuthStore = create<AuthState>((set) => ({
     set((state) => ({ user: state.user ? { ...state.user, ...patch } : state.user }))
   },
 
-  switchRole: async () => {
-    const res = await authService.switchRole()
-    // La sesión anterior ya no vale en el servidor: se reemplaza antes que nada.
+  switchRole: async (to) => {
+    const refreshAnterior = apiService.getRefreshToken()
+    const res = await authService.switchRole(to)
+    // La sesión nueva reemplaza a la anterior antes que nada.
     apiService.setTokens(res.token, res.refreshToken)
     await setTokens(res.token, res.refreshToken)
+    // Entre cliente y comercio el servidor no mata las sesiones (así el panel
+    // web del mismo dueño sigue abierto), así que el refresh viejo de ESTE
+    // teléfono seguiría valiendo sin que nadie lo use. Se revoca solo ese.
+    if (refreshAnterior) authService.logout(refreshAnterior).catch(() => {})
 
     const [
       { detenerUbicacionSegundoPlano },
@@ -182,8 +188,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     // El `RootNavigator` elige las pantallas por `user.role`: con esto ya
     // muestra las del otro modo, sin navegar a mano.
     set({ user: res.user, token: res.token })
-    // El servidor cortó el socket del modo anterior (el de repartidor está en
-    // la room `drivers`); se vuelve a conectar con el token nuevo.
+    // El socket se autenticó con el modo anterior (el de repartidor está en la
+    // room `drivers`); se vuelve a conectar con el token nuevo.
     refreshSocketToken()
   },
 
