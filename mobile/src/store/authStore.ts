@@ -79,6 +79,10 @@ interface AuthState {
   token: string | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
+  /** Plan 90: idToken de Google. `termsVersion` solo si viene del registro con la casilla. */
+  loginWithGoogle: (idToken: string, termsVersion?: string) => Promise<void>
+  /** Plan 90: la cuenta ya existía; su contraseña la vincula con Google. */
+  linkGoogle: (idToken: string, password: string) => Promise<void>
   /** Ciclo 76: no abre sesión; manda un código al correo. */
   register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<RegisterResponse>
   /** Ciclo 76: el código correcto abre la sesión, exactamente como el login. */
@@ -134,6 +138,14 @@ export const useAuthStore = create<AuthState>((set) => ({
       // probar de nuevo alarga el bloqueo.
       throw err
     }
+  },
+
+  loginWithGoogle: async (idToken, termsVersion) => {
+    await abrirSesion(await authService.loginWithGoogle(idToken, termsVersion))
+  },
+
+  linkGoogle: async (idToken, password) => {
+    await abrirSesion(await authService.linkGoogle(idToken, password))
   },
 
   register: (data) => authService.register(data),
@@ -207,6 +219,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
     apiService.setTokens(null, null)
     await clearTokens()
+    // Plan 90: que la próxima vez Google vuelva a preguntar qué cuenta usar.
+    // En un teléfono compartido, entrar solo con la última sería entrar como otro.
+    void import('../services/googleSignIn').then((m) => m.olvidarCuentaGoogle()).catch(() => {})
     // Chat: limpiar conversaciones del usuario anterior (R2 del plan) y
     // desconectar el socket — conservaría el token viejo si no.
     const [{ useChatStore }, { disconnectTrackingSocket }, { detenerUbicacionSegundoPlano }] =

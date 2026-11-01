@@ -10,6 +10,7 @@ import {
   hashInaccesible,
   emitirInvitacionComercio,
   buscarDuenoComercio,
+  pedirContrasenaPanel,
 } from '../services/invitacionComercio'
 import {
   UPLOADS_DIR,
@@ -275,9 +276,11 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
       last_name: string
       account_status: string
       sin_verificar: boolean
+      sin_contrasena: boolean
     }>(
       `SELECT id, role, first_name, last_name, account_status,
-              (email_verification_required AND email_verified_at IS NULL) AS sin_verificar
+              (email_verification_required AND email_verified_at IS NULL) AS sin_verificar,
+              (password_hash IS NULL) AS sin_contrasena
          FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
       [data.email],
     )
@@ -308,6 +311,9 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
           userId: existente.id,
           nombre,
           role: existente.role,
+          // Plan 90: entra a la app solo con Google. Al vincularla se le manda la
+          // invitación para que cree su contraseña del panel web.
+          sinContrasena: existente.sin_contrasena,
         })
         return
       }
@@ -382,10 +388,13 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
       },
     })
 
-    // Una cuenta que ya existía tiene contraseña: entra al panel con ella y no
-    // hace falta invitación (que además exige `role = 'MERCHANT'`).
+    // Una cuenta que ya existía y tiene contraseña entra al panel con ella: no
+    // hace falta invitación. La que solo entra con Google (plan 90) no tiene con
+    // qué entrar al panel web: se le manda a SU correo el enlace para crearla
+    // —sin devolvérselo al admin, ver `pedirContrasenaPanel`—. Así ningún dueño
+    // queda sin forma de entrar.
     // Después del COMMIT: el token apunta a un usuario que tiene que existir.
-    // Si el correo no sale, el admin comparte el enlace.
+    // Si el correo de un dueño nuevo no sale, el admin comparte el enlace.
     const invitation = existente
       ? null
       : await emitirInvitacionComercio({
@@ -394,6 +403,15 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
           first_name: data.firstName,
           merchant_name: data.merchantName,
         })
+    const correoContrasena =
+      existente?.sin_contrasena
+        ? await pedirContrasenaPanel({
+            id: result.userId,
+            email: data.email,
+            first_name: existente.first_name,
+            merchant_name: data.merchantName,
+          })
+        : null
 
     res.status(201).json({
       merchantId: result.merchantId,
@@ -401,6 +419,9 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
       status: 'ACTIVE',
       invitation,
       linkedExistingUser: Boolean(existente),
+      // Solo con una cuenta vinculada sin contraseña: si se le mandó el correo
+      // para crear la del panel. Si falló, que use "¿Olvidaste tu contraseña?".
+      panelPasswordEmailSent: correoContrasena?.emailSent ?? null,
     })
   } catch (err) {
     if (err instanceof z.ZodError) {

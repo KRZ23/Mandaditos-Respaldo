@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
@@ -23,6 +24,98 @@ import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { CambiarModoButton } from '../../components/CambiarModoButton'
+import { authService } from '../../services'
+import { isValidPeruPhone } from '../../config/errandDetails'
+import { notify } from '../../store/feedbackStore'
+import { notifyError } from '../../utils/errorMessage'
+
+/**
+ * Teléfono editable (plan 90). Una cuenta creada con Google nace sin teléfono
+ * —Google no lo entrega—, y sin él el repartidor no tiene a quién llamar. No es
+ * una compuerta: se sugiere aquí y se puede agregar o cambiar cuando quiera.
+ */
+const TelefonoEditable = ({ phone }: { phone?: string | null }) => {
+  const updateUser = useAuthStore((s) => s.updateUser)
+  const [editando, setEditando] = useState(false)
+  const [valor, setValor] = useState(phone ?? '')
+  const [guardando, setGuardando] = useState(false)
+
+  const guardar = async () => {
+    const limpio = valor.trim()
+    if (!limpio || !isValidPeruPhone(limpio)) {
+      notify.warning('Escribe un celular peruano de 9 dígitos')
+      return
+    }
+    setGuardando(true)
+    try {
+      const actualizado = await authService.updateProfile({ phone: limpio })
+      updateUser({ phone: actualizado.phone ?? limpio })
+      setEditando(false)
+      notify.success('Teléfono guardado')
+    } catch (err) {
+      notifyError(err, 'No se pudo guardar el teléfono')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  if (!editando && phone) {
+    return (
+      <View style={styles.infoRow}>
+        <Ionicons name="call-outline" size={20} color={Colors.textSecondary} />
+        <View style={styles.infoContent}>
+          <Text style={styles.infoLabel}>Teléfono</Text>
+          <Text style={styles.infoValue}>{phone}</Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => setEditando(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Cambiar teléfono"
+          hitSlop={12}
+        >
+          <Ionicons name="create-outline" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
+      </View>
+    )
+  }
+
+  return (
+    <View style={styles.infoRow}>
+      <Ionicons name="call-outline" size={20} color={phone ? Colors.textSecondary : Colors.warning} />
+      <View style={styles.infoContent}>
+        <Text style={styles.infoLabel}>Teléfono</Text>
+        {!phone && (
+          <Text style={styles.telefonoAviso}>Agrégalo para que el repartidor pueda llamarte.</Text>
+        )}
+        <View style={styles.telefonoFila}>
+          <TextInput
+            style={styles.telefonoInput}
+            value={valor}
+            onChangeText={setValor}
+            placeholder="987654321"
+            placeholderTextColor={Colors.textDisabled}
+            keyboardType="phone-pad"
+            maxLength={15}
+            accessibilityLabel="Teléfono"
+          />
+          <TouchableOpacity
+            style={styles.telefonoGuardar}
+            onPress={guardar}
+            disabled={guardando}
+            accessibilityRole="button"
+            accessibilityLabel="Guardar teléfono"
+          >
+            {guardando ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.telefonoGuardarTexto}>Guardar</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  )
+}
 
 export const ProfileScreen = () => {
   const navigation = useNavigation<any>()
@@ -85,13 +178,7 @@ export const ProfileScreen = () => {
             </View>
           </View>
           <View style={styles.divider} />
-          <View style={styles.infoRow}>
-            <Ionicons name="call-outline" size={20} color={Colors.textSecondary} />
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Teléfono</Text>
-              <Text style={styles.infoValue}>{user.phone}</Text>
-            </View>
-          </View>
+          <TelefonoEditable phone={user.phone} />
         </View>
       </View>
 
@@ -174,6 +261,38 @@ export const ProfileScreen = () => {
 const styles = StyleSheet.create({
   modos: {
     gap: spacing.sm,
+  },
+  telefonoAviso: {
+    ...typography.small,
+    color: Colors.warningText,
+    marginTop: 2,
+  },
+  telefonoFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  telefonoInput: {
+    ...typography.body,
+    flex: 1,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    minHeight: 44,
+  },
+  telefonoGuardar: {
+    backgroundColor: Colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  telefonoGuardarTexto: {
+    ...typography.bodyBold,
+    color: '#FFFFFF',
   },
   pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {

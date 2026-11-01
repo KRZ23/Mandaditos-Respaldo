@@ -45,6 +45,22 @@ export const authLimiter = rateLimit({
 })
 
 /**
+ * "Continuar con Google" (plan 90): 30 cada 15 min por IP.
+ *
+ * Más alto que el login por contraseña porque no hay nada que adivinar: el
+ * idToken lo firma Google y caduca solo. El tope existe para no dejar que una
+ * sola IP nos haga verificar tokens sin fin, y es generoso porque en Paita
+ * varios teléfonos comparten la salida móvil del operador.
+ */
+export const googleLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' },
+})
+
+/**
  * Registro: 5 cuentas cada hora por IP (ciclo 43).
  *
  * Hasta acá el registro compartía contador con el login, y eso rompía las dos

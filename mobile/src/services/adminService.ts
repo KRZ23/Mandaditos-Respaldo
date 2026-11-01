@@ -184,6 +184,12 @@ export class AdminService {
     status: string
     /** Se ligó a una cuenta que ya existía: entra con su contraseña, sin invitación. */
     linkedExistingUser?: boolean
+    /**
+     * Plan 90: la cuenta vinculada solo entraba con Google. `true` si le llegó
+     * el correo para crear su contraseña del panel; `false` si falló; `null` si
+     * no hacía falta.
+     */
+    panelPasswordEmailSent?: boolean | null
     /** Para que el dueño cree su contraseña en el panel. `link` es null sin `MERCHANT_PANEL_URL`. */
     invitation?: { link: string | null; code: string; expiresAt: string; emailSent: boolean }
   }> {

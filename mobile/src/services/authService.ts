@@ -70,6 +70,19 @@ class AuthService {
     return this.api.post<{ ok: boolean }>('/auth/reset-password', { token, newPassword })
   }
 
+  /**
+   * Plan 90: entrar (o crear la cuenta) con el idToken de Google. Responde lo
+   * mismo que el login, más `isNewUser`.
+   */
+  async loginWithGoogle(idToken: string, termsVersion?: string): Promise<AuthResponse & { isNewUser: boolean }> {
+    return this.api.post('/auth/google', { idToken, termsVersion })
+  }
+
+  /** Plan 90: vincular Google a una cuenta que ya existe, con su contraseña. */
+  async linkGoogle(idToken: string, password: string): Promise<AuthResponse> {
+    return this.api.post('/auth/google/link', { idToken, password })
+  }
+
   /** Ciclo 42: cambia un refresh por acceso nuevo + otro refresh (rotación). */
   async refresh(refreshToken: string): Promise<{ token: string; refreshToken: string }> {
     return this.api.post<{ token: string; refreshToken: string }>('/auth/refresh', { refreshToken })

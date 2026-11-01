@@ -382,4 +382,34 @@ describe('cambio de rol', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }, (
     const dueno = await db.queryOne('SELECT 1 FROM merchant_users WHERE merchant_id = $1 AND user_id = $2 AND merchant_role = $3', [creado.merchantId, c.id, 'OWNER'])
     assert.ok(dueno)
   })
+
+  test('vincular un comercio a una cuenta solo-Google manda el enlace al dueño, no al admin', async () => {
+    const fila = await db.queryOne<{ id: string }>(
+      `INSERT INTO users (email, password_hash, google_sub, first_name, last_name, role, email_verified_at)
+       VALUES ($1, NULL, $2, 'Solo', 'Google', 'CLIENT', now()) RETURNING id`,
+      [correo('solo-google'), `sub-${sufijo}`],
+    )
+    const datos = {
+      merchantName: `Google ${sufijo}`,
+      kind: 'BODEGA',
+      address: 'Av. Grau 3, Paita',
+      lat: -5.0892,
+      lng: -81.1144,
+      email: correo('solo-google'),
+      firstName: 'Solo',
+      lastName: 'Google',
+      reason: motivo,
+    }
+    const pregunta = await (await llamar('POST', '/admin/merchants/create-with-user', adminTok, datos)).json()
+    assert.equal(pregunta.sinContrasena, true)
+
+    const r = await llamar('POST', '/admin/merchants/create-with-user', adminTok, { ...datos, linkExistingUser: true })
+    assert.equal(r.status, 201, await r.clone().text())
+    const creado = await r.json()
+    assert.equal(creado.invitation, null, 'el admin no recibe el enlace de una cuenta ajena')
+    assert.equal(typeof creado.panelPasswordEmailSent, 'boolean')
+    const enlace = await db.queryOne('SELECT 1 FROM password_resets WHERE user_id = $1 AND used_at IS NULL', [fila!.id])
+    assert.ok(enlace, 'queda un enlace para que el dueño cree su contraseña')
+    await db.query('DELETE FROM password_resets WHERE user_id = $1', [fila!.id])
+  })
 })

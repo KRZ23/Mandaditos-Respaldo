@@ -5,7 +5,7 @@ import { DIAS_DE_CHAT, DIAS_DE_RASTRO_GPS, TERMS_VERSION } from '../config/legal
 // Política de privacidad (ciclo 67)
 // ============================================================
 // Play bloquea el envío sin una URL pública con la política, y la pantalla de
-// consentimiento de Google la va a pedir igual cuando exista el login social.
+// consentimiento de Google la pide para "Continuar con Google" (plan 90).
 //
 // Está escrita contra lo que el código hace de verdad, no contra una plantilla:
 // cada dato que se nombra acá existe en una tabla, y cada plazo que se promete
@@ -42,6 +42,14 @@ const CONTENIDO = `
     <td>Nombre, correo y teléfono</td>
     <td>Crear tu cuenta, identificarte y que el cliente y el repartidor puedan
         coordinar la entrega.</td>
+  </tr>
+  <tr>
+    <td>Si entras con Google: tu nombre, tu correo y un identificador de tu
+        cuenta de Google</td>
+    <td>Crear tu cuenta o reconocerla la próxima vez, sin contraseña. Google nos
+        los manda firmados y los comprobamos en nuestro servidor. No recibimos
+        tu contraseña de Google, ni tus contactos, ni acceso a tu correo, y no
+        guardamos tu foto de Google.</td>
   </tr>
   <tr>
     <td>Foto de perfil (opcional)</td>
@@ -105,6 +113,9 @@ const CONTENIDO = `
       procesador de pagos, el proveedor de alojamiento de la base de datos, el
       servicio de notificaciones y el de correo. Tratan los datos por encargo
       nuestro y para nada más.</li>
+  <li><strong>Google</strong>, solo si eliges “Continuar con Google”: Google
+      sabe que entraste a ${APP} con tu cuenta. No le mandamos nada de lo que
+      haces en la app.</li>
   <li><strong>Autoridades</strong>, cuando una norma o una orden lo exija.</li>
 </ul>
 <p><strong>No vendemos datos personales ni los usamos para publicidad de

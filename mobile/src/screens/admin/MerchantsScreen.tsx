@@ -95,7 +95,7 @@ export const MerchantsScreen = () => {
    * El correo ya tiene cuenta (casi siempre de cliente). No es un error: se
    * pregunta si esa persona es la dueña y, si lo es, se le liga el comercio.
    */
-  const [cuentaExistente, setCuentaExistente] = React.useState<{ nombre: string } | null>(null)
+  const [cuentaExistente, setCuentaExistente] = React.useState<{ nombre: string; sinContrasena: boolean } | null>(null)
 
   const cargar = React.useCallback(async () => {
     setCargando(true)
@@ -181,11 +181,12 @@ export const MerchantsScreen = () => {
           : `Admin creó comercio "${form.merchantName.trim()}" y usuario "${form.email.trim()}"`,
         linkExistingUser: vincular || undefined,
       })
-      notify.success(
-        creado.linkedExistingUser
-          ? 'Comercio creado. Su dueño entra al panel con su correo y contraseña de siempre'
-          : 'Comercio y usuario creados correctamente',
-      )
+      if (!creado.linkedExistingUser) notify.success('Comercio y usuario creados correctamente')
+      else if (creado.panelPasswordEmailSent === true)
+        notify.success('Comercio creado. Le mandamos a su correo el enlace para crear su contraseña del panel')
+      else if (creado.panelPasswordEmailSent === false)
+        notify.warning('Comercio creado, pero no salió el correo. Que entre al panel con “¿Olvidaste tu contraseña?”')
+      else notify.success('Comercio creado. Su dueño entra al panel con su correo y contraseña de siempre')
       setCuentaExistente(null)
       setShowCreate(false)
       if (creado.invitation?.link) {
@@ -203,9 +204,12 @@ export const MerchantsScreen = () => {
       setUbicacion(null)
       cargar()
     } catch (err) {
-      const e = (err as { code?: string; datos?: { nombre?: string } } | null) ?? {}
+      const e = (err as { code?: string; datos?: { nombre?: string; sinContrasena?: boolean } } | null) ?? {}
       if (e.code === 'cuenta_existente') {
-        setCuentaExistente({ nombre: e.datos?.nombre ?? 'esta persona' })
+        setCuentaExistente({
+          nombre: e.datos?.nombre ?? 'esta persona',
+          sinContrasena: Boolean(e.datos?.sinContrasena),
+        })
         return
       }
       setFormError(errorMessage(err))
@@ -578,6 +582,12 @@ export const MerchantsScreen = () => {
                       contraseña, sigue pidiendo como cliente en la app y puede pasar a modo comercio
                       desde su perfil. No se le manda invitación.
                     </Text>
+                    {cuentaExistente.sinContrasena && (
+                      <Text style={styles.cuentaExistenteTexto}>
+                        Entra a la app con Google y no tiene contraseña: le mandamos a su correo el
+                        enlace para crear la del panel web. Por seguridad no te lo mostramos.
+                      </Text>
+                    )}
                   </View>
                 )}
 
