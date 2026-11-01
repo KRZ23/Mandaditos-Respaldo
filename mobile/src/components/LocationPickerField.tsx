@@ -8,7 +8,6 @@ import { MAPS_ENABLED, runCameraCommand, toLngLat, type CameraRef } from './MapV
 import { AutocompleteInput } from './AutocompleteInput'
 import { mapsService } from '../services/maps'
 import { PIURA_CENTER } from '../config/geo'
-import { notify } from '../store/feedbackStore'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
 import type { Coordinates } from '../types'
@@ -54,6 +53,9 @@ export const LocationPickerField = ({
   /** La dirección que acompaña al punto ya confirmado. */
   const [confirmada, setConfirmada] = useState('')
   const [ubicando, setUbicando] = useState(false)
+  // Va dentro del selector y no por `notify`: la franja de avisos queda debajo
+  // del `Modal` y no se vería.
+  const [aviso, setAviso] = useState<string | null>(null)
   const camara = useRef<CameraRef>(null)
 
   // Cada resolución que llega tarde se descarta: si el admin arrastra el mapa
@@ -97,10 +99,11 @@ export const LocationPickerField = ({
    */
   const usarMiUbicacion = async () => {
     setUbicando(true)
+    setAviso(null)
     try {
       const permiso = await Location.requestForegroundPermissionsAsync()
       if (permiso.status !== 'granted') {
-        notify.warning('Activa el permiso de ubicación para usar tu posición actual.')
+        setAviso('Activa el permiso de ubicación para usar tu posición actual.')
         return
       }
       const fix = await Promise.race([
@@ -109,7 +112,7 @@ export const LocationPickerField = ({
       ]).catch(() => null)
       const posicion = fix ?? (await Location.getLastKnownPositionAsync().catch(() => null))
       if (!posicion) {
-        notify.warning('No pudimos leer tu ubicación. Busca la dirección o mueve el mapa.')
+        setAviso('No pudimos leer tu ubicación. Busca la dirección o mueve el mapa.')
         return
       }
       const coords = { latitude: posicion.coords.latitude, longitude: posicion.coords.longitude }
@@ -119,7 +122,7 @@ export const LocationPickerField = ({
       irA(coords)
       const precision = posicion.coords.accuracy
       if (precision != null && precision > PRECISION_ACEPTABLE_M) {
-        notify.info(`Ubicación aproximada (±${Math.round(precision)} m). Ajusta el pin si hace falta.`)
+        setAviso(`Ubicación aproximada (±${Math.round(precision)} m). Ajusta el pin si hace falta.`)
       }
     } finally {
       setUbicando(false)
@@ -202,6 +205,7 @@ export const LocationPickerField = ({
               cameraRef={camara}
               initialCenter={centro}
               onCenterSettled={(coords) => {
+                setAviso(null)
                 setPunto(coords)
                 resolverDireccion(coords)
               }}
@@ -241,6 +245,7 @@ export const LocationPickerField = ({
                     {punto.latitude.toFixed(5)}, {punto.longitude.toFixed(5)}
                   </Text>
                 )}
+                {aviso && <Text style={styles.aviso}>{aviso}</Text>}
               </View>
             </View>
 
@@ -366,6 +371,11 @@ const styles = StyleSheet.create({
   resumenCoords: {
     ...typography.small,
     color: Colors.textDisabled,
+  },
+  aviso: {
+    ...typography.small,
+    color: Colors.warningText,
+    marginTop: 4,
   },
   confirmar: {
     backgroundColor: Colors.primary,
