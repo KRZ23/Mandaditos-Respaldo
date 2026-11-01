@@ -61,6 +61,7 @@ import { TERMS_VERSION } from '../config/legal'
 import { sinBloqueoConCliente } from '../services/blocks'
 import { sqlVisibleParaFlota } from '../config/merchants'
 import { cancelarComercioSinPagar } from '../services/cobroComercio'
+import { dentroDeZonaServicio, MENSAJE_FUERA_DE_ZONA } from '../config/zonaServicio'
 
 const router = Router()
 
@@ -347,6 +348,19 @@ router.post('/orders', requireAuth, requireRole('CLIENT'), orderCreateLimiter, a
   try {
     const data = createSchema.parse(req.body)
     const fee = roundFee(data.deliveryFee)
+
+    // Solo Paita y alrededores. La app ya no deja confirmar un punto fuera, pero
+    // una versión vieja o una llamada directa sí: aquí es donde se frena de verdad.
+    // Sin coordenadas no hay qué comprobar; la dirección escrita sale de un
+    // buscador que ya está limitado a la zona.
+    const puntos = [
+      [data.pickupLat, data.pickupLng],
+      [data.deliveryLat, data.deliveryLng],
+    ] as const
+    if (puntos.some(([lat, lng]) => lat != null && lng != null && !dentroDeZonaServicio(lat, lng))) {
+      res.status(422).json({ error: MENSAJE_FUERA_DE_ZONA, code: 'fuera_de_zona' })
+      return
+    }
 
     // Antes de escribir nada: cuántos mandados vivos tiene ya y si arrastra un
     // castigo por cancelar demasiado (ciclo 38). El limiter de la ruta es el

@@ -34,6 +34,7 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
 import { isValidPeruPhone } from '../../config/errandDetails'
+import { dentroDeZonaServicio, MENSAJE_FUERA_DE_ZONA } from '../../config/geo'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
 import { useChatStore } from '../../store/chatStore'
@@ -701,7 +702,10 @@ export const HomeScreen = () => {
   )
 
   const copy = STEP_COPY[step]
-  const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0
+  // El buscador ya solo sugiere Paita, pero el pin se puede arrastrar a cualquier
+  // parte. Fuera de la zona no se confirma: nadie lo tomaría.
+  const fueraDeZona = activeCoords != null && !dentroDeZonaServicio(activeCoords)
+  const canConfirm = Boolean(activeCoords) && activeAddress.trim().length > 0 && !fueraDeZona
 
   // Memoizado para no darle al mapa un array nuevo en cada render: cada
   // reconciliación de sus hijos re-adjunta vistas nativas.
@@ -757,6 +761,13 @@ export const HomeScreen = () => {
         <View style={styles.resolvingRow}>
           <ActivityIndicator size="small" color={Colors.textDisabled} />
           <Text style={styles.resolvingText}>Buscando la dirección del punto...</Text>
+        </View>
+      )}
+
+      {fueraDeZona && (
+        <View style={styles.resolvingRow} accessibilityLiveRegion="polite">
+          <Ionicons name="alert-circle" size={16} color={Colors.warning} />
+          <Text style={styles.fueraDeZonaText}>{MENSAJE_FUERA_DE_ZONA} Mueve el pin dentro de la zona.</Text>
         </View>
       )}
 
@@ -1189,6 +1200,11 @@ const styles = StyleSheet.create({
   },
   resolvingText: {
     ...typography.small,
+  },
+  fueraDeZonaText: {
+    ...typography.small,
+    flex: 1,
+    color: Colors.warningText,
   },
   button: {
     ...clay.buttonPrimary,
