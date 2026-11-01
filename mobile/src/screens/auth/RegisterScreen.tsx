@@ -14,6 +14,7 @@ import {
 import { isValidEmail, isValidPeruPhone } from '../../utils'
 import { useAuthStore } from '../../store/authStore'
 import { TermsModal } from '../../components/TermsModal'
+import { ContinuarConGoogle } from './ContinuarConGoogle'
 import { TERMS_VERSION } from '../../config/legal'
 import { Colors } from '../../theme/colors'
 import { typography, spacing } from '../../theme/claymorphism'
@@ -195,6 +196,14 @@ export const RegisterScreen = () => {
         label="Crear cuenta"
         onPress={handleRegister}
         loading={isSubmitting}
+      />
+
+      {/* Plan 90. La casilla vale también para Google: sin marcarla no se abre el
+          selector, y con ella la versión aceptada queda en la cuenta nueva. */}
+      <ContinuarConGoogle
+        termsVersion={acceptedTerms ? TERMS_VERSION : undefined}
+        bloqueo={acceptedTerms ? null : 'Marca la casilla de Términos y Condiciones para continuar con Google.'}
+        onOlvide={() => navigate('ForgotPassword')}
       />
 
       <TermsModal

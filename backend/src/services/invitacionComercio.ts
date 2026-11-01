@@ -57,6 +57,32 @@ export async function emitirInvitacionComercio(u: {
   }
 }
 
+/**
+ * Plan 90: el comercio se vinculó a una cuenta que solo entra con Google, y el
+ * panel web pide contraseña. Se le manda el mismo correo de bienvenida para que
+ * la cree.
+ *
+ * A diferencia de `emitirInvitacionComercio`, el enlace NO se devuelve: va solo
+ * a su buzón. Es la cuenta de una persona que ya existía, y si el admin tuviera
+ * el enlace podría ponerle contraseña y quedarse con ella.
+ */
+export async function pedirContrasenaPanel(u: {
+  id: string
+  email: string
+  first_name: string
+  merchant_name: string
+}): Promise<{ emailSent: boolean }> {
+  const { token, expiresAt } = await createResetToken(u.id, INVITE_TTL_MS)
+  const emailSent = await sendMerchantInvitationEmail({
+    to: u.email,
+    firstName: u.first_name,
+    merchantName: u.merchant_name,
+    token,
+    expiresAt,
+  })
+  return { emailSent }
+}
+
 export interface DuenoComercio {
   id: string
   email: string

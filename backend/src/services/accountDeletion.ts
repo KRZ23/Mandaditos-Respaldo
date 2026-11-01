@@ -192,6 +192,9 @@ export async function borrarCuenta(userId: string): Promise<boolean> {
               public_key = NULL,
               vehicle_plate = NULL,
               password_hash = '!',
+              -- Plan 90: sin esto, volver a entrar con la misma cuenta de
+              -- Google chocaría con el índice único de la lápida.
+              google_sub = NULL,
               token_version = token_version + 1,
               deleted_at = now()
         WHERE id = $1`,

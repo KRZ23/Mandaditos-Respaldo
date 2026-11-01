@@ -3,7 +3,10 @@
 export interface DbUser {
   id: string;
   email: string;
-  password_hash: string;
+  /** Plan 90: NULL en las cuentas que solo entran con Google. */
+  password_hash: string | null;
+  /** Plan 90: `sub` del idToken de Google. NULL = no entra con Google. */
+  google_sub?: string | null;
   first_name: string;
   last_name: string;
   phone?: string;

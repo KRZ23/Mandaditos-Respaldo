@@ -8,7 +8,7 @@ import { Router, Request, Response } from 'express'
 import bcrypt from 'bcrypt'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
-import { queryOne } from '../db'
+import { query, queryOne } from '../db'
 import {
   generateToken,
   requireAuth,
@@ -17,6 +17,7 @@ import {
 } from '../middleware/auth'
 import {
   authLimiter,
+  googleLimiter,
   registerLimiter,
   verifyEmailLimiter,
   forgotPasswordLimiter,
@@ -25,6 +26,7 @@ import {
 } from '../middleware/rateLimit'
 import { estadoInicial } from '../config/accounts'
 import { sendPasswordResetEmail, sendAccountExistsEmail } from '../services/mailer'
+import { clientIdsGoogle, TokenGoogleInvalido, verificarIdTokenGoogle } from '../services/googleTokens'
 import {
   emitirCodigo,
   cuentaSinVerificar,
@@ -250,8 +252,11 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     // respuesta llegaba en un milisegundo, y la de una contraseña equivocada
     // tardaba los ~200 ms de bcrypt. Con esa diferencia se puede averiguar qué
     // correos tienen cuenta sin adivinar ni una contraseña.
+    //
+    // Plan 90: una cuenta que solo entra con Google no tiene hash. Compara
+    // contra el de relleno —mismo tiempo— y nunca es válida.
     const hash = user?.password_hash ?? DUMMY_HASH
-    const valid = await bcrypt.compare(password, hash)
+    const valid = (await bcrypt.compare(password, hash)) && Boolean(user?.password_hash)
 
     if (!user || !valid) {
       // Un solo mensaje para los dos casos: decir "ese correo no existe" es
@@ -325,7 +330,7 @@ router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     // No solo endurece los hashes viejos: mientras convivan dos costes, el
     // tiempo de `bcrypt.compare` los distingue, y esa diferencia es la misma
     // señal que `DUMMY_HASH` viene a tapar.
-    if (bcrypt.getRounds(user.password_hash) < SALT_ROUNDS) {
+    if (bcrypt.getRounds(user.password_hash!) < SALT_ROUNDS) {
       const nuevo = await bcrypt.hash(password, SALT_ROUNDS)
       await queryOne('UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING id', [
         user.id,
@@ -474,6 +479,273 @@ router.get('/activar-cuenta', async (req: Request, res: Response) => {
     res.status(500).type('html').send(paginaActivacion({ estado: 'falla' }))
   }
 })
+
+
+// ── Continuar con Google (plan 90) ──
+
+const googleSchema = z.object({
+  idToken: z.string().min(20).max(8192),
+  /** La versión de términos que vio, si vino del registro con la casilla marcada. */
+  termsVersion: z.string().min(1).max(40).optional(),
+})
+
+const ERROR_GOOGLE = { error: 'No se pudo entrar con Google. Inténtalo de nuevo.', code: 'invalid_google_token' }
+
+const USA_CONTRASEÑA = {
+  error: 'Ya tienes una cuenta con este correo. Entra con tu correo y contraseña.',
+  code: 'usa_password',
+}
+
+/**
+ * La cuenta existe pero no se enlaza sola. La app le pide la contraseña y la
+ * vincula con `POST /auth/google/link`: una sola cuenta, no dos. `email` va de
+ * vuelta porque quien llama ya demostró con el idToken que es su buzón.
+ */
+const vincularConContraseña = (email: string) => ({
+  error: 'Ya tienes una cuenta con este correo. Escribe tu contraseña para vincularla con Google.',
+  code: 'usa_password',
+  email,
+  vinculable: true,
+})
+
+/**
+ * Suspensión, igual que el login (ciclos 39 y 43). Responde y devuelve `true`
+ * si la cuenta sigue suspendida; si el plazo ya venció, la levanta.
+ */
+async function cortarSiSuspendida(user: DbUser, res: Response): Promise<boolean> {
+  if (user.account_status !== 'SUSPENDED') return false
+  const { hasta } = await getSuspensionInfo(user.id)
+  if (!hasta || hasta.getTime() > Date.now()) {
+    res.status(403).json({
+      error: mensajeDeSuspension(hasta),
+      code: 'account_suspended',
+      suspendedUntil: hasta?.toISOString() ?? null,
+    })
+    return true
+  }
+  await queryOne(
+    `UPDATE users
+        SET account_status = 'ACTIVE', suspended_until = NULL,
+            suspended_reason = NULL, suspended_at = NULL, suspended_by = NULL
+      WHERE id = $1 AND account_status = 'SUSPENDED'
+      RETURNING id`,
+    [user.id],
+  )
+  user.account_status = 'ACTIVE'
+  return false
+}
+
+/**
+ * Entrar (o crear la cuenta) con el idToken del selector de Google.
+ *
+ * Orden: 1) por `google_sub`; 2) por correo, enlazando solo una cuenta de
+ * cliente que ya verificó su buzón; 3) cuenta nueva de cliente. Las de
+ * repartidor, comercio y admin no se enlazan: las crea el panel y Google no
+ * debe abrirles otra puerta. Ver plan/90-login-google.md §6.3.
+ */
+router.post('/auth/google', googleLimiter, async (req: Request, res: Response) => {
+  if (clientIdsGoogle().length === 0) {
+    res.status(503).json({ error: 'El inicio con Google no está disponible.', code: 'google_no_configurado' })
+    return
+  }
+  try {
+    const data = googleSchema.parse(req.body)
+
+    let g
+    try {
+      g = await verificarIdTokenGoogle(data.idToken)
+    } catch (err) {
+      if (err instanceof TokenGoogleInvalido) {
+        console.warn(`[Auth] idToken de Google rechazado: ${err.message}`)
+        res.status(401).json(ERROR_GOOGLE)
+        return
+      }
+      throw err
+    }
+
+    const porSub = () =>
+      queryOne<DbUser>(
+        `SELECT ${COLUMNAS_SESION} FROM users WHERE google_sub = $1 AND deleted_at IS NULL`,
+        [g.sub],
+      )
+
+    let user = await porSub()
+    let isNewUser = false
+
+    if (!user) {
+      const conCorreo = await query<{
+        id: string
+        role: string
+        is_driver: boolean
+        es_comercio: boolean
+        google_sub: string | null
+        email_verified_at: string | null
+      }>(
+        `SELECT id, role, is_driver, google_sub, email_verified_at,
+                EXISTS (SELECT 1 FROM merchant_users mu WHERE mu.user_id = u.id)
+                  OR EXISTS (SELECT 1 FROM group_users gu WHERE gu.user_id = u.id) AS es_comercio
+           FROM users u WHERE lower(email) = $1 AND deleted_at IS NULL`,
+        [g.email],
+      )
+
+      if (conCorreo.length > 1) {
+        // Solo posible antes del índice único de la migración 86. No se elige al azar.
+        console.error(`[Auth] Google: ${conCorreo.length} cuentas vivas con el mismo correo`)
+        res.status(409).json(USA_CONTRASEÑA)
+        return
+      }
+
+      const existente = conCorreo[0]
+      if (existente) {
+        const enlazable =
+          existente.role === 'CLIENT' &&
+          !existente.is_driver &&
+          !existente.es_comercio &&
+          existente.email_verified_at !== null &&
+          // Otra cuenta de Google con este mismo correo ya la reclamó (el
+          // correo cambió de dueño en Google): el `sub` manda, no el correo.
+          existente.google_sub === null
+        if (!enlazable) {
+          // Un admin no entra con Google, ni vinculando. A los demás se les
+          // ofrece demostrar con su contraseña que la cuenta es suya.
+          res.status(409).json(existente.role === 'PLATFORM_ADMIN' ? USA_CONTRASEÑA : vincularConContraseña(g.email))
+          return
+        }
+        await queryOne(
+          'UPDATE users SET google_sub = $2 WHERE id = $1 AND google_sub IS NULL RETURNING id',
+          [existente.id, g.sub],
+        )
+        user = await porSub()
+      } else {
+        try {
+          await queryOne(
+            `INSERT INTO users (email, password_hash, google_sub, first_name, last_name, phone, role,
+                                account_status, email_verification_required, email_verified_at,
+                                terms_accepted_at, terms_version)
+             VALUES ($1, NULL, $2, $3, $4, NULL, 'CLIENT', $5, false, now(),
+                     CASE WHEN $6::text IS NULL THEN NULL ELSE now() END, $6)
+             RETURNING id`,
+            [g.email, g.sub, g.firstName || g.email.split('@')[0], g.lastName,
+             estadoInicial('CLIENT'), data.termsVersion ?? null],
+          )
+          isNewUser = true
+        } catch (err) {
+          // Dos toques seguidos: el otro ya la creó. Se usa esa.
+          if ((err as { code?: string }).code !== '23505') throw err
+        }
+        user = await porSub()
+      }
+
+      if (!user) {
+        res.status(409).json(USA_CONTRASEÑA)
+        return
+      }
+    }
+
+    if (await cortarSiSuspendida(user, res)) return
+
+    responderSesion(req, res, { ...(await payloadDeSesion(user)), isNewUser })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Auth] google error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+const googleLinkSchema = z.object({
+  idToken: z.string().min(20).max(8192),
+  password: z.string().min(1).max(200),
+})
+
+/**
+ * Vincular Google a una cuenta que ya tiene contraseña (plan 90).
+ *
+ * Es la salida del `409 usa_password`: la cuenta existe pero no se enlazó sola
+ * (no verificó su correo, es anterior al ciclo 76, o es de repartidor o de
+ * comercio). Dos pruebas juntas: el idToken demuestra el buzón y la contraseña
+ * demuestra la cuenta. Con las dos, se enlaza y queda con el correo verificado.
+ *
+ * Usa `authLimiter`: aquí sí hay una contraseña que adivinar.
+ */
+router.post('/auth/google/link', authLimiter, async (req: Request, res: Response) => {
+  const startedAt = Date.now()
+  if (clientIdsGoogle().length === 0) {
+    res.status(503).json({ error: 'El inicio con Google no está disponible.', code: 'google_no_configurado' })
+    return
+  }
+  try {
+    const data = googleLinkSchema.parse(req.body)
+
+    let g
+    try {
+      g = await verificarIdTokenGoogle(data.idToken)
+    } catch (err) {
+      if (err instanceof TokenGoogleInvalido) {
+        res.status(401).json(ERROR_GOOGLE)
+        return
+      }
+      throw err
+    }
+
+    const user = await queryOne<DbUser & { google_sub: string | null }>(
+      `SELECT ${COLUMNAS_SESION}, google_sub FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
+      [g.email],
+    )
+
+    // Igual que el login: el compare corre siempre, haya cuenta o no.
+    const hash = user?.password_hash ?? DUMMY_HASH
+    const valid = (await bcrypt.compare(data.password, hash)) && Boolean(user?.password_hash)
+    if (!user || !valid) {
+      await padResponseTime(startedAt)
+      res.status(401).json({ error: 'Contraseña incorrecta', code: 'invalid_credentials' })
+      return
+    }
+
+    if (user.role === 'PLATFORM_ADMIN') {
+      res.status(409).json(USA_CONTRASEÑA)
+      return
+    }
+    if (user.google_sub && user.google_sub !== g.sub) {
+      res.status(409).json({
+        error: 'Esta cuenta ya está vinculada a otra cuenta de Google.',
+        code: 'otra_cuenta_google',
+      })
+      return
+    }
+
+    if (await cortarSiSuspendida(user, res)) return
+
+    // El idToken trae `email_verified`: el buzón quedó demostrado, y con eso
+    // también la verificación del ciclo 76 que le faltaba.
+    await queryOne(
+      `UPDATE users
+          SET google_sub = $2,
+              email_verified_at = COALESCE(email_verified_at, now())
+        WHERE id = $1
+        RETURNING id`,
+      [user.id, g.sub],
+    )
+    const actual = await queryOne<DbUser>(`SELECT ${COLUMNAS_SESION} FROM users WHERE id = $1`, [user.id])
+    responderSesion(req, res, { ...(await payloadDeSesion(actual!)), isNewUser: false })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    if ((err as { code?: string }).code === '23505') {
+      // Ese `sub` ya es de otra cuenta viva: la de Google ya se usó para entrar.
+      res.status(409).json({ error: 'Esa cuenta de Google ya entra a otra cuenta de Mandaditos.', code: 'google_en_uso' })
+      return
+    }
+    console.error('[Auth] google link error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+
 
 /**
  * Piso de tiempo del registro (ciclo 76). Los tres caminos —cuenta nueva,

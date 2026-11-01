@@ -106,7 +106,8 @@
       "@maplibre/maplibre-react-native",
       "expo-system-ui",
       "expo-dev-client",
-      "expo-secure-store"
+      "expo-secure-store",
+      "react-native-nitro-google-signin"
     ],
     "notification": {
       "icon": "./assets/android-icon-monochrome.png",

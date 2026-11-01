@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useNavigation } from '@react-navigation/native'
 import { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { AuthScreen, AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
+import { ContinuarConGoogle } from './ContinuarConGoogle'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
 
@@ -79,6 +80,9 @@ export const LoginScreen = () => {
       {error ? <FormMessage kind="error">{error}</FormMessage> : null}
 
       <AuthButton label="Iniciar sesión" onPress={handleLogin} loading={isSubmitting} />
+
+      {/* Plan 90. Sin términos: si la cuenta es nueva, la compuerta los pide al entrar. */}
+      <ContinuarConGoogle onOlvide={() => navigate('ForgotPassword')} />
     </AuthScreen>
   )
 }
