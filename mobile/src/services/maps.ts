@@ -1,5 +1,6 @@
 import polyline from '@mapbox/polyline'
 import type { Coordinates } from '../types'
+import { ZONA_SERVICIO_VIEWBOX } from '../config/geo'
 
 export interface RouteInfo {
   distanceMeters: number
@@ -37,6 +38,12 @@ const OSRM_BASE = 'https://router.project-osrm.org'
  */
 const AUTOCOMPLETE_LIMIT = 1
 
+/**
+ * Las búsquedas se limitan a la zona de servicio (`bounded=1`): sin eso
+ * "Av. Grau" devolvía la de Lima o la de Piura, donde todavía no se opera.
+ */
+const ZONA = `&countrycodes=pe&viewbox=${ZONA_SERVICIO_VIEWBOX}&bounded=1`
+
 interface NominatimResult {
   place_id: number
   lat: string
@@ -57,7 +64,7 @@ export function haversineMeters(a: Coordinates, b: Coordinates): number {
 
 class FreeMapsService implements IMapsService {
   async geocode(address: string): Promise<Coordinates> {
-    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(address)}&format=json&limit=1&countrycodes=pe`
+    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(address)}&format=json&limit=1${ZONA}`
     const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
     const results = (await res.json()) as NominatimResult[]
     if (results.length === 0) {
@@ -99,7 +106,7 @@ class FreeMapsService implements IMapsService {
 
   async autocomplete(query: string): Promise<AddressResult[]> {
     if (query.trim().length === 0) return []
-    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(query)}&format=json&limit=${AUTOCOMPLETE_LIMIT}&countrycodes=pe&addressdetails=1`
+    const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(query)}&format=json&limit=${AUTOCOMPLETE_LIMIT}${ZONA}&addressdetails=1`
     const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
     const results = (await res.json()) as NominatimResult[]
     return results.map((r) => {
