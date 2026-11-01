@@ -519,6 +519,11 @@ comercios del admin quedan exentas. Las que no verifican en 7 días las borra el
 > mandado vivo— o `cooldown` —canceló demasiado, con `retryAfterMinutes`—. No son errores: son
 > reglas, y la app los muestra en ámbar, no en rojo.
 >
+> **Solo Paita y alrededores (2026-10-31):** un recojo o una entrega fuera de `ZONA_SERVICIO`
+> (`backend/src/config/zonaServicio.ts`, espejo de `mobile/src/config/geo.ts` y `lib/zona.ts` del
+> panel) responde 422 `fuera_de_zona`. La app no deja confirmar el pin fuera y el buscador no lo
+> sugiere. Al abrir otra ciudad se amplían las tres copias.
+>
 > Además, el mandado creado **no es visible de inmediato**: nace con `published_at` unos segundos en
 > el futuro y lo publica el barrido. `GET /orders/available` filtra por eso.
 

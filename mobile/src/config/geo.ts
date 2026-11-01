@@ -30,3 +30,15 @@ export const ZONA_SERVICIO = {
 
 /** `viewbox` de Nominatim: izquierda, arriba, derecha, abajo. */
 export const ZONA_SERVICIO_VIEWBOX = `${ZONA_SERVICIO.oeste},${ZONA_SERVICIO.norte},${ZONA_SERVICIO.este},${ZONA_SERVICIO.sur}`
+
+/** ¿El punto cae dentro de la zona de servicio? El backend lo vuelve a comprobar. */
+export function dentroDeZonaServicio({ latitude, longitude }: Coordinates): boolean {
+  return (
+    latitude >= ZONA_SERVICIO.sur &&
+    latitude <= ZONA_SERVICIO.norte &&
+    longitude >= ZONA_SERVICIO.oeste &&
+    longitude <= ZONA_SERVICIO.este
+  )
+}
+
+export const MENSAJE_FUERA_DE_ZONA = 'Por ahora solo atendemos Paita y alrededores.'
