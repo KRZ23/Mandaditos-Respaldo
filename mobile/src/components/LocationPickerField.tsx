@@ -2,10 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import * as Location from 'expo-location'
 import { CenterPinMap } from './CenterPinMap'
+import { MAPS_ENABLED, runCameraCommand, toLngLat, type CameraRef } from './MapViewSafe'
 import { AutocompleteInput } from './AutocompleteInput'
 import { mapsService } from '../services/maps'
 import { PIURA_CENTER } from '../config/geo'
+import { notify } from '../store/feedbackStore'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, clayPrimaryShadow, radius, spacing } from '../theme/claymorphism'
 import type { Coordinates } from '../types'
@@ -18,6 +21,11 @@ interface LocationPickerFieldProps {
   /** Dónde abre el mapa la primera vez. */
   initialCenter?: Coordinates | null
 }
+
+/** Techo para el fix de GPS: dentro de un local puede tardar, y el admin está esperando. */
+const FIX_TIMEOUT_MS = 10_000
+/** Más que esto y el punto puede caer en otra cuadra: se avisa para que ajuste el pin. */
+const PRECISION_ACEPTABLE_M = 50
 
 /**
  * Elige un punto en el mapa en lugar de teclear coordenadas.
@@ -45,6 +53,8 @@ export const LocationPickerField = ({
   const [resolviendo, setResolviendo] = useState(false)
   /** La dirección que acompaña al punto ya confirmado. */
   const [confirmada, setConfirmada] = useState('')
+  const [ubicando, setUbicando] = useState(false)
+  const camara = useRef<CameraRef>(null)
 
   // Cada resolución que llega tarde se descarta: si el admin arrastra el mapa
   // dos veces seguidas, la respuesta de la primera no debe pisar a la segunda.
@@ -71,6 +81,50 @@ export const LocationPickerField = ({
     setBusqueda('')
     if (value) resolverDireccion(value)
   }, [abierto, value, resolverDireccion])
+
+  // Mover la cámara por código no dispara `onCenterSettled`: quien la mueve
+  // fija también el punto y su dirección.
+  const irA = useCallback((coords: Coordinates) => {
+    const c = camara.current
+    if (!c) return
+    runCameraCommand(() => c.easeTo({ center: toLngLat(coords), zoom: 17, duration: 500 }))
+  }, [])
+
+  /**
+   * "Estoy en el local": lee el GPS con precisión alta, no la `Balanced` del
+   * resto de la app. Para listar comercios cercanos 100 m dan igual; para
+   * guardar dónde está un local, no.
+   */
+  const usarMiUbicacion = async () => {
+    setUbicando(true)
+    try {
+      const permiso = await Location.requestForegroundPermissionsAsync()
+      if (permiso.status !== 'granted') {
+        notify.warning('Activa el permiso de ubicación para usar tu posición actual.')
+        return
+      }
+      const fix = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), FIX_TIMEOUT_MS)),
+      ]).catch(() => null)
+      const posicion = fix ?? (await Location.getLastKnownPositionAsync().catch(() => null))
+      if (!posicion) {
+        notify.warning('No pudimos leer tu ubicación. Busca la dirección o mueve el mapa.')
+        return
+      }
+      const coords = { latitude: posicion.coords.latitude, longitude: posicion.coords.longitude }
+      setPunto(coords)
+      setBusqueda('')
+      resolverDireccion(coords)
+      irA(coords)
+      const precision = posicion.coords.accuracy
+      if (precision != null && precision > PRECISION_ACEPTABLE_M) {
+        notify.info(`Ubicación aproximada (±${Math.round(precision)} m). Ajusta el pin si hace falta.`)
+      }
+    } finally {
+      setUbicando(false)
+    }
+  }
 
   const confirmar = () => {
     if (!punto) return
@@ -136,6 +190,7 @@ export const LocationPickerField = ({
                 setBusqueda(texto)
                 setDireccion(texto)
                 setPunto(coords)
+                irA(coords)
               }}
               placeholder="Buscar dirección…"
               icon="search-outline"
@@ -144,6 +199,7 @@ export const LocationPickerField = ({
 
           <View style={styles.mapa}>
             <CenterPinMap
+              cameraRef={camara}
               initialCenter={centro}
               onCenterSettled={(coords) => {
                 setPunto(coords)
@@ -151,6 +207,22 @@ export const LocationPickerField = ({
               }}
               bottomInset={140}
             />
+            {MAPS_ENABLED && (
+              <TouchableOpacity
+                style={styles.ubicarme}
+                onPress={usarMiUbicacion}
+                disabled={ubicando}
+                accessibilityRole="button"
+                accessibilityLabel="Usar mi ubicación actual"
+                accessibilityState={{ disabled: ubicando, busy: ubicando }}
+              >
+                {ubicando ? (
+                  <ActivityIndicator color={Colors.primary} />
+                ) : (
+                  <Ionicons name="locate" size={22} color={Colors.primary} />
+                )}
+              </TouchableOpacity>
+            )}
           </View>
 
           <View style={[styles.pie, { paddingBottom: insets.bottom + spacing.md }]}>
@@ -257,6 +329,18 @@ const styles = StyleSheet.create({
   },
   mapa: {
     flex: 1,
+  },
+  ubicarme: {
+    position: 'absolute',
+    right: spacing.md,
+    bottom: spacing.md,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
   },
   pie: {
     paddingHorizontal: spacing.md,
