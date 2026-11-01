@@ -61,6 +61,7 @@ describe('cambio de rol', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }, (
     const express = (await import('express')).default
     const auth = (await import('../src/routes/auth')).default
     const adminActions = (await import('../src/routes/adminActions')).default
+    const adminMerchants = (await import('../src/routes/adminMerchants')).default
 
     const admin = await db.queryOne<{ id: string; token_version: number }>(
       `SELECT id, token_version FROM users WHERE email = 'admin@mandaditos.pe'`,
@@ -77,6 +78,7 @@ describe('cambio de rol', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }, (
     app.use(express.json())
     app.use(auth)
     app.use(adminActions)
+    app.use('/admin', adminMerchants)
     server = http.createServer(app)
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
@@ -87,6 +89,13 @@ describe('cambio de rol', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }, (
     if (!db) return
     const ids = (await db.query<{ id: string }>(`SELECT id FROM users WHERE email LIKE $1`, [`%-${sufijo}@prueba.local`]))
       .map((u) => u.id)
+    // Los comercios de prueba: el trigger les creó grupo y carta, que caen en cascada.
+    const comercios = await db.query<{ id: string; group_id: string }>(
+      `SELECT id, group_id FROM merchants WHERE name LIKE $1`, [`%${sufijo}`],
+    )
+    await db.query(`DELETE FROM admin_audit WHERE target_id = ANY($1)`, [comercios.map((m) => m.id)])
+    await db.query(`DELETE FROM merchants WHERE id = ANY($1)`, [comercios.map((m) => m.id)])
+    await db.query(`DELETE FROM merchant_groups WHERE id = ANY($1)`, [comercios.map((m) => m.group_id)])
     const pedidos = (await db.query<{ id: string }>(`SELECT id FROM orders WHERE client_id = ANY($1)`, [ids])).map((o) => o.id)
     await db.query(`DELETE FROM order_bids WHERE order_id = ANY($1)`, [pedidos])
     await db.query(`DELETE FROM deliveries WHERE order_id = ANY($1)`, [pedidos])
@@ -278,5 +287,99 @@ describe('cambio de rol', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }, (
     assert.equal((await r.json()).driverTermsVersion, '2026-09-25')
     u = await db.queryOne('SELECT terms_version, driver_terms_version FROM users WHERE id = $1', [c.id])
     assert.equal(u!.driver_terms_version, '2026-09-25')
+  })
+
+  // ── Modo comercio (2026-11-01) ──
+
+  /** Un comercio con `userId` como dueño, insertado directo en la base. */
+  async function comercioDe(userId: string, n: string) {
+    const m = await db.queryOne<{ id: string }>(
+      `INSERT INTO merchants (name, address, lat, lng) VALUES ($1, 'Av. Grau 1, Paita', -5.0892, -81.1144) RETURNING id`,
+      [`Local ${n} ${sufijo}`],
+    )
+    await db.query(
+      `INSERT INTO merchant_users (merchant_id, user_id, merchant_role) VALUES ($1, $2, 'OWNER')`,
+      [m!.id, userId],
+    )
+    return m!.id
+  }
+
+  const cambiarA = (t: string, to: string) => llamar('POST', '/auth/switch-role', t, { to })
+
+  test('un cliente con comercio pasa a modo comercio y vuelve sin matar sus otras sesiones', async () => {
+    const c = await cuenta('dueno-local', 'CLIENT')
+    await comercioDe(c.id, 'ida')
+
+    const me = await (await llamar('GET', '/auth/me', c.token)).json()
+    assert.equal(me.isMerchant, true)
+
+    const r = await cambiarA(c.token, 'MERCHANT')
+    assert.equal(r.status, 200, await r.clone().text())
+    const sesion = await r.json()
+    assert.equal(sesion.user.role, 'MERCHANT')
+    assert.equal(sesion.user.isMerchant, true)
+
+    // El token anterior —el del panel web del mismo dueño— sigue valiendo.
+    assert.equal((await llamar('GET', '/auth/me', c.token)).status, 200)
+
+    const vuelta = await cambiarA(sesion.token, 'CLIENT')
+    assert.equal(vuelta.status, 200)
+    assert.equal((await vuelta.json()).user.role, 'CLIENT')
+    assert.equal((await llamar('GET', '/auth/me', sesion.token)).status, 200)
+  })
+
+  test('sin comercio no hay modo comercio, y con un pedido abierto no se sale de cliente', async () => {
+    const sin = await cuenta('sin-local', 'CLIENT')
+    const r = await cambiarA(sin.token, 'MERCHANT')
+    assert.equal(r.status, 403)
+    assert.equal((await r.json()).code, 'not_merchant')
+
+    const con = await cuenta('local-pedido', 'CLIENT')
+    await comercioDe(con.id, 'pedido')
+    await pedido(con.id)
+    const r2 = await cambiarA(con.token, 'MERCHANT')
+    assert.equal(r2.status, 409)
+    assert.equal((await r2.json()).code, 'pedido_abierto')
+  })
+
+  test('entrar o salir de modo repartidor sigue matando las sesiones anteriores', async () => {
+    const d = await cuenta('repartidor-local', 'DRIVER')
+    await comercioDe(d.id, 'repartidor')
+    const r = await cambiarA(d.token, 'MERCHANT')
+    assert.equal(r.status, 200, await r.clone().text())
+    assert.equal((await llamar('GET', '/auth/me', d.token)).status, 401)
+  })
+
+  test('el alta de comercio con el correo de un cliente pregunta, y vincular conserva su cuenta', async () => {
+    const c = await cuenta('alta-local', 'CLIENT')
+    const datos = {
+      merchantName: `Alta ${sufijo}`,
+      kind: 'BODEGA',
+      address: 'Av. Grau 2, Paita',
+      lat: -5.0892,
+      lng: -81.1144,
+      email: correo('alta-local'),
+      firstName: 'Otro',
+      lastName: 'Nombre',
+      reason: motivo,
+    }
+    const r = await llamar('POST', '/admin/merchants/create-with-user', adminTok, datos)
+    assert.equal(r.status, 409)
+    const pregunta = await r.json()
+    assert.equal(pregunta.code, 'cuenta_existente')
+    assert.equal(pregunta.userId, c.id)
+
+    const r2 = await llamar('POST', '/admin/merchants/create-with-user', adminTok, { ...datos, linkExistingUser: true })
+    assert.equal(r2.status, 201, await r2.clone().text())
+    const creado = await r2.json()
+    assert.equal(creado.userId, c.id)
+    assert.equal(creado.invitation, null)
+    assert.equal(creado.linkedExistingUser, true)
+
+    const u = await db.queryOne<{ role: string; first_name: string }>('SELECT role, first_name FROM users WHERE id = $1', [c.id])
+    assert.equal(u!.role, 'CLIENT')
+    assert.equal(u!.first_name, 'Prueba', 'vincular no pisa los datos de la cuenta')
+    const dueno = await db.queryOne('SELECT 1 FROM merchant_users WHERE merchant_id = $1 AND user_id = $2 AND merchant_role = $3', [creado.merchantId, c.id, 'OWNER'])
+    assert.ok(dueno)
   })
 })

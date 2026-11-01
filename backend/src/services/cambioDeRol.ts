@@ -1,14 +1,15 @@
 // ============================================================
-// Cambiar entre modo repartidor y modo cliente (ciclo 89)
+// Cambiar de modo: cliente, repartidor o comercio (ciclo 89, 2026-11-01)
 // ============================================================
-// `is_driver` dice si la persona es repartidora; `role` dice en qué modo está
-// usando la app. Este servicio cambia el modo, y solo si nada en curso depende
-// del modo actual. Ver plan/89-cambio-de-rol.md.
+// `role` dice en qué modo está usando la app. Lo que la persona ES lo dicen
+// otras columnas: `is_driver` para repartir y `merchant_users` / `group_users`
+// para manejar un comercio. Este servicio cambia el modo, y solo si nada en
+// curso depende del modo actual. Ver plan/89-cambio-de-rol.md.
 
 import type { PoolClient } from 'pg'
 import { withTransaction } from '../db'
 
-export type Modo = 'CLIENT' | 'DRIVER'
+export type Modo = 'CLIENT' | 'DRIVER' | 'MERCHANT'
 
 /** Por qué no se puede cambiar ahora. El mensaje va tal cual a la app. */
 export class CambioDeRolError extends Error {
@@ -31,6 +32,10 @@ export class CambioDeRolError extends Error {
  * terminó, mandado o de comercio.
  */
 async function bloqueo(client: PoolClient, userId: string, desde: Modo): Promise<CambioDeRolError | null> {
+  // Del modo comercio se sale sin condiciones: los pedidos del local los sigue
+  // atendiendo el panel web y quien esté de guardia, no el modo de esta cuenta.
+  if (desde === 'MERCHANT') return null
+
   if (desde === 'DRIVER') {
     const fila = await client.query<{ entrega: boolean; custodia: boolean; oferta: boolean }>(
       `SELECT
@@ -56,45 +61,69 @@ async function bloqueo(client: PoolClient, userId: string, desde: Modo): Promise
     [userId],
   )
   if (fila.rows[0].abierto) {
-    return new CambioDeRolError('pedido_abierto', 'Tienes un pedido en curso. Cuando termine podrás pasar a modo repartidor.')
+    return new CambioDeRolError('pedido_abierto', 'Tienes un pedido en curso. Cuando termine podrás cambiar de modo.')
   }
   return null
 }
 
+/** Resultado de un cambio: el modo nuevo y si las sesiones anteriores murieron. */
+export interface CambioDeModo {
+  hacia: Modo
+  /**
+   * `true` cuando se subió `token_version`. Pasa solo si el cambio entra o sale
+   * del modo repartidor: un token de repartidor viejo seguiría ofertando y
+   * entrando a la room `drivers`. Entre cliente y comercio no hace falta —ningún
+   * permiso del comercio sale del rol, el panel decide por `merchant_users`—, y
+   * subirla le cerraría al dueño la sesión del panel web cada vez que pide algo
+   * desde el teléfono.
+   */
+  cerroSesiones: boolean
+}
+
 /**
- * Pasa al otro modo. Devuelve el modo nuevo.
- *
- * Sube `token_version`: el JWT del modo anterior —y su refresh, que copia la
- * versión— deja de valer. Sin eso, el token de repartidor seguiría ofertando
- * desde el modo cliente. Quien llama emite la sesión nueva.
+ * Cambia de modo. `hacia` vacío es el botón del ciclo 89 (versiones de la app
+ * anteriores al modo comercio): alterna entre repartidor y cliente.
  */
-export async function cambiarDeModo(userId: string): Promise<Modo> {
+export async function cambiarDeModo(userId: string, haciaPedido?: Modo): Promise<CambioDeModo> {
   return withTransaction(async (client) => {
     // FOR UPDATE: dos toques seguidos al botón no deben cruzarse.
-    const { rows } = await client.query<{ role: string; is_driver: boolean }>(
-      'SELECT role, is_driver FROM users WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+    const { rows } = await client.query<{ role: string; is_driver: boolean; es_comercio: boolean }>(
+      `SELECT role, is_driver,
+              EXISTS (SELECT 1 FROM merchant_users WHERE user_id = u.id)
+                OR EXISTS (SELECT 1 FROM group_users WHERE user_id = u.id) AS es_comercio
+         FROM users u WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
       [userId],
     )
     const usuario = rows[0]
-    if (!usuario || !usuario.is_driver || (usuario.role !== 'CLIENT' && usuario.role !== 'DRIVER')) {
-      throw new CambioDeRolError('not_driver', 'Solo una cuenta de repartidor puede cambiar de modo.', 403)
+    const desde = usuario?.role as Modo | undefined
+    if (!usuario || (desde !== 'CLIENT' && desde !== 'DRIVER' && desde !== 'MERCHANT')) {
+      throw new CambioDeRolError('sin_otro_modo', 'Esta cuenta no puede cambiar de modo.', 403)
     }
 
-    const desde = usuario.role as Modo
-    const hacia: Modo = desde === 'DRIVER' ? 'CLIENT' : 'DRIVER'
+    const hacia: Modo = haciaPedido ?? (desde === 'DRIVER' ? 'CLIENT' : 'DRIVER')
+    if (hacia === desde) {
+      throw new CambioDeRolError('mismo_modo', 'Ya estás en ese modo.')
+    }
+    if (hacia === 'DRIVER' && !usuario.is_driver) {
+      throw new CambioDeRolError('not_driver', 'Solo una cuenta de repartidor puede pasar a modo repartidor.', 403)
+    }
+    if (hacia === 'MERCHANT' && !usuario.es_comercio) {
+      throw new CambioDeRolError('not_merchant', 'Esta cuenta no maneja ningún comercio.', 403)
+    }
 
     const impide = await bloqueo(client, userId, desde)
     if (impide) throw impide
 
+    const cerroSesiones = desde === 'DRIVER' || hacia === 'DRIVER'
     await client.query(
-      'UPDATE users SET role = $2, token_version = token_version + 1 WHERE id = $1',
-      [userId, hacia],
+      `UPDATE users SET role = $2, token_version = token_version + $3::int WHERE id = $1`,
+      [userId, hacia, cerroSesiones ? 1 : 0],
     )
-    // En modo cliente no reparte: fuera de línea, y fuera de la bolsa y de los
+    // En otro modo no reparte: fuera de línea, y fuera de la bolsa y de los
     // anuncios de mandados nuevos, que miran is_online.
-    if (hacia === 'CLIENT') {
+    if (desde === 'DRIVER') {
       await client.query('UPDATE driver_gps_track SET is_online = false WHERE driver_id = $1', [userId])
     }
-    return hacia
+    return { hacia, cerroSesiones }
   })
 }

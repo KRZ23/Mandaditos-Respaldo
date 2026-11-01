@@ -211,7 +211,7 @@ export const ProfileScreen = () => {
           cualquier cliente. */}
       {user?.isDriver ? (
         <View style={styles.section}>
-          <CambiarModoButton />
+          <CambiarModoButton hacia="CLIENT" />
         </View>
       ) : null}
 

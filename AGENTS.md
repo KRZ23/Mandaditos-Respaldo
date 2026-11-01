@@ -484,7 +484,7 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. Ciclo 76: una cuenta sin verificar queda verificada (el enlace llegó a su buzón). 10/15 min por IP |
 | GET | /activar-cuenta?token= | No | Ciclo 85: página puente del correo a la app (Gmail no deja tocar `mandaditos://`). En Android intenta abrir la app sola con un `intent://` (`…&bienvenida=1` si es invitación); si no está, `sinapp=1` ofrece descargarla. **No gasta** el token (vistas previas de WhatsApp); la contraseña se crea en la app con `/auth/reset-password`. Invitación: 72 h |
-| POST | /auth/switch-role | JWT | **Ciclo 89:** pasa de modo repartidor a modo cliente o al revés, solo con `is_driver` (si no, 403 `not_driver`). Devuelve una sesión nueva —payload del login— y sube `token_version`: el JWT del modo anterior muere. 409 con `entrega_en_curso` / `custodia_pendiente` / `oferta_viva` (desde repartidor) o `pedido_abierto` (desde cliente). Al pasar a cliente lo saca de línea y le corta los sockets |
+| POST | /auth/switch-role | JWT | **Ciclo 89:** `{ to: CLIENT \| DRIVER \| MERCHANT }` (sin `to` alterna repartidor ↔ cliente, como la app vieja). A repartidor exige `is_driver` (403 `not_driver`); a comercio, pertenecer a `merchant_users` o `group_users` (403 `not_merchant`). Devuelve una sesión nueva —payload del login—. **Solo si entra o sale de modo repartidor** sube `token_version` y corta los sockets; entre cliente y comercio no, para no cerrarle al dueño el panel web. 409 con `entrega_en_curso` / `custodia_pendiente` / `oferta_viva` (desde repartidor) o `pedido_abierto` (desde cliente). Al dejar de repartir lo saca de línea |
 | POST | /auth/refresh | No | Renueva la sesión (ciclo 42). El refresh (30 días, rotativo, solo-hash en `refresh_tokens`) se cambia por un JWT nuevo + otro refresh. 10/15 min por IP |
 
 Verificación de correo (ciclo 76, `73_verificacion_de_correo.sql`): solo las cuentas del registro
@@ -1216,6 +1216,22 @@ usa la app ahora; `users.is_driver`, si es repartidora.** Solo el admin escribe 
   compuerta exige esa columna. Un cliente convertido ya tenía `terms_version` y nunca la vio.
 - `dim_usuarios.rol` sigue a `role`, así que el DW muestra el modo actual; los reportes por
   repartidor van por `conductor_id_original` y no dependen de eso.
+
+**Modo comercio (2026-11-01).** Lo mismo con el comercio: **ser de un comercio es estar en
+`merchant_users` / `group_users`** (`isMerchant` en la sesión), y `role = 'MERCHANT'` es solo el modo.
+El panel web nunca miró el rol, así que una cuenta de cliente vinculada entra igual.
+
+- **Alta con un correo que ya tiene cuenta:** `POST /admin/merchants/create-with-user` responde 409
+  `cuenta_existente` con `{ userId, nombre, role }`; repetido con `linkExistingUser: true` liga el
+  comercio a esa cuenta como `OWNER`, sin tocar su rol, contraseña ni datos, y sin invitación. Se niega
+  con una cuenta de admin (`email_taken`), sin verificar (`cuenta_sin_verificar`: el barrido la
+  borraría) o suspendida.
+- **Al revés (comercio primero):** el registro sigue sin delatar el correo, pero el aviso que le llega
+  al dueño le dice que entre con esa cuenta y toque "Pasar a modo cliente" (menú del comercio en la
+  app). Desde el perfil de cliente vuelve con "Pasar a modo comercio".
+- **Cliente ↔ comercio no cierra sesiones.** Ningún permiso del comercio sale del rol, y subir
+  `token_version` le cerraba el panel web cada vez que pedía algo desde el teléfono. La app revoca
+  su propio refresh anterior (`/auth/logout`) para que no quede uno huérfano.
 
 ### Finanzas en el panel (ciclo 86)
 

@@ -176,10 +176,14 @@ export class AdminService {
     opensAt?: string
     closesAt?: string
     reason: string
+    /** El correo ya tiene cuenta y el admin confirmó que es la dueña: se le liga el comercio. */
+    linkExistingUser?: boolean
   }): Promise<{
     merchantId: string
     userId: string
     status: string
+    /** Se ligó a una cuenta que ya existía: entra con su contraseña, sin invitación. */
+    linkedExistingUser?: boolean
     /** Para que el dueño cree su contraseña en el panel. `link` es null sin `MERCHANT_PANEL_URL`. */
     invitation?: { link: string | null; code: string; expiresAt: string; emailSent: boolean }
   }> {

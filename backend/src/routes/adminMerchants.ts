@@ -261,33 +261,76 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
         closesAt: z.string().regex(/^\d{2}:\d{2}$/).default('22:00'),
         // Auditoría
         reason: motivo,
+        // 2026-11-01. El correo ya tiene cuenta (casi siempre de cliente): el
+        // admin confirmó que esa persona es la dueña. Se le liga el comercio en
+        // vez de crear otra cuenta, que con el mismo correo es imposible.
+        linkExistingUser: z.boolean().default(false),
       })
       .parse(req.body)
 
-    // Verificar email único
-    const existente = await queryOne<{ id: string }>(
-      `SELECT id FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
+    const existente = await queryOne<{
+      id: string
+      role: string
+      first_name: string
+      last_name: string
+      account_status: string
+      sin_verificar: boolean
+    }>(
+      `SELECT id, role, first_name, last_name, account_status,
+              (email_verification_required AND email_verified_at IS NULL) AS sin_verificar
+         FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
       [data.email],
     )
     if (existente) {
-      res.status(409).json({ error: 'Ya existe un usuario con ese email' })
-      return
+      const nombre = `${existente.first_name} ${existente.last_name}`.trim()
+      if (existente.role === 'PLATFORM_ADMIN') {
+        res.status(409).json({ error: 'Ese correo es de una cuenta de administración', code: 'email_taken' })
+        return
+      }
+      // Sin verificar: el barrido la borra a los 7 días y un registro nuevo con
+      // ese correo reescribe la fila. No se le puede colgar un comercio.
+      if (existente.sin_verificar) {
+        res.status(409).json({
+          error: `${nombre} todavía no verificó su correo. Pídele que termine el registro en la app y vuelve a intentarlo.`,
+          code: 'cuenta_sin_verificar',
+        })
+        return
+      }
+      if (existente.account_status === 'SUSPENDED') {
+        res.status(409).json({ error: `La cuenta de ${nombre} está suspendida`, code: 'cuenta_suspendida' })
+        return
+      }
+      if (!data.linkExistingUser) {
+        // El panel pregunta y, si el admin confirma, repite con `linkExistingUser`.
+        res.status(409).json({
+          error: `Ese correo ya tiene una cuenta (${nombre}). ¿Es la dueña del comercio?`,
+          code: 'cuenta_existente',
+          userId: existente.id,
+          nombre,
+          role: existente.role,
+        })
+        return
+      }
     }
 
     const result = await withTransaction(async (client) => {
-      // 1. Crear usuario con rol MERCHANT
-      // Una contraseña que nadie conoce: entra con el enlace.
-      const passwordHash = await hashInaccesible()
-      // `invited_at` (ciclo 85): la cuenta la creó el panel y su dueño todavía
-      // no eligió contraseña. `resetPassword()` escribe `activated_at`.
-      const user = await client.query<{ id: string }>(
-        `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
-                            account_status, invited_by, invited_at)
-         VALUES ($1, $2, $3, $4, $5, 'MERCHANT', 'ACTIVE', $6, now())
-         RETURNING id`,
-        [data.email, passwordHash, data.firstName, data.lastName, data.userPhone ?? null,
-         req.user!.userId],
-      ).then((r) => r.rows[0])
+      // 1. La cuenta del dueño: la que ya existe, o una nueva con rol MERCHANT.
+      // La que ya existe conserva su rol, su contraseña y su historial: el panel
+      // decide por `merchant_users`, no por el rol, y desde la app puede pasar a
+      // modo comercio cuando quiera.
+      const user = existente
+        ? { id: existente.id }
+        : await client.query<{ id: string }>(
+            // Una contraseña que nadie conoce: entra con el enlace.
+            // `invited_at` (ciclo 85): la cuenta la creó el panel y su dueño
+            // todavía no eligió contraseña. `resetPassword()` escribe `activated_at`.
+            `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
+                                account_status, invited_by, invited_at)
+             VALUES ($1, $2, $3, $4, $5, 'MERCHANT', 'ACTIVE', $6, now())
+             RETURNING id`,
+            [data.email, await hashInaccesible(), data.firstName, data.lastName,
+             data.userPhone ?? null, req.user!.userId],
+          ).then((r) => r.rows[0])
 
       // 2. Crear comercio
       const merchant = await client.query<{ id: string }>(
@@ -335,23 +378,29 @@ router.post('/merchants/create-with-user', async (req: Request, res: Response) =
         ...data,
         password: undefined,
         userId: result.userId,
+        cuentaExistente: Boolean(existente),
       },
     })
 
+    // Una cuenta que ya existía tiene contraseña: entra al panel con ella y no
+    // hace falta invitación (que además exige `role = 'MERCHANT'`).
     // Después del COMMIT: el token apunta a un usuario que tiene que existir.
     // Si el correo no sale, el admin comparte el enlace.
-    const invitation = await emitirInvitacionComercio({
-      id: result.userId,
-      email: data.email,
-      first_name: data.firstName,
-      merchant_name: data.merchantName,
-    })
+    const invitation = existente
+      ? null
+      : await emitirInvitacionComercio({
+          id: result.userId,
+          email: data.email,
+          first_name: data.firstName,
+          merchant_name: data.merchantName,
+        })
 
     res.status(201).json({
       merchantId: result.merchantId,
       userId: result.userId,
       status: 'ACTIVE',
       invitation,
+      linkedExistingUser: Boolean(existente),
     })
   } catch (err) {
     if (err instanceof z.ZodError) {

@@ -21,7 +21,7 @@ import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
-import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { CambiarModoButton } from '../../components/CambiarModoButton'
 
 export const ProfileScreen = () => {
@@ -116,12 +116,13 @@ export const ProfileScreen = () => {
         )}
       </View>
 
-      {/* Ciclo 89: solo para quien el admin habilitó como repartidor. Sin la
-          condición acá, la sección vacía dejaría su margen en el perfil de
-          cualquier cliente. */}
-      {user?.isDriver ? (
-        <View style={styles.section}>
-          <CambiarModoButton />
+      {/* Ciclo 89: solo para quien el admin habilitó como repartidor o
+          vinculó a un comercio. Sin la condición acá, la sección vacía dejaría
+          su margen en el perfil de cualquier cliente. */}
+      {user?.isDriver || user?.isMerchant ? (
+        <View style={[styles.section, styles.modos]}>
+          <CambiarModoButton hacia="DRIVER" />
+          <CambiarModoButton hacia="MERCHANT" />
         </View>
       ) : null}
 
@@ -171,6 +172,9 @@ export const ProfileScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  modos: {
+    gap: spacing.sm,
+  },
   pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,

@@ -96,11 +96,25 @@ const COLUMNAS_SESION =
  * Ciclo 76: la verificación de correo abre la sesión igual que el login, con
  * el mismo payload, así la app no distingue de dónde vino.
  */
+/**
+ * ¿Maneja algún comercio? Lo decide la pertenencia, no el rol: una cuenta de
+ * cliente vinculada como dueña de un local sigue con `role = 'CLIENT'` y entra
+ * igual al panel. Con esto la app sabe si mostrarle "Pasar a modo comercio".
+ */
+async function esDeComercio(userId: string): Promise<boolean> {
+  const fila = await queryOne<{ si: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM merchant_users WHERE user_id = $1)
+              OR EXISTS (SELECT 1 FROM group_users WHERE user_id = $1) AS si`,
+    [userId],
+  )
+  return Boolean(fila?.si)
+}
+
 async function payloadDeSesion(user: DbUser) {
   const token = generateToken({
     userId: user.id,
     email: user.email,
-    role: user.role as 'CLIENT' | 'DRIVER',
+    role: user.role as 'CLIENT' | 'DRIVER' | 'MERCHANT',
     tokenVersion: user.token_version,
   })
 
@@ -127,6 +141,7 @@ async function payloadDeSesion(user: DbUser) {
       // adenda de repartidor (la compuerta la exige en modo repartidor).
       isDriver: Boolean(user.is_driver),
       driverTermsVersion: user.driver_terms_version ?? null,
+      isMerchant: await esDeComercio(user.id),
     },
     token,
     refreshToken,
@@ -492,8 +507,11 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
       id: string
       email_verification_required: boolean
       email_verified_at: string | null
+      es_comercio: boolean
     }>(
-      `SELECT id, email_verification_required, email_verified_at
+      `SELECT id, email_verification_required, email_verified_at,
+              EXISTS (SELECT 1 FROM merchant_users mu WHERE mu.user_id = users.id)
+                OR EXISTS (SELECT 1 FROM group_users gu WHERE gu.user_id = users.id) AS es_comercio
          FROM users WHERE lower(email) = $1 AND deleted_at IS NULL`,
       [data.email],
     )
@@ -533,7 +551,9 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
       // Ya tiene cuenta. La respuesta es la misma que la de un registro nuevo
       // —así el registro deja de revelar qué correos existen—, y al dueño real
       // le llega un aviso, no un código.
-      await sendAccountExistsEmail(data.email)
+      // Si es la cuenta de un comercio, el dueño casi siempre quería pedir como
+      // cliente: se le dice que use esa misma cuenta y cambie de modo.
+      await sendAccountExistsEmail(data.email, { esComercio: existente.es_comercio })
     }
 
     await padResponseTime(startedAt, MIN_REGISTRO_MS)
@@ -710,6 +730,7 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       termsVersion: user.terms_version ?? null,
       isDriver: Boolean(user.is_driver),
       driverTermsVersion: user.driver_terms_version ?? null,
+      isMerchant: await esDeComercio(user.id),
       // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
       // un documento pudo vencérsele mientras la app estaba cerrada.
       accountStatus: user.account_status,
@@ -721,16 +742,26 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
 })
 
 /**
- * Pasar de modo repartidor a modo cliente, o al revés (ciclo 89).
+ * Cambiar de modo (ciclo 89; comercio desde 2026-11-01).
  *
- * Solo para cuentas con `is_driver`. Devuelve una sesión nueva —el mismo
- * payload que el login— porque la anterior queda inválida: el rol va dentro
- * del JWT. Ver `services/cambioDeRol.ts` para cuándo se niega.
+ * `{ to: 'CLIENT' | 'DRIVER' | 'MERCHANT' }`. Sin `to` alterna entre repartidor
+ * y cliente, que es lo que manda la app anterior al modo comercio. Devuelve una
+ * sesión nueva —el mismo payload que el login—: el rol va dentro del JWT. Ver
+ * `services/cambioDeRol.ts` para cuándo se niega y cuándo mueren las demás
+ * sesiones.
  */
+const switchRoleSchema = z.object({ to: z.enum(['CLIENT', 'DRIVER', 'MERCHANT']).optional() })
+
 router.post('/auth/switch-role', requireAuth, async (req: Request, res: Response) => {
   const userId = req.user!.userId
+  const pedido = switchRoleSchema.safeParse(req.body ?? {})
+  if (!pedido.success) {
+    res.status(400).json({ error: 'Modo inválido' })
+    return
+  }
+  let cambio: Awaited<ReturnType<typeof cambiarDeModo>>
   try {
-    await cambiarDeModo(userId)
+    cambio = await cambiarDeModo(userId, pedido.data.to)
   } catch (err) {
     if (err instanceof CambioDeRolError) {
       res.status(err.status).json({ error: err.message, code: err.code })
@@ -744,11 +775,15 @@ router.post('/auth/switch-role', requireAuth, async (req: Request, res: Response
   try {
     // Los sockets abiertos se autenticaron con el modo anterior: el de
     // repartidor está en la room `drivers` y seguiría recibiendo mandados
-    // nuevos. La app se reconecta sola con el token nuevo.
-    try {
-      getIo().in(`user:${userId}`).disconnectSockets(true)
-    } catch {
-      // Sin socket montado (pruebas): no hay nada que cortar.
+    // nuevos. La app se reconecta sola con el token nuevo. Entre cliente y
+    // comercio no se cortan: ninguna room depende de ese rol, y cortarlos
+    // también desconectaría el tablero del panel web del mismo dueño.
+    if (cambio.cerroSesiones) {
+      try {
+        getIo().in(`user:${userId}`).disconnectSockets(true)
+      } catch {
+        // Sin socket montado (pruebas): no hay nada que cortar.
+      }
     }
     const user = await queryOne<DbUser>(`SELECT ${COLUMNAS_SESION} FROM users WHERE id = $1`, [userId])
     responderSesion(req, res, await payloadDeSesion(user!))

@@ -7,41 +7,82 @@ import { notify } from '../store/feedbackStore'
 import { errorMessage, notifyError } from '../utils/errorMessage'
 import { Colors } from '../theme/colors'
 import { typography, radius, spacing, clayShadow } from '../theme/claymorphism'
+import type { User } from '../types'
+
+type Hacia = 'CLIENT' | 'DRIVER' | 'MERCHANT'
+
+const TEXTO: Record<Hacia, {
+  titulo: string
+  detalle: string
+  icono: keyof typeof Ionicons.glyphMap
+  confirmar: { titulo: string; mensaje: string; aceptar: string }
+}> = {
+  CLIENT: {
+    titulo: 'Pasar a modo cliente',
+    detalle: 'Pide un mandado o comida con tu cuenta',
+    icono: 'bag-handle-outline',
+    confirmar: {
+      titulo: '¿Pasar a modo cliente?',
+      mensaje: 'Verás la app de cliente, para pedir un mandado o comida con tu cuenta. Puedes volver cuando quieras.',
+      aceptar: 'Pasar a cliente',
+    },
+  },
+  DRIVER: {
+    titulo: 'Pasar a modo repartidor',
+    detalle: 'Vuelve a recibir mandados',
+    icono: 'bicycle-outline',
+    confirmar: {
+      titulo: '¿Pasar a modo repartidor?',
+      mensaje: 'Verás la app de repartidor. Para recibir mandados tendrás que ponerte en línea.',
+      aceptar: 'Pasar a repartidor',
+    },
+  },
+  MERCHANT: {
+    titulo: 'Pasar a modo comercio',
+    detalle: 'Atiende los pedidos de tu local',
+    icono: 'storefront-outline',
+    confirmar: {
+      titulo: '¿Pasar a modo comercio?',
+      mensaje: 'Verás el tablero de tu local. El panel web sigue abierto, y puedes volver a modo cliente cuando quieras.',
+      aceptar: 'Pasar a comercio',
+    },
+  },
+}
+
+/** Lo que el modo repartidor deja al salir: se avisa para que no sorprenda. */
+const AL_DEJAR_REPARTIDOR = ' Te pondremos fuera de línea.'
 
 /**
- * Pasar de modo repartidor a modo cliente, o al revés (ciclo 89).
- *
- * Solo lo ve quien el admin habilitó como repartidor (`user.isDriver`). No
- * navega: al cambiar `user.role`, el `RootNavigator` ya muestra las pantallas
- * del otro modo.
+ * ¿Puede esta cuenta pasar a `hacia` desde su modo actual? Repartidor exige
+ * `isDriver`; comercio, `isMerchant`; a cliente se vuelve desde cualquiera.
  */
-export const CambiarModoButton = () => {
+export function puedePasarA(user: User | null, hacia: Hacia): boolean {
+  if (!user || user.role === hacia || user.role === 'PLATFORM_ADMIN') return false
+  if (hacia === 'DRIVER') return Boolean(user.isDriver)
+  if (hacia === 'MERCHANT') return Boolean(user.isMerchant)
+  return user.role === 'DRIVER' || user.role === 'MERCHANT'
+}
+
+/**
+ * Confirmar y cambiar de modo. Sirve al botón del perfil y a la entrada del
+ * menú del comercio. No navega: al cambiar `user.role`, el `RootNavigator` ya
+ * muestra las pantallas del otro modo.
+ */
+export function useCambiarModo(hacia: Hacia) {
   const user = useAuthStore((s) => s.user)
   const switchRole = useAuthStore((s) => s.switchRole)
   const [cambiando, setCambiando] = useState(false)
 
-  if (!user?.isDriver || (user.role !== 'DRIVER' && user.role !== 'CLIENT')) return null
-  const aCliente = user.role === 'DRIVER'
-
   const cambiar = async () => {
-    const ok = await confirmar(
-      aCliente
-        ? {
-            titulo: '¿Pasar a modo cliente?',
-            mensaje:
-              'Te pondremos fuera de línea y verás la app de cliente, para pedir un mandado o comida con tu cuenta. Puedes volver a repartir cuando quieras.',
-            aceptar: 'Pasar a cliente',
-          }
-        : {
-            titulo: '¿Pasar a modo repartidor?',
-            mensaje: 'Verás la app de repartidor. Para recibir mandados tendrás que ponerte en línea.',
-            aceptar: 'Pasar a repartidor',
-          },
-    )
+    const { confirmar: texto } = TEXTO[hacia]
+    const ok = await confirmar({
+      ...texto,
+      mensaje: user?.role === 'DRIVER' ? texto.mensaje + AL_DEJAR_REPARTIDOR : texto.mensaje,
+    })
     if (!ok) return
     setCambiando(true)
     try {
-      await switchRole()
+      await switchRole(hacia)
     } catch (err) {
       // Lo que lo impide (una entrega, una oferta, un pedido abierto) es una
       // regla, no un fallo: va en ámbar y con lo que dice el servidor.
@@ -49,8 +90,21 @@ export const CambiarModoButton = () => {
       else notifyError(err, 'No se pudo cambiar de modo')
       setCambiando(false)
     }
-    // Si salió bien, este componente se desmonta con la pantalla anterior.
+    // Si salió bien, quien llamó se desmonta con la pantalla anterior.
   }
+
+  return { cambiar, cambiando, texto: TEXTO[hacia] }
+}
+
+/**
+ * Botón para cambiar de modo (ciclo 89; comercio desde 2026-11-01). No pinta
+ * nada si la cuenta no puede pasar a `hacia`.
+ */
+export const CambiarModoButton = ({ hacia }: { hacia: Hacia }) => {
+  const user = useAuthStore((s) => s.user)
+  const { cambiar, cambiando, texto } = useCambiarModo(hacia)
+
+  if (!puedePasarA(user, hacia)) return null
 
   return (
     <TouchableOpacity
@@ -58,21 +112,19 @@ export const CambiarModoButton = () => {
       onPress={cambiar}
       disabled={cambiando}
       accessibilityRole="button"
-      accessibilityLabel={aCliente ? 'Pasar a modo cliente' : 'Pasar a modo repartidor'}
+      accessibilityLabel={texto.titulo}
       accessibilityState={{ busy: cambiando, disabled: cambiando }}
     >
       <View style={styles.icono}>
         {cambiando ? (
           <ActivityIndicator size="small" color={Colors.primary} />
         ) : (
-          <Ionicons name={aCliente ? 'bag-handle-outline' : 'bicycle-outline'} size={20} color={Colors.primary} />
+          <Ionicons name={texto.icono} size={20} color={Colors.primary} />
         )}
       </View>
       <View style={styles.textos}>
-        <Text style={styles.titulo}>{aCliente ? 'Pasar a modo cliente' : 'Pasar a modo repartidor'}</Text>
-        <Text style={styles.detalle}>
-          {aCliente ? 'Pide un mandado o comida con tu cuenta' : 'Vuelve a recibir mandados'}
-        </Text>
+        <Text style={styles.titulo}>{texto.titulo}</Text>
+        <Text style={styles.detalle}>{texto.detalle}</Text>
       </View>
       <Ionicons name="swap-horizontal" size={20} color={Colors.textSecondary} />
     </TouchableOpacity>
