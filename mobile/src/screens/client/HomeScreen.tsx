@@ -23,7 +23,6 @@ import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
 import { ErrandSummarySheet } from '../../components/ErrandSummarySheet'
 import { PriceOfferSheet } from '../../components/PriceOfferSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
-import { ModuleSwitchFAB } from '../../components/ModuleSwitchFAB'
 import {
   MAPS_ENABLED,
   toLngLat,
@@ -46,7 +45,7 @@ import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
 import { useTarifaSugerida } from '../../hooks/useTarifaSugerida'
 import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, CommonActions } from '@react-navigation/native'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
@@ -54,8 +53,8 @@ import { clay, typography, radius, clayShadow, spacing } from '../../theme/claym
 import type { Coordinates, Order } from '../../types'
 
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
-// vista para colocar el pin; la alta da sitio a las sugerencias y al detalle.
-const PICKING_SNAP_POINTS = ['32%', '62%']
+// vista para colocar el pin; un solo punto fijo evita arrastres innecesarios.
+const PICKING_SNAP_POINTS = ['35%']
 // `details` y `extras` comparten esta lista, y comparten la referencia: darle a
 // la hoja un array nuevo la obliga a reconfigurar sus posiciones justo cuando
 // además está montando el formulario entero, y eso se ve como un tirón. Así,
@@ -166,6 +165,9 @@ export const HomeScreen = () => {
     },
     [navigation],
   )
+  const handleGoToCourier = useCallback(() => {
+    navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
+  }, [navigation])
   const sheetSwipe = useMemo(
     () =>
       Gesture.Pan()
@@ -323,11 +325,24 @@ export const HomeScreen = () => {
     setStep('price')
   }, [setStep])
 
+  const [isLocating, setIsLocating] = useState(false)
+
   const handleLocateMe = useCallback(async () => {
-    const coords = await refresh()
-    handleCenterSettled(coords)
-    moveCameraTo(coords)
-  }, [refresh, handleCenterSettled, moveCameraTo])
+    if (isLocating) return
+    setIsLocating(true)
+    try {
+      const coords = await refresh()
+      const draft = useErrandDraftStore.getState()
+      if (draft.step === 'pickup') {
+        setPickup('', coords)
+      } else if (draft.step === 'delivery') {
+        setDelivery('', coords)
+      }
+      moveCameraTo(coords)
+    } finally {
+      setIsLocating(false)
+    }
+  }, [refresh, isLocating, setPickup, setDelivery, moveCameraTo])
 
   const handleConfirm = useCallback(() => {
     const draft = useErrandDraftStore.getState()
@@ -697,8 +712,12 @@ export const HomeScreen = () => {
   // La hoja llega hasta el borde de la pantalla: sin el inset, el botón de
   // crear y el de cancelar la búsqueda quedaban bajo la barra de tres botones.
   const sheetContentStyle = useMemo(
-    () => [styles.sheetContent, { paddingBottom: insets.bottom + spacing.lg }],
-    [insets.bottom],
+    () => [
+      styles.sheetContent,
+      isPicking && styles.sheetContentPicking,
+      { paddingBottom: insets.bottom + spacing.lg },
+    ],
+    [insets.bottom, isPicking],
   )
 
   const copy = STEP_COPY[step]
@@ -738,6 +757,31 @@ export const HomeScreen = () => {
 
   const pickingContent = (
     <>
+      {step === 'pickup' && (
+        <TouchableOpacity
+          style={styles.courierBanner}
+          onPress={handleGoToCourier}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Courier, restaurantes y tiendas"
+        >
+          <View style={styles.courierBannerLeft}>
+            <View style={styles.courierBannerIconWrap}>
+              <Ionicons name="storefront-outline" size={17} color={Colors.primary} />
+            </View>
+            <View style={styles.courierBannerTextWrap}>
+              <Text style={styles.courierBannerTitle} numberOfLines={1}>
+                ¿Buscas restaurantes o tiendas?
+              </Text>
+              <Text style={styles.courierBannerSubtitle} numberOfLines={1}>
+                Pide en Courier con entrega a domicilio
+              </Text>
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.primary} />
+        </TouchableOpacity>
+      )}
+
       {step === 'delivery' && (
         <TouchableOpacity accessibilityRole="button" style={styles.fixedRow} onPress={handleBack}>
           <Ionicons name="cube" size={16} color={Colors.mapStore} />
@@ -909,9 +953,18 @@ export const HomeScreen = () => {
           ]}
           pointerEvents="box-none"
         >
-          <ModuleSwitchFAB target="courier" inline />
-          <TouchableOpacity accessibilityLabel="Centrar en mi ubicación" accessibilityRole="button" style={styles.locateButton} onPress={handleLocateMe}>
-            <Ionicons name="locate" size={20} color={Colors.primary} />
+          <TouchableOpacity
+            accessibilityLabel="Centrar en mi ubicación"
+            accessibilityRole="button"
+            style={styles.locateButton}
+            onPress={handleLocateMe}
+            disabled={isLocating}
+          >
+            {isLocating ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <Ionicons name="locate" size={20} color={Colors.primary} />
+            )}
           </TouchableOpacity>
         </Animated.View>
       )}
@@ -937,6 +990,7 @@ export const HomeScreen = () => {
           // permite salir del Home sin tocar la hamburguesa — el pager está
           // apagado acá porque el mapa se queda con el gesto horizontal.
           enableContentPanningGesture={false}
+          enableHandlePanningGesture={!isPicking}
           // Con snap points explícitos, el dimensionado automático solo añadiría
           // una posición extra que no controlamos.
           enableDynamicSizing={false}
@@ -945,6 +999,7 @@ export const HomeScreen = () => {
           android_keyboardInputMode="adjustResize"
           onChange={handleSheetChange}
           backgroundStyle={styles.sheetBackground}
+          handleComponent={isPicking ? () => null : undefined}
           handleIndicatorStyle={styles.sheetHandleIndicator}
         >
           {isSearching ? (
@@ -1162,6 +1217,9 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     gap: 10,
   },
+  sheetContentPicking: {
+    paddingTop: 16,
+  },
   // Sin mapa (web) la hoja es la pantalla entera: el pedido tiene que poder
   // completarse solo con el autocompletado.
   sheetNoMap: {
@@ -1216,5 +1274,46 @@ const styles = StyleSheet.create({
   buttonText: {
     ...typography.bodyBold,
     color: '#FFFFFF',
+  },
+  courierBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.chipBg,
+    borderRadius: radius.lg,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#FCDCCB',
+    marginBottom: 2,
+  },
+  courierBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    marginRight: 6,
+  },
+  courierBannerIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...clayShadow,
+  },
+  courierBannerTextWrap: {
+    flex: 1,
+  },
+  courierBannerTitle: {
+    ...typography.bodyBold,
+    fontSize: 13,
+    color: Colors.textPrimary,
+  },
+  courierBannerSubtitle: {
+    ...typography.caption,
+    fontSize: 11,
+    color: Colors.textSecondary,
   },
 })
