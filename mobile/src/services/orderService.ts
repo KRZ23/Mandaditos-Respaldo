@@ -263,7 +263,6 @@ class OrderService {
       headers: {
         // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
         Authorization: `Bearer ${(await this.api.getValidToken()) ?? token}`,
-        ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
       },
       body: formData,
     })
@@ -339,7 +338,6 @@ class OrderService {
       headers: {
         // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
         Authorization: `Bearer ${(await this.api.getValidToken()) ?? token}`,
-        ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
       },
       body: formData,
     })

@@ -95,13 +95,6 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return out
 }
 
-/**
- * La cabecera de ngrok solo tiene sentido en desarrollo.
- *
- * Se manda para saltarse su pantalla intermedia cuando el backend está detrás
- * de un túnel. En producción es una cabecera inventada que viaja en cada
- * petición sin que nadie la lea.
- */
 async function cabeceras(token: string): Promise<Record<string, string>> {
   // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
   // Import diferido porque `services/index` importa servicios que llegan acá.
@@ -109,7 +102,6 @@ async function cabeceras(token: string): Promise<Record<string, string>> {
   const vigente = (await apiService.getValidToken()) ?? token
   return {
     Authorization: `Bearer ${vigente}`,
-    ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
   }
 }
 

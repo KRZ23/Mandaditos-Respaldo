@@ -18,7 +18,7 @@ import { readFileSync } from 'fs'
 // extraen las dos funciones del fuente en vez de importar el módulo entero.
 const fuente = readFileSync(new URL('../src/services/attachmentService.ts', import.meta.url), 'utf8')
 const recorte = fuente
-  .slice(fuente.indexOf("const B64 ="), fuente.indexOf('/**\n * La cabecera de ngrok'))
+  .slice(fuente.indexOf("const B64 ="), fuente.indexOf('async function cabeceras'))
   .replace(/export function/g, 'function')
   .replace(/: Uint8Array|: string|\(base64: string\)|\(bytes: Uint8Array\)/g, (m) =>
     m.startsWith('(') ? m.replace(/: \w+/, '') : '',
