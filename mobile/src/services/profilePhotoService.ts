@@ -37,7 +37,7 @@ export class ProfilePhotoService {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${vigente}`,
-        'ngrok-skip-browser-warning': 'true',
+        ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
       },
       body: formData,
     })
@@ -120,7 +120,7 @@ export async function archivoLocalDeFoto(
       await File.downloadFileAsync(url, destino, {
         headers: {
           Authorization: `Bearer ${vigente}`,
-          'ngrok-skip-browser-warning': 'true',
+          ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
         },
         idempotent: true,
       })

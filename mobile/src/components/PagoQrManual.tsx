@@ -158,7 +158,10 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
       const token = await apiService.getValidToken()
       const res = await fetch(`${API_BASE_URL}/payments/${orderId}/manual-proof`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'ngrok-skip-browser-warning': 'true' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
+        },
         body: fd,
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string; deadline?: string }

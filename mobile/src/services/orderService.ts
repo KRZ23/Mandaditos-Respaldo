@@ -1,3 +1,4 @@
+import { File as ExpoFile } from 'expo-file-system'
 import { API_BASE_URL } from '../config/api'
 import { ApiService } from './api'
 import type {
@@ -239,6 +240,10 @@ class OrderService {
    * Va por `fetch` a pelo y no por `ApiService` porque `FormData` necesita que
    * el navegador ponga el `Content-Type` con su boundary — el mismo motivo por
    * el que `uploadReceipt` lo hace así desde el ciclo 19.
+   *
+   * Usa `File` de `expo-file-system` (no el patrón `{ uri, name, type }`) porque
+   * desde SDK 54 el `fetch` de Expo rechaza objetos planos con
+   * "Unsupported FormDataPart". Mismo fix que `attachmentService.subirFotoCifrada`.
    */
   async uploadDocument(
     kind: string,
@@ -247,18 +252,9 @@ class OrderService {
     expiresAt?: string,
   ): Promise<{ id: string }> {
     const formData = new FormData()
-    const filename = fileUri.split('/').pop() || 'documento.jpg'
-    const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
-    const mimeType =
-      ext === 'pdf'
-        ? 'application/pdf'
-        : ext === 'png'
-          ? 'image/png'
-          : ext === 'webp'
-            ? 'image/webp'
-            : 'image/jpeg'
-
-    formData.append('file', { uri: fileUri, name: filename, type: mimeType } as unknown as Blob)
+    // `ExpoFile` desde la URI: el fetch de Expo lo acepta como parte de FormData.
+    const archivo = new ExpoFile(fileUri)
+    formData.append('file', archivo as unknown as Blob)
     formData.append('kind', kind)
     if (expiresAt) formData.append('expiresAt', expiresAt)
 
@@ -267,7 +263,7 @@ class OrderService {
       headers: {
         // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
         Authorization: `Bearer ${(await this.api.getValidToken()) ?? token}`,
-        'ngrok-skip-browser-warning': 'true',
+        ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
       },
       body: formData,
     })
@@ -330,32 +326,27 @@ class OrderService {
    * @deprecated Ciclo 19 — no hay compra que rendir. La app ya no lo llama.
    * La foto vuelve como prueba de recojo dentro del chat (D3). El fix de
    * `/uploads` ya está hecho (ciclo 28), así que eso dejó de bloquearla.
+   *
+   * Usa `File` de `expo-file-system` — mismo fix que `uploadDocument`.
    */
   async uploadReceipt(orderId: string, imageUri: string, token?: string): Promise<{ receiptUrl: string }> {
     const formData = new FormData()
-    const filename = imageUri.split('/').pop() || 'receipt.jpg'
-    const ext = filename.split('.').pop()?.toLowerCase() || 'jpg'
-    const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
-
-    formData.append('receipt', {
-      uri: imageUri,
-      name: filename,
-      type: mimeType,
-    } as unknown as Blob)
+    const archivo = new ExpoFile(imageUri)
+    formData.append('receipt', archivo as unknown as Blob)
 
     const response = await fetch(`${API_BASE_URL}/orders/${orderId}/receipt`, {
       method: 'POST',
       headers: {
         // Ciclo 80: el token que trae la pantalla puede haber vencido (dura 15 min).
         Authorization: `Bearer ${(await this.api.getValidToken()) ?? token}`,
-        'ngrok-skip-browser-warning': 'true',
+        ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
       },
       body: formData,
     })
 
     if (!response.ok) {
-      const err = await response.json().catch(() => ({ error: 'Upload failed' }))
-      throw new Error(err.error || 'Upload failed')
+      const err = await response.json().catch(() => ({ error: 'No se pudo subir la foto' }))
+      throw new Error(err.error || 'No se pudo subir la foto')
     }
 
     return response.json()

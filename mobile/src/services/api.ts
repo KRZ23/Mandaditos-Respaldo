@@ -152,7 +152,7 @@ class ApiService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'ngrok-skip-browser-warning': 'true',
+          ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
         },
         body: JSON.stringify({ refreshToken: this.refreshToken }),
       })
@@ -176,7 +176,7 @@ class ApiService {
   ): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'ngrok-skip-browser-warning': 'true',
+      ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
     }
 
     if (this.token) {

@@ -48,7 +48,7 @@ function reportar(token: string, latitude: number, longitude: number): Promise<R
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
-      'ngrok-skip-browser-warning': 'true',
+      ...(__DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : {}),
     },
     body: JSON.stringify({ isOnline: true, latitude, longitude }),
   })

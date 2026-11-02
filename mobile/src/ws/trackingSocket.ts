@@ -42,7 +42,7 @@ export function getTrackingSocket(): TypedSocket {
     reconnectionDelayMax: 10000,
     timeout: 20000,
     transports: ['polling', 'websocket'],
-    extraHeaders: { 'ngrok-skip-browser-warning': 'true' },
+    extraHeaders: __DEV__ ? { 'ngrok-skip-browser-warning': 'true' } : undefined,
   })
 
   socket.on('connect', () => {
