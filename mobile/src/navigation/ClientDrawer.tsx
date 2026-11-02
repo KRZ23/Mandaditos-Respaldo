@@ -10,6 +10,7 @@ import { MAPS_ENABLED } from '../components/MapViewSafe'
 import { useRutaActual } from './navigationRef'
 import { useOrderStore } from '../store/orderStore'
 import { useAuthStore } from '../store/authStore'
+import { puedePasarA, useCambiarModo } from '../components/CambiarModoButton'
 import { useErrandDraftStore } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
@@ -25,6 +26,9 @@ export const ClientDrawer = () => {
   const enMapa = useRutaActual() === 'Home' && MAPS_ENABLED
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const logout = useAuthStore((s) => s.logout)
+  const user = useAuthStore((s) => s.user)
+  const { cambiar: pasarARepartidor, texto: textoRepartidor } = useCambiarModo('DRIVER')
+  const { cambiar: pasarAComercio, texto: textoComercio } = useCambiarModo('MERCHANT')
 
   useEffect(() => {
     void fetchOrders()
@@ -37,6 +41,22 @@ export const ClientDrawer = () => {
       { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
     ],
     [],
+  )
+
+  // Cuentas que también son repartidor o de un comercio: el mismo cambio de
+  // modo que los botones del Perfil, a mano desde el menú. Solo ejecutan
+  // `onPress`: no navegan, `RootNavigator` muestra el otro modo al cambiar
+  // `user.role`.
+  const itemsOtrosModos = useMemo<DrawerItem[]>(
+    () => [
+      ...(puedePasarA(user, 'DRIVER')
+        ? [{ label: textoRepartidor.titulo, icon: textoRepartidor.icono, onPress: () => void pasarARepartidor() }]
+        : []),
+      ...(puedePasarA(user, 'MERCHANT')
+        ? [{ label: textoComercio.titulo, icon: textoComercio.icono, onPress: () => void pasarAComercio() }]
+        : []),
+    ].map((item, i) => ({ ...item, dividerBefore: i === 0 })),
+    [user, textoRepartidor, pasarARepartidor, textoComercio, pasarAComercio],
   )
 
   return (
@@ -57,6 +77,7 @@ export const ClientDrawer = () => {
                   props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
                 },
               },
+              ...itemsOtrosModos,
             ]}
             onLogout={logout}
           />

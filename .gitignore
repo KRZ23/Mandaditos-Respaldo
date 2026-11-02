@@ -25,3 +25,4 @@ backend/uploads/*
 
 # Caché de Python de los generadores de informes
 __pycache__/
+/.claude

@@ -159,18 +159,17 @@ export async function subirFotoCifrada(input: {
   const fileKeyHex = generateFileKey()
   const { ciphertext, nonce } = encryptBytes({ fileKeyHex, data: bytes, orderId: input.orderId })
 
-  // El blob cifrado va a un temporal para poder subirlo como archivo: `FormData`
-  // en React Native sube por `uri`, no acepta bytes en memoria.
+  // El blob cifrado va a un temporal para poder subirlo como archivo: el
+  // multipart no acepta bytes en memoria.
   const temporal = new File(Paths.cache, `enviar_${Date.now()}.bin`)
   temporal.write(bytesToBase64(ciphertext), { encoding: 'base64' })
 
   try {
     const form = new FormData()
-    form.append('blob', {
-      uri: temporal.uri,
-      name: 'blob.bin',
-      type: 'application/octet-stream',
-    } as unknown as Blob)
+    // `File` de expo-file-system, como la foto de perfil: desde SDK 54 el
+    // `fetch` global es el de Expo y con el `{ uri, name, type }` de React
+    // Native tira "Unsupported FormDataPart implementation".
+    form.append('blob', temporal as unknown as Blob)
 
     const res = await fetch(`${API_BASE_URL}/orders/${input.orderId}/attachments`, {
       method: 'POST',
