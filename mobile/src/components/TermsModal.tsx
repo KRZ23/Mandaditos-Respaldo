@@ -258,16 +258,32 @@ export const TermsModal: React.FC<TermsModalProps> = ({
               style={[styles.tab, activeTab === 'terms' && styles.activeTab]}
               onPress={() => setActiveTab('terms')}
             >
-              <Text style={[styles.tabText, activeTab === 'terms' && styles.activeTabText]}>
-                Términos y Condiciones
+              <Text
+                style={[
+                  styles.tabText,
+                  conAddenda && styles.tabTextCompact,
+                  activeTab === 'terms' && styles.activeTabText,
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {conAddenda ? 'Términos' : 'Términos y Condiciones'}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button"
               style={[styles.tab, activeTab === 'privacy' && styles.activeTab]}
               onPress={() => setActiveTab('privacy')}
             >
-              <Text style={[styles.tabText, activeTab === 'privacy' && styles.activeTabText]}>
-                Política de Privacidad
+              <Text
+                style={[
+                  styles.tabText,
+                  conAddenda && styles.tabTextCompact,
+                  activeTab === 'privacy' && styles.activeTabText,
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {conAddenda ? 'Privacidad' : 'Política de Privacidad'}
               </Text>
             </TouchableOpacity>
             {conAddenda && (
@@ -275,7 +291,15 @@ export const TermsModal: React.FC<TermsModalProps> = ({
                 style={[styles.tab, activeTab === 'rol' && styles.activeTab]}
                 onPress={() => setActiveTab('rol')}
               >
-                <Text style={[styles.tabText, activeTab === 'rol' && styles.activeTabText]}>
+                <Text
+                  style={[
+                    styles.tabText,
+                    styles.tabTextCompact,
+                    activeTab === 'rol' && styles.activeTabText,
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
                   {TITULO_ROL[rol as string]}
                 </Text>
               </TouchableOpacity>
@@ -473,12 +497,16 @@ const styles = StyleSheet.create({
     padding: 4,
     borderWidth: 1,
     borderColor: Colors.border,
+    gap: 4,
   },
   tab: {
     flex: 1,
     paddingVertical: spacing.xs + 2,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: radius.sm,
+    minHeight: 36,
   },
   activeTab: {
     backgroundColor: Colors.primary,
@@ -488,6 +516,11 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  tabTextCompact: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   activeTabText: {
     color: '#FFFFFF',

@@ -542,6 +542,39 @@ router.get('/merchant/:merchantId/sales', async (req: Request, res: Response) =>
     const pedidos = sumar('pedidos')
     const ventas = Number(sumar('ventas').toFixed(2))
 
+    const topFilas = await query<{
+      name: string
+      cantidad: string
+      total: string
+    }>(
+      `WITH rango AS (
+         SELECT
+           COALESCE($2::date, (now() AT TIME ZONE $4)::date - ($5::int - 1)) AS desde,
+           COALESCE($3::date, (now() AT TIME ZONE $4)::date)                 AS hasta
+       )
+       SELECT
+         i.name_snapshot AS name,
+         sum(i.quantity)::text AS cantidad,
+         sum(i.line_total)::text AS total
+       FROM merchant_order_items i
+       JOIN merchant_orders mo ON mo.order_id = i.order_id
+       JOIN merchant_charges mc ON mc.order_id = i.order_id
+       CROSS JOIN rango r
+       WHERE mo.merchant_id = $1
+         AND mc.status = 'PAID'
+         AND (COALESCE(mc.paid_at, mc.created_at) AT TIME ZONE $4)::date BETWEEN r.desde AND r.hasta
+       GROUP BY i.name_snapshot
+       ORDER BY sum(i.quantity) DESC
+       LIMIT 5`,
+      [req.merchant!.id, desde ?? null, hasta ?? null, BUSINESS_TIMEZONE, DIAS_POR_DEFECTO],
+    )
+
+    const topPlatos = topFilas.map((f) => ({
+      name: f.name,
+      cantidad: Number(f.cantidad),
+      total: Number(Number(f.total).toFixed(2)),
+    }))
+
     res.json({
       timezone: BUSINESS_TIMEZONE,
       dias,
@@ -554,6 +587,7 @@ router.get('/merchant/:merchantId/sales', async (req: Request, res: Response) =>
         pendientes: sumar('pendientes'),
         montoPendiente: Number(sumar('montoPendiente').toFixed(2)),
       },
+      topPlatos,
     })
   } catch (err) {
     console.error('[MerchantOrders] ventas:', err)
