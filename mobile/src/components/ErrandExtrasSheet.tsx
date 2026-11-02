@@ -22,6 +22,25 @@ interface ErrandExtrasSheetProps {
   onInputFocus?: () => void
 }
 
+const MODE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+  A_LA_PUERTA: 'walk-outline',
+  AL_INMUEBLE: 'business-outline',
+}
+
+const CATEGORY_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+  ALIMENTOS: 'fast-food-outline',
+  ROPA: 'shirt-outline',
+  DOCUMENTOS: 'document-text-outline',
+  ELECTRONICOS: 'hardware-chip-outline',
+  FARMACIA: 'medkit-outline',
+  OTROS: 'cube-outline',
+}
+
+const RECIPIENT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+  SELF: 'person-outline',
+  OTHER: 'people-outline',
+}
+
 export const ErrandExtrasSheet = ({
   onDone,
   InputComponent = TextInput,
@@ -101,17 +120,28 @@ export const ErrandExtrasSheet = ({
       </View>
 
       <View style={styles.segmented}>
-        {DELIVERY_MODES.map((mode) => (
-          <TouchableOpacity accessibilityRole="button"
-            key={mode}
-            style={[styles.segment, deliveryMode === mode && styles.segmentActive]}
-            onPress={() => setDeliveryMode(mode)}
-          >
-            <Text style={[styles.segmentText, deliveryMode === mode && styles.segmentTextActive]}>
-              {DELIVERY_MODE_LABELS[mode].label}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        {DELIVERY_MODES.map((mode) => {
+          const isActive = deliveryMode === mode
+          return (
+            <TouchableOpacity
+              accessibilityRole="button"
+              key={mode}
+              style={[styles.segment, isActive && styles.segmentActive]}
+              onPress={() => setDeliveryMode(mode)}
+            >
+              <View style={styles.segmentContent}>
+                <Ionicons
+                  name={MODE_ICONS[mode] || 'walk-outline'}
+                  size={16}
+                  color={isActive ? '#000000' : Colors.textSecondary}
+                />
+                <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
+                  {DELIVERY_MODE_LABELS[mode].label}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          )
+        })}
       </View>
 
       <Text style={styles.sectionTitle}>Lugar de recogida</Text>
@@ -152,17 +182,28 @@ export const ErrandExtrasSheet = ({
       </View>
 
       <View style={[styles.segmented, { marginTop: 8 }]}>
-        {RECIPIENT_TYPES.map((type) => (
-          <TouchableOpacity accessibilityRole="button"
-            key={type}
-            style={[styles.segment, recipientType === type && styles.segmentActive]}
-            onPress={() => setRecipientType(type)}
-          >
-            <Text style={[styles.segmentText, recipientType === type && styles.segmentTextActive]}>
-              {RECIPIENT_TYPE_LABELS[type]}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        {RECIPIENT_TYPES.map((type) => {
+          const isActive = recipientType === type
+          return (
+            <TouchableOpacity
+              accessibilityRole="button"
+              key={type}
+              style={[styles.segment, isActive && styles.segmentActive]}
+              onPress={() => setRecipientType(type)}
+            >
+              <View style={styles.segmentContent}>
+                <Ionicons
+                  name={RECIPIENT_ICONS[type] || 'person-outline'}
+                  size={16}
+                  color={isActive ? '#000000' : Colors.textSecondary}
+                />
+                <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
+                  {RECIPIENT_TYPE_LABELS[type]}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          )
+        })}
       </View>
 
       {recipientType === 'OTHER' && (
@@ -219,15 +260,16 @@ export const ErrandExtrasSheet = ({
         {ERRAND_CATEGORIES.map((category) => {
           const active = itemCategory === category
           return (
-            <TouchableOpacity accessibilityRole="button"
+            <TouchableOpacity
+              accessibilityRole="button"
               key={category}
               style={[styles.chip, active && styles.chipActive]}
               onPress={() => setItemCategory(active ? null : category)}
             >
               <Ionicons
-                name={active ? 'checkmark' : 'add'}
-                size={14}
-                color={active ? '#000000' : Colors.textPrimary}
+                name={CATEGORY_ICONS[category] || 'cube-outline'}
+                size={15}
+                color={active ? '#FFFFFF' : Colors.textPrimary}
               />
               <Text style={[styles.chipText, active && styles.chipTextActive]}>
                 {CATEGORY_LABELS[category].label}
@@ -293,8 +335,14 @@ const styles = StyleSheet.create({
   segment: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'center',
+    paddingVertical: 10,
     borderRadius: radius.md,
+  },
+  segmentContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   segmentActive: {
     backgroundColor: '#FFFFFF',

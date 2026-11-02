@@ -31,7 +31,7 @@ import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import { usePickupProof } from '../../hooks/usePickupProof'
 import { AppHeader } from '../../components/AppHeader'
-import { Colors } from '../../theme/colors'
+import { Colors, tint } from '../../theme/colors'
 import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency, toE164Peru } from '../../utils'
 import { errorMessage } from '../../utils/errorMessage'
@@ -1188,7 +1188,10 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
   },
   receiptCardPaid: {
-    backgroundColor: Colors.success + '18',
+    // Opaco, no `Colors.success + '18'`: la tarjeta lleva sombra (`clayShadow`)
+    // y con un fondo translúcido la sombra se ve a través, como un rectángulo
+    // gris dentro de la tarjeta. Ver `tint` en theme/colors.ts.
+    backgroundColor: tint(Colors.success, 0x18 / 255),
   },
   receiptTextBlock: {
     flex: 1,

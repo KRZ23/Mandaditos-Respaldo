@@ -1,15 +1,22 @@
 import { useFocusEffect } from '@react-navigation/native'
-import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
+import React, { useCallback, useState } from 'react'
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  RefreshControl,
+} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { ScreenState } from '../../components/ScreenState'
 import { AppHeader, HeaderAvatarButton } from '../../components/AppHeader'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
-import { useAuthStore } from '../../store/authStore'
 import { apiService } from '../../services'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { formatCurrency } from '../../utils'
 
 interface MerchantInfo {
   id: string
@@ -26,12 +33,57 @@ interface KitchenOrder {
   prepMinutes: number | null
 }
 
+interface TopPlato {
+  name: string
+  cantidad: number
+  total: number
+}
+
+interface SalesData {
+  timezone: string
+  dias: Array<{
+    fecha: string
+    pedidos: number
+    ventas: number
+    descuentos: number
+    subtotal: number
+    ticketPromedio: number
+    pendientes: number
+    montoPendiente: number
+  }>
+  total: {
+    pedidos: number
+    ventas: number
+    descuentos: number
+    subtotal: number
+    ticketPromedio: number
+    pendientes: number
+    montoPendiente: number
+  }
+  topPlatos?: TopPlato[]
+}
+
+interface ComandasData {
+  linked: boolean
+  locationName: string | null
+  autoPaused: boolean
+  orders: Array<{
+    orderId: string
+    state: 'printed' | 'sending' | 'failed' | 'skipped'
+    error?: string
+  }>
+}
+
+type TabSeccion = 'pedidos' | 'reportes'
+
 export const MerchantDashboardScreen = () => {
   const bottomSpace = useBottomSpace()
-  const user = useAuthStore((s) => s.user)
   const { elegirOrigen } = useProfilePhoto()
+  const [activeSection, setActiveSection] = useState<TabSeccion>('pedidos')
   const [merchant, setMerchant] = useState<MerchantInfo | null>(null)
   const [orders, setOrders] = useState<KitchenOrder[]>([])
+  const [sales, setSales] = useState<SalesData | null>(null)
+  const [comandas, setComandas] = useState<ComandasData | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -48,12 +100,16 @@ export const MerchantDashboardScreen = () => {
         return
       }
       const m = res.merchants[0]
-      const [merchantData, ordersData] = await Promise.all([
+      const [merchantData, ordersData, salesData, comandasData] = await Promise.all([
         apiService.get<MerchantInfo>(`/merchant/${m.id}`),
         apiService.get<{ orders: KitchenOrder[] }>(`/merchant/${m.id}/orders`),
+        apiService.get<SalesData>(`/merchant/${m.id}/sales`).catch(() => null),
+        apiService.get<ComandasData>(`/merchant/${m.id}/comandas`).catch(() => null),
       ])
       setMerchant(merchantData)
       setOrders(ordersData.orders)
+      setSales(salesData)
+      setComandas(comandasData)
     } catch (err: any) {
       setError(err?.message || 'No pudimos cargar los datos')
     } finally {
@@ -62,8 +118,6 @@ export const MerchantDashboardScreen = () => {
     }
   }, [])
 
-  // Al entrar se relee: el estado lo mueven otros desde afuera y llegar con
-  // datos de la visita anterior es engañoso.
   useFocusEffect(
     useCallback(() => {
       fetchData()
@@ -79,7 +133,7 @@ export const MerchantDashboardScreen = () => {
     if (!merchant) return
     try {
       await apiService.put(`/merchant/${merchant.id}/open`, {
-        open: !merchant.available.abierto,
+        isOpen: !merchant.available.abierto,
       })
       setMerchant((prev) =>
         prev
@@ -103,105 +157,392 @@ export const MerchantDashboardScreen = () => {
 
   const pendingOrders = orders.filter((o) => o.status === 'CONFIRMED' || o.status === 'PREPARING')
   const readyOrders = orders.filter((o) => o.status === 'READY')
+  const maxPlatoQty = sales?.topPlatos && sales.topPlatos.length > 0 ? sales.topPlatos[0].cantidad : 1
 
   return (
     <View style={styles.pantalla}>
       <AppHeader
         title="Mi comercio"
         actions={
-          // Ciclo 64. El panel de comercio tampoco tiene pantalla de perfil:
-          // el avatar abre directamente el cambio de foto, que es la única
-          // acción personal que hay acá.
           <HeaderAvatarButton onPress={elegirOrigen} accessibilityLabel="Mi foto de perfil" />
         }
       />
+
       <ScrollView
         style={styles.container}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: bottomSpace.scroll + spacing.xl },
+        ]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+        showsVerticalScrollIndicator={false}
       >
-      {merchant && (
-        <View style={[styles.headerCard, clayShadow]}>
-          <View style={styles.headerInfo}>
-            <Text style={styles.merchantName}>{merchant.name}</Text>
-            <Text style={styles.merchantStatus}>
-              {merchant.available.abierto ? 'Abierto' : 'Cerrado'}
-            </Text>
+        {/* Card Estado del Comercio */}
+        {merchant && (
+          <View style={[styles.headerCard, clayShadow]}>
+            <View style={styles.headerInfo}>
+              <Text style={styles.merchantName} numberOfLines={1}>
+                {merchant.name}
+              </Text>
+              <View style={styles.statusRow}>
+                <View
+                  style={[
+                    styles.statusDot,
+                    { backgroundColor: merchant.available.abierto ? Colors.success : Colors.textDisabled },
+                  ]}
+                />
+                <Text style={styles.merchantStatus}>
+                  {merchant.available.abierto ? 'Abierto al público' : 'Cerrado temporalmente'}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={[
+                styles.toggleButton,
+                { backgroundColor: merchant.available.abierto ? Colors.error : Colors.success },
+              ]}
+              onPress={toggleOpen}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.toggleText}>
+                {merchant.available.abierto ? 'Cerrar' : 'Abrir'}
+              </Text>
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity accessibilityRole="button"
-            style={[styles.toggleButton, { backgroundColor: merchant.available.abierto ? Colors.error : Colors.success }]}
-            onPress={toggleOpen}
+        )}
+
+        {/* Selector Segmentado de Sección */}
+        <View style={[styles.segmented, clayShadow]}>
+          <TouchableOpacity
+            accessibilityRole="tab"
+            style={[styles.segment, activeSection === 'pedidos' && styles.segmentActive]}
+            onPress={() => setActiveSection('pedidos')}
+            activeOpacity={0.7}
           >
-            <Text style={styles.toggleText}>
-              {merchant.available.abierto ? 'Cerrar' : 'Abrir'}
+            <Ionicons
+              name="restaurant-outline"
+              size={18}
+              color={activeSection === 'pedidos' ? Colors.primary : Colors.textSecondary}
+            />
+            <Text
+              style={[
+                styles.segmentText,
+                activeSection === 'pedidos' && styles.segmentTextActive,
+              ]}
+            >
+              Cocina {pendingOrders.length > 0 ? `(${pendingOrders.length})` : ''}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            accessibilityRole="tab"
+            style={[styles.segment, activeSection === 'reportes' && styles.segmentActive]}
+            onPress={() => setActiveSection('reportes')}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name="stats-chart-outline"
+              size={18}
+              color={activeSection === 'reportes' ? Colors.primary : Colors.textSecondary}
+            />
+            <Text
+              style={[
+                styles.segmentText,
+                activeSection === 'reportes' && styles.segmentTextActive,
+              ]}
+            >
+              Reportes & Ventas
             </Text>
           </TouchableOpacity>
         </View>
-      )}
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>
-          Pendientes ({pendingOrders.length})
-        </Text>
-        {pendingOrders.length === 0 ? (
-          <Text style={styles.emptyText}>No hay pedidos pendientes.</Text>
-        ) : (
-          pendingOrders.map((order) => (
-            <View key={order.id} style={[styles.orderCard, clayShadow]}>
-              <View style={styles.orderHeader}>
-                <Text style={styles.orderId}>#{order.id.slice(0, 8)}</Text>
-                <Text style={styles.orderTime}>{order.createdAt}</Text>
+        {activeSection === 'pedidos' ? (
+          <>
+            {/* Sección de Comandas si está enlazado */}
+            {comandas?.linked && (
+              <View style={[styles.comandasBanner, clayShadow]}>
+                <View style={styles.comandasInfo}>
+                  <Ionicons name="print-outline" size={20} color={Colors.primary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.comandasTitle}>Comandas Conectado</Text>
+                    <Text style={styles.comandasSub}>
+                      Sede: {comandas.locationName ?? 'Principal'} · {comandas.autoPaused ? 'En pausa por error' : 'Listo para imprimir'}
+                    </Text>
+                  </View>
+                </View>
               </View>
-              {order.items.map((item, idx) => (
-                <Text key={idx} style={styles.orderItem}>
-                  {item.quantity}x {item.name}{item.note ? ` (${item.note})` : ''}
+            )}
+
+            {/* Pedidos Pendientes */}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>
+                  Pendientes ({pendingOrders.length})
                 </Text>
-              ))}
-              <Text style={styles.orderAddress}>{order.deliveryAddress}</Text>
-            </View>
-          ))
-        )}
-      </View>
+                {pendingOrders.length > 0 && (
+                  <View style={styles.badgeCount}>
+                    <Text style={styles.badgeCountText}>{pendingOrders.length} por atender</Text>
+                  </View>
+                )}
+              </View>
 
-      {readyOrders.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Listos ({readyOrders.length})</Text>
-          {readyOrders.map((order) => (
-            <View key={order.id} style={[styles.orderCard, styles.readyCard, clayShadow]}>
-              <View style={styles.orderHeader}>
-                <Text style={styles.orderId}>#{order.id.slice(0, 8)}</Text>
-                <Ionicons name="checkmark-circle" size={20} color={Colors.success} />
+              {pendingOrders.length === 0 ? (
+                <View style={[styles.emptyCard, clayShadow]}>
+                  <Ionicons name="checkmark-done-circle-outline" size={44} color={Colors.success} />
+                  <Text style={styles.emptyTitle}>¡Todo al día en cocina!</Text>
+                  <Text style={styles.emptyText}>
+                    Los pedidos confirmados de tus clientes aparecerán aquí automáticamente para su preparación.
+                  </Text>
+                </View>
+              ) : (
+                pendingOrders.map((order) => (
+                  <View key={order.id} style={[styles.orderCard, clayShadow]}>
+                    <View style={styles.orderHeader}>
+                      <View style={styles.orderIdContainer}>
+                        <Text style={styles.orderId}>#{order.id.slice(0, 8)}</Text>
+                        <View style={styles.statusBadge}>
+                          <Text style={styles.statusBadgeText}>
+                            {order.status === 'PREPARING' ? 'En preparación' : 'Nuevo'}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.orderTime}>{order.createdAt}</Text>
+                    </View>
+
+                    <View style={styles.orderDivider} />
+
+                    <View style={styles.itemsList}>
+                      {order.items.map((item, idx) => (
+                        <View key={idx} style={styles.orderItemRow}>
+                          <View style={styles.itemQtyCircle}>
+                            <Text style={styles.itemQtyText}>{item.quantity}</Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.orderItemName}>{item.name}</Text>
+                            {item.note ? (
+                              <Text style={styles.orderItemNote}>Nota: {item.note}</Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+
+                    {order.deliveryAddress ? (
+                      <View style={styles.orderFooter}>
+                        <Ionicons name="location-outline" size={14} color={Colors.textDisabled} />
+                        <Text style={styles.orderAddress} numberOfLines={1}>
+                          {order.deliveryAddress}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ))
+              )}
+            </View>
+
+            {/* Pedidos Listos */}
+            {readyOrders.length > 0 && (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Listos para entrega ({readyOrders.length})</Text>
+                {readyOrders.map((order) => (
+                  <View key={order.id} style={[styles.orderCard, styles.readyCard, clayShadow]}>
+                    <View style={styles.orderHeader}>
+                      <Text style={styles.orderId}>#{order.id.slice(0, 8)}</Text>
+                      <View style={styles.readyBadge}>
+                        <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
+                        <Text style={styles.readyBadgeText}>Listo para repartidor</Text>
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+          </>
+        ) : (
+          <>
+            {/* KPI Cards: Resumen de Ventas */}
+            <View style={styles.kpiGrid}>
+              <View style={[styles.kpiCard, clayShadow]}>
+                <View style={styles.kpiIconWrap}>
+                  <Ionicons name="cash-outline" size={20} color={Colors.primary} />
+                </View>
+                <Text style={styles.kpiValue}>
+                  {formatCurrency(sales?.total.ventas ?? 0)}
+                </Text>
+                <Text style={styles.kpiLabel}>Ventas del mes</Text>
+              </View>
+
+              <View style={[styles.kpiCard, clayShadow]}>
+                <View style={[styles.kpiIconWrap, { backgroundColor: Colors.successBg }]}>
+                  <Ionicons name="bag-check-outline" size={20} color={Colors.success} />
+                </View>
+                <Text style={styles.kpiValue}>{sales?.total.pedidos ?? 0}</Text>
+                <Text style={styles.kpiLabel}>Pedidos cobrados</Text>
+              </View>
+
+              <View style={[styles.kpiCard, clayShadow]}>
+                <View style={[styles.kpiIconWrap, { backgroundColor: Colors.warningBg }]}>
+                  <Ionicons name="receipt-outline" size={20} color={Colors.warning} />
+                </View>
+                <Text style={styles.kpiValue}>
+                  {formatCurrency(sales?.total.ticketPromedio ?? 0)}
+                </Text>
+                <Text style={styles.kpiLabel}>Ticket promedio</Text>
+              </View>
+
+              <View style={[styles.kpiCard, clayShadow]}>
+                <View style={[styles.kpiIconWrap, { backgroundColor: Colors.errorBg }]}>
+                  <Ionicons name="hourglass-outline" size={20} color={Colors.error} />
+                </View>
+                <Text style={styles.kpiValue}>
+                  {formatCurrency(sales?.total.montoPendiente ?? 0)}
+                </Text>
+                <Text style={styles.kpiLabel}>
+                  {sales?.total.pendientes ? `${sales.total.pendientes} pendientes` : 'Al día'}
+                </Text>
               </View>
             </View>
-          ))}
-        </View>
-      )}
 
-      <View style={{ height: bottomSpace.scroll }} />
+            {/* Platos más vendidos */}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Platos más vendidos</Text>
+                <View style={styles.sectionSubtitleBadge}>
+                  <Ionicons name="flame" size={14} color={Colors.primary} />
+                  <Text style={styles.sectionSubtitleBadgeText}>Top ventas</Text>
+                </View>
+              </View>
+
+              {sales?.topPlatos && sales.topPlatos.length > 0 ? (
+                <View style={[styles.topPlatosContainer, clayShadow]}>
+                  {sales.topPlatos.map((plato, index) => {
+                    const pct = Math.round((plato.cantidad / maxPlatoQty) * 100)
+                    return (
+                      <View
+                        key={index}
+                        style={[
+                          styles.platoRow,
+                          index < sales.topPlatos!.length - 1 && styles.platoRowBorder,
+                        ]}
+                      >
+                        <View style={[styles.rankBadge, index === 0 && styles.rankBadgeTop]}>
+                          <Text style={[styles.rankText, index === 0 && styles.rankTextTop]}>
+                            #{index + 1}
+                          </Text>
+                        </View>
+                        <View style={styles.platoInfo}>
+                          <View style={styles.platoHeaderRow}>
+                            <Text style={styles.platoName} numberOfLines={1}>
+                              {plato.name}
+                            </Text>
+                            <Text style={styles.platoTotal}>{formatCurrency(plato.total)}</Text>
+                          </View>
+                          <View style={styles.progressBarBg}>
+                            <View style={[styles.progressBarFill, { width: `${pct}%` }]} />
+                          </View>
+                          <Text style={styles.platoSalesSub}>
+                            {plato.cantidad} {plato.cantidad === 1 ? 'pedido' : 'pedidos'}
+                          </Text>
+                        </View>
+                      </View>
+                    )
+                  })}
+                </View>
+              ) : (
+                <View style={[styles.emptyCard, clayShadow]}>
+                  <Ionicons name="restaurant-outline" size={36} color={Colors.textDisabled} />
+                  <Text style={styles.emptyTitle}>Sin ventas registradas</Text>
+                  <Text style={styles.emptyText}>
+                    Los platos con mayores ventas en tu carta aparecerán clasificados en este ranking.
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* Estado de Integración con Comandas */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Sistema de Comandas</Text>
+              <View style={[styles.comandasDetailCard, clayShadow]}>
+                <View style={styles.comandasDetailHeader}>
+                  <View style={styles.comandasIconCircle}>
+                    <Ionicons name="hardware-chip-outline" size={22} color={Colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.comandasDetailName}>
+                      {comandas?.linked ? comandas.locationName ?? 'Sede Conectada' : 'Comandas no vinculado'}
+                    </Text>
+                    <Text style={styles.comandasDetailStatus}>
+                      {comandas?.linked
+                        ? comandas.autoPaused
+                          ? 'Impresora en pausa por error'
+                          : 'Conexión activa · Despacho automático'
+                        : 'Permite sincronizar cartas e imprimir tickets en cocina'}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.comandasStatusPill,
+                      { backgroundColor: comandas?.linked ? Colors.successBg : Colors.chipBg },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.comandasStatusPillText,
+                        { color: comandas?.linked ? Colors.successText : Colors.primaryText },
+                      ]}
+                    >
+                      {comandas?.linked ? 'En línea' : 'Opcional'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          </>
+        )}
       </ScrollView>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: Colors.background },
-  container: {
+  pantalla: {
     flex: 1,
     backgroundColor: Colors.background,
   },
+  container: {
+    flex: 1,
+  },
+  contentContainer: {
+    paddingHorizontal: spacing.margin,
+    paddingTop: spacing.sm,
+    gap: spacing.md,
+  },
   headerCard: {
     backgroundColor: Colors.surface,
-    margin: spacing.margin,
     borderRadius: radius.xl,
-    padding: spacing.lg,
+    padding: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.sm,
   },
   headerInfo: {
     flex: 1,
   },
   merchantName: {
     ...typography.title,
+    color: Colors.textPrimary,
     marginBottom: 4,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   merchantStatus: {
     ...typography.caption,
@@ -209,58 +550,363 @@ const styles = StyleSheet.create({
   },
   toggleButton: {
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm + 2,
     borderRadius: radius.lg,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   toggleText: {
     ...typography.bodyBold,
     color: '#FFFFFF',
   },
-  section: {
-    paddingHorizontal: spacing.margin,
-    marginBottom: spacing.lg,
+  segmented: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: 4,
+    gap: 4,
   },
-  sectionTitle: {
-    ...typography.title,
-    marginBottom: spacing.md,
+  segment: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: radius.lg,
+    gap: 6,
   },
-  orderCard: {
+  segmentActive: {
+    backgroundColor: Colors.chipBg,
+  },
+  segmentText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  segmentTextActive: {
+    color: Colors.primary,
+  },
+  comandasBanner: {
     backgroundColor: Colors.surface,
     borderRadius: radius.lg,
     padding: spacing.md,
-    marginBottom: spacing.md,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.primary,
+  },
+  comandasInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  comandasTitle: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  comandasSub: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  section: {
+    gap: spacing.sm,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionTitle: {
+    ...typography.title,
+    fontSize: 18,
+    color: Colors.textPrimary,
+  },
+  sectionSubtitleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.chipBg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  sectionSubtitleBadgeText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    fontWeight: '700',
+    color: Colors.primaryText,
+  },
+  badgeCount: {
+    backgroundColor: Colors.chipBg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  badgeCountText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    fontWeight: '700',
+    color: Colors.primaryText,
+  },
+  emptyCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  emptyTitle: {
+    ...typography.headline,
+    fontSize: 18,
+    color: Colors.textPrimary,
+    marginTop: 4,
+  },
+  emptyText: {
+    ...typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  orderCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    gap: spacing.sm,
   },
   readyCard: {
-    borderLeftWidth: 3,
+    borderLeftWidth: 4,
     borderLeftColor: Colors.success,
   },
   orderHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.sm,
+  },
+  orderIdContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   orderId: {
     ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  statusBadge: {
+    backgroundColor: Colors.chipBg,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  statusBadgeText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    color: Colors.primaryText,
+    fontSize: 11,
   },
   orderTime: {
     ...typography.small,
     color: Colors.textSecondary,
   },
-  orderItem: {
+  orderDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+  },
+  itemsList: {
+    gap: spacing.xs,
+  },
+  orderItemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  itemQtyCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.chipBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  itemQtyText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.primaryText,
+    fontSize: 11,
+  },
+  orderItemName: {
     ...typography.body,
+    color: Colors.textPrimary,
+    fontFamily: 'NunitoSans_600SemiBold',
+  },
+  orderItemNote: {
+    ...typography.small,
     color: Colors.textSecondary,
-    marginBottom: 2,
+    fontStyle: 'italic',
+  },
+  orderFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingTop: 2,
   },
   orderAddress: {
     ...typography.small,
     color: Colors.textDisabled,
-    marginTop: spacing.sm,
+    flex: 1,
   },
-  emptyText: {
-    ...typography.body,
+  readyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.successBg,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+  },
+  readyBadgeText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    color: Colors.successText,
+    fontSize: 11,
+  },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  kpiCard: {
+    flex: 1,
+    minWidth: '46%',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+    gap: 4,
+  },
+  kpiIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.chipBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  kpiValue: {
+    ...typography.title,
+    fontSize: 18,
+    color: Colors.textPrimary,
+  },
+  kpiLabel: {
+    ...typography.caption,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingVertical: spacing.xl,
+  },
+  topPlatosContainer: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+  },
+  platoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  platoRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  rankBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rankBadgeTop: {
+    backgroundColor: Colors.primary,
+  },
+  rankText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textSecondary,
+    fontSize: 12,
+  },
+  rankTextTop: {
+    color: '#FFFFFF',
+  },
+  platoInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  platoHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  platoName: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+    flex: 1,
+    marginRight: spacing.sm,
+  },
+  platoTotal: {
+    ...typography.bodyBold,
+    color: Colors.primaryText,
+  },
+  progressBarBg: {
+    height: 6,
+    backgroundColor: Colors.background,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: Colors.primary,
+    borderRadius: 3,
+  },
+  platoSalesSub: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    fontSize: 11,
+  },
+  comandasDetailCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.md,
+  },
+  comandasDetailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  comandasIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.chipBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  comandasDetailName: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  comandasDetailStatus: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  comandasStatusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  comandasStatusPillText: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    fontSize: 11,
   },
 })

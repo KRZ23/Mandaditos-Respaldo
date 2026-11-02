@@ -187,21 +187,52 @@ function boot(): Promise<Coordinates> {
   return bootPromise
 }
 
-/** Fuerza una lectura nueva ignorando cachés. Para el botón "mi ubicación". */
+/** Fuerza una lectura nueva. Para el botón "mi ubicación". */
 async function forceRefresh(): Promise<Coordinates> {
   try {
     const { status } = await Location.requestForegroundPermissionsAsync()
     if (status !== 'granted') throw new Error('permiso denegado')
 
-    const position = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-    })
-    const coords = {
-      latitude: position.coords.latitude,
-      longitude: position.coords.longitude,
+    // 1. Intento rápido: última conocida del SO (en ms, sin congelar la UI)
+    try {
+      const last = await Location.getLastKnownPositionAsync({
+        maxAge: LAST_KNOWN_MAX_AGE_MS,
+      })
+      if (last) {
+        const coords = {
+          latitude: last.coords.latitude,
+          longitude: last.coords.longitude,
+        }
+        publish(coords, true)
+        persist(coords)
+        refineInBackground()
+        return coords
+      }
+    } catch {
+      // Sin última conocida, seguimos al fix fresco
     }
-    publish(coords, true)
-    persist(coords)
+
+    // 2. Fix fresco con timeout de seguridad (en emulador o interiores no se congela)
+    const position = await withTimeout(
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      FIX_TIMEOUT_MS,
+    ).catch(() => null)
+
+    if (position) {
+      const coords = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      }
+      publish(coords, true)
+      persist(coords)
+      return coords
+    }
+
+    // 3. Fallback si hubo timeout (ej. emulador sin señal GPS simulada)
+    const saved = await readPersisted()
+    const coords = saved ?? snapshot.location ?? PIURA_CENTER
+    publish(coords, Boolean(saved || snapshot.isReal))
+    refineInBackground()
     return coords
   } catch {
     const coords = snapshot.location ?? PIURA_CENTER

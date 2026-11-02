@@ -11,6 +11,7 @@ import { DriverMainTabs } from './DriverMainTabs'
 import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { useChatStore } from '../store/chatStore'
 import { useAuthStore } from '../store/authStore'
+import { puedePasarA, useCambiarModo } from '../components/CambiarModoButton'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
 import type { DriverDrawerParamList } from '../types/navigation'
@@ -19,6 +20,8 @@ const Drawer = createDrawerNavigator<DriverDrawerParamList>()
 
 export const DriverTabs = () => {
   const logout = useAuthStore((s) => s.logout)
+  const user = useAuthStore((s) => s.user)
+  const { cambiar, texto } = useCambiarModo('CLIENT')
   const unreadTotal = useChatStore((s) =>
     Object.values(s.unreadByOrder).reduce((a, b) => a + b, 0),
   )
@@ -30,8 +33,13 @@ export const DriverTabs = () => {
       { route: 'Earnings', label: 'Ganancias', icon: 'wallet-outline' },
       { route: 'ShiftSubscription', label: 'Turnos', icon: 'time-outline', dividerBefore: true },
       { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
+      // Mismo cambio de modo que el botón del Perfil, a mano desde cualquier
+      // pantalla. Solo ejecuta `onPress`: no navega, `RootNavigator` cambia solo.
+      ...(puedePasarA(user, 'CLIENT')
+        ? [{ label: texto.titulo, icon: texto.icono, dividerBefore: true, onPress: () => void cambiar() }]
+        : []),
     ],
-    [unreadTotal],
+    [unreadTotal, user, texto, cambiar],
   )
 
   return (

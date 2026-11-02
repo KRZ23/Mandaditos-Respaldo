@@ -12,6 +12,7 @@ import { CommonActions } from '@react-navigation/native'
 import { CourierStack } from './CourierStack'
 import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { useAuthStore } from '../store/authStore'
+import { puedePasarA, useCambiarModo } from '../components/CambiarModoButton'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
 
@@ -19,6 +20,23 @@ const Drawer = createDrawerNavigator()
 
 export const CourierDrawer = () => {
   const logout = useAuthStore((s) => s.logout)
+  const user = useAuthStore((s) => s.user)
+  const { cambiar: pasarARepartidor, texto: textoRepartidor } = useCambiarModo('DRIVER')
+  const { cambiar: pasarAComercio, texto: textoComercio } = useCambiarModo('MERCHANT')
+
+  // Mismo cambio de modo que en el menú de Mandados: sin esto quien está en el
+  // marketplace tenía que volver primero a "Mandados" para poder cambiar.
+  const itemsOtrosModos = useMemo<DrawerItem[]>(
+    () => [
+      ...(puedePasarA(user, 'DRIVER')
+        ? [{ label: textoRepartidor.titulo, icon: textoRepartidor.icono, onPress: () => void pasarARepartidor() }]
+        : []),
+      ...(puedePasarA(user, 'MERCHANT')
+        ? [{ label: textoComercio.titulo, icon: textoComercio.icono, onPress: () => void pasarAComercio() }]
+        : []),
+    ].map((item, i) => ({ ...item, dividerBefore: i === 0 })),
+    [user, textoRepartidor, pasarARepartidor, textoComercio, pasarAComercio],
+  )
 
   const items = useMemo<DrawerItem[]>(
     () => [
@@ -48,6 +66,7 @@ export const CourierDrawer = () => {
                 props.navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))
               },
             },
+            ...itemsOtrosModos,
           ]}
           onLogout={logout}
         />

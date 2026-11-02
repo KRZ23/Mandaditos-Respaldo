@@ -36,9 +36,6 @@ nativo (MapLibre, ubicación en segundo plano), así que **no corre en Expo Go**
 # Backend  (http://localhost:3000 + Socket.IO en /tracking)
 cd backend && npm install && npm run dev
 
-# Backend + túnel ngrok, que es como lo consume el teléfono
-cd backend && npm run dev:tunnel
-
 # App
 cd mobile && npm install && npx expo run:android
 ```

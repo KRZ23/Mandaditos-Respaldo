@@ -1156,8 +1156,8 @@ cliente, repartidor, Courier y comercio.
 
 - El `fetch` global es el de Expo desde SDK 54 y arma el multipart leyendo `Blob`/`File`. El
   `{ uri, name, type }` de React Native tira `Unsupported FormDataPart implementation`. Se
-  adjunta `new File(uri)` de `expo-file-system`. **`orderService.uploadDocument` tiene el mismo
-  defecto latente.**
+  adjunta `new File(uri)` de `expo-file-system`. Ya corregido en todas las subidas:
+  `profilePhotoService`, `attachmentService`, `orderService.uploadDocument` y `uploadReceipt`.
 - `<Image source={{ uri, headers }}>` no manda las cabeceras en Android: 401. La foto se baja con
   `File.downloadFileAsync` a `Paths.cache` y se pinta el archivo local.
 
