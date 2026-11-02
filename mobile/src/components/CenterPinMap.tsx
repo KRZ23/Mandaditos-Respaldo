@@ -307,7 +307,9 @@ export const CenterPinMap = ({
               },
             ]}
           >
-            <View style={[styles.pinHead, { backgroundColor: pinColor }]} />
+            <View style={[styles.pinHead, { backgroundColor: pinColor }]}>
+              <View style={styles.pinInnerDot} />
+            </View>
             <View style={[styles.pinStem, { backgroundColor: pinColor }]} />
           </Animated.View>
           <View style={styles.pinAnchor} />
@@ -397,29 +399,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pinHead: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 4,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 3.5,
     borderColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
     shadowColor: Colors.textPrimary,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.3,
     shadowRadius: 6,
-    elevation: 5,
+    elevation: 6,
+  },
+  pinInnerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
   },
   pinStem: {
-    width: 3,
-    height: PIN_HEIGHT - 24,
+    width: 3.5,
+    height: PIN_HEIGHT - 26,
     borderBottomLeftRadius: 2,
     borderBottomRightRadius: 2,
   },
   // Marca el punto exacto que se está eligiendo; queda fijo aunque el pin se levante.
   pinAnchor: {
     position: 'absolute',
-    width: 10,
-    height: 5,
-    borderRadius: 5,
-    backgroundColor: 'rgba(45, 27, 78, 0.25)',
+    width: 14,
+    height: 6,
+    borderRadius: 7,
+    backgroundColor: 'rgba(45, 27, 78, 0.28)',
   },
 })

@@ -15,9 +15,9 @@ interface PriceOfferSheetProps {
 }
 
 const PAYMENT_METHODS: { value: PaymentMethod; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { value: 'EFECTIVO', label: 'Efectivo', icon: 'cash' },
-  { value: 'YAPE', label: 'Yape', icon: 'wallet' },
-  { value: 'PLIN', label: 'Plin', icon: 'phone-portrait' },
+  { value: 'EFECTIVO', label: 'Efectivo', icon: 'cash-outline' },
+  { value: 'YAPE', label: 'Yape', icon: 'qr-code-outline' },
+  { value: 'PLIN', label: 'Plin', icon: 'phone-portrait-outline' },
 ]
 
 /** Cómo se llama cada estado y de qué color se pinta. Nunca solo color. */
@@ -123,6 +123,39 @@ export const PriceOfferSheet = ({
         />
       </View>
 
+      {/* Chips de ajuste rápido */}
+      <View style={styles.quickStepsRow}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={[styles.quickStepBtn, fee <= MIN_FEE && styles.quickStepBtnDisabled]}
+          onPress={() => {
+            const current = Math.max(MIN_FEE, Math.round((fee - 0.5) * 2) / 2)
+            setFee(current)
+            setFeeInput(current.toFixed(2))
+          }}
+          disabled={fee <= MIN_FEE}
+        >
+          <Ionicons name="remove" size={14} color={fee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary} />
+          <Text style={[styles.quickStepText, fee <= MIN_FEE && styles.quickStepTextDisabled]}>-0.50</Text>
+        </TouchableOpacity>
+
+        {[1, 2, 5].map((delta) => (
+          <TouchableOpacity
+            accessibilityRole="button"
+            key={delta}
+            style={styles.quickStepBtn}
+            onPress={() => {
+              const next = Math.round((fee + delta) * 2) / 2
+              setFee(next)
+              setFeeInput(next.toFixed(2))
+            }}
+          >
+            <Ionicons name="add" size={14} color={Colors.primary} />
+            <Text style={styles.quickStepTextPlus}>S/ {delta}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       <View style={styles.separator} />
 
       <TouchableOpacity accessibilityRole="button" style={styles.methodSelectorRow} onPress={() => setShowMethods(!showMethods)}>
@@ -224,6 +257,40 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: Colors.textPrimary,
     paddingVertical: 0,
+  },
+  quickStepsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  quickStepBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  quickStepBtnDisabled: {
+    opacity: 0.4,
+  },
+  quickStepText: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
+    color: Colors.textPrimary,
+  },
+  quickStepTextDisabled: {
+    color: Colors.textDisabled,
+  },
+  quickStepTextPlus: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.primary,
   },
   separator: {
     height: 1,

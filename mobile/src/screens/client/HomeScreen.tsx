@@ -887,35 +887,38 @@ export const HomeScreen = () => {
               background={Colors.surface}
             />
           </TouchableOpacity>
-          <View style={styles.topCardInner}>
+          <View style={[styles.topCardInner, { borderLeftWidth: 3.5, borderLeftColor: copy.color }]}>
             {step !== 'pickup' && !isSearching && (
               <TouchableOpacity hitSlop={8} accessibilityLabel="Volver al paso anterior" accessibilityRole="button" style={styles.backButton} onPress={handleBack}>
                 <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
               </TouchableOpacity>
             )}
             <View style={styles.topCardText}>
-              <Text style={styles.topTitle}>{copy.title}</Text>
-              <Text style={styles.topSubtitle}>{copy.subtitle}</Text>
+              <View style={styles.titleWithSteps}>
+                <Text style={styles.topTitle}>{copy.title}</Text>
+                {!isSearching && (
+                  <View style={styles.steps}>
+                    {(['pickup', 'delivery', 'details'] as const).map((s) => {
+                      const isActive = step === s || ((step === 'extras' || step === 'price') && s === 'details')
+                      return (
+                        <View
+                          key={s}
+                          style={[
+                            styles.stepDot,
+                            isActive && {
+                              backgroundColor: copy.color,
+                              width: 14,
+                            },
+                          ]}
+                        />
+                      )
+                    })}
+                  </View>
+                )}
+              </View>
+              <Text style={styles.topSubtitle} numberOfLines={1}>{copy.subtitle}</Text>
             </View>
           </View>
-        </View>
-
-        {/* Pasos */}
-        <View style={styles.stepsWrapper}>
-            {(isSearching ? [] : (['pickup', 'delivery', 'details'] as const)).map((s) => (
-              <View
-                key={s}
-                style={[
-                  styles.stepDot,
-                  // `extras` no tiene punto propio: es una hoja hija del último
-                  // paso, no un cuarto paso del alta.
-                  (step === s || (step === 'extras' && s === 'details')) && {
-                    backgroundColor: copy.color,
-                    width: 18,
-                  },
-                ]}
-              />
-            ))}
         </View>
 
         {/* Ciclo 73: cuánto mide la ruta que se está dibujando.
@@ -1169,6 +1172,12 @@ const styles = StyleSheet.create({
   },
   topCardText: {
     flex: 1,
+  },
+  titleWithSteps: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   topTitle: {
     ...typography.bodyBold,
