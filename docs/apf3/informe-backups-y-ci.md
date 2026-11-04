@@ -129,12 +129,12 @@ resuelve el propio backend (`backend/src/services/uploadsBackup.ts`):
 | Paso | Qué comprueba |
 |---|---|
 | `tsc --noEmit` | El backend compila sin errores de tipos |
-| `ci_base.sh` | Reconstruye la base desde cero aplicando los **87 archivos** de `backend/src/schema/` sobre un Postgres 17 vacío |
+| `ci_base.sh` | Reconstruye la base desde cero aplicando los **85 archivos** de `backend/src/schema/` sobre un Postgres 17 vacío |
 | `npm run test:ci` | Ejecuta las pruebas del backend contra esa base |
 
 Resultados:
 
-- **En local:** 87 archivos de schema aplicados sin fallos; **96 de 96 pruebas**, 0 saltadas, 13 s.
+- **En local:** 85 archivos de schema aplicados sin fallos; **96 de 96 pruebas**, 0 saltadas, 13 s.
 - **En GitHub:** PR #39, check "Backend (tipos, base y pruebas)" en **verde, 1 min 12 s**
   (ejecución `41834061681`).
 - **Con la copia de archivos** (PR #41) la suite pasó a **104 pruebas** y el CI siguió en verde
