@@ -33,7 +33,9 @@ No se pudo verificar. Si existen, se muestran en vivo; si no, se quitan o se ree
 
 | Afirmación | Dónde | Qué pasó al buscarlo |
 |---|---|---|
-| Jira Service Management, proyecto `MDT`, 64 tickets de octubre, CSAT 4,6 (n=44) | §16, §19 | Ninguna captura, exportación ni mención en el repo ni en `~/Descargas`. En proceso de verificar con la cuenta de Atlassian |
+| Jira Service Management, proyecto `MDT`, 64 tickets de octubre, CSAT 4,6 (n=44), colas SOPORTE/ACCESOS/AMBIENTES/CAMBIO, SLA de 92,2 % | §16, §19 | **Verificado con captura del sitio (04-nov): es Jira Software, no JSM.** Un solo espacio, "Equipo Mandaditos", clave `SCRUM`, tablero Sprint 1, ~19 tickets (11 finalizados, 3 en revisión, 5 descartados), todos tareas académicas. Sin portal, colas, SLA ni encuestas. "Collect IT requests" figura como "Try": JSM sin activar |
+| Métricas del sprint "del tablero de Jira": 44 de 48 puntos del Sprint 6 | §15.2 | El tablero visible es el del **Sprint 1** y tiene ~19 tickets; esa fuente no sustenta los 44 de 48 |
+| Los RFC y el postmortem viven en la cola `CAMBIO` de JSM | §17.8 | No existe esa cola. Los registros reales están en `registro-de-cambios.md` |
 | UptimeRobot, alertas, "12 alertas activas", MTTD de 5 min | §14.2 O-14, §18.8 | Sin rastro en el repo ni en la configuración |
 | 14 RFC en el Sprint 6; CAB martes y jueves; métricas DORA | §15.7, §17 | Los RFC reales son los de `registro-de-cambios.md` (4, del 04-nov) |
 | Dashboard de capacidad | §18.7 | El propio informe lo llama "propuesto"; la figura 32 es una maqueta |
@@ -90,7 +92,7 @@ del esquema). En producción se ejecutan solo en lectura.
 | Prioridad | Qué | Esfuerzo | Quién |
 |---|---|---|---|
 | 1 | Corregir los 13 puntos de la sección A | 3-4 h | Quien mantiene el informe |
-| 2 | Constatar Jira o reescribir §16 con la sección D | 1-3 h | Equipo |
+| 2 | **Jira verificado: es Jira Software, sin JSM.** Activar JSM gratis (≤ 3 agentes) y usarlo desde hoy con el catálogo de la sección D, **o** reescribir §16 con lo que existe. Sin fechar hacia atrás | 1-3 h | Equipo |
 | 3 | Reemplazar §14.2 O-01, §17.5 y §19 de backups por `informe-backups-y-ci.md` | 1 h | Equipo |
 | 4 | Corrida de 400 usuarios y datos de capacidad | Hecho (ver `docs/apf3/capacidad-400-usuarios.md`) | — |
 | 5 | Entorno de desarrollo en Railway (ver abajo) | 2-3 h | Dueño |
