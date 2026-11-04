@@ -1,0 +1,68 @@
+name: Recordatorios de backup
+
+# Un backup que nadie restaura no cuenta como backup, y la copia 3 del 3-2-1 (el
+# disco del equipo) solo existe si alguien baja el dump. Esto no lo hace solo:
+# abre un issue asignado al dueño, que le llega por correo.
+#
+#   semanal  lunes 09:00 Lima (14:00 UTC)   bajar el dump al disco del equipo
+#   mensual  día 1, 09:00 Lima              simulacro de restauración completo
+#
+# Si el issue del periodo anterior sigue abierto, no se crea otro: se comenta.
+on:
+  schedule:
+    - cron: '0 14 * * 1'
+    - cron: '0 14 1 * *'
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: 'Cuál recordatorio generar'
+        type: choice
+        options: [semanal, mensual]
+        default: semanal
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  recordatorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Elegir el recordatorio
+        id: tipo
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tipo=${{ inputs.tipo }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "0 14 1 * *" ]; then
+            echo "tipo=mensual" >> "$GITHUB_OUTPUT"
+          else
+            echo "tipo=semanal" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Abrir el issue (o comentar el que sigue abierto)
+        run: |
+          TIPO="${{ steps.tipo.outputs.tipo }}"
+          ETIQUETA="recordatorio-backup"
+          gh label create "$ETIQUETA" --color BFD4F2 --description "Recordatorios del plan de backups" 2>/dev/null || true
+
+          if [ "$TIPO" = "mensual" ]; then
+            TITULO="Backup: simulacro de restauración del mes"
+            CUERPO="$(cat .github/recordatorios/mensual.md)"
+          else
+            TITULO="Backup: bajar el dump de la semana"
+            CUERPO="$(cat .github/recordatorios/semanal.md)"
+          fi
+
+          ABIERTO="$(gh issue list --label "$ETIQUETA" --state open --search "\"$TITULO\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$ABIERTO" ]; then
+            gh issue comment "$ABIERTO" --body "Sigue pendiente desde el recordatorio anterior. $(date -u +%F)"
+            echo "Comentado el #$ABIERTO"
+          else
+            gh issue create --title "$TITULO" --body "$CUERPO" --label "$ETIQUETA" --assignee "${{ github.repository_owner }}"
+          fi
