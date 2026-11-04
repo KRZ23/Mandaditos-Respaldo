@@ -9,7 +9,7 @@
 | # | Observación (APF2) | Acción aplicada | Estado |
 |---|---|---|---|
 | 1 | No hay backups de la base de datos | Backup nocturno cifrado, fuera de Railway (Cloudflare R2), con retención y aviso si falla | **Resuelto** y probado en producción |
-| 2 | No hay rollback de datos | Procedimiento de restauración escrito (`restaurar.sh`) y probado en local con conteos idénticos | **Resuelto**; falta el simulacro con el dump real de R2 (sección 7) |
+| 2 | No hay rollback de datos | Procedimiento de restauración escrito (`restaurar.sh`) y **simulacro con el dump real de producción bajado de R2**: suma de control correcta, restauración en 3,4 s, 114 de 114 claves foráneas válidas | **Resuelto** (sección 7.1) |
 | 3 | No hay verificación automática antes de unir cambios | Pipeline de integración continua en GitHub Actions | **Resuelto**, en verde en GitHub |
 | 4 | Fotos y documentos de identidad (`/app/uploads`) sin copia | Se documentó el riesgo y una solución | **Abierto** |
 
@@ -192,13 +192,58 @@ Comando de restauración (el destino es siempre una base **de prueba** salvo dec
 infra/backup/restaurar.sh <archivo.dump.age> <clave-privada.txt> <DATABASE_URL destino>
 ```
 
+### 7.1 Simulacro con el dump real (2026-11-04)
+
+Se bajó de R2 el archivo `diario/mandaditos_20261104T130459Z.dump.age` producido por la corrida de
+producción y se restauró en una base vacía del Postgres local, descifrándolo con la clave privada.
+
+```
+suma de control
+  esperado: 9042c98b1ee4f33946ee378e00bd342ff722c7858d020289a1f7e1dbf6e048d7
+  real    : 9042c98b1ee4f33946ee378e00bd342ff722c7858d020289a1f7e1dbf6e048d7
+  SUMA OK
+
+restauración (descifrar + pg_restore)
+  restaurado
+  tiempo de restauración: 3445 ms
+
+conteos del dump de producción restaurado
+  users             : 23
+  orders            : 0
+  merchants         : 2
+  payments          : 0
+  deliveries        : 0
+  merchant_charges  : 0
+  schema_migrations : 85
+  tablas public     : 80
+  última migración  : 86_login_google.sql
+  claves foráneas   : 114 validadas de 114
+```
+
+| Comprobación | Resultado |
+|---|---|
+| El archivo bajado es el que se subió (SHA-256) | Correcto |
+| El dump se descifra solo con la clave privada | Correcto |
+| Restauración sobre base vacía, sin errores | Correcto, 3,4 s |
+| Las 80 tablas del esquema `public` | Presentes |
+| Migraciones registradas hasta la última (86) | Presentes |
+| Integridad referencial | 114 de 114 claves foráneas válidas |
+
+El simulacro prueba que **el backup sirve**: se puede bajar, descifrar y restaurar completo. Los
+conteos son los de producción en ese instante (23 usuarios y 2 comercios; todavía sin pedidos
+guardados), no de la copia local de pruebas, que es una foto más vieja.
+
+**Sobre el RTO:** el tiempo medido (3,4 s) es solo el de la restauración. El RTO real incluye los
+pasos humanos (avisar, bajar el archivo, aprobar, reiniciar el backend), que no se midieron; con el
+procedimiento escrito se estima por debajo de la meta de 1 h. Al terminar se borraron la base de
+prueba y los archivos temporales, porque contenían datos reales.
+
 ## 8. Riesgos y pendientes
 
 | Pendiente | Riesgo | Responsable |
 |---|---|---|
 | **Rotar el token de R2** (su valor quedó en un log de Railway por B-02) y actualizar las dos variables | Medio: el token solo tiene acceso al bucket de backups, pero el valor está expuesto | Dueño |
 | **Copia de `backend-uploads`** (fotos y documentos de identidad): no hay backups de volumen en Hobby. Propuesta en `docs/apf3/plan-backups.md` (barrido cifrado hacia R2) | **Alto**: sin copia | Equipo |
-| **Simulacro de restauración con el dump real de R2** (el de local ya está hecho) y medir el RTO | Medio: un backup que no se restauró no cuenta como backup | Equipo |
 | **Guardar la clave privada de `age`** en el gestor de contraseñas y en una segunda ubicación, fuera del repositorio | **Alto**: sin ella los backups no se pueden descifrar | Dueño |
 | Rutina semanal de bajar el dump al disco del equipo (copia 3) | Medio | Equipo |
 | Respaldo de secretos (`PAYMENT_TOKEN_KEY`): perderla deja ilegibles los tokens de Mercado Pago | Alto | Dueño |
@@ -222,5 +267,4 @@ En esta captura solo aparecen eventos `Started` para las dos corridas fallidas y
 
 La Figura 5 está en la sección 4.
 
-**Pendiente de adjuntar:** la captura del simulacro de restauración con el dump real de R2
-(sección 7).
+El simulacro de restauración (sección 7.1) está documentado con la salida real de los comandos.
