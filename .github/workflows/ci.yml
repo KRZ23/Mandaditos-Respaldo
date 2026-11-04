@@ -1,0 +1,66 @@
+name: CI
+
+# Corre en cada PR hacia main y en cada push a main. Railway despliega desde
+# main: si esto falla en el PR, el cambio no debería unirse.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (tipos, base y pruebas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: mandaditos_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Las pruebas se saltan si la URL no es local: esta lo es.
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/mandaditos_test
+      DB_SSL: 'false'
+      NODE_ENV: test
+      JWT_SECRET: secreto-solo-para-ci-no-es-de-produccion-0123456789
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+
+      - name: Tipos (tsc)
+        run: npx tsc --noEmit
+
+      - name: Reconstruir la base desde src/schema/
+        run: bash scripts/ci_base.sh
+
+      - name: Pruebas
+        run: npm run test:ci
