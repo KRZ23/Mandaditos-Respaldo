@@ -71,3 +71,25 @@ export const DIAS_DE_RASTRO_GPS = 30
 
 /** Días que sobreviven los mensajes del chat tras cerrarse el pedido. */
 export const DIAS_DE_CHAT = 7
+
+// ── Copias de seguridad (plan de backups, APF3) ──
+//
+// Igual que `DIAS_DE_RASTRO_GPS`: el plazo real lo ejecuta otra pieza —las
+// reglas de ciclo de vida del bucket de R2— y esta constante solo existe para
+// que la política de privacidad diga el mismo número. Si se cambia una, hay
+// que cambiar la otra.
+
+/**
+ * Cuánto vive la copia más vieja de la base de datos: el dump mensual
+ * (`mensual/`, 90 días). Un dato que se borra de la base puede seguir cifrado
+ * en una copia hasta ese plazo.
+ */
+export const DIAS_COPIA_BASE = 90
+
+/**
+ * Cuánto sigue un archivo subido (foto, documento) en la copia después de
+ * borrarse del servidor. Se mueve a `uploads-eliminados/` y la regla de ese
+ * prefijo lo borra a los 30 días. Es lo que mantiene cierta la promesa de
+ * "al borrar tu cuenta desaparece", con un plazo dicho en vez de un "para siempre".
+ */
+export const DIAS_COPIA_ARCHIVOS_ELIMINADOS = 30

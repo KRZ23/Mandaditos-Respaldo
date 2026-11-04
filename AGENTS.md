@@ -1702,6 +1702,16 @@ nombre son 16 bytes aleatorios, la extensión sale del mimetype contra una lista
 XML y admite `<script>`), en la base va solo el nombre, y `GET /orders/:id/receipt` comprueba quién
 pregunta. **No volver a montar un estático ahí.**
 
+**Copia cifrada de los archivos subidos (APF3)**: el volumen `backend-uploads` no tiene backups de
+Railway (plan Hobby), así que `services/uploadsBackup.ts` cifra con `age` cada archivo nuevo de `/app/uploads`
+y lo sube a R2 (`uploads/<nombre>.age`) cada 6 h, con las mismas variables que el servicio `backup-db`
+(`R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `AGE_PUBLIC_KEY`; sin ellas la copia
+queda desactivada). Lo que desaparece del volumen **no se borra de la copia: se mueve a
+`uploads-eliminados/`**, y una regla de ciclo de vida del bucket lo borra a los 30 días
+(`DIAS_COPIA_ARCHIVOS_ELIMINADOS`, que la política de privacidad cita). **Si esa regla no existe, la promesa
+de la política es falsa.** Freno: con menos de la mitad de lo respaldado en el volumen no se mueve nada.
+Restaurar: bajar el objeto, `age -d -i clave.txt`, y copiarlo al volumen sin el sufijo `.age`.
+
 `RECEIPT_UPLOAD` de la cola offline **no escribe nada**: escribía esa columna con la cadena que
 mandara el repartidor, y validar la forma del nombre no alcanza —uno bien formado de otro pedido pasa
 igual y convierte la columna en un puntero libre al directorio—. La foto solo la registra el endpoint
