@@ -32,9 +32,10 @@ acciones que tienen responsable y fecha. Una lección real de esta semana: *un a
 vio fallar no está probado* (el aviso de fallo del backup no funcionaba y se descubrió al mirar los
 eventos de healthchecks).
 
-**3. Solicitudes.** Catálogo de tres tipos (información, acceso, recurso), flujo de atención en
-ocho pasos, la herramienta ITSM y cómo se mide el SLA. **Mostrar la herramienta real** (cola,
-ticket, reporte). Si algún servicio no tiene dueño, no se presenta.
+**3. Solicitudes.** Catálogo de tres tipos (información, acceso, recurso), flujo de seis estados y
+cómo se mide el SLA. **Mostrar la herramienta real: el proyecto MDT en Jira Software** (tablero, una
+cola, el filtro "SLA vencido" y un RFC). Decir con franqueza que es Jira Software y no Service
+Management, que se implantó el 4 de noviembre y que por eso no hay métricas de octubre.
 
 **4. Cambio.** Tipos (estándar, normal, emergencia), matriz de riesgo, quién aprueba, y el pipeline.
 Evidencia: los cuatro cambios del 4 de noviembre con su RFC, su ejecución de CI en verde y su plan
