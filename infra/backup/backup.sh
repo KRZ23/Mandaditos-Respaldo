@@ -14,7 +14,17 @@
 set -euo pipefail
 
 avisar() { [ -n "${HEALTHCHECK_URL:-}" ] && curl -fsS -m 10 --retry 3 "$HEALTHCHECK_URL$1" >/dev/null || true; }
-trap 'echo "FALLÓ el backup" >&2; avisar /fail' ERR
+
+# El aviso final sale SIEMPRE, con el código de salida (healthchecks: /0 = éxito, /N = fallo).
+# Antes era `trap ... ERR`, que NO se dispara cuando falla un comando dentro de una función
+# (la de subida a R2 lo es): dos corridas fallidas no avisaron nada. EXIT no tiene ese hueco.
+terminar() {
+  rc=$?
+  [ "${DRY_RUN:-0}" = "1" ] && return
+  [ "$rc" -ne 0 ] && echo "FALLÓ el backup (código $rc)" >&2
+  avisar "/$rc"
+}
+trap terminar EXIT
 
 exigir() { for v in "$@"; do [ -n "${!v:-}" ] || { echo "falta la variable $v" >&2; exit 1; }; done; }
 exigir DATABASE_URL AGE_PUBLIC_KEY
@@ -51,5 +61,4 @@ remoto="$(aws s3api head-object --bucket "$R2_BUCKET" --key "diario/$nombre" --e
 [ "$(date -u +%u)" = "7" ]  && s3 cp "$destino/diario/$nombre" "$destino/semanal/$nombre"
 [ "$(date -u +%d)" = "01" ] && s3 cp "$destino/diario/$nombre" "$destino/mensual/$nombre"
 
-avisar ""
 echo "OK: $nombre"
