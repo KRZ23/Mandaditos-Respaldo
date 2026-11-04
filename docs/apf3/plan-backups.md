@@ -80,7 +80,13 @@ Un volumen se monta en un solo servicio, así que el servicio de backup **no pue
 | B. Barrido en el backend que sube lo nuevo al bucket cifrado | Medio (código nuevo) | Copia fuera de Railway. Mismo patrón que `attachmentSweep` |
 | C. Mover las subidas a un bucket (Railway Buckets o R2) | Alto | Elimina el volumen. Cambio de arquitectura, fuera de este plan |
 
-**Recomendación (Hobby):** la opción B es la única que protege los documentos hoy, y es el paso 9 del plan. Mientras tanto, esos archivos no tienen copia: es el riesgo abierto más alto. Son pocos archivos en local, pero en producción son documentos de identidad.
+**Recomendación (Hobby):** la opción B es la única que protege los documentos hoy. **Implementada** en `backend/src/services/uploadsBackup.ts`:
+
+- Cada 6 h cifra con `age` los archivos nuevos de `/app/uploads` y los sube a `uploads/<nombre>.age` del mismo bucket.
+- Lo que desaparece del volumen **no se borra de la copia: se mueve a `uploads-eliminados/`**, y una regla de ciclo de vida de ese prefijo lo borra a los **30 días**. Así un borrado accidental se puede deshacer durante ese plazo y una cuenta eliminada desaparece de la copia en un plazo dicho.
+- **Freno:** si el volumen tiene menos de la mitad de lo respaldado, no se mueve nada (un volumen vacío no se lleva la copia detrás).
+- Requisito en el bucket: regla de ciclo de vida para `uploads-eliminados/` a 30 días. Sin ella el plazo de la política de privacidad no se cumple.
+- Se probó con 1 200 archivos contra un servidor S3 simulado (paginación, subida, copia y borrado) y en Node 22 con el código compilado.
 
 ### Regla 3-2-1 aplicada
 

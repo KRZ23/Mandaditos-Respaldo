@@ -43,6 +43,7 @@ import { startOrderSweep } from './services/orderSweep'
 import { startComandasSweep } from './services/comandas'
 import { startDocumentSweep } from './services/documentSweep'
 import { startAttachmentSweep } from './services/attachmentSweep'
+import { startUploadsBackupSweep } from './services/uploadsBackup'
 import { startSanctionSweep } from './services/sanctionSweep'
 import { startShiftSweep } from './services/shiftSweep'
 import { startUnverifiedSweep } from './services/emailVerification'
@@ -180,6 +181,8 @@ startComandasSweep()
 startDocumentSweep()
 // Borra del disco los adjuntos que `purge-chat` dejó sin fila (ciclo 41).
 startAttachmentSweep()
+// Copia cifrada de los archivos subidos hacia R2 (plan de backups, APF3).
+startUploadsBackupSweep()
 // Levanta las suspensiones cumplidas y avisa al equipo de lo que lleva días
 // esperando en la bandeja (ciclo 43).
 startSanctionSweep()
