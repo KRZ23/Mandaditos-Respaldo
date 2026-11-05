@@ -4,8 +4,9 @@
 
 **El repartidor recoge y traslada; no compra nada.** Encargos, recados o compras
 que el cliente ya pagó por su cuenta. El cliente paga **una sola cosa: la tarifa
-del repartidor** (`orders.delivery_fee`), mínimo S/3 y sin tope — puede subirla
-para que alguien la tome más rápido, nunca bajarla.
+del repartidor** (`orders.delivery_fee`), mínimo S/3 y sin tope. Mientras espera
+repartidor y nadie ofertó puede subirla (+S/2, +S/3, +S/5) o bajarla de a S/0.50, nunca
+por debajo del mínimo (2026-11-04: antes la app solo dejaba subir).
 
 Lo que **ya no existe**: presupuesto de producto, dinero adelantado por el
 repartidor, ticket de compra que rendir. `estimated_budget` y
@@ -102,6 +103,7 @@ Mandaditos-SAC/
 │   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen, DriverProfileScreen (ciclo 34)
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
 │   │   │   ├── courier/         # CourierHome, Category, Merchant, Product, Cart, Checkout, OrderSuccess (ciclos 44-45)
+│   │   │   ├── loading/         # Pantalla de carga tras autenticar + motor de movimiento (2026-11-04)
 │   │   │   ├── ModuleSelectorScreen.tsx # Elegir módulo: Mandados o Courier
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
@@ -503,7 +505,7 @@ comercios del admin quedan exentas. Las que no verifican en 7 días las borra el
 | POST | /orders | JWT | Crear orden (cliente) |
 | PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
 | PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra). Ciclo 77: cancelar en `PICKED_UP`/`IN_TRANSIT` exige `lateCancelAck: true` (si no, 409 `late_cancel_ack_required`) y deja `late_cancel_ack_at` + `late_cancel_terms_version` en la auditoría |
-| PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
+| PUT | /orders/:id/fee | JWT | Cambiar la tarifa (subir o bajar, ≥ S/3) mientras espera repartidor |
 | GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
 | GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
@@ -573,6 +575,17 @@ de un tercero que ni siquiera usa la app.
 | GET | /payments/config?orderId= | JWT (dueño del pedido) | `{ publicKey }` **del comercio** del pedido: con ella la app pide el token de Yape a Mercado Pago |
 | POST | /payments/checkout | JWT | **Solo `order_kind = 'MERCHANT'`** (un mandado → 409 `pago_externo`). `YAPE` + `yapeToken` → aprobado o rechazado en el acto (402 `pago_rechazado` con el motivo). `TARJETA` → `{ checkoutUrl }` de Checkout Pro. Sin cuenta del comercio → 409 `comercio_sin_cobro` |
 | GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }`. Si sigue pendiente **concilia** con Mercado Pago (búsqueda por `external_reference`, 1 vez cada 5 s): en sandbox no llegan webhooks |
+
+> **Plan 92 — promo con plazo de pago.** Un pedido que usó una promo **con cupo** (`max_redemptions`)
+> nace con `promo_pay_deadline` (10 min, `PROMO_PAY_MINUTES`). Empezar a pagar antes del plazo —pedir el
+> link o el cobro de Yape en `POST /payments/checkout`, o abrir el QR en `GET /payments/config`— da 5 min de
+> gracia una sola vez (`PROMO_PAY_GRACE_MINUTES`), y el link de Checkout Pro **vence ahí**. Pasado eso sin
+> pagar ni subir captura, `barrerPromosVencidas` (en `orderSweep`, tras preguntar a Mercado Pago) quita
+> solo las promos con cupo: precio de carta, cupo devuelto, push `promo_expired` y socket
+> `order:promo-expired`. `config` y `status` devuelven `promoPayUntil`. El checkout acepta
+> `expectedAmount` y responde **409 `monto_cambio`** con el monto nuevo en vez de cobrar otro distinto. Un
+> pago aprobado por el monto viejo que llega tarde **restaura** la promo (`promo_before_expiry`): nunca
+> queda `ignored`. Código en `services/promoPlazo.ts`; pruebas en `test/promoPlazo.test.ts`.
 | POST | /webhooks/mercadopago?m=<merchantId> | Firma `x-signature` (si viene) | Pagos y `mp-connect`. El aviso no se cree: el pago se LEE de la API con el token del comercio y se comprueba pedido, `collector_id` e importe |
 | GET | /pagos/retorno?orderId= | No | Vuelta del Checkout Pro → `mandaditos://pago` |
 | GET | /merchant/:merchantId/payment-account | JWT (miembro) | Estado de la cuenta conectada. Nunca un token |
@@ -919,10 +932,17 @@ encargo cambia de manos con un código de 6 dígitos, igual que la entrega al cl
 
 **Frenos de abuso.** `POST /orders` no comprobaba nada: ni cuántos mandados vivos tenía el cliente,
 ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un mandado activo por cliente, una
-ventana de gracia de 30 s antes de publicar —cancelar dentro no le cuesta nada a nadie—, un cooldown
-escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`, y
-`orderCreateLimiter` a 5/hora. El freno equivalente para el repartidor que abandona llegó dos ciclos
-después (ciclo 43).
+ventana de gracia antes de publicar —cancelar dentro no le cuesta nada a nadie—, un freno por
+cancelaciones leído de `order_audit` y `orderCreateLimiter`. El freno equivalente para el repartidor
+que abandona llegó dos ciclos después (ciclo 43).
+
+> **Desde 2026-11-04** (contra bots, sin castigar al que cambia de idea; todo por variable de entorno):
+> gracia de **45 s** (`PUBLISH_DELAY_SECONDS`), **10 mandados creados por hora** (`ORDER_CREATE_PER_HOUR`)
+> y, en vez de la escalera de 24 h (2.ª cancelación del día → 10 min … 4.ª → 24 h), una **ráfaga**: 3
+> cancelaciones en 10 min → 15 min desde la última (`CANCEL_BURST_*`), más un **techo diario** de 10 en
+> 24 h → 1 h (`CANCEL_DAILY_*`, `0` lo apaga). Solo cuentan los **mandados que llegaron a la flota**
+> (`snapshot->>'announced_at'`): antes contaban por error las cancelaciones de la gracia y las de comida
+> de Courier sin pagar. La regla es `esperaPorCancelaciones` (pura, `test/frenoCancelaciones.test.ts`).
 
 > **Cuidado con `deliveries`:** desde este ciclo un pedido puede tener VARIAS filas. Toda consulta que
 > busque la entrega actual necesita `AND d.released_at IS NULL`. Sin eso devuelve la del repartidor
@@ -981,6 +1001,42 @@ los dos participantes compiten por él.
 purga de `order_messages` que el ciclo 15 dejó sin programar. El SQL borra filas y devuelve los
 nombres; los archivos los quita `attachmentSweep` en Node, que compara disco contra tabla en vez de
 fiarse de esa lista: así recoge también los huérfanos de una subida que falló a medias.
+
+### Splash animado y escenas de iOS 27 (2026-11-03)
+
+**Splash.** `mobile/src/components/splash/` traduce `docs/splash/splash_mandaditos.html` (la
+referencia exacta): moto por la avenida, zoom de cámara en la recta final y logo. Se monta en
+`App.tsx` **encima** de la app, que arranca debajo en paralelo; se va con un fundido cuando terminaron
+la animación y `restoreSession` (o 3 s después, si la sesión se cuelga). Corre en el hilo de UI con
+Reanimated; las transformaciones del SVG se animan por la prop nativa `matrix` de react-native-svg,
+porque `transform` solo se traduce en el render de JS. El splash nativo es blanco para empalmar.
+
+**Escenas.** iOS 27 aborta al arrancar a toda app sin ciclo de vida por escenas
+(`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`), y la plantilla de Expo SDK 56 no
+lo trae. Lo pone `mobile/plugins/ios-scene-lifecycle` en cada prebuild: escena en `Info.plist`,
+`SceneDelegate.swift` (crea la ventana, arranca React Native y le reenvía enlaces y ciclo de vida al
+AppDelegate) y quita la ventana del AppDelegate. **Al subir a SDK 58**, que lo trae de fábrica
+(`ExpoAppSceneDelegate`), el plugin sobra: quitarlo de `app.json`.
+
+### Pantalla de carga tras autenticar (2026-11-04)
+
+**Pantalla de carga o skeleton: lo decide [`docs/loading_states_policy.md`](docs/loading_states_policy.md).**
+La regla corta: si el destino tiene skeleton, no va la pantalla de carga. Diseño en
+`docs/carga_handoff/` (SPEC + referencias HTML).
+
+- **Cuándo sale:** solo entre `abrirSesion()` (login con correo, Google, vincular Google y la verificación
+  del código del registro) y el **mapa del cliente**. `abrirSesion` enciende `usePostAuthStore.pending` antes
+  de poner el usuario, y el `RootNavigator` monta `PostAuthLoading` en lugar de `ClientTabs`. Repartidor,
+  comercio y admin no la ven: sus portadas tienen skeleton. Restaurar la sesión tampoco: eso es del splash.
+- **Qué carga** (`screens/loading/PostAuthLoadingScreen.tsx`, en paralelo): los pedidos
+  (`orderStore.preloadOrders`, deja `ordersFetchedAt` y el drawer no los vuelve a pedir) y la ubicación
+  **solo si el permiso ya estaba dado** (`precalentarUbicacion`, tope de 2 s). El orquestador
+  (`services/postAuthBootstrap.ts`) reintenta solo; a los 8 s o agotados los reintentos muestra "tarda más
+  de lo normal" con Reintentar; un 401/403 cierra la sesión.
+- **Movimiento:** un solo reloj (`useFrameCallback`) en el hilo de UI y funciones puras en
+  `loadingMotion.ts`. Respeta "reducir movimiento" y se pausa en segundo plano. Tiempos y medidas en
+  `loadingConfig.ts`.
+- **Pruebas:** `cd mobile && npx tsx scripts/probar-carga.ts` (motor y orquestador con reloj falso).
 
 ### Navegación externa: Google Maps y Waze (ciclo 40)
 
@@ -1436,6 +1492,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `82_alta_repartidores.sql` | Ciclo 85: `users.invited_by/invited_at/activated_at`. Con `invited_at` y sin `activated_at` la invitación está pendiente y el panel puede mandar otro enlace; `resetPassword()` escribe `activated_at` |
 | `86_login_google.sql` | Plan 90: `users.google_sub` (único parcial), `password_hash` nullable con CHECK `users_con_credencial`, y único `lower(email)` entre las cuentas vivas (aborta con un mensaje claro si hubiera duplicados) |
 | `85_cambio_de_rol.sql` | Ciclo 89: `users.is_driver` (backfill de los repartidores), `driver_terms_version/_accepted_at`, CHECK `users_modo_repartidor_habilitado` (`role = 'DRIVER'` exige `is_driver`) y el trigger que marca habilitada a la cuenta que nace repartidora |
+| `87_promo_plazo_pago.sql` | Plan 92: `orders.promo_pay_deadline/_started_at/_expired_at/promo_before_expiry`. La promo con cupo se reserva 10 min (+5 de gracia si empezó a pagar) |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.
@@ -1464,6 +1521,15 @@ La fuente de verdad es `mobile/src/theme/colors.ts`; esta tabla la refleja desde
 | `border` | `#F0E6F6` | Borde suave lavanda |
 | `primaryText` · `successText` · `warningText` · `errorText` · `infoText` | `#BD3F17` · `#007A6B` · `#A85200` · `#CC2B3B` · `#2563EB` | **Texto** de color (≥ 4.5:1) |
 
+> **Ningún color se escribe a mano fuera de `theme/colors.ts`** (2026-11-04). Blanco y negro son
+> `Colors.white` / `Colors.black`; los fondos de hoja y modal, `Colors.overlay`; sobre foto,
+> `overlayPhoto` / `imageScrim`; sobre un relleno de color, `onPrimaryMuted` / `onPrimarySubtle`; las
+> tarjetas sobre el mapa, `surfaceGlass`; bordes de estado, `primaryBorder`, `warningBorder`,
+> `successBorder`, `errorBorder`. El login (`loginTheme.ts`) también sale de ahí. `mapStore` (recojo)
+> es el naranja de marca: era el ámbar de `warning` y hacía ver "dos naranjas". Las únicas
+> excepciones son ilustraciones: `login/mapXml.ts`, `loading/loadingArt.ts`, `assets/brandSvg.ts` y
+> `components/splash/`.
+>
 > **Un acento nunca es color de letra** (ciclo 88): como texto el naranja da 3.1:1 sobre crema y
 > el teal 2.3:1. El texto de color usa la variante `*Text`, y una insignia cuyo color sale de un
 > mapa por estado usa `legible(color)` para la letra (el punto y el fondo siguen con el acento).
@@ -1504,6 +1570,30 @@ Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
   la hoja ya nace bajo la barra de estado; en Android ocupa toda la pantalla.
 - **Todo estilo de texto lleva su `fontFamily` NunitoSans** del peso que pide. Sin ella sale la
   fuente del sistema; con un `fontWeight` distinto al de la familia, un grosor falso.
+- **Carga (2026-11-03): skeleton, no spinner, en la primera lectura de una lista o ficha.** Están en
+  `components/skeleton` (`OrderListSkeleton`, `MerchantListSkeleton`, `RowListSkeleton`,
+  `CourierHomeSkeleton`, …) y `ScreenState` los acepta con la prop `skeleton`. Una lista vacía
+  **nunca** muestra su estado vacío mientras carga ("Esperando pedidos…" antes de haber preguntado).
+  Las acciones (pagar, enviar, aceptar) siguen con spinner en el botón. Un hueso nuevo usa
+  `Colors.skeleton` y va dentro de un `<Skeleton>`, que pone el pulso y el "Cargando…" accesible.
+  - **Solo donde hay espera real.** Muchas pantallas de carga cansan: lo que ya está en caché se
+    pinta directo, y lo que llega rápido no necesita nada (el skeleton espera 150 ms antes de salir).
+    Pero si una pantalla nueva lee del servidor y no tiene nada que mostrar mientras tanto, lleva su
+    skeleton.
+  - **Sincronizados con lo real.** Cada preset copia las medidas de una pieza de la app. Quien cambie
+    esa pieza —forma, alto, foto, cantidad de líneas o badges— actualiza su preset **en el mismo
+    cambio**; si no, al llegar los datos la pantalla salta, que es justo lo que el skeleton evita.
+
+    | Preset (`components/skeleton/presets.tsx`) | Copia a |
+    |---|---|
+    | `OrderCardBones` / `OrderListSkeleton` | `components/OrderCard.tsx` (Mis mandados, Home del repartidor, pedidos de Courier) |
+    | `MerchantRowBones` / `MerchantListSkeleton` | Tarjeta "Cerca de ti" de `CourierHomeScreen` (60 px) y `merchantCard` de `CategoryScreen` (72 px) |
+    | `CourierHomeSkeleton` | Secciones de `CourierHomeScreen`: promo, Destacados, Cerca de ti |
+    | `MerchantGridSkeleton` | `commerceCard` de `ComerciosScreen` |
+    | `MerchantDetailSkeleton` | `headerCard` y `productCard` de `MerchantScreen` |
+    | `ProductDetailSkeleton` | `ProductScreen` |
+    | `PromoListSkeleton` | Tarjetas de `PromotionsScreen` |
+    | `RowListSkeleton` / `ListRowBones` | Filas de las listas del admin (Mandados, Personas, Documentos, Reembolsos, Comercios) |
 - **Tocables:** `accessibilityRole` siempre, `accessibilityLabel` si es solo un ícono, y 44 px de área
   (con `hitSlop` si el dibujo es más chico). Los fondos de hojas y modales van con
   `accessible={false}`: si no, agrupan la hoja entera en un solo elemento.
@@ -1773,6 +1863,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Opciones del local en la app** (C5 del plan 84): pedir las opciones con `?merchantId=` para no mostrar las agotadas en ese local | Mismo plan, parte C5. Un cambio de una línea en `merchantService.getMenuItemOptions` | En la próxima build que se haga por cualquier motivo | Sí, pero va sola |
 | **Grupos de opciones propios en Comandas** ("elige 2 cremas", "+ queso") y que Comandas sea su dueño con la integración activa | Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`, partes 1 y 2 | Cuando se quiera que el mozo también las tenga, o al vincular un local con opciones | No |
 | **Carta ↔ carta con Comandas** (solo grupos con varias cartas): el emparejamiento producto ↔ producto ya está en producción (asistente del panel, PLU, nombre, precio y agotado desde Comandas; migración 81). Falta ligar cada carta de Mandaditos a su carta de Comandas para que Comandas decida también qué productos lleva cada una y qué sede la vende. Hoy, con varias cartas, eso se edita en el panel de Mandaditos | Misma spec 26, parte 3 | Con el primer cliente que use Comandas y tenga más de una carta | No |
+| **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido: mandados 1 vivo, Courier sin tope | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |
 | **Pruebas del backend en su propia base**: hoy `npm test` comparte base y cola con el backend local y falla si este está corriendo | Crear la base con `scripts/replay_schema.sh` y apuntar `npm test` a ella | Cuando moleste o al montar CI | No |
 
 ## Pendientes para producción

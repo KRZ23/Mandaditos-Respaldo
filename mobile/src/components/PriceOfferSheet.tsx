@@ -178,7 +178,7 @@ export const PriceOfferSheet = ({
               <Ionicons
                 name={m.icon}
                 size={20}
-                color={paymentMethod === m.value ? '#FFFFFF' : Colors.textPrimary}
+                color={paymentMethod === m.value ? Colors.white : Colors.textPrimary}
               />
               <Text style={[styles.methodOptionText, paymentMethod === m.value && styles.methodOptionTextActive]}>
                 {m.label}
@@ -205,7 +205,7 @@ export const PriceOfferSheet = ({
           value={recipientPays}
           onValueChange={setRecipientPays}
           trackColor={{ false: Colors.border, true: Colors.primary }}
-          thumbColor="#FFFFFF"
+          thumbColor={Colors.white}
         />
       </View>
 
@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   methodOptionTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   badgeRow: {
     gap: 2,
@@ -368,14 +368,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1C3E25', // Dark green matching screenshot
+    backgroundColor: Colors.textPrimary, // Dark green matching screenshot
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
   },
   tagText: {
     ...typography.small,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
@@ -413,6 +413,6 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

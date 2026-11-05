@@ -10,6 +10,8 @@ import { apiService } from '../services'
 import { API_BASE_URL } from '../config/api'
 import { notify } from '../store/feedbackStore'
 import { mensajeDeErrorDePago } from '../hooks/useMercadoPago'
+import { usePromoPlazo } from '../hooks/usePromoPlazo'
+import { PromoPlazoBanner } from './PromoPlazoBanner'
 
 /**
  * Pago al QR de Yape del propio comercio (ciclo 81).
@@ -27,6 +29,8 @@ interface ConfigQr {
   amount: number
   code: string
   confirmMinutes: number
+  /** Plan 92: hasta cuándo se mantiene la promo (abrir el QR abre la gracia). */
+  promoPayUntil?: string | null
 }
 
 type Estado = 'cargando' | 'pagar' | 'subiendo' | 'esperando' | 'pagado' | 'rechazado'
@@ -53,6 +57,11 @@ function cuentaRegresiva(hasta: number): string {
 export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: Props) {
   const [estado, setEstado] = useState<Estado>('cargando')
   const [cfg, setCfg] = useState<ConfigQr | null>(null)
+  // Plan 92: si la promo vence mientras está en esta pantalla, el monto del QR
+  // cambia en el acto: nadie tiene que yapear el precio viejo.
+  const promo = usePromoPlazo(orderId)
+  const sincronizarPromo = promo.sincronizar
+  const monto = promo.monto ?? cfg?.amount ?? 0
   const [captura, setCaptura] = useState<string | null>(null)
   const [plazo, setPlazo] = useState<number | null>(null)
   const [, setTic] = useState(0)
@@ -88,6 +97,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
         ])
         if (!montado.current) return
         setCfg(config)
+        sincronizarPromo(config.promoPayUntil, config.amount)
         if (actual.paymentStatus === 'paid') {
           setEstado('pagado')
           onSuccess?.(orderId)
@@ -103,7 +113,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
         setEstado('pagar')
       }
     })()
-  }, [orderId, leerEstado, onSuccess])
+  }, [orderId, leerEstado, onSuccess, sincronizarPromo])
 
   // Esperando al local: se pregunta cada pocos segundos y se cuenta hacia atrás.
   useEffect(() => {
@@ -225,9 +235,10 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
 
   return (
     <View style={styles.container}>
+      {estado === 'pagar' && promo.hasta !== null && <PromoPlazoBanner segundos={promo.segundos} />}
       {cfg && (
         <View style={[styles.card, clayShadow]}>
-          <Text style={styles.monto}>S/ {cfg.amount.toFixed(2)}</Text>
+          <Text style={styles.monto}>S/ {monto.toFixed(2)}</Text>
           <Text style={styles.texto}>Paga este monto exacto desde Yape o Plin al QR del local</Text>
           <Image source={{ uri: cfg.qrUrl }} style={styles.qr} resizeMode="contain" />
           {cfg.holder && <Text style={styles.titular}>{cfg.holder}</Text>}
@@ -264,7 +275,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
           disabled={!captura || estado === 'subiendo'}
         >
           {estado === 'subiendo' ? (
-            <ActivityIndicator color="#FFF" />
+            <ActivityIndicator color={Colors.white} />
           ) : (
             <Text style={styles.primarioTexto}>Ya pagué, enviar captura</Text>
           )}
@@ -302,7 +313,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     paddingVertical: spacing.md,
   },
-  primarioTexto: { ...typography.bodyBold, color: '#FFF' },
+  primarioTexto: { ...typography.bodyBold, color: Colors.white },
   deshabilitado: { opacity: 0.5 },
   secundarioBorde: {
     flexDirection: 'row',

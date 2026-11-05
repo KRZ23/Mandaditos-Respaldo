@@ -32,7 +32,7 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.small,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },

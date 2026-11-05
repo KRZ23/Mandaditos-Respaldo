@@ -38,7 +38,7 @@ export const Colors = {
   online: '#00BFA6',
   offline: '#64748B',
   mapRoute: '#F15A24',
-  mapStore: '#F7941D',
+  mapStore: '#F15A24',     // recojo: el naranja de marca, no el ámbar de aviso
   mapDelivery: '#00BFA6',
 
   // Fondo con opacidad baja (para badges/alertas sutiles)
@@ -46,6 +46,36 @@ export const Colors = {
   warningBg: '#F7941D12',    // ~7% warning
   successBg: '#00BFA618',    // ~9% success
   chipBg: '#FEF0E8',         // Tint very light of primary
+
+  // Huesos de los skeletons de carga: se distinguen tanto sobre `surface`
+  // (blanco) como sobre `background` (crema) sin parecer un bloque gris frío.
+  skeleton: '#F0E4DC',
+
+  // ── Neutros puros ──
+  // `white` es la letra/icono SOBRE un relleno de color (botón naranja, banner)
+  // y el blanco de dibujos; para el fondo de una tarjeta va `surface`.
+  white: '#FFFFFF',
+  black: '#000000',             // solo `shadowColor`
+
+  // ── Sobre un relleno de color o una foto ──
+  onPrimaryMuted: 'rgba(255,255,255,0.8)',   // texto secundario sobre naranja/foto
+  onPrimarySubtle: 'rgba(255,255,255,0.25)', // pastilla translúcida sobre naranja/foto
+  surfaceGlass: 'rgba(255,255,255,0.92)',    // tarjeta flotante sobre el mapa
+
+  // ── Velos ──
+  overlay: 'rgba(26,24,83,0.45)',     // fondo de toda hoja, modal y diálogo
+  overlayPhoto: 'rgba(0,0,0,0.62)',   // visor de foto a pantalla completa
+  imageScrim: 'rgba(0,0,0,0.38)',     // degradado para leer texto sobre una foto
+  shadow: 'rgba(26,24,83,0.28)',      // sombra dibujada (pie del pin)
+
+  // ── Bordes y fondos de estado (complementan *Bg) ──
+  primaryBorder: '#FCDCCB',
+  borderWarm: '#E6D2C7',              // borde de inputs del login
+  warningBorder: '#F7941D47',         // ~28 %
+  successBorder: '#00BFA640',         // ~25 %
+  infoBg: '#3B82F612',                // ~7 %
+  errorSurface: '#FFF1F2',            // fondo opaco de alerta de error
+  errorBorder: '#F2B8C0',
 };
 
 // React Navigation Theme — Light/Warm for Claymorphism

@@ -1,4 +1,5 @@
 import { query, queryOne, withTransaction } from '../db'
+import { PROMO_PAY_MINUTES } from '../config/orderLifetime'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { notifyUser, notifyUsers } from './notifications'
 import { comprobarDisponibilidad } from './merchantAvailability'
@@ -26,14 +27,14 @@ import { cartaDelLocal, cartaDelPedido } from './catalogo'
 // opciones[]}` y nunca importes; un carrito que manda precios es un carrito
 // que un cliente modificado cobra a S/0.10.
 
-const redondear = (n: number) => Math.round(n * 100) / 100
+export const redondear = (n: number) => Math.round(n * 100) / 100
 
 /**
  * Lo mínimo que puede quedar por cobrar tras aplicar promociones. Un cargo de
  * S/0 lo rechaza la pasarela, así que ninguna promoción puede llevarse el
  * pedido entero.
  */
-const MINIMO_COBRABLE = 0.1
+export const MINIMO_COBRABLE = 0.1
 
 /** Error de negocio del checkout: la ruta lo traduce a un 409 con código. */
 export class CheckoutRechazado extends Error {
@@ -606,6 +607,20 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     }
     if (promoPedido) {
       await bloquearYCanjearPromo(client, promoPedido, orderId)
+    }
+
+    // Plan 92: con una promo de cupo limitado, el cupo se reserva solo
+    // `PROMO_PAY_MINUTES`. Si no se paga a tiempo, `barrerPromosVencidas` la
+    // quita y el cupo vuelve. Las promos sin tope no se reservan: no le quitan
+    // nada a nadie.
+    const conCupo =
+      [...usadas].some((id) => promos.find((p) => p.id === id)?.maxRedemptions != null) ||
+      (promoPedido?.maxRedemptions != null)
+    if (conCupo) {
+      await client.query(
+        `UPDATE orders SET promo_pay_deadline = now() + make_interval(mins => $2) WHERE id = $1`,
+        [orderId, PROMO_PAY_MINUTES],
+      )
     }
 
     // `payments` es la TARIFA DE REPARTO, igual que en un mandado: se cobra en

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { MerchantDetailSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -72,6 +73,7 @@ export const MerchantScreen = () => {
         loading={loading}
         error={error ?? (merchant && menu ? null : 'Comercio no encontrado')}
         onRetry={fetchData}
+        skeleton={<MerchantDetailSkeleton />}
       />
     )
   }

@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, type RouteProp, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { ProductDetailSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -211,6 +212,7 @@ export const ProductScreen = () => {
         loading={loading}
         error={error ?? (data ? null : 'Producto no encontrado')}
         onRetry={fetchData}
+        skeleton={<ProductDetailSkeleton />}
       />
     )
   }
@@ -275,7 +277,7 @@ export const ProductScreen = () => {
                     onPress={() => toggleOption(group, option.id)}
                   >
                     <View style={[styles.optionRadio, selected && styles.optionRadioSelected]}>
-                      {selected && <Ionicons name="checkmark" size={16} color="#FFFFFF" />}
+                      {selected && <Ionicons name="checkmark" size={16} color={Colors.white} />}
                     </View>
                     <Text style={styles.optionName}>{option.name}</Text>
                     {option.priceDelta > 0 && (
@@ -501,7 +503,7 @@ const styles = StyleSheet.create({
   },
   addButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   bottomSpacer: {
     height: spacing.xxl,

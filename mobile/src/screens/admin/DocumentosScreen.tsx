@@ -9,6 +9,7 @@ import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
+import { RowListSkeleton } from '../../components/skeleton'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
@@ -31,7 +32,9 @@ export const DocumentosScreen = () => {
   const insets = useSafeAreaInsets()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<PendingDocument[]>([])
-  const [cargando, setCargando] = React.useState(false)
+  // En `true` desde el arranque: la lectura sale al enfocar, y en el primer
+  // render la lista vacía decía "Bandeja vacía" antes de haber preguntado.
+  const [cargando, setCargando] = React.useState(true)
   const [rechazando, setRechazando] = React.useState<PendingDocument | null>(null)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -148,11 +151,15 @@ export const DocumentosScreen = () => {
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
         ListEmptyComponent={
-          <EmptyState
-            icon="checkmark-done-outline"
-            title="Bandeja vacía"
-            subtitle="No hay documentos esperando revisión"
-          />
+          cargando ? (
+            <RowListSkeleton label="Cargando documentos" avatar lines={2} />
+          ) : (
+            <EmptyState
+              icon="checkmark-done-outline"
+              title="Bandeja vacía"
+              subtitle="No hay documentos esperando revisión"
+            />
+          )
         }
       />
 
@@ -171,7 +178,7 @@ export const DocumentosScreen = () => {
       <Modal visible={viendo !== null} animationType="fade" onRequestClose={() => setViendo(null)}>
         <View style={[styles.visor, { paddingTop: insets.top + 12 }]}>
           <TouchableOpacity accessibilityLabel="Cerrar documento" accessibilityRole="button" style={styles.cerrarVisor} onPress={() => setViendo(null)}>
-            <Ionicons name="close" size={24} color="#FFFFFF" />
+            <Ionicons name="close" size={24} color={Colors.white} />
           </TouchableOpacity>
           {viendo && (
             <Image
@@ -230,11 +237,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: radius.md,
   },
-  accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
-  accionVerde: { backgroundColor: 'rgba(52, 199, 89, 0.10)' },
+  accionRoja: { backgroundColor: Colors.errorBg },
+  accionVerde: { backgroundColor: Colors.successBg },
   accionTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
-  visor: { flex: 1, backgroundColor: '#000000', alignItems: 'center' },
+  visor: { flex: 1, backgroundColor: Colors.black, alignItems: 'center' },
   cerrarVisor: { alignSelf: 'flex-end', marginRight: 16, marginBottom: 8, padding: 8 },
   imagen: { flex: 1, width: '100%' },
-  visorNota: { ...typography.small, color: '#FFFFFF99', padding: 16, textAlign: 'center' },
+  visorNota: { ...typography.small, color: Colors.onPrimaryMuted, padding: 16, textAlign: 'center' },
 })

@@ -6,6 +6,8 @@ import type { DrawerNavigationProp } from '@react-navigation/drawer'
 export type RootStackParamList = {
   Splash: undefined
   AuthStack: NavigatorScreenParams<AuthStackParamList> | undefined
+  /** Pantalla de carga entre el login (o la verificación del registro) y el mapa. */
+  PostAuthLoading: undefined
   ClientTabs: NavigatorScreenParams<ClientTabParamList> | undefined
   /**
    * Módulo Courier: marketplace de comida y tiendas.

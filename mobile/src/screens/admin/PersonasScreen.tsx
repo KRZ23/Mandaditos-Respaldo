@@ -9,6 +9,7 @@ import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { FilterChips } from '../../components/admin/FilterChips'
 import { EmptyState } from '../../components/EmptyState'
+import { RowListSkeleton } from '../../components/skeleton'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { NewDriverForm } from '../../components/admin/NewDriverForm'
@@ -314,16 +315,20 @@ export const PersonasScreen = () => {
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
         ListEmptyComponent={
-          fallo ? (
-            <EmptyState
-              icon="cloud-offline-outline"
-              title="No pudimos cargar las personas"
-              subtitle="Revisa tu conexión e intenta de nuevo"
-              buttonLabel="Reintentar"
-              onButtonPress={refrescar}
-            />
+          cargando ? (
+            <RowListSkeleton label="Cargando personas" avatar />
           ) : (
-            <EmptyState icon="people-outline" title="Sin personas" subtitle="No hay nadie con este filtro" />
+            fallo ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title="No pudimos cargar las personas"
+                subtitle="Revisa tu conexión e intenta de nuevo"
+                buttonLabel="Reintentar"
+                onButtonPress={refrescar}
+              />
+            ) : (
+              <EmptyState icon="people-outline" title="Sin personas" subtitle="No hay nadie con este filtro" />
+            )
           )
         }
       />
@@ -337,7 +342,7 @@ export const PersonasScreen = () => {
           activeOpacity={0.8}
           accessibilityLabel="Nuevo repartidor"
         >
-          <Ionicons name="person-add-outline" size={24} color="#FFFFFF" />
+          <Ionicons name="person-add-outline" size={24} color={Colors.white} />
         </TouchableOpacity>
       )}
 
@@ -495,7 +500,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   chipAviso: { color: Colors.warningText },
-  chipGrave: { color: Colors.errorText, backgroundColor: 'rgba(255, 59, 48, 0.08)' },
+  chipGrave: { color: Colors.errorText, backgroundColor: Colors.errorBg },
   motivo: { ...typography.small, color: Colors.errorText },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
@@ -508,7 +513,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: Colors.background,
   },
-  accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
+  accionRoja: { backgroundColor: Colors.errorBg },
   accionTexto: { ...typography.small, color: Colors.textPrimary },
   modal: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: 20 },
   modalCabecera: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

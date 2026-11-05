@@ -269,7 +269,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props)
               activeOpacity={0.8}
             >
               {enviando ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={Colors.white} />
               ) : (
                 <Text style={styles.enviarTexto}>Crear y enviar enlace</Text>
               )}
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 20,
   },
-  enviarTexto: { ...typography.bodyBold, color: '#FFFFFF' },
+  enviarTexto: { ...typography.bodyBold, color: Colors.white },
   clienteCaja: {
     backgroundColor: Colors.chipBg,
     borderRadius: radius.md,

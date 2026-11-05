@@ -463,7 +463,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: Colors.overlay,
     justifyContent: 'flex-end',
   },
   container: {
@@ -523,7 +523,7 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   activeTabText: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   content: {
     paddingHorizontal: spacing.lg,
@@ -617,6 +617,6 @@ const styles = StyleSheet.create({
   },
   acceptButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

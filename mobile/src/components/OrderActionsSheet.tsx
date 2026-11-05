@@ -97,7 +97,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
                   close()
                 }}
               >
-                <Ionicons name="trash" size={20} color="#FFFFFF" />
+                <Ionicons name="trash" size={20} color={Colors.white} />
                 <Text style={styles.actionDangerText}>Sí, eliminar mandado</Text>
               </TouchableOpacity>
 
@@ -167,7 +167,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: Colors.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   actionHint: {
     ...typography.small,

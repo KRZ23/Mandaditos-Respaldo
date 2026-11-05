@@ -54,7 +54,7 @@ const PAYMENT_METHODS: Array<{
     label: 'Yape',
     icon: 'phone-portrait-outline',
     color: Colors.success,
-    tint: '#E8F8F5',
+    tint: Colors.successBg,
     hint: 'Con tu celular y el código de aprobación de Yape',
   },
 ]
@@ -434,9 +434,9 @@ export const CheckoutScreen = () => {
           disabled={placing}
         >
           {placing ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={Colors.white} />
           ) : (
-            <Ionicons name="lock-closed" size={20} color="#FFFFFF" />
+            <Ionicons name="lock-closed" size={20} color={Colors.white} />
           )}
           <Text style={styles.payButtonText}>
             {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${subtotal.toFixed(2)}`}
@@ -594,7 +594,7 @@ const styles = StyleSheet.create({
   },
   payButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   emptyContainer: {
     flex: 1,

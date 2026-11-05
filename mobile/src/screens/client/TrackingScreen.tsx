@@ -31,6 +31,7 @@ import { formatCurrency } from '../../utils'
 import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
 import type { Order, OrderStatus, Coordinates } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
+import { useErrandDraftStore } from '../../store/errandDraftStore'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
 
@@ -137,20 +138,71 @@ export const TrackingScreen = () => {
     trail: currentStep > 0 ? route.slice(0, currentStep + 1) : [],
   }
 
+  // `Home` es una pestaña dentro de `Main` (el drawer): desde aquí hay que
+  // nombrar el navegador; `navigate('Home')` a secas no lo encuentra nadie.
+  const irAlMapa = () => navigation.navigate('Main', { screen: 'Home' })
+
+  const navBar = (
+    // Mismo orden que el resto de la app: menú a la izquierda, cerrar a la
+    // derecha. La X hace lo que hacía la flecha: volver.
+    <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
+      <TouchableOpacity accessibilityLabel="Abrir menú" accessibilityRole="button" onPress={() => navigation.openDrawer()} style={styles.navButton}>
+        <Ionicons name="menu" size={24} color={Colors.textPrimary} />
+      </TouchableOpacity>
+      <Text style={styles.navTitle}>Seguimiento</Text>
+      <TouchableOpacity
+        accessibilityLabel="Cerrar seguimiento"
+        accessibilityRole="button"
+        onPress={() => navigation.goBack()}
+        style={styles.navButton}
+      >
+        <Ionicons name="close" size={26} color={Colors.textPrimary} />
+      </TouchableOpacity>
+    </View>
+  )
+
+  /**
+   * El mandado volvió a la bolsa: se rearma la espera del mapa con sus datos.
+   * Al asignarse, el borrador se había limpiado (`leaveSearching`), así que sin
+   * esto el cliente no tenía dónde ver las ofertas nuevas ni cambiar la tarifa.
+   */
+  const retomarBusqueda = (o: NonNullable<typeof order>) => {
+    const draft = useErrandDraftStore.getState()
+    draft.reset()
+    draft.setPickup(
+      o.pickupAddress ?? '',
+      o.pickupLat != null && o.pickupLng != null ? { latitude: o.pickupLat, longitude: o.pickupLng } : null,
+    )
+    draft.setDelivery(
+      o.deliveryAddress ?? '',
+      o.deliveryLat != null && o.deliveryLng != null ? { latitude: o.deliveryLat, longitude: o.deliveryLng } : null,
+    )
+    draft.setDescription(o.itemDescription ?? '')
+    useErrandDraftStore.setState({ fee: o.deliveryFee })
+    draft.startSearching(o.id)
+    irAlMapa()
+  }
+
   // Sin pedido, o el pedido pedido ya no existe (cancelado y borrado), o
   // todavía nadie lo tomó.
   const waitingForDriver = !!order && order.status === 'PENDING_ASSIGNMENT'
   if (!order || (requestedOrderId && order.id !== requestedOrderId) || !isViewable(order)) {
+    // Con la barra de siempre: sin ella esta vista no tenía salida, y se llega
+    // acá sin buscarlo — p. ej. cuando el repartidor suelta el mandado (o el
+    // barrido se lo quita) y vuelve a la bolsa con la pantalla abierta.
     return (
       <View style={styles.container}>
+        {navBar}
         <EmptyState
           icon={waitingForDriver ? 'search-outline' : 'locate-outline'}
           title={waitingForDriver ? 'Todavía nadie lo tomó' : 'Sin pedido activo'}
           subtitle={
             waitingForDriver
-              ? 'Cuando un repartidor acepte tu mandado vas a poder seguirlo acá'
+              ? 'Tu mandado está esperando repartidor. Puedes ver las ofertas y ajustar la tarifa en el mapa.'
               : 'Crea un mandado para ver su seguimiento aquí'
           }
+          buttonLabel={waitingForDriver ? 'Ver la búsqueda' : 'Ir al mapa'}
+          onButtonPress={() => (waitingForDriver && order ? retomarBusqueda(order) : irAlMapa())}
         />
       </View>
     )
@@ -185,7 +237,7 @@ export const TrackingScreen = () => {
     if (ok) {
       setConfirmCancelVisible(false)
       // La orden se borró en el servidor: fuera de la pantalla.
-      navigation.navigate('MyErrands')
+      navigation.navigate('Main', { screen: 'MyErrands' })
     } else {
       setCancelError('No se pudo cancelar. Verifica tu conexión y reintenta.')
     }
@@ -219,15 +271,7 @@ export const TrackingScreen = () => {
       }
     >
       {/* Barra de navegación */}
-      <View style={[styles.navBar, { paddingTop: insets.top + 8 }]}>
-        <TouchableOpacity accessibilityLabel="Volver" accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.navButton}>
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.navTitle}>Seguimiento</Text>
-        <TouchableOpacity accessibilityLabel="Abrir menú" accessibilityRole="button" onPress={() => navigation.openDrawer()} style={styles.navButton}>
-          <Ionicons name="menu" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-      </View>
+      {navBar}
 
       <View style={styles.header}>
         <Text style={styles.subtitle}>{order.itemDescription}</Text>
@@ -302,9 +346,9 @@ export const TrackingScreen = () => {
                 ]}
               >
                 {index < currentStepIndex ? (
-                  <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                  <Ionicons name="checkmark" size={14} color={Colors.white} />
                 ) : (
-                  <Text style={[styles.stepNumber, { color: index <= currentStepIndex ? '#FFFFFF' : Colors.textPrimary }]}>
+                  <Text style={[styles.stepNumber, { color: index <= currentStepIndex ? Colors.white : Colors.textPrimary }]}>
                     {index + 1}
                   </Text>
                 )}
@@ -371,7 +415,7 @@ export const TrackingScreen = () => {
           onPress={handleConfirm}
           disabled={isLoading}
         >
-          <Ionicons name="checkmark-circle-outline" size={24} color="#FFFFFF" />
+          <Ionicons name="checkmark-circle-outline" size={24} color={Colors.white} />
           <Text style={styles.confirmButtonText}>
             {isLoading ? 'Confirmando...' : 'Confirmar Recibido'}
           </Text>
@@ -396,7 +440,7 @@ export const TrackingScreen = () => {
                   setReviewVisible(true)
                 }}
               >
-                <Ionicons name="star-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="star-outline" size={20} color={Colors.white} />
                 <Text style={styles.rateButtonText}>Calificar repartidor</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button"
@@ -606,7 +650,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: radius.sm,
-    backgroundColor: '#FFFFFFE6',
+    backgroundColor: Colors.surfaceGlass,
     alignItems: 'center',
     justifyContent: 'center',
     ...clayShadow,
@@ -621,7 +665,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFFFFFF2',
+    backgroundColor: Colors.surfaceGlass,
     alignItems: 'center',
     justifyContent: 'center',
     ...clayShadow,
@@ -633,7 +677,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FFFFFFE6',
+    backgroundColor: Colors.surfaceGlass,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.full,
@@ -653,7 +697,7 @@ const styles = StyleSheet.create({
     left: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFFE6',
+    backgroundColor: Colors.surfaceGlass,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.sm,
@@ -707,7 +751,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   stepLabel: {
     fontSize: 10,
@@ -762,7 +806,7 @@ const styles = StyleSheet.create({
   },
   confirmButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   completedBanner: {
     flexDirection: 'row',
@@ -772,7 +816,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#D9F6F2',
+    backgroundColor: Colors.successBg,
     ...clayShadow,
   },
   completedSection: {
@@ -796,7 +840,7 @@ const styles = StyleSheet.create({
   },
   rateButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   profileButton: {
     flex: 1,
@@ -843,7 +887,7 @@ const styles = StyleSheet.create({
   },
   reviewSubmitText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     textAlign: 'center',
   },
   completedText: {
@@ -874,7 +918,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: '#FFE1E4',
+    backgroundColor: Colors.errorSurface,
     ...clayShadow,
   },
   cancelledBannerText: {
@@ -883,7 +927,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(45,27,78,0.45)',
+    backgroundColor: Colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
@@ -947,7 +991,7 @@ const styles = StyleSheet.create({
   },
   modalConfirmText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     textAlign: 'center',
   },
 })

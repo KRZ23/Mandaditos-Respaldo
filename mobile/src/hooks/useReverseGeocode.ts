@@ -11,6 +11,17 @@ const DEBOUNCE_MS = 600
 // un request en un reajuste de un par de metros.
 const MIN_MOVE_METERS = 15
 
+// Si Nominatim no responde (sin red, o 429 por pasarse del límite) se vuelve a
+// intentar con estas esperas. Agotadas, el punto queda con una etiqueta de
+// coordenadas: sin dirección, "Confirmar" se quedaba apagado para siempre y la
+// persona no podía seguir (pasó tras cancelar un mandado).
+const RETRY_DELAYS_MS = [1_500, 4_000]
+
+/** Lo que se muestra cuando no hay dirección: el punto sigue siendo el correcto. */
+export function etiquetaDeCoordenadas(coords: Coordinates): string {
+  return `Punto en el mapa (${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)})`
+}
+
 interface UseReverseGeocodeResult {
   /** Dirección resuelta para el último punto, o `null` mientras no haya ninguna. */
   address: string | null
@@ -52,20 +63,30 @@ export function useReverseGeocode(coords: Coordinates | null): UseReverseGeocode
     setIsResolving(true)
     const requestId = ++requestIdRef.current
 
-    debounceRef.current = setTimeout(async () => {
+    const intentar = async (intento: number) => {
       try {
         const found = await mapsService.reverseGeocode(coords)
-        if (requestIdRef.current === requestId) {
-          resolvedForRef.current = coords
-          setAddress(found)
-        }
+        if (requestIdRef.current !== requestId) return
+        resolvedForRef.current = coords
+        setAddress(found)
+        setIsResolving(false)
       } catch {
-        // Sin red o Nominatim caído: nos quedamos con la última dirección
-        // buena en vez de vaciar el campo que el usuario ya vio.
-      } finally {
-        if (requestIdRef.current === requestId) setIsResolving(false)
+        if (requestIdRef.current !== requestId) return
+        const espera = RETRY_DELAYS_MS[intento]
+        if (espera !== undefined) {
+          debounceRef.current = setTimeout(() => void intentar(intento + 1), espera)
+          return
+        }
+        // Sin red o Nominatim caído. Si ya había una dirección a la vista, se
+        // queda (es de un punto cercano); si no, la etiqueta con coordenadas
+        // deja seguir. No se marca como resuelto: el próximo movimiento lo
+        // vuelve a intentar.
+        setAddress((anterior) => anterior ?? etiquetaDeCoordenadas(coords))
+        setIsResolving(false)
       }
-    }, DEBOUNCE_MS)
+    }
+
+    debounceRef.current = setTimeout(() => void intentar(0), DEBOUNCE_MS)
 
     return () => clearTimeout(debounceRef.current)
   }, [coords?.latitude, coords?.longitude])

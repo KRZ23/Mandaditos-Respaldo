@@ -260,7 +260,7 @@ export const OrderCard = ({
               )}
               {onAccept && (
                 <TouchableOpacity accessibilityRole="button" style={styles.acceptButton} onPress={() => onAccept(order.id)}>
-                  <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+                  <Ionicons name="checkmark-circle" size={20} color={Colors.white} />
                   <Text style={styles.acceptText}>Aceptar</Text>
                 </TouchableOpacity>
               )}
@@ -291,6 +291,8 @@ const Countdown = ({ expiresAt }: { expiresAt: string }) => {
   return <Text style={styles.countdown}>{formatCountdown(left)}</Text>
 }
 
+// ⚠ `OrderCardBones` (components/skeleton/presets.tsx) copia estas medidas: si
+// cambia la forma de la tarjeta, actualízalo en el mismo cambio.
 const styles = StyleSheet.create({
   container: {
     backgroundColor: Colors.surface,
@@ -389,9 +391,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
-    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    backgroundColor: Colors.warningBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 149, 0, 0.25)',
+    borderColor: Colors.warningBorder,
     borderRadius: radius.md,
     padding: 10,
     marginBottom: 10,
@@ -487,7 +489,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   bidButton: {
     flexDirection: 'row',

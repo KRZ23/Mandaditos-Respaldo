@@ -96,7 +96,7 @@ export function PickupCodeCard({ order }: { order: Order }) {
             entregarte el pedido.
           </Text>
           <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={generar} disabled={generando}>
-            <Ionicons name="keypad-outline" size={20} color="#FFFFFF" />
+            <Ionicons name="keypad-outline" size={20} color={Colors.white} />
             <Text style={styles.buttonText}>
               {generando ? 'Generando...' : vencido ? 'El código venció — generar otro' : 'Mostrar mi código'}
             </Text>
@@ -151,6 +151,6 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

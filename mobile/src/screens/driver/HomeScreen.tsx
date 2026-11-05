@@ -19,6 +19,7 @@ import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
 import { BidSheet } from '../../components/BidSheet'
 import { EmptyState } from '../../components/EmptyState'
+import { OrderListSkeleton } from '../../components/skeleton'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { CustodyCard } from '../../components/CustodyCard'
 import { gpsService, orderService } from '../../services'
@@ -114,6 +115,9 @@ export const HomeScreen = () => {
   const isLoading = useOrderStore((s) => s.isLoading)
   const fetchAvailableOrders = useOrderStore((s) => s.fetchAvailableOrders)
   const [refreshing, setRefreshing] = React.useState(false)
+  // Hasta que vuelve la primera lectura no se sabe si hay mandados: la lista
+  // vacía de antes decía "Esperando pedidos..." mientras todavía cargaba.
+  const [primeraCarga, setPrimeraCarga] = React.useState(true)
 
   const refrescar = React.useCallback(async () => {
     setRefreshing(true)
@@ -168,7 +172,7 @@ export const HomeScreen = () => {
 
   useFocusEffect(
     React.useCallback(() => {
-      fetchAvailableOrders()
+      fetchAvailableOrders().finally(() => setPrimeraCarga(false))
       // Mis ofertas vivas no se guardan en disco —viven dos minutos—, así que la
       // única forma de saber qué tengo puesto es preguntárselo al servidor.
       refreshBids()
@@ -447,11 +451,15 @@ export const HomeScreen = () => {
           ) : null
         }
         ListEmptyComponent={
-          <EmptyState
-            icon="bicycle-outline"
-            title={isOnline ? 'Esperando pedidos...' : 'Actívate para recibir pedidos'}
-            subtitle={isOnline ? 'Te notificaremos cuando haya uno cerca' : 'Usa el interruptor de arriba para ponerte disponible'}
-          />
+          primeraCarga ? (
+            <OrderListSkeleton label="Buscando mandados" />
+          ) : (
+            <EmptyState
+              icon="bicycle-outline"
+              title={isOnline ? 'Esperando pedidos...' : 'Actívate para recibir pedidos'}
+              subtitle={isOnline ? 'Te notificaremos cuando haya uno cerca' : 'Usa el interruptor de arriba para ponerte disponible'}
+            />
+          )
         }
       />
 

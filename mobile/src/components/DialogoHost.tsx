@@ -40,7 +40,7 @@ export function DialogoHost() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(45,27,78,0.35)',
+    backgroundColor: Colors.overlay,
     justifyContent: 'center',
     padding: 24,
   },
@@ -54,5 +54,5 @@ const styles = StyleSheet.create({
   secundarioTexto: { ...typography.bodyBold, color: Colors.textSecondary },
   primario: { backgroundColor: Colors.primary },
   peligro: { backgroundColor: Colors.error },
-  primarioTexto: { ...typography.bodyBold, color: '#FFF', textAlign: 'center' },
+  primarioTexto: { ...typography.bodyBold, color: Colors.white, textAlign: 'center' },
 })

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { OrderListSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -186,6 +187,7 @@ export const CourierOrdersScreen = () => {
             loading={loading}
             error={error}
             onRetry={() => cargar()}
+            skeleton={<OrderListSkeleton label="Cargando pedidos" style={styles.section} />}
           />
         ) : tab === 'activos' ? (
           <View style={styles.section}>
@@ -241,7 +243,7 @@ export const CourierOrdersScreen = () => {
                       style={[styles.trackButton, clayShadow]}
                       onPress={() => navigation.navigate('CourierPayment', { orderId: order.id })}
                     >
-                      <Ionicons name="card-outline" size={16} color="#FFFFFF" />
+                      <Ionicons name="card-outline" size={16} color={Colors.white} />
                       <Text style={styles.trackButtonText}>
                         {order.paymentStatus === 'awaiting_confirmation' ? 'Ver estado del pago' : 'Pagar pedido'}
                       </Text>
@@ -292,7 +294,7 @@ export const CourierOrdersScreen = () => {
                               : 'receipt-outline'
                         }
                         size={16}
-                        color="#FFFFFF"
+                        color={Colors.white}
                       />
                       <Text style={styles.trackButtonText}>
                         {order.status === 'PENDING_ASSIGNMENT'
@@ -393,7 +395,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   tabTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
   },
@@ -517,7 +519,7 @@ const styles = StyleSheet.create({
   },
   trackButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   historyList: {
     gap: spacing.md,

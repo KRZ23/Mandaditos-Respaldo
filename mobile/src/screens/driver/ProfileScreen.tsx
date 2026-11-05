@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
   },
   saveButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   viewButton: {
     backgroundColor: Colors.primary + '22',

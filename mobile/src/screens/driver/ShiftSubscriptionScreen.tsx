@@ -22,9 +22,9 @@ import { useBottomSpace } from '../../hooks/useBottomSpace'
 type Nav = MaterialTopTabNavigationProp<DriverScreensParamList, 'ShiftSubscription'>
 
 const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: number; icon: string; color: string }> = {
-  MORNING: { label: 'Diurno', hours: '06:00 – 18:00', price: 20, icon: 'sunny-outline', color: '#F7941D' },
-  NIGHT: { label: 'Nocturno', hours: '18:00 – 06:00', price: 20, icon: 'moon-outline', color: '#6366F1' },
-  BOTH: { label: 'Ambos', hours: '06:00 – 06:00', price: 30, icon: 'time-outline', color: '#10B981' },
+  MORNING: { label: 'Diurno', hours: '06:00 – 18:00', price: 20, icon: 'sunny-outline', color: Colors.warning },
+  NIGHT: { label: 'Nocturno', hours: '18:00 – 06:00', price: 20, icon: 'moon-outline', color: Colors.info },
+  BOTH: { label: 'Ambos', hours: '06:00 – 06:00', price: 30, icon: 'time-outline', color: Colors.success },
 }
 
 export const ShiftSubscriptionScreen = () => {

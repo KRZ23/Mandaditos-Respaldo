@@ -108,7 +108,7 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
               <Text style={styles.secundarioTexto}>Copiar</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={styles.primario} onPress={compartir}>
-              <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
+              <Ionicons name="share-social-outline" size={18} color={Colors.white} />
               <Text style={styles.primarioTexto}>Compartir</Text>
             </TouchableOpacity>
           </View>
@@ -139,7 +139,7 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     ...clayShadow,
   },
-  primarioTexto: { ...typography.bodyBold, color: '#FFFFFF' },
+  primarioTexto: { ...typography.bodyBold, color: Colors.white },
   pasos: { gap: 4 },
   paso: { ...typography.small, color: Colors.textSecondary },
   listo: { alignItems: 'center', paddingVertical: 12 },

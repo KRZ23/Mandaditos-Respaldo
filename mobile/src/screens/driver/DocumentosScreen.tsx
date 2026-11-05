@@ -234,7 +234,7 @@ export const DriverDocumentosScreen = () => {
                 disabled={subiendo !== null}
               >
                 {subiendo ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.white} />
                 ) : (
                   <Text style={styles.modalConfirmarTexto}>Subir</Text>
                 )}
@@ -256,9 +256,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     alignItems: 'flex-start',
-    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    backgroundColor: Colors.warningBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 149, 0, 0.28)',
+    borderColor: Colors.warningBorder,
     borderRadius: radius.md,
     padding: 12,
   },
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
   botonTexto: { ...typography.small, color: Colors.textPrimary },
   modalFondo: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: Colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
@@ -322,5 +322,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: Colors.primary,
   },
-  modalConfirmarTexto: { ...typography.bodyBold, color: '#FFFFFF' },
+  modalConfirmarTexto: { ...typography.bodyBold, color: Colors.white },
 })

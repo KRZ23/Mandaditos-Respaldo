@@ -30,8 +30,19 @@ interface OrderState {
   orders: Order[]
   activeOrder: Order | null
   isLoading: boolean
+  /**
+   * Cuándo llegó la última lista completa (ms). La pantalla de carga posterior
+   * al login la deja puesta, y el drawer del cliente la mira para no volver a
+   * pedir lo mismo un instante después.
+   */
+  ordersFetchedAt: number | null
 
   fetchOrders: () => Promise<void>
+  /**
+   * Lo mismo que `fetchOrders`, pero sin avisos y relanzando el error: la usa
+   * la pantalla de carga, que decide si reintenta o muestra "tarda más".
+   */
+  preloadOrders: () => Promise<void>
   fetchAvailableOrders: () => Promise<void>
   setActiveOrder: (order: Order | null) => void
   createOrder: (data: CreateOrderInput) => Promise<string | null>
@@ -114,18 +125,24 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
   activeOrder: null,
   isLoading: false,
+  ordersFetchedAt: null,
 
   fetchOrders: async () => {
     set({ isLoading: true })
     try {
       const orders = await orderService.list()
-      set({ orders, isLoading: false })
+      set({ orders, isLoading: false, ordersFetchedAt: Date.now() })
     } catch (err) {
       set({ isLoading: false })
       // Una lectura que falla deja la lista como estaba, así que el aviso es lo
       // único que distingue "no tienes mandados" de "no pudimos consultarlos".
       notifyError(err, 'No pudimos cargar tus mandados')
     }
+  },
+
+  preloadOrders: async () => {
+    const orders = await orderService.list()
+    set({ orders, ordersFetchedAt: Date.now() })
   },
 
   // El repartidor no es dueño de ningún pedido, así que GET /orders (filtrado

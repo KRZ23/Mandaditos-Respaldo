@@ -19,6 +19,7 @@ import { bloqueadosCon } from './blocks'
 import { sqlVisibleParaFlota } from '../config/merchants'
 import { barrerComerciosSinPagar } from './cobroComercio'
 import { barrerPagosSinConfirmar } from './pagoManual'
+import { barrerPromosVencidas } from './promoPlazo'
 
 // ============================================================
 // MANDADITOS SAC - Barrido del ciclo de vida del mandado (ciclo 38)
@@ -355,6 +356,10 @@ export async function sweepOrders(): Promise<void> {
   await liberarAsignadosMuertos()
   await cerrarCustodiasVencidas()
   await autoConfirmarMerchantDelivered()
+  // Plan 92: la promo con cupo de un pedido sin pagar vence a los 10 min (más
+  // la gracia si empezó a pagar). Va antes que el barrido de los 35 min.
+  const promosVencidas = await barrerPromosVencidas()
+  if (promosVencidas > 0) console.log(`[Orders] ${promosVencidas} promoción(es) vencida(s) por falta de pago`)
   // Ciclo 81: los pedidos de comercio que nadie pagó no viven para siempre.
   const sinPago = await barrerComerciosSinPagar()
   if (sinPago > 0) console.log(`[Orders] ${sinPago} pedido(s) MERCHANT cancelado(s) por falta de pago`)

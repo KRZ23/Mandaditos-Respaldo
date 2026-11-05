@@ -34,7 +34,7 @@ export const clayPrimaryShadow = {
 /** Inner glow — simulated via border + opacity (RN limitation) */
 export const clayInnerHighlight = {
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.6)',
+  borderColor: Colors.onPrimaryMuted,
 };
 
 // ─── Typography Scale ────────────────────────────────────────
@@ -174,7 +174,7 @@ export const clay = StyleSheet.create({
     fontFamily: 'NunitoSans_700Bold',
     fontSize: 16,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 
   // ── Secondary / Ghost Button ──

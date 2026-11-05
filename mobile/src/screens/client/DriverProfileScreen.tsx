@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    backgroundColor: '#FFF7F2',
+    backgroundColor: Colors.chipBg,
     borderRadius: radius.md,
     padding: 12,
     alignItems: 'center',

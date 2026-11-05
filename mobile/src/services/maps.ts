@@ -76,14 +76,20 @@ class FreeMapsService implements IMapsService {
   async reverseGeocode(coords: Coordinates): Promise<string> {
     const url = `${NOMINATIM_BASE}/reverse?lat=${coords.latitude}&lon=${coords.longitude}&format=json&addressdetails=1`
     const res = await fetch(url, { headers: { 'User-Agent': NOMINATIM_USER_AGENT } })
+    // Un 429 (límite de 1 req/s) o un 5xx es un fallo, no una dirección: quien
+    // llama decide si reintenta.
+    if (!res.ok) throw new Error(`Nominatim respondió ${res.status}`)
     const result = (await res.json()) as NominatimResult
-    return result.display_name ?? `${coords.latitude}, ${coords.longitude}`
+    if (!result.display_name) throw new Error('Nominatim no devolvió dirección')
+    return result.display_name
   }
 
   async calculateRoute(origin: Coordinates, dest: Coordinates): Promise<RouteInfo> {
     const coords = `${origin.longitude},${origin.latitude};${dest.longitude},${dest.latitude}`
     const url = `${OSRM_BASE}/route/v1/driving/${coords}?overview=full&geometries=polyline`
     const res = await fetch(url)
+    // Un 429 del servidor de demostración devuelve HTML: es un fallo, no JSON.
+    if (!res.ok) throw new Error(`OSRM respondió ${res.status}`)
     const data = await res.json()
     if (data.code !== 'Ok' || !data.routes?.length) {
       throw new Error('No se pudo calcular la ruta')

@@ -249,5 +249,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: Colors.error,
   },
-  botonPeligroTexto: { ...typography.bodyBold, color: '#FFF' },
+  botonPeligroTexto: { ...typography.bodyBold, color: Colors.white },
 })

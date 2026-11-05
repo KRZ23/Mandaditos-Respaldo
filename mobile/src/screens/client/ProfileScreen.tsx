@@ -106,7 +106,7 @@ const TelefonoEditable = ({ phone }: { phone?: string | null }) => {
             accessibilityLabel="Guardar teléfono"
           >
             {guardando ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={Colors.white} />
             ) : (
               <Text style={styles.telefonoGuardarTexto}>Guardar</Text>
             )}
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   },
   telefonoGuardarTexto: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   pantalla: { flex: 1, backgroundColor: Colors.background },
   container: {

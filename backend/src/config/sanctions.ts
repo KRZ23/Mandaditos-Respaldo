@@ -19,7 +19,8 @@
 /**
  * Minutos sin poder ofertar, según cuánto peso de abandono arrastre.
  *
- * Es el gemelo de `CANCEL_COOLDOWN_STEPS_MINUTES` del cliente, con los mismos
+ * Nació como gemelo de la escalera de cancelaciones del cliente (que desde
+ * 2026-11-04 es un freno por ráfaga, `esperaPorCancelaciones`), con los mismos
  * dos principios y números más altos:
  *
  *   · **La primera es gratis.** Un percance al día es la vida real: se pincha
@@ -69,7 +70,7 @@ export const ABANDON_REASONS_QUE_CUENTAN = Object.keys(ABANDON_PESOS)
  *
  * `peso` es lo que YA arrastra, así que el primer abandono cae en el índice 0
  * —el escalón de cero minutos— y el segundo en el 1. Es el mismo `- 1` que hubo
- * que arreglar en `cooldownMinutos` del cliente, donde sin él la primera
+ * que arreglar en la vieja escalera del cliente, donde sin él la primera
  * cancelación ya castigaba.
  *
  * Un solo `DRIVER_INACTIVO` pesa 2 y por tanto cae directo en el escalón de 15

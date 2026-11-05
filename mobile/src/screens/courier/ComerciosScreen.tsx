@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { MerchantGridSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -190,6 +191,7 @@ export const ComerciosScreen = () => {
             loading={loading}
             error={error}
             onRetry={fetchMerchants}
+            skeleton={<MerchantGridSkeleton />}
           />
         ) : (
           <View style={styles.grid}>
@@ -281,7 +283,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   filterTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },

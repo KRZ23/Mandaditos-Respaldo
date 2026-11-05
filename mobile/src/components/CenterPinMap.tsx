@@ -14,7 +14,7 @@ import {
   PIURA_CENTER,
   toLngLat,
   fromLngLat,
-  fitCameraToPoints,
+  fitCameraToArea,
   runCameraCommand,
   type CameraRef,
 } from './MapViewSafe'
@@ -27,6 +27,10 @@ import type { Coordinates } from '../types'
 const PIN_HEIGHT = 42
 /** Cuánto se levanta el pin mientras el mapa se mueve por debajo. */
 const PIN_LIFT = 10
+/** Aire entre los extremos del recorrido y lo que tapa el mapa: deja ver el pin entero. */
+const FIT_MARGIN = 48
+/** Zoom de la espera: el barrio alrededor del punto de recojo. */
+const FOCUS_ZOOM = 16
 
 interface PinMarker {
   coords: Coordinates
@@ -51,6 +55,22 @@ interface CenterPinMapProps {
   onCenterSettled?: (coords: Coordinates) => void
   /** Alto de la hoja inferior: el pin se centra en el área que queda libre. */
   bottomInset?: number
+  /**
+   * Alto de lo que flota arriba (cabecera, pastilla de distancia). Solo lo usa
+   * el encuadre de `fitPoints`: sin él, el punto de recojo caía bajo la tarjeta.
+   */
+  topInset?: number
+  /**
+   * El punto que el pin tiene que señalar (el elegido en el borrador). Al
+   * recentrar por un cambio de la hoja, la cámara vuelve aquí.
+   */
+  pinTarget?: Coordinates | null
+  /**
+   * Punto que la cámara mantiene en el centro del área libre, sin pin (la
+   * espera: las ondas se dibujan ahí). Se re-encuadra cuando cambia y cuando
+   * la hoja termina de cambiar de alto.
+   */
+  focusPoint?: Coordinates | null
   markers?: PinMarker[]
   /**
    * Ondas expansivas de "buscando repartidor", centradas en el mismo punto que
@@ -87,6 +107,9 @@ export const CenterPinMap = ({
   showPin = true,
   onCenterSettled,
   bottomInset = 0,
+  topInset = 0,
+  pinTarget = null,
+  focusPoint = null,
   markers = [],
   pulse = false,
   gesturesEnabled = true,
@@ -102,6 +125,12 @@ export const CenterPinMap = ({
   const camera = cameraRef ?? ownCameraRef
   const lift = useRef(new Animated.Value(0)).current
   const isMovingRef = useRef(false)
+  // Solo el arrastre del DEDO. `isMovingRef` también se enciende cuando la
+  // cámara se mueve sola —la hoja cambia de alto y el inset reacomoda el
+  // mapa—, y por eso no sirve para decidir si el encuadre puede moverla.
+  const userPanningRef = useRef(false)
+  const pinTargetRef = useRef(pinTarget)
+  pinTargetRef.current = pinTarget
   // El centro inicial solo puede leerse al montar: `initialViewState` no es reactivo.
   const initialCenterRef = useRef(initialCenter ?? PIURA_CENTER)
   // Coordenada que está bajo el pin ahora mismo. Se actualiza en cada cambio de
@@ -151,14 +180,19 @@ export const CenterPinMap = ({
     [lift],
   )
 
-  const handleRegionIsChanging = useCallback(() => {
-    animateLift(true)
-    onRegionIsChanging?.()
-  }, [animateLift, onRegionIsChanging])
+  const handleRegionIsChanging = useCallback(
+    (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+      if (event.nativeEvent.userInteraction) userPanningRef.current = true
+      animateLift(true)
+      onRegionIsChanging?.()
+    },
+    [animateLift, onRegionIsChanging],
+  )
 
   const handleRegionDidChange = useCallback(
     (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
       animateLift(false)
+      userPanningRef.current = false
       const { center, userInteraction } = event.nativeEvent
       lastCenterRef.current = fromLngLat(center)
       // El mapa acaba de quedar quieto: el centro que reporta está en el centro
@@ -179,30 +213,79 @@ export const CenterPinMap = ({
   // Solo con pin, o sea mientras se está eligiendo un punto: ahí el pin es la
   // herramienta, tiene que quedarse sobre la coordenada elegida cueste lo que
   // cueste. En los demás pasos el mapa no se toca — ver `pulseInset`.
+  //
+  // Vuelve a `pinTarget` —el punto que el borrador tiene elegido— y no al
+  // último centro donde se detuvo la cámara. Al elegir una sugerencia del
+  // buscador la cámara sale hacia ella justo cuando el teclado se cierra y la
+  // hoja baja: el cambio de inset corta esa animación a mitad de camino, y
+  // recentrar en "el último centro" la dejaba ahí. El pin quedaba a cientos de
+  // metros de lo elegido y, al tocar el mapa, el recojo se iba a ese lugar con
+  // el nombre del otro (pasó con "MaxiAhorro": quedó en La Merced).
   useEffect(() => {
     const delta = Math.abs(bottomInset - lastInsetRef.current)
     lastInsetRef.current = bottomInset
     if (delta < 4 || !showPin) return
     if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
     insetSettleTimerRef.current = setTimeout(() => {
-      // Si el usuario está arrastrando el mapa justo ahora, no lo pisamos.
-      if (isMovingRef.current) return
+      // Si la persona está arrastrando el mapa justo ahora, no lo pisamos. Un
+      // movimiento de la propia app no cuenta: es justo el que hay que terminar.
+      if (userPanningRef.current) return
       const cam = camera.current
       if (!cam) return
-      runCameraCommand(() =>
-        cam.easeTo({ center: toLngLat(lastCenterRef.current), duration: 300 }),
-      )
+      const target = pinTargetRef.current ?? lastCenterRef.current
+      runCameraCommand(() => cam.easeTo({ center: toLngLat(target), duration: 300 }))
     }, 250)
     return () => {
       if (insetSettleTimerRef.current) clearTimeout(insetSettleTimerRef.current)
     }
   }, [bottomInset, showPin, camera])
 
-  const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
+  // Centrado de la espera. Antes lo hacía `HomeScreen` una sola vez al entrar,
+  // y el cambio de alto de la hoja —que llega en ese mismo instante— cortaba
+  // la animación: la cámara se quedaba con el encuadre de la ruta y las ondas,
+  // que van fijas al centro, caían lejos del punto de recojo (sobre el mar).
+  // Se rehace al asentarse la hoja, igual que el encuadre de la ruta.
+  const focusKey = focusPoint ? `${focusPoint.latitude},${focusPoint.longitude}` : ''
+  const focusRef = useRef(focusPoint)
+  focusRef.current = focusPoint
   useEffect(() => {
-    if (fitPoints.length === 0) return
-    fitCameraToPoints(camera.current, fitPoints, 500)
-  }, [fitKey])
+    if (!focusRef.current) return
+    const timer = setTimeout(() => {
+      const target = focusRef.current
+      const cam = camera.current
+      if (!target || !cam) return
+      runCameraCommand(() => cam.easeTo({ center: toLngLat(target), zoom: FOCUS_ZOOM, duration: 500 }))
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [focusKey, bottomInset, camera])
+
+  // Encuadre del recorrido. Se rehace cuando cambian los puntos Y cuando
+  // cambia lo que tapa el mapa: la hoja nace con un alto supuesto y se mide
+  // después, y si el encuadre no la sigue, los extremos quedan debajo de ella o
+  // de la cabecera. El retardo junta los varios `onLayout` de una transición en
+  // un solo movimiento de cámara.
+  const fitKey = fitPoints.map((p) => `${p.latitude},${p.longitude}`).join('|')
+  const fitPointsRef = useRef(fitPoints)
+  fitPointsRef.current = fitPoints
+  const viewportRef = useRef({ width: 0, height: 0 })
+  const [viewportKey, setViewportKey] = useState('0x0')
+  useEffect(() => {
+    if (fitPointsRef.current.length === 0) return
+    const timer = setTimeout(() => {
+      // Saltarlo cuando el mapa "se mueve" a secas lo perdía justo al entrar al
+      // paso: el cambio de hoja reacomoda la cámara en ese mismo instante.
+      if (userPanningRef.current) return
+      fitCameraToArea(
+        camera.current,
+        fitPointsRef.current,
+        viewportRef.current,
+        { top: topInset, bottom: bottomInset },
+        bottomInset,
+        FIT_MARGIN,
+      )
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [fitKey, bottomInset, topInset, viewportKey, camera])
 
   if (!MAPS_ENABLED) {
     return <MapFallback style={[styles.map, style]} />
@@ -214,7 +297,14 @@ export const CenterPinMap = ({
   }
 
   return (
-    <View style={[styles.map, style]}>
+    <View
+      style={[styles.map, style]}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout
+        viewportRef.current = { width, height }
+        setViewportKey(`${Math.round(width)}x${Math.round(height)}`)
+      }}
+    >
       <MapView
         // `intento` fuerza a MapLibre a montar un mapa nuevo al reintentar:
         // sin cambiar la clave reusa el que ya falló y no vuelve a pedir el
@@ -366,7 +456,7 @@ const styles = StyleSheet.create({
   },
   falloBotonTexto: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   map: {
     flex: 1,
@@ -416,7 +506,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Colors.white,
   },
   pinStem: {
     width: 3.5,
@@ -430,6 +520,6 @@ const styles = StyleSheet.create({
     width: 14,
     height: 6,
     borderRadius: 7,
-    backgroundColor: 'rgba(45, 27, 78, 0.28)',
+    backgroundColor: Colors.shadow,
   },
 })

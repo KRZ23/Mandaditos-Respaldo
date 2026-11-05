@@ -437,7 +437,7 @@ export const CourierTrackingScreen = () => {
             onPress={confirmarRecibido}
             disabled={confirmando}
           >
-            <Ionicons name="checkmark-circle-outline" size={22} color="#FFFFFF" />
+            <Ionicons name="checkmark-circle-outline" size={22} color={Colors.white} />
             <Text style={styles.confirmText}>{confirmando ? 'Confirmando...' : 'Confirmar recibido'}</Text>
           </TouchableOpacity>
         )}
@@ -445,7 +445,7 @@ export const CourierTrackingScreen = () => {
         {(entregado || completado) && order.driverId && (
           <View style={styles.afterActions}>
             <TouchableOpacity accessibilityRole="button" style={styles.rateButton} onPress={() => setCalificando(true)}>
-              <Ionicons name="star-outline" size={20} color="#FFFFFF" />
+              <Ionicons name="star-outline" size={20} color={Colors.white} />
               <Text style={styles.rateText}>Calificar repartidor</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button"
@@ -488,7 +488,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: Colors.surfaceGlass,
     borderRadius: radius.full,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: Colors.surfaceGlass,
     borderRadius: radius.full,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -586,7 +586,7 @@ const styles = StyleSheet.create({
   },
   confirmText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   afterActions: {
     marginHorizontal: spacing.margin,
@@ -606,7 +606,7 @@ const styles = StyleSheet.create({
   },
   rateText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   profileButton: {
     flex: 1,

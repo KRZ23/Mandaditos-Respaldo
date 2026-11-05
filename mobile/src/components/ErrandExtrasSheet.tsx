@@ -133,7 +133,7 @@ export const ErrandExtrasSheet = ({
                 <Ionicons
                   name={MODE_ICONS[mode] || 'walk-outline'}
                   size={16}
-                  color={isActive ? '#000000' : Colors.textSecondary}
+                  color={isActive ? Colors.black : Colors.textSecondary}
                 />
                 <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
                   {DELIVERY_MODE_LABELS[mode].label}
@@ -195,7 +195,7 @@ export const ErrandExtrasSheet = ({
                 <Ionicons
                   name={RECIPIENT_ICONS[type] || 'person-outline'}
                   size={16}
-                  color={isActive ? '#000000' : Colors.textSecondary}
+                  color={isActive ? Colors.black : Colors.textSecondary}
                 />
                 <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
                   {RECIPIENT_TYPE_LABELS[type]}
@@ -269,7 +269,7 @@ export const ErrandExtrasSheet = ({
               <Ionicons
                 name={CATEGORY_ICONS[category] || 'cube-outline'}
                 size={15}
-                color={active ? '#FFFFFF' : Colors.textPrimary}
+                color={active ? Colors.white : Colors.textPrimary}
               />
               <Text style={[styles.chipText, active && styles.chipTextActive]}>
                 {CATEGORY_LABELS[category].label}
@@ -345,8 +345,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   segmentActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
+    backgroundColor: Colors.white,
+    shadowColor: Colors.black,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -357,7 +357,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   segmentTextActive: {
-    color: '#000000',
+    color: Colors.black,
   },
   sectionTitle: {
     ...typography.bodyBold,
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   notesContainer: {
     backgroundColor: Colors.surface,
@@ -513,6 +513,6 @@ const styles = StyleSheet.create({
   },
   saveButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

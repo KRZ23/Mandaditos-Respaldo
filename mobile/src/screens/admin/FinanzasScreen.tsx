@@ -204,7 +204,7 @@ export const FinanzasScreen = () => {
             maxLength={10}
           />
           <TouchableOpacity accessibilityRole="button" style={styles.aplicar} onPress={aplicarRango} accessibilityLabel="Aplicar rango">
-            <Ionicons name="checkmark" size={20} color="#FFFFFF" />
+            <Ionicons name="checkmark" size={20} color={Colors.white} />
           </TouchableOpacity>
         </View>
       )}

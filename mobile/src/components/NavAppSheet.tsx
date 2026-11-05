@@ -64,7 +64,7 @@ export const NavAppSheet = ({ visible, onClose, onSelect }: NavAppSheetProps) =>
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,

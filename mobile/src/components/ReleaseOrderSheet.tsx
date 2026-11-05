@@ -161,7 +161,7 @@ export const ReleaseOrderSheet = ({
                 disabled={!puedeConfirmar}
               >
                 {busy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.white} />
                 ) : (
                   <Text style={styles.confirmarText}>Soltar mandado</Text>
                 )}
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   teclado: { flex: 1 },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: Colors.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -255,10 +255,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    backgroundColor: Colors.warningBg,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 149, 0, 0.25)',
+    borderColor: Colors.warningBorder,
     padding: 12,
   },
   avisoCustodiaText: {
@@ -301,6 +301,6 @@ const styles = StyleSheet.create({
   },
   confirmarText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

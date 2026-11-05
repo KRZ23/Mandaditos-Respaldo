@@ -21,6 +21,7 @@ import { credencialesDeCobro, verificarCuentasPorAviso } from '../services/merch
 import { crearPagoYape, crearPreferencia, obtenerPago, MercadoPagoError } from '../services/mercadoPago'
 import { registrarEventoWebhook } from '../services/merchantPayments'
 import { codigoDePago, CONFIRMAR_PAGO_MINUTOS } from '../services/pagoManual'
+import { marcarInicioDePago, promoReservadaHasta } from '../services/promoPlazo'
 
 const router = Router()
 
@@ -107,12 +108,18 @@ router.get('/payments/config', requireAuth, async (req: Request, res: Response) 
         return
       }
       const base = publicApiUrl() || `${req.protocol}://${req.get('host')}`
+      // Plan 92: abrir el QR antes del plazo cuenta como empezar a pagar y da
+      // la gracia para subir la captura. Se lee el monto DESPUÉS: si la promo
+      // ya venció, el QR muestra el precio completo.
+      const promoHasta = pedido.payment_status === 'paid' ? null : await marcarInicioDePago(pedido.id)
+      const vigente = (await leerPedido(pedido.id)) ?? pedido
       res.json({
         provider: 'QR_MANUAL',
+        promoPayUntil: promoHasta?.toISOString() ?? null,
         qrUrl: `${base}/merchant-images/${pedido.payment_qr_file_name}`,
         holder: pedido.payment_qr_holder,
         phone: pedido.payment_qr_phone,
-        amount: Number(pedido.food_total),
+        amount: Number(vigente.food_total),
         code: codigoDePago(pedido.id),
         confirmMinutes: CONFIRMAR_PAGO_MINUTOS,
       })
@@ -123,7 +130,12 @@ router.get('/payments/config', requireAuth, async (req: Request, res: Response) 
       res.status(409).json({ error: 'Este comercio todavía no recibe pagos en la app.', code: 'comercio_sin_cobro' })
       return
     }
-    res.json({ provider: 'MERCADOPAGO', publicKey: cred.publicKey, methods: METODOS })
+    res.json({
+      provider: 'MERCADOPAGO',
+      publicKey: cred.publicKey,
+      methods: METODOS,
+      promoPayUntil: (await promoReservadaHasta(pedido.id))?.toISOString() ?? null,
+    })
   } catch (err) {
     console.error('[payments/config]', err)
     res.status(500).json({ error: 'No se pudo preparar el pago.' })
@@ -147,10 +159,12 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       return
     }
 
-    const { orderId, method, yapeToken } = req.body as {
+    const { orderId, method, yapeToken, expectedAmount } = req.body as {
       orderId?: string
       method?: string
       yapeToken?: string
+      /** Lo que la app le está mostrando al cliente. Sin él (app vieja) no se compara. */
+      expectedAmount?: number
     }
     if (!orderId || !method || !METODOS.includes(method as Metodo)) {
       res.status(400).json({ error: `Faltan orderId y method (${METODOS.join(' o ')}).` })
@@ -182,7 +196,26 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       return
     }
 
-    const monto = Number(pedido.food_total)
+    // Plan 92: pedir el cobro antes del plazo abre la gracia de la promo. Va
+    // antes de leer el monto, y el monto se relee: si la promo venció justo
+    // ahora, se cobra (o se rechaza) con el precio vigente, nunca con el viejo.
+    const promoHasta = await marcarInicioDePago(orderId)
+    const vigente = (await leerPedido(orderId)) ?? pedido
+    const monto = Number(vigente.food_total)
+    if (
+      typeof expectedAmount === 'number' &&
+      Number.isFinite(expectedAmount) &&
+      Math.abs(expectedAmount - monto) > 0.005
+    ) {
+      // Nunca se cobra un monto distinto del que el cliente está viendo: si la
+      // promo venció entre medio, primero tiene que ver el precio nuevo.
+      res.status(409).json({
+        error: `La promoción venció. Tu pedido ahora cuesta S/ ${monto.toFixed(2)}.`,
+        code: 'monto_cambio',
+        amount: monto,
+      })
+      return
+    }
     if (!Number.isFinite(monto) || monto <= 0) {
       res.status(409).json({ error: 'El pedido no tiene un importe que cobrar.' })
       return
@@ -232,7 +265,11 @@ router.post('/payments/checkout', requireAuth, async (req: Request, res: Respons
       externalReference: orderId,
       notificationUrl: notificationUrl(pedido.merchant_id),
       returnUrl: `${publicApiUrl()}/pagos/retorno?orderId=${encodeURIComponent(orderId)}`,
-      expiresAt: new Date(Date.now() + mpConfig.checkoutTtlMinutes * 60_000),
+      // Plan 92: con la promo reservada, el link vence cuando vence la reserva.
+      // Así Mercado Pago no deja pagar el precio con promo después.
+      expiresAt: new Date(
+        Math.min(Date.now() + mpConfig.checkoutTtlMinutes * 60_000, promoHasta?.getTime() ?? Infinity),
+      ),
     })
     res.json({
       status: 'pending',
@@ -302,9 +339,13 @@ router.get('/payments/:orderId/status', requireAuth, async (req: Request, res: R
       pedido = (await leerPedido(orderId)) ?? pedido
     }
 
+    const promoHasta = await promoReservadaHasta(orderId)
     res.json({
       orderId,
       paymentStatus: pedido.payment_status,
+      // Plan 92: hasta cuándo se mantiene la promo si no se paga (null = no
+      // hay promo reservada, o ya venció o ya se pagó).
+      promoPayUntil: promoHasta?.toISOString() ?? null,
       payment: pedido.charge_status
         ? {
             status: pedido.charge_status,

@@ -8,6 +8,7 @@ import { errorMessage } from '../../utils/errorMessage'
 import { useCachedQuery, invalidarCache } from '../../hooks/useCachedQuery'
 import { FilterChips } from '../../components/admin/FilterChips'
 import { EmptyState } from '../../components/EmptyState'
+import { RowListSkeleton } from '../../components/skeleton'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
@@ -179,20 +180,24 @@ export const MandadosScreen = () => {
           <RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />
         }
         ListEmptyComponent={
-          fallo ? (
-            <EmptyState
-              icon="cloud-offline-outline"
-              title="No pudimos cargar los mandados"
-              subtitle="Revisa tu conexión e intenta de nuevo"
-              buttonLabel="Reintentar"
-              onButtonPress={refrescar}
-            />
+          cargando ? (
+            <RowListSkeleton label="Cargando mandados" />
           ) : (
-            <EmptyState
-              icon="checkmark-done-outline"
-              title="Nada que atender"
-              subtitle="No hay mandados con este filtro"
-            />
+            fallo ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title="No pudimos cargar los mandados"
+                subtitle="Revisa tu conexión e intenta de nuevo"
+                buttonLabel="Reintentar"
+                onButtonPress={refrescar}
+              />
+            ) : (
+              <EmptyState
+                icon="checkmark-done-outline"
+                title="Nada que atender"
+                subtitle="No hay mandados con este filtro"
+              />
+            )
           )
         }
       />
@@ -231,7 +236,7 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   // Un mandado que lleva demasiado vivo se marca: es el que hay que mirar.
-  tarjetaVieja: { borderWidth: 1, borderColor: 'rgba(255, 149, 0, 0.4)' },
+  tarjetaVieja: { borderWidth: 1, borderColor: Colors.warningBorder },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700', color: Colors.textSecondary },
   tiempo: { ...typography.small, color: Colors.textSecondary },
@@ -260,7 +265,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: Colors.background,
   },
-  accionRoja: { backgroundColor: 'rgba(255, 59, 48, 0.08)' },
+  accionRoja: { backgroundColor: Colors.errorBg },
   accionTexto: { ...typography.small, color: Colors.textPrimary },
   accionTextoRojo: { color: Colors.errorText },
 })

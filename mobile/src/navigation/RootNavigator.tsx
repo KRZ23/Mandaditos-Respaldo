@@ -14,6 +14,8 @@ import { MerchantDrawer } from './MerchantDrawer'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
 import { useAuthStore } from '../store/authStore'
+import { usePostAuthStore } from '../store/postAuthStore'
+import { PostAuthLoadingScreen } from '../screens/loading/PostAuthLoadingScreen'
 import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import { useChatSocket } from '../hooks/useChatSocket'
 import { useAppNotifications } from '../hooks/useAppNotifications'
@@ -55,6 +57,7 @@ const chatScreenOptions = {
 
 export const RootNavigator = () => {
   const { user, isLoading, restoreSession } = useAuthStore()
+  const postAuthPending = usePostAuthStore((s) => s.pending)
 
   useEffect(() => {
     restoreSession()
@@ -68,9 +71,22 @@ export const RootNavigator = () => {
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !user ? (
           <Stack.Screen name="AuthStack" component={AuthStack} />
+        ) : postAuthPending && user.role === 'CLIENT' ? (
+          // Recién autenticado: la carga REEMPLAZA al login (atrás no vuelve) y
+          // al terminar la reemplaza el mapa. Fundido en los dos cambios, para
+          // que login → carga → mapa se sienta una sola secuencia.
+          <Stack.Screen
+            name="PostAuthLoading"
+            component={PostAuthLoadingScreen}
+            options={{ animation: 'fade', animationDuration: 250, gestureEnabled: false }}
+          />
         ) : user.role === 'CLIENT' ? (
           <>
-            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
+            <Stack.Screen
+              name="ClientTabs"
+              component={ClientDrawer}
+              options={{ animation: 'fade', animationDuration: 250 }}
+            />
             <Stack.Screen name="CourierModule" component={CourierDrawer} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen

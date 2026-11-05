@@ -135,7 +135,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
                 <Ionicons
                   name={copied ? 'checkmark' : 'copy-outline'}
                   size={14}
-                  color="#FFFFFF"
+                  color={Colors.white}
                 />
                 <Text style={styles.codeButtonText}>{copied ? 'Copiado' : 'Copiar'}</Text>
               </TouchableOpacity>
@@ -144,7 +144,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
                 onPress={handleShareCode}
                 accessibilityLabel="Compartir código de entrega"
               >
-                <Ionicons name="share-social-outline" size={14} color="#FFFFFF" />
+                <Ionicons name="share-social-outline" size={14} color={Colors.white} />
                 <Text style={styles.codeButtonText}>Compartir</Text>
               </TouchableOpacity>
             </View>
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   codeTooltip: {
     flexDirection: 'row',

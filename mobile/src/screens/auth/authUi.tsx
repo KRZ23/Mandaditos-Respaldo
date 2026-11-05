@@ -210,7 +210,7 @@ export const AuthButton = ({ label, onPress, loading = false, disabled = false }
     accessibilityLabel={label}
     accessibilityState={{ disabled: loading || disabled, busy: loading }}
   >
-    {loading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.buttonText}>{label}</Text>}
+    {loading ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.buttonText}>{label}</Text>}
   </TouchableOpacity>
 )
 
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   link: {
     flexDirection: 'row',

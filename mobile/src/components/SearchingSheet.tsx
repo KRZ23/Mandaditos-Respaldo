@@ -3,9 +3,18 @@ import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'rea
 import { Ionicons } from '@expo/vector-icons'
 import { BidRow } from './BidRow'
 import { Colors } from '../theme/colors'
-import { typography, clayShadow, radius } from '../theme/claymorphism'
+import { typography, radius } from '../theme/claymorphism'
 import { formatCurrency } from '../utils'
-import { MIN_FEE, FEE_STEP } from '../store/errandDraftStore'
+import { MIN_FEE } from '../store/errandDraftStore'
+
+/** Ajustes rápidos de la tarifa mientras se espera, como en la hoja de precio. */
+const FEE_UP_STEPS = [2, 3, 5] as const
+const FEE_DOWN_STEP = 0.5
+
+/** Suma y redondea a medio sol, sin bajar nunca del mínimo. */
+function ajustar(fee: number, delta: number): number {
+  return Math.max(MIN_FEE, Math.round((fee + delta) * 2) / 2)
+}
 import type { FeeSuggestion } from '../services/orderService'
 import type { Bid } from '../services'
 
@@ -175,29 +184,48 @@ export const SearchingSheet = ({
         </View>
       </View>
 
-      {/* Subir la tarifa solo sirve MIENTRAS nadie ha ofertado. En cuanto hay
-          ofertas en pantalla, el precio ya no es el publicado sino el de cada
-          repartidor: subir el propio no cambia ninguna de las que están abajo
-          ni acelera nada, y encima confunde sobre cuál es el precio que se va a
-          pagar. Con ofertas se muestra el monto, sin el botón. */}
+      {/* Cambiar la tarifa solo sirve MIENTRAS nadie ha ofertado. En cuanto
+          hay ofertas en pantalla, el precio ya no es el publicado sino el de
+          cada repartidor: tocar el propio no cambia ninguna de las que están
+          abajo ni acelera nada, y encima confunde sobre cuál es el precio que
+          se va a pagar. Con ofertas se muestra el monto, sin los botones. */}
       <View style={styles.feeRow}>
         <View>
           <Text style={styles.feeLabel}>{hasBids ? 'Tu oferta publicada' : 'Tu oferta'}</Text>
           <Text style={styles.feeValue}>{formatCurrency(fee)}</Text>
         </View>
-        {hasBids ? (
-          <Text style={styles.feeNote}>Elige una oferta de arriba</Text>
-        ) : (
-        <TouchableOpacity accessibilityRole="button"
-          style={styles.raiseButton}
-          onPress={() => onRaiseFee(Math.max(MIN_FEE, Math.round((fee + FEE_STEP) * 2) / 2))}
-          disabled={busy}
-        >
-          <Ionicons name="trending-up" size={18} color={Colors.primary} />
-          <Text style={styles.raiseText}>Subir {formatCurrency(FEE_STEP)}</Text>
-        </TouchableOpacity>
-        )}
+        {hasBids ? <Text style={styles.feeNote}>Elige una oferta de arriba</Text> : null}
       </View>
+
+      {!hasBids && (
+        <View style={styles.feeSteps}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Bajar ${formatCurrency(FEE_DOWN_STEP)}`}
+            style={[styles.feeStep, (busy || fee <= MIN_FEE) && styles.feeStepDisabled]}
+            onPress={() => onRaiseFee(ajustar(fee, -FEE_DOWN_STEP))}
+            disabled={busy || fee <= MIN_FEE}
+          >
+            <Ionicons name="remove" size={16} color={fee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary} />
+            <Text style={[styles.feeStepText, fee <= MIN_FEE && styles.feeStepTextDisabled]}>
+              {FEE_DOWN_STEP.toFixed(2)}
+            </Text>
+          </TouchableOpacity>
+          {FEE_UP_STEPS.map((delta) => (
+            <TouchableOpacity
+              key={delta}
+              accessibilityRole="button"
+              accessibilityLabel={`Subir ${formatCurrency(delta)}`}
+              style={[styles.feeStep, busy && styles.feeStepDisabled]}
+              onPress={() => onRaiseFee(ajustar(fee, delta))}
+              disabled={busy}
+            >
+              <Ionicons name="add" size={16} color={Colors.primary} />
+              <Text style={styles.feeStepTextUp}>S/ {delta}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
 
       <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={onCancel} disabled={busy}>
         {busy ? (
@@ -278,18 +306,36 @@ const styles = StyleSheet.create({
     maxWidth: 130,
     textAlign: 'right',
   },
-  raiseButton: {
+  feeSteps: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  feeStep: {
+    flex: 1,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    backgroundColor: Colors.background,
-    ...clayShadow,
+    justifyContent: 'center',
+    gap: 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
   },
-  raiseText: {
-    ...typography.bodyBold,
+  feeStepDisabled: {
+    opacity: 0.4,
+  },
+  feeStepText: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
+    color: Colors.textPrimary,
+  },
+  feeStepTextDisabled: {
+    color: Colors.textDisabled,
+  },
+  feeStepTextUp: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_800ExtraBold',
     color: Colors.primaryText,
   },
   cancelButton: {

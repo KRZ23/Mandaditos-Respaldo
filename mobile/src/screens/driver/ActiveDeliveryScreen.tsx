@@ -1023,7 +1023,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: radius.sm,
-    backgroundColor: '#FFFFFFE6',
+    backgroundColor: Colors.surfaceGlass,
     alignItems: 'center',
     justifyContent: 'center',
     ...clayShadow,
@@ -1038,7 +1038,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFFFFFF2',
+    backgroundColor: Colors.surfaceGlass,
     alignItems: 'center',
     justifyContent: 'center',
     ...clayShadow,
@@ -1244,7 +1244,7 @@ const styles = StyleSheet.create({
   },
   actionText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   pruebaButton: {
     flexDirection: 'row',
@@ -1275,9 +1275,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    backgroundColor: Colors.warningBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 149, 0, 0.28)',
+    borderColor: Colors.warningBorder,
     borderRadius: radius.md,
     padding: 14,
     marginBottom: 12,
@@ -1328,7 +1328,7 @@ const styles = StyleSheet.create({
   },
   codeModalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(45,27,78,0.45)',
+    backgroundColor: Colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
@@ -1399,6 +1399,6 @@ const styles = StyleSheet.create({
   },
   codeModalConfirmText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

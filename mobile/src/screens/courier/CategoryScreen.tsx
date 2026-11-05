@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { MerchantListSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -110,7 +111,14 @@ export const CategoryScreen = () => {
   )
 
   if (isLoading || error) {
-    return <ScreenState loading={isLoading} error={error} onRetry={fetchMerchants} />
+    return (
+      <ScreenState
+        loading={isLoading}
+        error={error}
+        onRetry={fetchMerchants}
+        skeleton={<MerchantListSkeleton image={72} style={[styles.container, styles.list]} />}
+      />
+    )
   }
 
   return (

@@ -116,7 +116,7 @@ export const CartScreen = () => {
           onPress={() => navigation.navigate('Checkout')}
         >
           <Text style={styles.checkoutButtonText}>Proceder al pago</Text>
-          <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+          <Ionicons name="arrow-forward" size={20} color={Colors.white} />
         </TouchableOpacity>
       </View>
     </View>
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
   },
   checkoutButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   emptyContainer: {
     flex: 1,
@@ -259,6 +259,6 @@ const styles = StyleSheet.create({
   },
   shopButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

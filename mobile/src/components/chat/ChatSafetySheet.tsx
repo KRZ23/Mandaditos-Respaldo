@@ -186,7 +186,7 @@ export const ChatSafetySheet = ({
                     disabled={ocupado}
                   >
                     {ocupado ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={Colors.white} />
                     ) : (
                       <Text style={styles.confirmarText}>Bloquear</Text>
                     )}
@@ -241,7 +241,7 @@ export const ChatSafetySheet = ({
                       value={adjuntar}
                       onValueChange={setAdjuntar}
                       trackColor={{ false: Colors.border, true: Colors.primary }}
-                      thumbColor="#FFFFFF"
+                      thumbColor={Colors.white}
                     />
                   </View>
                 ) : null}
@@ -256,7 +256,7 @@ export const ChatSafetySheet = ({
                       value={tambienBloquear}
                       onValueChange={setTambienBloquear}
                       trackColor={{ false: Colors.border, true: Colors.primary }}
-                      thumbColor="#FFFFFF"
+                      thumbColor={Colors.white}
                     />
                   </View>
                 ) : null}
@@ -273,7 +273,7 @@ export const ChatSafetySheet = ({
                     disabled={!motivo || ocupado}
                   >
                     {ocupado ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={Colors.white} />
                     ) : (
                       <Text style={styles.confirmarText}>Enviar reporte</Text>
                     )}
@@ -290,7 +290,7 @@ export const ChatSafetySheet = ({
 
 const styles = StyleSheet.create({
   teclado: { flex: 1 },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,
@@ -376,5 +376,5 @@ const styles = StyleSheet.create({
   },
   confirmarDestructivo: { backgroundColor: Colors.error },
   inactivo: { opacity: 0.45 },
-  confirmarText: { ...typography.bodyBold, color: '#FFFFFF' },
+  confirmarText: { ...typography.bodyBold, color: Colors.white },
 })

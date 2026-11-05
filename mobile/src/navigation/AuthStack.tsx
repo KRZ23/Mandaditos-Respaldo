@@ -8,6 +8,8 @@ import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen'
 import { ResetPasswordScreen } from '../screens/auth/ResetPasswordScreen'
 import { VerifyEmailScreen } from '../screens/auth/VerifyEmailScreen'
 import { extractResetToken, isWelcomeLink } from '../utils/deepLink'
+import { Asset } from 'expo-asset'
+import { LOADING_IMAGES } from '../screens/loading/LoadingScreen'
 import type { AuthStackParamList, RootStackParamList } from '../types/navigation'
 
 const Stack = createNativeStackNavigator<AuthStackParamList>()
@@ -43,6 +45,12 @@ export const AuthStack = () => {
     const sub = Linking.addEventListener('url', (e) => abrir(e.url))
     return () => sub.remove()
   }, [navigation])
+
+  // La pantalla de carga sale justo después del login o del registro: sus
+  // imágenes se dejan listas mientras tanto, para que aparezca ya pintada.
+  useEffect(() => {
+    Asset.loadAsync(LOADING_IMAGES).catch(() => {})
+  }, [])
 
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>

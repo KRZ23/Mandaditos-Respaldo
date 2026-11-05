@@ -10,6 +10,7 @@ import { useChatStore } from '../../store/chatStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { OrderActionsSheet } from '../../components/OrderActionsSheet'
 import { EmptyState } from '../../components/EmptyState'
+import { OrderListSkeleton } from '../../components/skeleton'
 import { AppHeader } from '../../components/AppHeader'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { Colors } from '../../theme/colors'
@@ -169,7 +170,11 @@ export const MyErrandsScreen = () => {
         </TouchableOpacity>
       )}
 
-      {orders.length === 0 && !isLoading ? (
+      {orders.length === 0 && isLoading ? (
+        // Primera carga: la forma de la lista en vez de una pantalla en blanco
+        // con el indicador del RefreshControl arriba.
+        <OrderListSkeleton style={styles.list} />
+      ) : orders.length === 0 ? (
         <EmptyState
           icon="basket-outline"
           // Distinta cosa que no tener mandados: los hay, están ocultos, y el

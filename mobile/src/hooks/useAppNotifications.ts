@@ -78,11 +78,22 @@ export function useAppNotifications() {
       }
     }
 
+    // Plan 92: la promo de un pedido de Courier venció sin pagar. Se avisa esté
+    // donde esté; la pantalla de pago, si está abierta, ya actualizó el monto.
+    const handlePromoExpired = (data: { orderId: string; amount: number }) => {
+      if (useAuthStore.getState().user?.role !== 'CLIENT') return
+      notify.warning(
+        'La promoción venció',
+        `Tu pedido ahora cuesta S/ ${data.amount.toFixed(2)}. Págalo para que el local lo prepare.`,
+      )
+    }
+
     socket.on('order:status', handleOrderStatus)
     socket.on('bid:new', handleBidNew)
     socket.on('bid:accepted', handleBidAccepted)
     socket.on('bid:rejected', handleBidRejected)
     socket.on('order:deleted', handleOrderDeleted)
+    socket.on('order:promo-expired', handlePromoExpired)
 
     return () => {
       socket.off('order:status', handleOrderStatus)
@@ -90,6 +101,7 @@ export function useAppNotifications() {
       socket.off('bid:accepted', handleBidAccepted)
       socket.off('bid:rejected', handleBidRejected)
       socket.off('order:deleted', handleOrderDeleted)
+      socket.off('order:promo-expired', handlePromoExpired)
     }
   }, [])
 }

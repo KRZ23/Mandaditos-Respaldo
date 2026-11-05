@@ -1,0 +1,213 @@
+{
+  "name": "Mandaditos",
+  "version": 2,
+  "color": {
+    "themes": [
+      {
+        "id": "light",
+        "name": "Claro"
+      }
+    ],
+    "tokens": [
+      {
+        "name": "brand-orange",
+        "value": "#F15A24",
+        "usage": "Naranja de marca: pin del logo, primary de la app, uniforme y mochila. Color dominante de todas las piezas de redes, para cualquier audiencia. Texto blanco encima solo en titulares de 24 px o más (3.4:1); el logo blanco va encima."
+      },
+      {
+        "name": "brand-orange-dark",
+        "value": "#D14A1A",
+        "usage": "Naranja presionado en la app. En redes: sombra clay de piezas naranjas y subrayados sobre fondo crema."
+      },
+      {
+        "name": "ink",
+        "value": "#1A1853",
+        "usage": "Navy de texto de la app. Titulares, texto principal y fondos de contraste. Ancla de identidad junto al naranja."
+      },
+      {
+        "name": "logo-navy",
+        "value": "#1B1464",
+        "usage": "Navy exacto del wordmark del logo. Solo vive dentro del archivo del logo; para texto usar ink."
+      },
+      {
+        "name": "amber",
+        "value": "#F7941D",
+        "usage": "Ámbar de la bolsa del logo. Acento pequeño de Courier y de negocios afiliados (máx. 10%), nunca fondo dominante. Texto ink encima (7:1)."
+      },
+      {
+        "name": "teal",
+        "value": "#00BFA6",
+        "usage": "Teal de la app: en línea, entregado, ruta del driver. En redes solo como acento pequeño (chip o ícono) de las piezas de drivers; nunca como fondo dominante. Texto encima siempre ink (6.9:1), nunca blanco (2.3:1)."
+      },
+      {
+        "name": "cream",
+        "value": "#FFF5F0",
+        "usage": "Fondo crema de la app. Fondo base de posts, stories y tarjetas."
+      },
+      {
+        "name": "surface",
+        "value": "#FFFFFF",
+        "usage": "Tarjetas sobre crema, caja de badges de tiendas, texto sobre fondos ink."
+      },
+      {
+        "name": "border-lavender",
+        "value": "#F0E6F6",
+        "usage": "Borde suave de tarjetas de la app. En redes: contorno de tarjetas clay sobre crema."
+      },
+      {
+        "name": "text-secondary",
+        "value": "#64748B",
+        "usage": "Slate: texto secundario y legales pequeños sobre crema o blanco (4.6:1 sobre blanco)."
+      },
+      {
+        "name": "text-disabled",
+        "value": "#94A3B8",
+        "usage": "Solo app: estados deshabilitados. No usar para texto en redes."
+      },
+      {
+        "name": "error",
+        "value": "#FF4757",
+        "usage": "Solo app: errores. No usar en publicaciones."
+      },
+      {
+        "name": "info",
+        "value": "#3B82F6",
+        "usage": "Solo app: avisos informativos. No usar en publicaciones; para el mar usar sea."
+      },
+      {
+        "name": "sea",
+        "value": "#087AC1",
+        "usage": "Toque propio de redes: mar de Paita en ilustraciones y ondas inferiores. Nunca en texto ni CTA."
+      },
+      {
+        "name": "sky",
+        "value": "#39B9E8",
+        "usage": "Toque propio de redes: cielo, brillo del agua y gaviotas. Solo ilustración."
+      },
+      {
+        "name": "leaf",
+        "value": "#76C63F",
+        "usage": "Verde de la botella del logo. Toque de redes para palmas y detalles; máximo 5% de la pieza."
+      }
+    ]
+  },
+  "type": {
+    "fonts": [],
+    "families": {
+      "display": "\"Baloo 2\", \"Nunito\", system-ui, sans-serif",
+      "sans": "\"Nunito\", system-ui, sans-serif"
+    },
+    "groups": [
+      {
+        "name": "Redes (lienzo 1080 px)",
+        "family": "display",
+        "styles": [
+          {
+            "name": "gancho",
+            "fontSize": "120px",
+            "lineHeight": "0.95",
+            "fontWeight": 800
+          },
+          {
+            "name": "titular",
+            "fontSize": "84px",
+            "lineHeight": "0.95",
+            "fontWeight": 800
+          },
+          {
+            "name": "subtitulo",
+            "fontSize": "56px",
+            "lineHeight": "1.05",
+            "fontWeight": 700
+          }
+        ]
+      },
+      {
+        "name": "Texto (lienzo 1080 px)",
+        "family": "sans",
+        "styles": [
+          {
+            "name": "cuerpo",
+            "fontSize": "40px",
+            "lineHeight": "52px",
+            "fontWeight": 600
+          },
+          {
+            "name": "cta",
+            "fontSize": "44px",
+            "lineHeight": "52px",
+            "fontWeight": 800
+          },
+          {
+            "name": "legal",
+            "fontSize": "26px",
+            "lineHeight": "34px",
+            "fontWeight": 600
+          }
+        ]
+      }
+    ]
+  },
+  "spacing": {
+    "tokens": [
+      {
+        "name": "space-2",
+        "value": "16px",
+        "usage": "Separación entre líneas de texto y chips."
+      },
+      {
+        "name": "space-4",
+        "value": "32px",
+        "usage": "Padding interno de tarjetas y caja de badges."
+      },
+      {
+        "name": "space-8",
+        "value": "64px",
+        "usage": "Margen seguro de post 1080×1350 y entre zonas."
+      },
+      {
+        "name": "space-12",
+        "value": "96px",
+        "usage": "Margen seguro superior e inferior de stories (zonas de la interfaz de Instagram)."
+      }
+    ]
+  },
+  "radius": {
+    "tokens": [
+      {
+        "name": "radius-sm",
+        "value": "16px",
+        "usage": "Chips, etiquetas de paso (1, 2, 3)."
+      },
+      {
+        "name": "radius-md",
+        "value": "32px",
+        "usage": "Tarjetas clay, caja de badges."
+      },
+      {
+        "name": "radius-lg",
+        "value": "64px",
+        "usage": "Manchas y bloques grandes de color detrás de titulares."
+      },
+      {
+        "name": "radius-pill",
+        "value": "999px",
+        "usage": "Botones CTA y líneas de velocidad."
+      }
+    ]
+  },
+  "shadow": {
+    "tokens": [
+      {
+        "name": "shadow-clay",
+        "value": "0 16px 32px rgba(26, 24, 83, 0.12), inset 0 -8px 0 rgba(26, 24, 83, 0.08)",
+        "usage": "Volumen clay de tarjetas, botones e ilustraciones. Sombra cálida y suave, nunca negra dura."
+      },
+      {
+        "name": "shadow-clay-orange",
+        "value": "0 16px 32px rgba(241, 90, 36, 0.25), inset 0 -8px 0 rgba(209, 74, 26, 0.6)",
+        "usage": "Volumen de botones y bloques naranjas."
+      }
+    ]
+  }
+}

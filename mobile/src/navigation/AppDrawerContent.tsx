@@ -296,6 +296,6 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

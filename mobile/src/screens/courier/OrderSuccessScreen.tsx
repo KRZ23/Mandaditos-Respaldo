@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   secondaryButton: {
     borderWidth: 1.5,

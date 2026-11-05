@@ -154,9 +154,9 @@ export const BidSheet = ({
             disabled={busy}
           >
             {busy ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={Colors.white} />
             ) : (
-              <Ionicons name="paper-plane" size={18} color="#FFFFFF" />
+              <Ionicons name="paper-plane" size={18} color={Colors.white} />
             )}
             <Text style={styles.submitText}>Enviar oferta</Text>
           </TouchableOpacity>
@@ -173,7 +173,7 @@ export const BidSheet = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: Colors.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -301,7 +301,7 @@ const styles = StyleSheet.create({
   },
   submitText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   cancel: {
     alignItems: 'center',

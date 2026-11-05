@@ -7,6 +7,7 @@ import { adminService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
+import { RowListSkeleton } from '../../components/skeleton'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { LocationPickerField } from '../../components/LocationPickerField'
@@ -66,7 +67,9 @@ export const MerchantsScreen = () => {
   const [merchants, setMerchants] = React.useState<AdminMerchant[]>([])
   const [filtroStatus, setFiltroStatus] = React.useState<string | undefined>(undefined)
   const [filtroKind, setFiltroKind] = React.useState<string | undefined>(undefined)
-  const [cargando, setCargando] = React.useState(false)
+  // En `true` desde el arranque: la lectura sale al enfocar, y en el primer
+  // render la lista vacía decía "Bandeja vacía" antes de haber preguntado.
+  const [cargando, setCargando] = React.useState(true)
   const [detalle, setDetalle] = React.useState<AdminMerchant | null>(null)
   const [accion, setAccion] = React.useState<{ tipo: 'approve' | 'suspend' | 'restore'; merchant: AdminMerchant } | null>(null)
   const [enviando, setEnviando] = React.useState(false)
@@ -351,7 +354,7 @@ export const MerchantsScreen = () => {
                   style={[styles.accionBoton, { backgroundColor: Colors.success }]}
                   onPress={() => setAccion({ tipo: 'approve', merchant: detalle })}
                 >
-                  <Ionicons name="checkmark-circle" size={20} color="#fff" />
+                  <Ionicons name="checkmark-circle" size={20} color={Colors.white} />
                   <Text style={styles.accionBotonText}>Aprobar</Text>
                 </TouchableOpacity>
               )}
@@ -360,7 +363,7 @@ export const MerchantsScreen = () => {
                   style={[styles.accionBoton, { backgroundColor: Colors.error }]}
                   onPress={() => setAccion({ tipo: 'suspend', merchant: detalle })}
                 >
-                  <Ionicons name="ban" size={20} color="#fff" />
+                  <Ionicons name="ban" size={20} color={Colors.white} />
                   <Text style={styles.accionBotonText}>Suspender</Text>
                 </TouchableOpacity>
               )}
@@ -369,7 +372,7 @@ export const MerchantsScreen = () => {
                   style={[styles.accionBoton, { backgroundColor: Colors.success }]}
                   onPress={() => setAccion({ tipo: 'restore', merchant: detalle })}
                 >
-                  <Ionicons name="refresh" size={20} color="#fff" />
+                  <Ionicons name="refresh" size={20} color={Colors.white} />
                   <Text style={styles.accionBotonText}>Reactivar</Text>
                 </TouchableOpacity>
               )}
@@ -392,13 +395,15 @@ export const MerchantsScreen = () => {
         contentContainerStyle={[styles.listContent, { paddingBottom: bottomSpace.scrollWithFab }]}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
         ListEmptyComponent={
-          !cargando ? (
-            <EmptyState
-              icon="storefront-outline"
-              title="Sin comercios"
-              subtitle="No hay comercios que coincidan con los filtros"
-            />
-          ) : null
+          cargando ? (
+            <RowListSkeleton label="Cargando comercios" avatar />
+          ) : (
+              <EmptyState
+                icon="storefront-outline"
+                title="Sin comercios"
+                subtitle="No hay comercios que coincidan con los filtros"
+              />
+          )
         }
       />
 
@@ -432,7 +437,7 @@ export const MerchantsScreen = () => {
         onPress={() => setShowCreate(true)}
         activeOpacity={0.8}
       >
-        <Ionicons name="add" size={28} color="#fff" />
+        <Ionicons name="add" size={28} color={Colors.white} />
       </TouchableOpacity>
 
       {/* Modal de creación */}
@@ -598,10 +603,10 @@ export const MerchantsScreen = () => {
                   activeOpacity={0.8}
                 >
                   {formSending ? (
-                    <ActivityIndicator color="#fff" />
+                    <ActivityIndicator color={Colors.white} />
                   ) : (
                     <>
-                      <Ionicons name={cuentaExistente ? 'link' : 'checkmark-circle'} size={20} color="#fff" />
+                      <Ionicons name={cuentaExistente ? 'link' : 'checkmark-circle'} size={20} color={Colors.white} />
                       <Text style={styles.createSubmitText}>
                         {cuentaExistente ? 'Vincular y crear comercio' : 'Crear Comercio'}
                       </Text>
@@ -814,7 +819,7 @@ const styles = StyleSheet.create({
   },
   accionBotonText: {
     ...typography.bodyBold,
-    color: '#fff',
+    color: Colors.white,
   },
   // ── FAB ──
   fab: {
@@ -928,7 +933,7 @@ const styles = StyleSheet.create({
   },
   createSubmitText: {
     ...typography.bodyBold,
-    color: '#fff',
+    color: Colors.white,
   },
   cuentaExistenteBox: {
     backgroundColor: Colors.warning + '1A',

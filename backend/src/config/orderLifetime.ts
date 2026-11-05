@@ -76,35 +76,60 @@ export const MAX_ACTIVE_ORDERS_PER_CLIENT = Number(
  * Si el cliente cancela dentro de esta ventana, nadie se enteró jamás: ni una
  * push, ni una oferta, ni un desplazamiento. El spam rápido —el barato de
  * ejecutar— deja de tener efecto, y de paso el cliente honesto que puso mal la
- * dirección puede corregirla sin despertar a nadie.
+ * dirección puede corregirla sin despertar a nadie. Por eso cancelar aquí
+ * NUNCA cuenta para el freno de cancelaciones (`announced_at` sigue en NULL).
+ *
+ * 45 s desde 2026-11-04 (antes 30). El barrido publica cada 15 s, así que en
+ * la práctica el mandado llega a la flota entre los 45 y los 60 s.
  *
  * Con siete repartidores el tiempo hasta la primera oferta se mide en minutos:
- * media vuelta de reloj no cambia la experiencia de nadie.
+ * medio minuto de reloj no cambia la experiencia de nadie.
  */
-export const PUBLISH_DELAY_SECONDS = Number(process.env.PUBLISH_DELAY_SECONDS ?? 30)
+export const PUBLISH_DELAY_SECONDS = Number(process.env.PUBLISH_DELAY_SECONDS ?? 45)
+
+// ── Freno por cancelaciones (2026-11-04) ──
+//
+// Contra el bot que crea y cancela para hacer sonar a la flota, sin castigar al
+// cliente que cambia de idea. Reemplaza a la escalera de 24 h (2.ª cancelación
+// del día → 10 min, 3.ª → 1 h, 4.ª → 24 h), que castigaba a una persona por
+// equivocarse dos veces.
+//
+// Solo cuentan las cancelaciones de MANDADOS que llegaron a la flota
+// (`announced_at` puesto): las de la ventana de gracia no le costaron nada a
+// nadie, y cancelar comida de Courier sin pagar no tiene que ver con mandados.
+// Las dos contaban antes por error.
+
+/** Ráfaga: tantas cancelaciones dentro de la ventana… */
+export const CANCEL_BURST_COUNT = Number(process.env.CANCEL_BURST_COUNT ?? 3)
+/** …de estos minutos… */
+export const CANCEL_BURST_WINDOW_MINUTES = Number(process.env.CANCEL_BURST_WINDOW_MINUTES ?? 10)
+/** …bloquean crear mandados estos minutos, contados desde la última. */
+export const CANCEL_BURST_COOLDOWN_MINUTES = Number(process.env.CANCEL_BURST_COOLDOWN_MINUTES ?? 15)
 
 /**
- * Espera antes de poder crear otro mandado, según cuántas cancelaciones caras
- * lleve el cliente en las últimas 24 horas.
- *
- * La primera es gratis a propósito: cancelar una vez al día es vida normal, no
- * abuso. Un sistema que castiga desde la primera trata igual al que se
- * equivocó que al que ataca, y el honesto es muchísimo más común.
- *
- * El índice es el número de cancelaciones previas; a partir del final del
- * array se repite el último valor.
+ * Techo diario, para el abuso lento que se espacia para esquivar la ráfaga:
+ * con 10 creaciones por hora, sin esto podría hacer sonar a la flota 10 veces
+ * por hora todo el día. Una persona no cancela 10 mandados publicados en un
+ * día. `0` lo apaga.
  */
-export const CANCEL_COOLDOWN_STEPS_MINUTES = [0, 10, 60, 1440]
+export const CANCEL_DAILY_MAX = Number(process.env.CANCEL_DAILY_MAX ?? 10)
+export const CANCEL_DAILY_COOLDOWN_MINUTES = Number(process.env.CANCEL_DAILY_COOLDOWN_MINUTES ?? 60)
 
-/** Ventana en la que se cuentan las cancelaciones para el escalón. */
-export const CANCEL_COOLDOWN_WINDOW_HOURS = 24
+// ── Promoción con plazo de pago (plan 92) ──
+
+/** Minutos que se reservan las promos con cupo de un pedido de Courier sin pagar. */
+export const PROMO_PAY_MINUTES = Number(process.env.PROMO_PAY_MINUTES ?? 10)
+/**
+ * Gracia si empezó a pagar antes del plazo: escribir la tarjeta y la
+ * verificación del banco toman 1-3 min, y el QR exige subir la captura. Se da
+ * una sola vez, desde el primer intento.
+ */
+export const PROMO_PAY_GRACE_MINUTES = Number(process.env.PROMO_PAY_GRACE_MINUTES ?? 5)
 
 /**
- * Qué cancelación cuenta para el cooldown.
- *
- * Sin ofertas recibidas no la cuenta nadie: el mandado no llegó a molestar a
- * ningún repartidor, así que cancelarlo no le costó nada a nadie. La cara es
- * la que ya movió a alguien.
+ * Con qué motivo una cancelación del cliente cuenta para el freno. Además del
+ * motivo, `clientLimits` exige que fuera un mandado (no comida de Courier) y
+ * que ya hubiera llegado a la flota (`announced_at`).
  */
 export const CANCEL_REASONS_QUE_CUENTAN = ['CLIENTE_DESISTIO', 'CLIENTE_DESISTIO_CON_ENCARGO'] as const
 
@@ -162,15 +187,50 @@ export type DriverReleaseReason = (typeof DRIVER_RELEASE_REASONS)[number]
 export const MERCHANT_AUTO_CONFIRM_HOURS = Number(process.env.MERCHANT_AUTO_CONFIRM_HOURS ?? 2)
 
 /**
- * Cuántos minutos hay que esperar para crear otro mandado.
+ * Cuántos minutos faltan para poder crear otro mandado, dadas las
+ * cancelaciones que cuentan (segundos transcurridos desde cada una, de la más
+ * reciente a la más vieja). Pura, para poder probarla sin base.
  *
- * `previas` son las cancelaciones caras que YA lleva en las últimas 24 h, así
- * que la primera cae en el índice 0 —el escalón de cero minutos— y la segunda
- * en el 1. Sin ese `- 1`, cancelar una sola vez al día ya castigaba diez
- * minutos, que es justo lo que la tabla dice no hacer.
+ * Ráfaga: si en algún tramo de `ventana` minutos hubo `count` cancelaciones, se
+ * espera `castigo` minutos desde la ÚLTIMA de ese tramo. Desde la última y no
+ * desde la primera: si no, bastaría esperar a que el tramo se vaciara mientras
+ * se sigue cancelando.
  */
-export function cooldownMinutos(previas: number): number {
-  if (previas <= 0) return 0
-  const idx = Math.min(previas - 1, CANCEL_COOLDOWN_STEPS_MINUTES.length - 1)
-  return CANCEL_COOLDOWN_STEPS_MINUTES[idx]
+export function esperaPorCancelaciones(
+  hace: number[],
+  reglas: {
+    count: number
+    ventanaMin: number
+    castigoMin: number
+    maxDiario: number
+    castigoDiarioMin: number
+  } = {
+    count: CANCEL_BURST_COUNT,
+    ventanaMin: CANCEL_BURST_WINDOW_MINUTES,
+    castigoMin: CANCEL_BURST_COOLDOWN_MINUTES,
+    maxDiario: CANCEL_DAILY_MAX,
+    castigoDiarioMin: CANCEL_DAILY_COOLDOWN_MINUTES,
+  },
+): number {
+  const ordenadas = [...hace].sort((a, b) => a - b) // la más reciente primero
+  let faltaSeg = 0
+
+  if (reglas.count > 0) {
+    for (let i = 0; i + reglas.count - 1 < ordenadas.length; i++) {
+      const ultima = ordenadas[i]
+      const primera = ordenadas[i + reglas.count - 1]
+      if (primera - ultima > reglas.ventanaMin * 60) continue
+      faltaSeg = Math.max(faltaSeg, reglas.castigoMin * 60 - ultima)
+      break // la ráfaga más reciente es la que castiga más tarde
+    }
+  }
+
+  if (reglas.maxDiario > 0) {
+    const delDia = ordenadas.filter((s) => s <= 24 * 3600)
+    if (delDia.length >= reglas.maxDiario) {
+      faltaSeg = Math.max(faltaSeg, reglas.castigoDiarioMin * 60 - delDia[0])
+    }
+  }
+
+  return faltaSeg > 0 ? Math.ceil(faltaSeg / 60) : 0
 }

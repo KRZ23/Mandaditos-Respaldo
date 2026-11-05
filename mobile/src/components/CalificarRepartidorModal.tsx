@@ -100,7 +100,7 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(45,27,78,0.45)',
+    backgroundColor: Colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   },
   submitText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     textAlign: 'center',
   },
 })

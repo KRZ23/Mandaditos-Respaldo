@@ -57,23 +57,27 @@ async function tokenDeYape(publicKey: string, phoneNumber: string, otp: string):
 export function useMercadoPago() {
   /** Cobra con Yape. Responde en el acto: aprobado o rechazado. */
   const pagarConYape = useCallback(
-    async (orderId: string, phoneNumber: string, otp: string): Promise<ResultadoCheckout> => {
+    async (orderId: string, phoneNumber: string, otp: string, expectedAmount?: number): Promise<ResultadoCheckout> => {
       const publicKey = await llavePublica(orderId)
       const yapeToken = await tokenDeYape(publicKey, phoneNumber, otp)
+      // Plan 92: el monto que el cliente está viendo. Si cambió (venció la
+      // promo), el servidor responde 409 `monto_cambio` en vez de cobrar.
       return apiService.post<ResultadoCheckout>('/payments/checkout', {
         orderId,
         method: 'YAPE',
         yapeToken,
+        expectedAmount,
       })
     },
     [],
   )
 
   /** Prepara el Checkout Pro y devuelve la URL a abrir. */
-  const prepararPagoConTarjeta = useCallback(async (orderId: string): Promise<string> => {
+  const prepararPagoConTarjeta = useCallback(async (orderId: string, expectedAmount?: number): Promise<string> => {
     const r = await apiService.post<ResultadoCheckout>('/payments/checkout', {
       orderId,
       method: 'TARJETA',
+      expectedAmount,
     })
     if (!r.checkoutUrl) throw new Error('Mercado Pago no devolvió la página de pago.')
     return r.checkoutUrl
@@ -105,4 +109,16 @@ export function mensajeDeErrorDePago(err: unknown, fallback: string): string {
   const api = err as ApiError | null
   if (api?.status && api.status >= 500) return fallback
   return api?.message || (err instanceof Error ? err.message : '') || fallback
+}
+
+/**
+ * Plan 92: el servidor no cobró porque el monto cambió (venció la promo). Trae
+ * el monto nuevo para mostrarlo antes de volver a intentar.
+ */
+export function montoQueCambio(err: unknown): number | null {
+  const api = err as ApiError | null
+  if (api?.status !== 409) return null
+  const datos = api.datos as { code?: string; amount?: unknown } | undefined
+  if (datos?.code !== 'monto_cambio' || typeof datos.amount !== 'number') return null
+  return datos.amount
 }

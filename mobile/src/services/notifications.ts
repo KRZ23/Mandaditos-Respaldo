@@ -62,6 +62,8 @@ export interface PushNotificationData {
     | 'new_bid'
     /** Ciclo 79: reporte nuevo desde el chat (solo admins). */
     | 'chat_report'
+    /** Plan 92: la promo con cupo de un pedido de Courier venció sin pagar. */
+    | 'promo_expired'
     /** Ciclo 81: un pedido de comercio se canceló por no pagarse, o se devolvió el dinero. */
     | 'merchant_order_unpaid'
     | 'merchant_order_failed'

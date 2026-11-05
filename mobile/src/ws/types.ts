@@ -10,6 +10,8 @@ export interface ServerToClientEvents {
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
   'order:released': (data: OrderReleasedEvent) => void
+  /** Plan 92: la promo con cupo venció sin pagar; `amount` es lo que ahora cuesta la comida. */
+  'order:promo-expired': (data: { orderId: string; amount: number }) => void
   'order:cancelled': (data: OrderCancelledEvent) => void
   'order:handoff-moved': (data: HandoffMovedEvent) => void
   'order:new': (data: AvailableOrderEvent) => void

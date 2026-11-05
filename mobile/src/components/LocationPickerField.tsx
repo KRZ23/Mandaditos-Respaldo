@@ -258,7 +258,7 @@ export const LocationPickerField = ({
               accessibilityState={{ disabled: !punto }}
             >
               {resolviendo ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={Colors.white} />
               ) : (
                 <Text style={styles.confirmarTexto}>Confirmar ubicación</Text>
               )}
@@ -390,6 +390,6 @@ const styles = StyleSheet.create({
   },
   confirmarTexto: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

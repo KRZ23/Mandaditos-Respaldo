@@ -99,11 +99,11 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
         {contact.canCall && (
           <>
             <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.callButton]} onPress={handleCall}>
-              <Ionicons name="call-outline" size={20} color="#FFFFFF" />
+              <Ionicons name="call-outline" size={20} color={Colors.white} />
               <Text style={styles.actionText}>Llamar</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.waButton]} onPress={handleWhatsApp}>
-              <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
+              <Ionicons name="logo-whatsapp" size={20} color={Colors.white} />
               <Text style={styles.actionText}>WhatsApp</Text>
             </TouchableOpacity>
           </>
@@ -186,7 +186,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   chatText: {
     color: Colors.primaryText,

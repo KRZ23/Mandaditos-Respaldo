@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carga · Mandaditos</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@600;700;800&display=swap">
+<style>
+body{margin:0}
+.roll{animation:rollP 3.4s linear infinite;will-change:transform}
+@keyframes rollP{from{transform:translateY(0)}to{transform:translateY(400px)}}
+.rd{animation:sway 2.2s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:translateX(-3px) rotate(-1.2deg)}50%{transform:translateX(3px) rotate(1.2deg)}}
+.streak{position:absolute;top:76px;width:3px;height:34px;border-radius:2px;background:#F15A24;opacity:0;animation:streak .9s linear infinite}
+@keyframes streak{0%{transform:translateY(-14px);opacity:0}25%{opacity:.5}100%{transform:translateY(54px);opacity:0}}
+.sub{position:absolute;left:0;top:0;width:402px;margin:0;text-align:center;font-size:16px;line-height:22px;font-weight:600;color:#64748B;opacity:0;animation:swap 7.2s linear infinite}
+@keyframes swap{0%{opacity:0;transform:translateY(6px)}5%{opacity:1;transform:translateY(0)}30%{opacity:1;transform:translateY(0)}36%{opacity:0;transform:translateY(-6px)}100%{opacity:0}}
+.dot{width:11px;height:11px;border-radius:50%;background:#F15A24;animation:dot 1.2s ease-in-out infinite}
+@keyframes dot{0%,80%,100%{transform:scale(.55);opacity:.35}40%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion: reduce){.roll,.rd,.streak,.sub,.dot{animation:none}.streak{opacity:.3}.sub.s1{opacity:1}.dot{opacity:.7}}
+</style>
+
+</head>
+<body style="margin:0;background:#EFE4DD;display:flex;justify-content:center;min-height:100vh;align-items:flex-start">
+<!--
+  REFERENCIA VISUAL del diseño aprobado de Mandaditos (pantalla de carga). NO es código de producción:
+  sirve para ver medidas, colores y el movimiento. Todo el movimiento es CSS (calle que se desplaza, moto que oscila,
+  rayitas de velocidad, frases que rotan, puntos que pulsan). Replicar en Flutter/RN según SPEC.md.
+-->
+<div style="margin:28px;border-radius:44px;overflow:hidden;box-shadow:0 30px 60px rgba(26,24,83,.18)">
+<div style="position:relative;width:402px;height:874px;overflow:hidden;background:#FFFFFF;font-family:'Nunito',system-ui,-apple-system,sans-serif;color:#1A1853">
+
+  <svg width="402" height="874" viewBox="0 0 402 874" style="position:absolute;left:0;top:0" aria-hidden="true">
+    <defs>
+      <pattern id="calleP" width="402" height="400" patternUnits="userSpaceOnUse">
+        <rect x="0" y="388" width="402" height="12" fill="#FFE9DD"/>
+        <rect x="0" y="0" width="402" height="12" fill="#FFE9DD"/>
+        <rect x="153" y="0" width="96" height="400" fill="#FFE9DD"/>
+        <rect x="151" y="12" width="2" height="376" fill="#FFD3BD"/>
+        <rect x="249" y="12" width="2" height="376" fill="#FFD3BD"/>
+        <rect x="199.5" y="20" width="3" height="36" rx="1.5" fill="#FFFFFF"/>
+        <rect x="199.5" y="120" width="3" height="36" rx="1.5" fill="#FFFFFF"/>
+        <rect x="199.5" y="220" width="3" height="36" rx="1.5" fill="#FFFFFF"/>
+        <rect x="199.5" y="320" width="3" height="36" rx="1.5" fill="#FFFFFF"/>
+        <rect x="162" y="366" width="8" height="18" rx="2" fill="#FFFFFF"/>
+        <rect x="176" y="366" width="8" height="18" rx="2" fill="#FFFFFF"/>
+        <rect x="190" y="366" width="8" height="18" rx="2" fill="#FFFFFF"/>
+        <rect x="204" y="366" width="8" height="18" rx="2" fill="#FFFFFF"/>
+        <rect x="218" y="366" width="8" height="18" rx="2" fill="#FFFFFF"/>
+        <rect x="232" y="366" width="8" height="18" rx="2" fill="#FFFFFF"/>
+
+        <rect x="14" y="12" width="126" height="92" rx="10" fill="#FFE6D8"/>
+        <rect x="14" y="116" width="60" height="124" rx="10" fill="#FFDDCB"/>
+        <rect x="80" y="116" width="60" height="124" rx="10" fill="#FFE9DD"/>
+        <rect x="14" y="252" width="126" height="60" rx="10" fill="#FFD6C0"/>
+        <rect x="14" y="324" width="126" height="64" rx="10" fill="#DCEFC9"/>
+        <circle cx="40" cy="346" r="8" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="76" cy="368" r="7" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="112" cy="346" r="8" fill="#76C63F" fill-opacity=".65"/>
+
+        <rect x="262" y="12" width="60" height="124" rx="10" fill="#FFE9DD"/>
+        <rect x="328" y="12" width="60" height="124" rx="10" fill="#FFE6D8"/>
+        <rect x="262" y="148" width="126" height="76" rx="10" fill="#DCEFC9"/>
+        <circle cx="290" cy="172" r="8" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="330" cy="198" r="7" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="366" cy="170" r="8" fill="#76C63F" fill-opacity=".65"/>
+        <rect x="262" y="236" width="126" height="60" rx="10" fill="#FFDDCB"/>
+        <rect x="262" y="308" width="126" height="80" rx="10" fill="#FFE6D8"/>
+        <path d="M325 374c-9-9-14-15-14-22a14 14 0 0 1 28 0c0 7-5 13-14 22Z" fill="#F15A24"/>
+        <circle cx="325" cy="352" r="5.5" fill="#FFFFFF"/>
+      </pattern>
+    </defs>
+    <g class="roll"><rect x="0" y="-400" width="402" height="1500" fill="url(#calleP)"/></g>
+  </svg>
+
+  <div style="position:absolute;left:0;top:0;width:402px;height:300px;background:linear-gradient(#FFFFFF 0%, rgba(255,255,255,.96) 55%, rgba(255,255,255,0) 100%);pointer-events:none"></div>
+  <div style="position:absolute;left:0;top:540px;width:402px;height:334px;background:linear-gradient(rgba(255,255,255,0) 0%, #FFFFFF 24%);pointer-events:none"></div>
+
+  <img src="../assets/logo_mandaditos.png" alt="Mandaditos" style="position:absolute;left:145px;top:64px;width:112px;height:auto;display:block">
+
+  <div class="rd" style="position:absolute;left:182px;top:394px;width:38px;height:71px" aria-hidden="true">
+    <span class="streak" style="left:9px;animation-delay:0s"></span>
+    <span class="streak" style="left:17.5px;animation-delay:.3s"></span>
+    <span class="streak" style="left:26px;animation-delay:.6s"></span>
+    <img src="../assets/rider_top.png" alt="" style="display:block;width:38px;height:71px;filter:drop-shadow(0 4px 4px rgba(26,24,83,.28))">
+  </div>
+
+  <div role="status" style="position:absolute;left:0;top:632px;width:402px;display:flex;flex-direction:column;align-items:center;gap:8px">
+    <h1 style="margin:0;font-family:'Baloo 2','Nunito',system-ui,sans-serif;font-weight:800;font-size:32px;line-height:36px;color:#1A1853">Cargando</h1>
+    <div aria-hidden="true" style="position:relative;width:402px;height:22px">
+      <p class="sub s1" style="animation-delay:0s">Calentando motores…</p>
+      <p class="sub" style="animation-delay:2.4s">Revisando las calles de Paita…</p>
+      <p class="sub" style="animation-delay:4.8s">Ya casi llegamos…</p>
+    </div>
+  </div>
+
+  <div aria-hidden="true" style="position:absolute;left:0;top:726px;width:402px;display:flex;justify-content:center;gap:10px">
+    <span class="dot" style="animation-delay:0s"></span>
+    <span class="dot" style="animation-delay:.15s"></span>
+    <span class="dot" style="animation-delay:.3s"></span>
+  </div>
+
+  <svg width="402" height="64" viewBox="0 0 402 64" style="position:absolute;left:0;bottom:0" aria-hidden="true">
+    <path d="M0 22C40 8 80 8 120 20S200 34 250 20 340 6 402 18V64H0Z" fill="#39B9E8" fill-opacity=".45"/>
+    <path d="M0 36C50 24 96 24 146 34S250 48 300 34 370 24 402 32V64H0Z" fill="#087AC1"/>
+  </svg>
+
+</div>
+</div>
+</body>
+</html>

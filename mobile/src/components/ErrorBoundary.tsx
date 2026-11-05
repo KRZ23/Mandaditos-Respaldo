@@ -78,7 +78,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
           {!insistiendo && (
             <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={this.handleRetry}>
-              <Ionicons name="refresh" size={18} color="#FFFFFF" />
+              <Ionicons name="refresh" size={18} color={Colors.white} />
               <Text style={styles.buttonText}>Volver a intentar</Text>
             </TouchableOpacity>
           )}
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
     ...clayPrimaryShadow,
   },
   buttonText: {
-    color: '#FFFFFF',
+    color: Colors.white,
     fontSize: 16,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',

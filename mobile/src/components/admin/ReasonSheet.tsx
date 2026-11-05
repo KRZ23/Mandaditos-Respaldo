@@ -170,7 +170,7 @@ export const ReasonSheet = ({
                 disabled={!puede}
               >
                 {busy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.white} />
                 ) : (
                   <Text style={styles.confirmarText}>{confirmLabel}</Text>
                 )}
@@ -185,7 +185,7 @@ export const ReasonSheet = ({
 
 const styles = StyleSheet.create({
   teclado: { flex: 1 },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,
@@ -269,5 +269,5 @@ const styles = StyleSheet.create({
   },
   confirmarDestructivo: { backgroundColor: Colors.error },
   inactivo: { opacity: 0.45 },
-  confirmarText: { ...typography.bodyBold, color: '#FFFFFF' },
+  confirmarText: { ...typography.bodyBold, color: Colors.white },
 })

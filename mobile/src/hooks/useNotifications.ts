@@ -113,6 +113,14 @@ export function useNotificationNavigator() {
             navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Profile' } })
           }
           break
+        // Plan 92: la promo venció; lo útil es ver el precio nuevo y pagar.
+        case 'promo_expired':
+          if (role === 'DRIVER' || !data.orderId) break
+          navigation.navigate('CourierModule', {
+            screen: 'Main',
+            params: { screen: 'CourierPayment', params: { orderId: data.orderId } },
+          })
+          break
         // Ciclo 69: hay una oferta esperando respuesta y vence en dos minutos.
         // Va directo a donde se elige, que según el pedido es una pantalla u
         // otra: el `orderKind` viene en la propia notificación.

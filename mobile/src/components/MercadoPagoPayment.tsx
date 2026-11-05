@@ -11,7 +11,10 @@ import { Ionicons } from '@expo/vector-icons'
 import * as WebBrowser from 'expo-web-browser'
 import { Colors } from '../theme/colors'
 import { typography, spacing, radius, clayShadow } from '../theme/claymorphism'
-import { useMercadoPago, mensajeDeErrorDePago } from '../hooks/useMercadoPago'
+import { useMercadoPago, mensajeDeErrorDePago, montoQueCambio } from '../hooks/useMercadoPago'
+import { usePromoPlazo } from '../hooks/usePromoPlazo'
+import { PromoPlazoBanner } from './PromoPlazoBanner'
+import { notify } from '../store/feedbackStore'
 import type { MetodoDePago } from '../hooks/useMercadoPago'
 
 type Estado = 'idle' | 'processing' | 'checking' | 'success' | 'failed'
@@ -42,8 +45,12 @@ const ESPERA_SI_CERRO_MS = 6_000
  * Tarjeta: Checkout Pro en el navegador del sistema —la tarjeta se escribe en
  * la página de Mercado Pago, nunca en la app— y al volver se pregunta el estado.
  */
-export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError, onCancel }: Props) {
+export function MercadoPagoPayment({ orderId, method, amount: montoInicial, onSuccess, onError, onCancel }: Props) {
   const { pagarConYape, prepararPagoConTarjeta, estadoDelPago } = useMercadoPago()
+  // Plan 92: el monto puede cambiar mientras se paga (vence la promo). Se
+  // muestra y se cobra el vigente, nunca el que traía la pantalla anterior.
+  const promo = usePromoPlazo(orderId)
+  const amount = promo.monto ?? montoInicial
   const [estado, setEstado] = useState<Estado>('idle')
   const [error, setError] = useState<string | null>(null)
   const [celular, setCelular] = useState('')
@@ -86,6 +93,22 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
     if (montado.current) setEstado('idle')
   }, [orderId, estadoDelPago, exito, fallo])
 
+  /**
+   * El servidor no cobró: la promo venció y el precio cambió. Se muestra el
+   * nuevo y se vuelve al formulario; pagar queda en manos del cliente.
+   */
+  const montoCambiado = useCallback(
+    (err: unknown): boolean => {
+      const nuevo = montoQueCambio(err)
+      if (nuevo === null) return false
+      promo.sincronizar(null, nuevo)
+      setEstado('idle')
+      notify.warning('La promoción venció', `Tu pedido ahora cuesta S/ ${nuevo.toFixed(2)}. Revisa y vuelve a pagar.`)
+      return true
+    },
+    [promo],
+  )
+
   const pagarYape = useCallback(async () => {
     const tel = celular.replace(/\D/g, '')
     const otp = codigo.replace(/\D/g, '')
@@ -94,20 +117,21 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
     setError(null)
     setEstado('processing')
     try {
-      const r = await pagarConYape(orderId, tel, otp)
+      const r = await pagarConYape(orderId, tel, otp, amount)
       if (r.status === 'paid') return exito()
       await esperarConfirmacion()
     } catch (err) {
       setCodigo('')
+      if (montoCambiado(err)) return
       fallo(mensajeDeErrorDePago(err, 'No pudimos cobrar con Yape. Inténtalo de nuevo.'))
     }
-  }, [celular, codigo, orderId, pagarConYape, exito, esperarConfirmacion, fallo])
+  }, [celular, codigo, orderId, pagarConYape, exito, esperarConfirmacion, fallo, amount, montoCambiado])
 
   const pagarTarjeta = useCallback(async () => {
     setError(null)
     setEstado('processing')
     try {
-      const url = await prepararPagoConTarjeta(orderId)
+      const url = await prepararPagoConTarjeta(orderId, amount)
       // Navegador del sistema (Custom Tabs). Mercado Pago deshabilitó el pago
       // dentro de un WebView.
       const r = await WebBrowser.openAuthSessionAsync(url, RETORNO)
@@ -116,9 +140,10 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
       // se espera: si cerró la pestaña a mano no se le tiene 45 s mirando.
       await esperarConfirmacion(r.type === 'success' ? ESPERA_CONFIRMACION_MS : ESPERA_SI_CERRO_MS)
     } catch (err) {
+      if (montoCambiado(err)) return
       fallo(mensajeDeErrorDePago(err, 'No pudimos abrir el pago con tarjeta.'))
     }
-  }, [orderId, prepararPagoConTarjeta, esperarConfirmacion, fallo])
+  }, [orderId, prepararPagoConTarjeta, esperarConfirmacion, fallo, amount, montoCambiado])
 
   const reintentar = useCallback(() => {
     setError(null)
@@ -157,7 +182,7 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
         <Text style={styles.title}>El pago no se completó</Text>
         <Text style={styles.text}>{error ?? 'Inténtalo de nuevo.'}</Text>
         <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={reintentar}>
-          <Ionicons name="refresh" size={18} color="#FFF" />
+          <Ionicons name="refresh" size={18} color={Colors.white} />
           <Text style={styles.primaryText}>Reintentar</Text>
         </TouchableOpacity>
         {onCancel && (
@@ -171,6 +196,7 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
 
   return (
     <View style={styles.container}>
+      {promo.hasta !== null && <PromoPlazoBanner segundos={promo.segundos} />}
       {amount !== undefined && (
         <View style={[styles.amountCard, clayShadow]}>
           <Text style={styles.amountLabel}>Pagas ahora</Text>
@@ -208,7 +234,7 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
           />
           {error && <Text style={styles.error}>{error}</Text>}
           <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={pagarYape}>
-            <Ionicons name="phone-portrait-outline" size={18} color="#FFF" />
+            <Ionicons name="phone-portrait-outline" size={18} color={Colors.white} />
             <Text style={styles.primaryText}>Pagar con Yape</Text>
           </TouchableOpacity>
         </View>
@@ -221,7 +247,7 @@ export function MercadoPagoPayment({ orderId, method, amount, onSuccess, onError
           </Text>
           {error && <Text style={styles.error}>{error}</Text>}
           <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={pagarTarjeta}>
-            <Ionicons name="card-outline" size={18} color="#FFF" />
+            <Ionicons name="card-outline" size={18} color={Colors.white} />
             <Text style={styles.primaryText}>Ir a pagar</Text>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" style={styles.secondary} onPress={() => esperarConfirmacion()}>
@@ -314,7 +340,7 @@ const styles = StyleSheet.create({
   },
   primaryText: {
     ...typography.bodyBold,
-    color: '#FFF',
+    color: Colors.white,
   },
   secondary: {
     alignItems: 'center',

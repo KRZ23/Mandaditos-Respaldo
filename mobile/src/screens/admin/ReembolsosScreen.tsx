@@ -6,6 +6,7 @@ import { adminService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError, errorMessage } from '../../utils/errorMessage'
 import { EmptyState } from '../../components/EmptyState'
+import { RowListSkeleton } from '../../components/skeleton'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
@@ -32,7 +33,9 @@ export const ReembolsosScreen = () => {
   const bottomSpace = useBottomSpace()
   const [soloFallidos, setSoloFallidos] = React.useState(true)
   const [lista, setLista] = React.useState<AdminRefund[]>([])
-  const [cargando, setCargando] = React.useState(false)
+  // En `true` desde el arranque: la lectura sale al enfocar, y en el primer
+  // render la lista vacía decía "Bandeja vacía" antes de haber preguntado.
+  const [cargando, setCargando] = React.useState(true)
   const [reintentando, setReintentando] = React.useState<AdminRefund | null>(null)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -130,11 +133,15 @@ export const ReembolsosScreen = () => {
         contentContainerStyle={[styles.lista, { paddingBottom: bottomSpace.scroll }]}
         refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargar} tintColor={Colors.primary} />}
         ListEmptyComponent={
-          <EmptyState
-            icon="checkmark-done-outline"
-            title={soloFallidos ? 'Nada pendiente' : 'Sin reembolsos'}
-            subtitle={soloFallidos ? 'No hay reembolsos fallidos por reintentar' : 'Todavía no hubo devoluciones'}
-          />
+          cargando ? (
+            <RowListSkeleton label="Cargando reembolsos" />
+          ) : (
+            <EmptyState
+              icon="checkmark-done-outline"
+              title={soloFallidos ? 'Nada pendiente' : 'Sin reembolsos'}
+              subtitle={soloFallidos ? 'No hay reembolsos fallidos por reintentar' : 'Todavía no hubo devoluciones'}
+            />
+          )
         }
       />
 

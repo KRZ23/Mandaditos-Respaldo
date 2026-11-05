@@ -205,6 +205,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   accionGris: { backgroundColor: Colors.background },
-  accionVerde: { backgroundColor: 'rgba(52, 199, 89, 0.10)' },
+  accionVerde: { backgroundColor: Colors.successBg },
   accionTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
 })

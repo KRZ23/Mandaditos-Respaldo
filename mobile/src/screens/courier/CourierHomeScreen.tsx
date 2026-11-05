@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect, DrawerActions, CommonActions } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { CourierHomeSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -34,10 +35,10 @@ type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 const CARD_GAP = 12
 
 const CATEGORIES = [
-  { id: 'restaurantes', name: 'Restaurantes', icon: 'restaurant-outline' as const, color: Colors.primary, bg: '#FEF0E8' },
-  { id: 'tiendas', name: 'Tiendas', icon: 'storefront-outline' as const, color: Colors.info, bg: '#EFF6FF' },
-  { id: 'farmacias', name: 'Farmacias', icon: 'medkit-outline' as const, color: Colors.success, bg: '#ECFDF5' },
-  { id: 'licorerias', name: 'Licorerías', icon: 'wine-outline' as const, color: '#9333EA', bg: '#FAF5FF' },
+  { id: 'restaurantes', name: 'Restaurantes', icon: 'restaurant-outline' as const, color: Colors.primary, bg: Colors.chipBg },
+  { id: 'tiendas', name: 'Tiendas', icon: 'storefront-outline' as const, color: Colors.info, bg: Colors.infoBg },
+  { id: 'farmacias', name: 'Farmacias', icon: 'medkit-outline' as const, color: Colors.success, bg: Colors.successBg },
+  { id: 'licorerias', name: 'Licorerías', icon: 'wine-outline' as const, color: Colors.error, bg: Colors.errorBg },
 ]
 
 const QUICK_FILTERS = [
@@ -394,7 +395,7 @@ export const CourierHomeScreen = () => {
                       <Ionicons
                         name={f.icon}
                         size={13}
-                        color={isSelected ? '#FFFFFF' : Colors.textSecondary}
+                        color={isSelected ? Colors.white : Colors.textSecondary}
                       />
                       <Text
                         style={[
@@ -413,6 +414,7 @@ export const CourierHomeScreen = () => {
             <ScreenState
               variant="inline"
               loading={loading}
+              skeleton={<CourierHomeSkeleton />}
               error={error}
               onRetry={() => {
                 if (location) fetchMerchants(location.latitude, location.longitude)
@@ -467,7 +469,7 @@ export const CourierHomeScreen = () => {
                       <View style={styles.promoOverlay} />
                       <View style={styles.promoContent}>
                         <View style={styles.promoBadge}>
-                          <Ionicons name="pricetag" size={10} color="#FFFFFF" />
+                          <Ionicons name="pricetag" size={10} color={Colors.white} />
                           <Text style={styles.promoBadgeText}>
                             {promo.promoCount} OFERTA{promo.promoCount > 1 ? 'S' : ''}
                           </Text>
@@ -481,7 +483,7 @@ export const CourierHomeScreen = () => {
                           </Text>
                           <View style={styles.promoCtaBtn}>
                             <Text style={styles.promoCtaText}>Ver carta</Text>
-                            <Ionicons name="chevron-forward" size={12} color="#FFFFFF" />
+                            <Ionicons name="chevron-forward" size={12} color={Colors.white} />
                           </View>
                         </View>
                       </View>
@@ -496,7 +498,7 @@ export const CourierHomeScreen = () => {
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.sectionTitleRow}>
-                    <Ionicons name="star" size={16} color="#F59E0B" />
+                    <Ionicons name="star" size={16} color={Colors.warning} />
                     <Text style={styles.sectionTitle}>Destacados</Text>
                   </View>
                   <TouchableOpacity
@@ -713,7 +715,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontSize: 10,
     fontFamily: 'NunitoSans_800ExtraBold',
-    color: '#FFFFFF',
+    color: Colors.white,
     lineHeight: 12,
   },
   avatarButton: {
@@ -751,7 +753,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: '#D1FAE5',
+    borderColor: Colors.successBorder,
   },
   mandadosBannerLeft: {
     flexDirection: 'row',
@@ -764,7 +766,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: Colors.successBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -785,7 +787,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#ECFDF5',
+    backgroundColor: Colors.successBg,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: radius.full,
@@ -857,7 +859,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   filterChipTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   section: {
     paddingHorizontal: spacing.margin,
@@ -903,7 +905,7 @@ const styles = StyleSheet.create({
   },
   promoOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.38)',
+    backgroundColor: Colors.imageScrim,
   },
   promoContent: {
     position: 'absolute',
@@ -925,16 +927,16 @@ const styles = StyleSheet.create({
   },
   promoBadgeText: {
     ...typography.small,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontSize: 10,
     fontFamily: 'NunitoSans_800ExtraBold',
     letterSpacing: 0.5,
   },
   promoTitle: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontSize: 16,
-    textShadowColor: 'rgba(0,0,0,0.4)',
+    textShadowColor: Colors.imageScrim,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
@@ -946,7 +948,7 @@ const styles = StyleSheet.create({
   },
   promoSub: {
     ...typography.small,
-    color: '#F3F4F6',
+    color: Colors.onPrimaryMuted,
     fontSize: 11,
     fontFamily: 'NunitoSans_600SemiBold',
   },
@@ -954,7 +956,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: Colors.onPrimarySubtle,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.full,
@@ -963,7 +965,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontSize: 10,
     fontFamily: 'NunitoSans_700Bold',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   featuredContainer: {
     gap: spacing.sm + 2,
@@ -996,7 +998,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: Colors.surfaceGlass,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.sm,

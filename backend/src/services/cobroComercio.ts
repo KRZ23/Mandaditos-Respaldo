@@ -127,8 +127,14 @@ export async function aplicarPago(
     )
     const esperado = Number(fila?.charged_amount ?? NaN)
     if (!(pago.transaction_amount + 0.005 >= esperado)) {
-      console.error(`[cobro] Pago ${pago.id} por S/ ${pago.transaction_amount}, se esperaba S/ ${esperado} (pedido ${orderId})`)
-      return 'ignored'
+      // Plan 92: puede ser un pago que empezó a tiempo con el precio CON promo y
+      // llegó después de que el barrido la quitara. Ese pago no se ignora: se
+      // restaura la promo tal cual estaba y se da por pagado.
+      const { restaurarPromo } = await import('./promoPlazo')
+      if (!(await restaurarPromo(orderId, pago.transaction_amount))) {
+        console.error(`[cobro] Pago ${pago.id} por S/ ${pago.transaction_amount}, se esperaba S/ ${esperado} (pedido ${orderId})`)
+        return 'ignored'
+      }
     }
     await confirmarCobroDeComida(orderId, String(pago.id), metodoDelPago(pago))
     return 'paid'

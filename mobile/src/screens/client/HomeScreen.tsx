@@ -140,6 +140,8 @@ export const HomeScreen = () => {
   const sheetRef = useRef<BottomSheet>(null)
   const seededRef = useRef(false)
   const [sheetHeight, setSheetHeight] = useState(260)
+  // Alto de la cabecera flotante: el encuadre del recorrido la descuenta.
+  const [topOverlayHeight, setTopOverlayHeight] = useState(0)
   const [containerHeight, setContainerHeight] = useState(0)
 
   const [isMapMoving, setIsMapMoving] = useState(false)
@@ -295,21 +297,11 @@ export const HomeScreen = () => {
     }
   }, [setPickup, setDelivery])
 
-  // Al entrar en la espera, la cámara vuelve al punto de recojo.
-  //
-  // Venía de encuadrar el recorrido entero (`fitPoints` en el paso `details`), y
-  // durante la espera el mapa se bloquea y `fitPoints` queda vacío —lo que hace
-  // que nadie la mueva—. Las ondas son un overlay fijo en el centro del área
-  // libre, así que sobre ese encuadre caían en cualquier lugar menos sobre el
-  // punto de recojo, que es justo lo que dicen estar señalando.
-  //
-  // Es el único movimiento de cámara de toda la espera, a propósito: a partir
-  // de acá el punto no se mueve más, ni siquiera cuando la hoja cambia de alto.
-  // De eso se ocupa `CenterPinMap` congelando dónde dibuja las ondas.
-  useEffect(() => {
-    if (!isSearching || !pickupCoords) return
-    moveCameraTo(pickupCoords)
-  }, [isSearching, pickupCoords, moveCameraTo])
+  // Al entrar en la espera, la cámara vuelve al punto de recojo: lo hace
+  // `CenterPinMap` con `focusPoint`, que lo vuelve a centrar cuando la hoja
+  // termina de cambiar de alto. Venía de encuadrar el recorrido entero y las
+  // ondas son un overlay fijo en el centro del área libre: sin esto caían en
+  // cualquier lugar menos sobre el punto de recojo.
 
   // El teclado se cierra al cambiar de hoja. Si venías escribiendo la
   // descripción y tocabas "Detalles de la solicitud", el teclado seguía abierto
@@ -408,11 +400,23 @@ export const HomeScreen = () => {
     return () => clearInterval(id)
   }, [isSearching, searchingStartedAt])
 
+  const locationRef = useRef(location)
+  locationRef.current = location
+
   const leaveSearching = useCallback(() => {
     // El borrador se limpia recién acá: durante la espera lo necesitábamos
     // para dibujar los puntos y el recorrido.
     useErrandDraftStore.getState().reset()
-  }, [])
+    // Y vuelve a empezar como al abrir la app: el recojo donde está la
+    // persona, con su dirección. Sin esto, tras cancelar el pin quedaba sin
+    // punto ni dirección y "Confirmar" apagado hasta arrastrar el mapa: el
+    // sembrado de arriba corre una sola vez por sesión.
+    const aqui = locationRef.current
+    if (aqui) {
+      setPickup('', aqui)
+      moveCameraTo(aqui)
+    }
+  }, [setPickup, moveCameraTo])
 
   /**
    * Ya hay repartidor: sale de la espera y abre el seguimiento.
@@ -625,6 +629,19 @@ export const HomeScreen = () => {
     sheetRef.current?.snapToIndex(step === 'extras' || step === 'price' ? 1 : 0)
   }, [step])
 
+  // El alto de la hoja se deduce de su snap point en cuanto se conoce el paso.
+  // Esperar al `onChange` no alcanza: al montar no se dispara (el mapa se
+  // quedaba con los 260 supuestos y el encuadre dejaba la entrega bajo la
+  // hoja), y al cambiar de paso llega al final de la animación. Los snap points
+  // son porcentajes del contenedor, así que la cuenta es exacta en iOS y en
+  // Android; `onChange` la sigue corrigiendo cuando la persona mueve la hoja.
+  useEffect(() => {
+    if (containerHeight <= 0) return
+    const index = Math.min(step === 'extras' || step === 'price' ? 1 : 0, snapPoints.length - 1)
+    const fraction = parseFloat(snapPoints[index]) / 100
+    if (Number.isFinite(fraction)) setSheetHeight(Math.round(containerHeight * fraction))
+  }, [snapPoints, step, containerHeight])
+
   // `position` es la coordenada Y del borde superior de la hoja dentro del
   // contenedor; de ahí sale el alto real que tapa del mapa.
   const sheetPositionRef = useRef<number | null>(null)
@@ -821,7 +838,7 @@ export const HomeScreen = () => {
         disabled={!canConfirm}
       >
         <Text style={styles.buttonText}>{copy.cta}</Text>
-        <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+        <Ionicons name="arrow-forward" size={18} color={Colors.white} />
       </TouchableOpacity>
     </>
   )
@@ -842,6 +859,9 @@ export const HomeScreen = () => {
         showPin={isPicking}
         onCenterSettled={handleCenterSettled}
         bottomInset={mapInset}
+        topInset={topOverlayHeight}
+        pinTarget={isPicking ? activeCoords : null}
+        focusPoint={isSearching ? pickupCoords : null}
         markers={markers}
         pulse={isSearching}
         nearbyPoints={isSearching ? nearbyPoints : []}
@@ -863,6 +883,10 @@ export const HomeScreen = () => {
           bloque entero se desvanece de una pieza. */}
       <Animated.View
         style={[styles.topOverlay, { paddingTop: insets.top + 12, opacity: fadeAnim }]}
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height)
+          setTopOverlayHeight((prev) => (Math.abs(prev - h) < 4 ? prev : h))
+        }}
         pointerEvents={isMapMoving ? 'none' : 'box-none'}
         renderToHardwareTextureAndroid
       >
@@ -1048,7 +1072,14 @@ export const HomeScreen = () => {
               />
             </BottomSheetScrollView>
           ) : step === 'details' ? (
-            <BottomSheetView style={sheetContentStyle}>
+            // Con scroll, como los demás pasos: la hoja reposa al 48 % y el
+            // resumen es más alto, así que "Ofrece tu precio" y el botón de
+            // buscar repartidor quedaban debajo y solo se alcanzaban subiendo
+            // la hoja desde el asa.
+            <BottomSheetScrollView
+              contentContainerStyle={sheetContentStyle}
+              keyboardShouldPersistTaps="handled"
+            >
               <ErrandSummarySheet
                 pickupAddress={pickupAddress}
                 deliveryAddress={deliveryAddress}
@@ -1060,7 +1091,7 @@ export const HomeScreen = () => {
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
-            </BottomSheetView>
+            </BottomSheetScrollView>
           ) : (
             <BottomSheetView style={sheetContentStyle}>{pickingContent}</BottomSheetView>
           )}
@@ -1282,7 +1313,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   courierBanner: {
     flexDirection: 'row',
@@ -1293,7 +1324,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: '#FCDCCB',
+    borderColor: Colors.primaryBorder,
     marginBottom: 2,
   },
   courierBannerLeft: {
