@@ -290,6 +290,61 @@ export interface ChatReport {
   reported: { id: string; name: string; role: string; accountStatus: string; totalReports: number }
 }
 
+// ── Libro de Reclamaciones Virtual (ciclo 44) ──
+// D.S. 011-2011-PCM y Ley 32495. El reclamo entra por la landing sin login
+// (`POST /claims`) y este es el lado del admin: leerlo y responderlo.
+
+export type ClaimKind = 'RECLAMO' | 'QUEJA'
+export type ClaimStatus = 'ABIERTO' | 'RESPONDIDO' | 'CERRADO'
+/** Quién tuvo la culpa al responder. El servidor lo exige en `PUT /claims/:code/resolve`. */
+export type ClaimFault = 'MERCHANT' | 'DRIVER' | 'PLATFORM' | 'NINGUNO'
+
+export const CLAIM_KIND_LABELS: Record<ClaimKind, string> = {
+  RECLAMO: 'Reclamo',
+  QUEJA: 'Queja',
+}
+
+export const CLAIM_STATUS_LABELS: Record<ClaimStatus, string> = {
+  ABIERTO: 'Abierto',
+  RESPONDIDO: 'Respondido',
+  CERRADO: 'Cerrado',
+}
+
+export const CLAIM_FAULT_LABELS: Record<ClaimFault, string> = {
+  MERCHANT: 'El local',
+  DRIVER: 'El repartidor',
+  PLATFORM: 'La plataforma',
+  NINGUNO: 'Nadie',
+}
+
+export interface Claim {
+  id: string
+  code: string
+  kind: ClaimKind
+  userId: string | null
+  orderId: string | null
+  claimantName: string
+  claimantDoc: string
+  claimantEmail: string
+  claimantPhone: string | null
+  claimantAddress: string | null
+  claimantIsMinor: boolean
+  guardianName: string | null
+  guardianDoc: string | null
+  serviceDetail: string
+  amount: number | null
+  detail: string
+  request: string
+  fault: ClaimFault | null
+  resolution: string | null
+  resolvedBy: string | null
+  resolvedAt: string | null
+  /** 15 días hábiles desde el registro (`DIAS_HABILES_RESPUESTA`). */
+  dueAt: string
+  status: ClaimStatus
+  createdAt: string
+}
+
 /** Ciclo 81: reembolso de comida pagada con Mercado Pago. */
 export type RefundStatus = 'PENDING' | 'SENT' | 'DONE' | 'FAILED'
 

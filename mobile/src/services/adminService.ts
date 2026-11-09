@@ -10,6 +10,8 @@ import type {
   AdminMerchant,
   AdminMerchantDocument,
   ChatReport,
+  Claim,
+  ClaimFault,
   AdminRefund,
   NewDriverInput,
   DriverInvitation,
@@ -232,6 +234,44 @@ export class AdminService {
 
   async resolveChatReport(id: string, outcome: 'RESOLVED' | 'DISMISSED', note: string): Promise<void> {
     return this.api.post(`/admin/chat-reports/${id}/resolve`, { outcome, note })
+  }
+
+  // ── Libro de Reclamaciones (ciclo 44) ──
+
+  /** `GET /claims` responde `{ claims }` con las columnas en snake_case; acá pasan a camelCase. */
+  async claims(): Promise<Claim[]> {
+    const { claims } = await this.api.get<{ claims: Array<Record<string, any>> }>('/claims')
+    return claims.map((c) => ({
+      id: c.id,
+      code: c.code,
+      kind: c.kind,
+      userId: c.user_id,
+      orderId: c.order_id,
+      claimantName: c.claimant_name,
+      claimantDoc: c.claimant_doc,
+      claimantEmail: c.claimant_email,
+      claimantPhone: c.claimant_phone,
+      claimantAddress: c.claimant_address,
+      claimantIsMinor: Boolean(c.claimant_is_minor),
+      guardianName: c.guardian_name,
+      guardianDoc: c.guardian_doc,
+      serviceDetail: c.service_detail,
+      amount: c.amount === null ? null : Number(c.amount),
+      detail: c.detail,
+      request: c.request,
+      fault: c.fault,
+      resolution: c.resolution,
+      resolvedBy: c.resolved_by,
+      resolvedAt: c.resolved_at,
+      dueAt: c.due_at,
+      status: c.status,
+      createdAt: c.created_at,
+    }))
+  }
+
+  /** Responder al reclamante. Solo sirve para un reclamo en `ABIERTO`; el resto devuelve 404. */
+  async resolveClaim(code: string, fault: ClaimFault, resolution: string): Promise<void> {
+    await this.api.put(`/claims/${encodeURIComponent(code)}/resolve`, { fault, resolution })
   }
 
   // ── Reembolsos de comida (ciclo 81) ──
