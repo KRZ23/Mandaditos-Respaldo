@@ -1,5 +1,6 @@
 import type { DbOrder } from '../types/db'
 import { blurCoordinate } from '../config/nearby'
+import { ASSIGNED_STALE_MINUTES, ASSIGNED_WARN_BEFORE_MINUTES } from '../config/orderLifetime'
 
 // ============================================================
 // MANDADITOS SAC - Cómo se ve un mandado desde afuera
@@ -15,6 +16,9 @@ import { blurCoordinate } from '../config/nearby'
 
 export type OrderRow = DbOrder & {
   delivery_status?: string
+  driver_photo_file_name?: string | null
+  /** `deliveries.assigned_at` ya convertido a timestamptz (la columna es sin zona). */
+  delivery_assigned_at?: Date | string | null
   driver_id?: string
   driver_first_name?: string
   driver_last_name?: string
@@ -26,6 +30,16 @@ export type OrderRow = DbOrder & {
   merchant_name?: string
   /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
   merchant_status?: string | null
+}
+
+function plazoDeLlegada(row: OrderRow): { releaseAt: string | null; releaseWarnAt: string | null } {
+  if (row.status !== 'ASSIGNED' || !row.delivery_assigned_at) return { releaseAt: null, releaseWarnAt: null }
+  const asignado = new Date(row.delivery_assigned_at).getTime()
+  const vence = asignado + ASSIGNED_STALE_MINUTES * 60_000
+  return {
+    releaseAt: new Date(vence).toISOString(),
+    releaseWarnAt: new Date(vence - ASSIGNED_WARN_BEFORE_MINUTES * 60_000).toISOString(),
+  }
 }
 
 export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
@@ -107,6 +121,15 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     // que lo generó, y solo en la respuesta de `delivery-code`. Ciclo 81: se
     // exige hasta verificarse, aunque venza. Obligatorio en toda entrega.
     deliveryCodeRequired: row.delivery_code_verified_at == null,
+    // 2026-11-09: el repartidor dijo "llegué" en la puerta de la entrega. Con
+    // esto la app del cliente le deja generar el código.
+    driverAtDropoff: row.delivery_status === 'ARRIVED_TO_DROPOFF',
+    // 2026-11-09: la cara del repartidor asignado, para el seguimiento del cliente.
+    driverPhotoFileName: row.driver_id ? (row.driver_photo_file_name ?? null) : null,
+    // 2026-11-09: hasta cuándo tiene el repartidor para llegar al recojo antes
+    // de que el barrido se lo quite, y desde cuándo se avisa. Solo mientras no
+    // llegó: después ya no corre ningún reloj.
+    ...plazoDeLlegada(row),
     // ── Relevo (ciclo 38) ──
     // `isHandoff` es lo que dispara la leyenda en la lista: este mandado no
     // empieza en la dirección de recojo, el encargo ya está en la calle.

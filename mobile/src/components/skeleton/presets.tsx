@@ -35,6 +35,28 @@ export const OrderCardBones = () => (
   </View>
 )
 
+/**
+ * La tarjeta compacta del inicio del repartidor (`OrderCard`, 2026-11-09):
+ * tipo + distancia + precio, descripción, A y B, y el pie de una línea.
+ */
+export const OrderCardCompactBones = () => (
+  <View style={[styles.card, styles.compactCard]}>
+    <View style={styles.franja} />
+    <View style={styles.row}>
+      <BonePill width={70} height={20} />
+      <BonePill width={58} height={20} />
+      <Bone width={58} height={20} style={styles.mlAuto} />
+    </View>
+    <Bone width="72%" height={14} style={styles.mt8} />
+    <Bone width="88%" height={10} style={styles.mt8} />
+    <Bone width="64%" height={10} style={styles.mt6} />
+    <View style={[styles.rowBetween, styles.mt10]}>
+      <Bone width={110} height={10} />
+      <Bone width={60} height={12} />
+    </View>
+  </View>
+)
+
 /** Fila de comercio: foto cuadrada a la izquierda y tres líneas. */
 export const MerchantRowBones = ({ image = 60 }: { image?: number }) => (
   <View style={[styles.card, styles.merchantRow]}>
@@ -76,6 +98,15 @@ export const OrderListSkeleton = ({ count = 3, label = 'Cargando mandados', styl
   <Skeleton label={label} style={style}>
     {repeat(count).map((i) => (
       <OrderCardBones key={i} />
+    ))}
+  </Skeleton>
+)
+
+/** Lista del inicio del repartidor, con la tarjeta compacta. */
+export const DriverOrderListSkeleton = ({ count = 5, label = 'Buscando mandados', style }: ListProps) => (
+  <Skeleton label={label} style={style}>
+    {repeat(count).map((i) => (
+      <OrderCardCompactBones key={i} />
     ))}
   </Skeleton>
 )
@@ -237,6 +268,7 @@ const styles = StyleSheet.create({
   mt12: { marginTop: 12 },
   mt16: { marginTop: 16 },
   mr12: { marginRight: 12 },
+  mlAuto: { marginLeft: 'auto' },
   mr16: { marginRight: spacing.md },
   screen: { flex: 1, backgroundColor: Colors.background },
   card: {
@@ -248,6 +280,14 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     paddingLeft: spacing.md + 6,
     marginBottom: 12,
+    overflow: 'hidden',
+  },
+  compactCard: {
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    paddingRight: spacing.md - 2,
+    paddingLeft: spacing.md + 4,
+    marginBottom: 10,
     overflow: 'hidden',
   },
   franja: {

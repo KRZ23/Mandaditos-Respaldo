@@ -10,7 +10,7 @@ import type { DbOrder } from '../types/db'
 import { mapOrder, type OrderRow } from '../services/orderMapper'
 import { marcarRecogido } from '../services/merchantOrders'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
-import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
+import { DELIVERY_TO_ORDER_STATUS, estadoPrevioValido } from '../config/deliveryStatus'
 import {
   canTransition,
   canClientCancel,
@@ -98,7 +98,27 @@ const upload = multer({
 })
 
 
+/** 2026-11-09: por qué cancela el cliente. Ver `cancelNotas` en PUT /orders/:id/status. */
+const CANCEL_MOTIVOS_CLIENTE = [
+  'YA_NO_LO_NECESITO',
+  'TARDA_MUCHO',
+  'ERROR_EN_DATOS',
+  'LO_RESOLVI_DE_OTRA_FORMA',
+  'PROBLEMA_CON_REPARTIDOR',
+  'OTRO',
+] as const
+const CANCEL_MOTIVO_TEXTO: Record<(typeof CANCEL_MOTIVOS_CLIENTE)[number], string> = {
+  YA_NO_LO_NECESITO: 'Ya no lo necesito',
+  TARDA_MUCHO: 'Tarda demasiado',
+  ERROR_EN_DATOS: 'Me equivoqué en los datos',
+  LO_RESOLVI_DE_OTRA_FORMA: 'Lo resolví de otra forma',
+  PROBLEMA_CON_REPARTIDOR: 'Problema con el repartidor',
+  OTRO: 'Otro motivo',
+}
+
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
+        (d.assigned_at AT TIME ZONE 'UTC') as delivery_assigned_at,
+        u.photo_file_name as driver_photo_file_name,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
         cu.first_name as client_first_name, cu.last_name as client_last_name,
         m.name as merchant_name`
@@ -193,6 +213,73 @@ router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async 
     })))
   } catch (err) {
     console.error('[Orders] driver earnings error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// 2026-11-09: historial del repartidor. Los mandados que ENTREGÓ él (la fila
+// viva de `deliveries`: en un relevo, quien soltó no lo cuenta), entregados o ya
+// confirmados, con lo justo para reconocerlos. Sin teléfonos ni apellido del
+// cliente: terminado el mandado, dejan de hacer falta.
+router.get('/orders/driver/history', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const { before } = z.object({ before: z.string().datetime().optional() }).parse(req.query)
+    const rows = await query<{
+      id: string
+      order_kind: string
+      status: string
+      item_description: string | null
+      item_category: string | null
+      pickup_address: string | null
+      delivery_address: string | null
+      delivery_fee: string
+      delivered_at: Date | null
+      client_first_name: string | null
+      merchant_name: string | null
+      rating: number | null
+      comment: string | null
+    }>(
+      `SELECT o.id, o.order_kind, o.status, o.item_description, o.item_category,
+              o.pickup_address, o.delivery_address, o.delivery_fee,
+              (d.delivered_at AT TIME ZONE 'UTC') AS delivered_at,
+              cu.first_name AS client_first_name, m.name AS merchant_name,
+              r.rating, r.comment
+         FROM deliveries d
+         JOIN orders o ON o.id = d.order_id
+         JOIN users cu ON cu.id = o.client_id
+         LEFT JOIN merchants m ON m.id = o.merchant_id
+         LEFT JOIN driver_reviews r ON r.order_id = o.id
+        WHERE d.driver_id = $1
+          AND d.released_at IS NULL
+          AND o.status IN ('DELIVERED', 'COMPLETED_CONFIRMED')
+          AND ($2::timestamptz IS NULL OR (d.delivered_at AT TIME ZONE 'UTC') < $2::timestamptz)
+        ORDER BY d.delivered_at DESC NULLS LAST
+        LIMIT 30`,
+      [req.user!.userId, before ?? null],
+    )
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        orderKind: r.order_kind,
+        status: r.status,
+        description: r.item_description,
+        category: r.item_category,
+        pickupAddress: r.pickup_address,
+        deliveryAddress: r.delivery_address,
+        fee: Number(r.delivery_fee),
+        deliveredAt: r.delivered_at ? new Date(r.delivered_at).toISOString() : null,
+        clientName: r.client_first_name,
+        merchantName: r.merchant_name,
+        rating: r.rating,
+        comment: r.comment,
+      })),
+    )
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Orders] driver history error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -507,8 +594,8 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // El mismo agujero se cerró en su día en `POST /offline/sync`, que hace
     // exactamente esta comprobación antes de tocar nada; el camino online se
     // quedó sin ella.
-    const assigned = await queryOne<{ status: string; order_kind: string }>(
-      `SELECT o.status, o.order_kind
+    const assigned = await queryOne<{ status: string; order_kind: string; delivery_status: string }>(
+      `SELECT o.status, o.order_kind, d.status AS delivery_status
          FROM deliveries d
          JOIN orders o ON o.id = d.order_id
         WHERE d.order_id = $1 AND d.driver_id = $2 AND d.released_at IS NULL`,
@@ -523,9 +610,9 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     // marcar `DELIVERED` un mandado recién asignado, o retroceder uno ya
     // entregado. Repetir el estado actual sí se acepta — la cola offline
     // reenvía eventos que pueden haberse aplicado ya.
-    if (!canTransition(assigned.status, orderStatus as OrderStatus)) {
+    if (!canTransition(assigned.status, orderStatus as OrderStatus) || !estadoPrevioValido(status, assigned.status)) {
       res.status(409).json({
-        error: `No se puede pasar de ${assigned.status} a ${orderStatus}`,
+        error: `No se puede pasar de ${assigned.status} a ${status}`,
       })
       return
     }
@@ -598,10 +685,15 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     }
 
     await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
-    await query(
-      'UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3',
-      [status, req.params.id, req.user!.userId]
-    )
+    // Un `IN_TRANSIT` repetido (la cola offline reenvía) no puede borrar que ya
+    // llegó a la entrega: el cliente perdería el código recién habilitado.
+    const repiteEnCamino = status === 'IN_TRANSIT' && assigned.delivery_status === 'ARRIVED_TO_DROPOFF'
+    if (!repiteEnCamino) {
+      await query(
+        'UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3 AND released_at IS NULL',
+        [status, req.params.id, req.user!.userId]
+      )
+    }
 
     // Llegar al punto y tener el encargo son dos momentos, y entre medio está
     // la espera a que se lo entreguen. `picked_up_at` se escribía al llegar, así
@@ -617,7 +709,7 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
         await marcarRecogido(String(req.params.id))
       }
     }
-    if (status === 'IN_TRANSIT') {
+    if (status === 'IN_TRANSIT' && !repiteEnCamino) {
       await query(
         'UPDATE deliveries SET picked_up_at = now() WHERE order_id = $1 AND driver_id = $2',
         [req.params.id, req.user!.userId]
@@ -643,6 +735,7 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
     const statusMessages: Record<string, string> = {
       ARRIVED_TO_PICKUP: 'El repartidor llegó al punto de recojo',
       IN_TRANSIT: 'Tu pedido está en camino',
+      ARRIVED_TO_DROPOFF: 'Tu repartidor llegó. Genera el código de entrega en la app y díctaselo.',
       DELIVERED: 'Tu pedido fue entregado',
     }
     const msg = statusMessages[status]
@@ -819,12 +912,17 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // como estado del pedido. El cliente además solo decide dos cosas —dar la
     // entrega por buena o cancelar—; el resto del recorrido lo mueve el
     // repartidor por `delivery-status`.
-    const { status, lateCancelAck } = z
+    const { status, lateCancelAck, cancelMotivo, cancelNotas, soloSiBuscando } = z
       .object({
         status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]),
         // Ciclo 77: el cliente confirmó el aviso de la cláusula 5. Solo se exige
         // al cancelar con el encargo ya recogido; ver más abajo.
         lateCancelAck: z.literal(true).optional(),
+        // 2026-11-09: por qué cancela el cliente. Opcional para no romper apps
+        // viejas; la app nueva lo exige antes de dejar cancelar.
+        cancelMotivo: z.enum(CANCEL_MOTIVOS_CLIENTE).optional(),
+        cancelNotas: z.string().trim().max(500).optional(),
+        soloSiBuscando: z.literal(true).optional(),
       })
       .parse(req.body)
 
@@ -844,6 +942,10 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     }
     if (order.client_id !== req.user!.userId) {
       res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    if (soloSiBuscando && (status !== 'CANCELLED' || order.status !== 'PENDING_ASSIGNMENT')) {
+      res.status(409).json({ error: 'El mandado ya no está buscando repartidor. Revisa su estado antes de cancelar.', code: 'pedido_ya_asignado' })
       return
     }
 
@@ -923,11 +1025,23 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // ve `NEW`, y esta es la única forma de que el hecho sepa por qué murió sin
     // abrir una segunda vía de escritura al fact.
     if (status === 'CANCELLED') {
-      await query('UPDATE orders SET status = $1, cancel_reason_code = $3 WHERE id = $2', [
+      // El motivo que eligió el cliente va en `cancel_notes` (texto): el código
+      // del DW (`cancel_reason_code`) sigue siendo el de siempre, porque es FK
+      // de `dim_motivos_cancelacion` y un valor nuevo rompería el trigger.
+      const notas = cancelMotivo
+        ? `${CANCEL_MOTIVO_TEXTO[cancelMotivo]}${cancelNotas ? ` — ${cancelNotas}` : ''}`
+        : (cancelNotas || null)
+      const actualizado = await queryOne('UPDATE orders SET status = $1, cancel_reason_code = $3, cancel_notes = $4 WHERE id = $2 AND status = $5 RETURNING id', [
         status,
         req.params.id,
         cancelReason,
+        notas,
+        order.status,
       ])
+      if (!actualizado) {
+        res.status(409).json({ error: 'El estado del mandado cambió. Actualiza y vuelve a intentarlo.', code: 'pedido_cambio' })
+        return
+      }
     } else {
       await query('UPDATE orders SET status = $1 WHERE id = $2', [status, req.params.id])
     }
@@ -1015,6 +1129,13 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // Avisa en vivo a clientes/repartidor conectados a la room del pedido, y
       // a los repartidores que lo tenían en su lista de disponibles sin haberlo
       // aceptado (esos no están en la room del pedido).
+      // Primero el motivo, después el borrado: el repartidor que ya tiene el
+      // encargo necesita saber que puede disponer de él (D12).
+      getIo().to(`order:${req.params.id}`).emit('order:cancelled', { orderId: String(req.params.id), reason: cancelReason })
+      // Al repartidor también por su room: puede no estar mirando la entrega.
+      if (order.driver_id && !cancelledByDriver) {
+        getIo().to(`user:${order.driver_id}`).emit('order:cancelled', { orderId: String(req.params.id), reason: cancelReason })
+      }
       getIo().to(`order:${req.params.id}`).emit('order:deleted', { orderId: String(req.params.id) })
       getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId: String(req.params.id) })
       // Historial solo con pedidos completados: la cancelada se borra de la BD
@@ -1445,10 +1566,13 @@ router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Respons
       driver_first_name: string | null
       driver_last_name: string | null
       driver_phone: string | null
+      client_photo: string | null
+      driver_photo: string | null
     }>(
       `SELECT o.client_id, o.status, d.driver_id,
               cu.first_name AS client_first_name, cu.last_name AS client_last_name, cu.phone AS client_phone,
-              du.first_name AS driver_first_name, du.last_name AS driver_last_name, du.phone AS driver_phone
+              du.first_name AS driver_first_name, du.last_name AS driver_last_name, du.phone AS driver_phone,
+              cu.photo_file_name AS client_photo, du.photo_file_name AS driver_photo
        FROM orders o
        JOIN users cu ON cu.id = o.client_id
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
@@ -1484,12 +1608,15 @@ router.get('/orders/:id/contact', requireAuth, async (req: Request, res: Respons
           counterpartId: row.driver_id!,
           name: [row.driver_first_name, row.driver_last_name].filter(Boolean).join(' '),
           phone: row.driver_phone ?? '',
+          // 2026-11-09: la cara de quien le toca la puerta.
+          photoFileName: row.driver_photo,
         }
       : {
           counterpartRole: 'CLIENT' as const,
           counterpartId: row.client_id,
           name: `${row.client_first_name} ${row.client_last_name}`,
           phone: row.client_phone,
+          photoFileName: row.client_photo,
         }
 
     // Ciclo 79: el chat esconde el campo de texto si hay un bloqueo. Se dice

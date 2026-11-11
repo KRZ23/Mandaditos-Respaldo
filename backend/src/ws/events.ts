@@ -10,6 +10,15 @@ export interface ServerToClientEvents {
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
   'order:released': (data: OrderReleasedEvent) => void
+  /** 2026-11-09: el repartidor no avanza y en `releaseAt` se le quita el mandado. Al cliente. */
+  'order:stale-warning': (data: StaleWarningEvent) => void
+  /** El mismo aviso, al repartidor por su room de usuario. */
+  'delivery:stale-warning': (data: StaleWarningEvent) => void
+  /**
+   * Al repartidor: el barrido le quitó el mandado. No es `order:taken`, que
+   * también le llega al que acaba de ganarlo y le borraría el suyo.
+   */
+  'delivery:released': (data: { orderId: string; reason: string }) => void
   /** Plan 92: la promo con cupo venció sin pagar; `amount` es lo que ahora cuesta la comida. */
   'order:promo-expired': (data: { orderId: string; amount: number }) => void
   'order:cancelled': (data: OrderCancelledEvent) => void
@@ -82,6 +91,16 @@ export interface OrderFeeEvent {
  * buscando"; con encargo recogido hay un paquete en la calle, en manos del
  * repartidor anterior, esperando a que otro lo recoja.
  */
+/**
+ * 2026-11-09. Aviso previo a quitarle el mandado al repartidor.
+ * `sin_avanzar`: no llegó al recojo; `offline`: dejó de reportar posición.
+ */
+export interface StaleWarningEvent {
+  orderId: string
+  releaseAt: string
+  reason: 'sin_avanzar' | 'offline'
+}
+
 export interface OrderReleasedEvent {
   orderId: string
   reason: string
@@ -182,6 +201,11 @@ export interface BidPayload {
   completedErrands: number
   distanceKm: number | null
   etaMinutes: number | null
+  /** 2026-11-09: archivo de la foto de perfil; `null` = iniciales. */
+  driverPhotoFileName?: string | null
+  /** Promedio de estrellas; `null` sin calificaciones. */
+  driverRating?: number | null
+  driverRatingCount?: number
 }
 
 export interface BidNewEvent {
@@ -207,7 +231,8 @@ export interface BidAcceptedEvent {
 export interface BidRejectedEvent {
   orderId: string
   bidId: string
-  reason: 'other_driver' | 'expired' | 'busy'
+  /** `client_rejected` (2026-11-09): el cliente la rechazó. */
+  reason: 'other_driver' | 'expired' | 'busy' | 'client_rejected'
 }
 
 /**

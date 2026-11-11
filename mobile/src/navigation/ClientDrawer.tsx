@@ -67,20 +67,14 @@ export const ClientDrawer = () => {
           <AppDrawerContent
             navigation={props.navigation}
             state={props.state}
-            items={[
-              ...items,
-              {
-                label: 'Courier',
-                icon: 'storefront-outline',
-                dividerBefore: true,
-                tint: Colors.success,
-                onPress: () => {
-                  props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
-                },
-              },
-              ...itemsOtrosModos,
-            ]}
+            items={[...items, ...itemsOtrosModos]}
             onLogout={logout}
+            // 2026-11-09: Mandados y Courier como selector arriba, no como ítem.
+            modulo={{
+              actual: 'mandados',
+              irAMandados: () => {},
+              irACourier: () => props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' })),
+            }}
           />
         )}
         screenOptions={{

@@ -8,6 +8,8 @@ import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useHiddenOrdersStore } from '../../store/hiddenOrdersStore'
 import { useChatStore } from '../../store/chatStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
+import { CancelarMandadoSheet } from '../../components/CancelarMandadoSheet'
+import type { CancelMotivo } from '../../services/orderService'
 import { OrderActionsSheet } from '../../components/OrderActionsSheet'
 import { EmptyState } from '../../components/EmptyState'
 import { OrderListSkeleton } from '../../components/skeleton'
@@ -57,10 +59,20 @@ export const MyErrandsScreen = () => {
   // hoja: que no aparezca una caja de Android en medio de la app.
   const [deleteError, setDeleteError] = React.useState<string | null>(null)
 
+  // 2026-11-09: eliminar un mandado vivo es cancelarlo, y pasa por la misma
+  // hoja que en el seguimiento: motivo y escribir CANCELAR.
+  const [cancelando, setCancelando] = React.useState<Order | null>(null)
+  const [cancelBusy, setCancelBusy] = React.useState(false)
   const deleteOrder = useCallback(
-    async (order: Order) => {
+    async (order: Order, cancelMotivo: CancelMotivo, cancelNotas: string) => {
       setDeleteError(null)
-      const ok = await updateOrderStatus(order.id, 'CANCELLED')
+      setCancelBusy(true)
+      const ok = await updateOrderStatus(order.id, 'CANCELLED', {
+        cancelMotivo,
+        cancelNotas: cancelNotas || undefined,
+      })
+      setCancelBusy(false)
+      setCancelando(null)
       if (!ok) {
         setDeleteError('No se pudo eliminar el mandado. Revisa tu conexión e inténtalo de nuevo.')
         return
@@ -91,7 +103,7 @@ export const MyErrandsScreen = () => {
     >
       <View style={styles.cardHeader}>
         <View style={styles.badgeRow}>
-          <OrderStatusBadge status={item.status} />
+          <OrderStatusBadge status={item.status} label={item.status === 'PENDING_ASSIGNMENT' ? (item.releasedCount ? 'Buscando otro repartidor' : 'Buscando repartidor') : undefined} />
           {/* Un mandado se paga en la puerta, fuera de la app: "pendiente" ahí
               es ruido. Solo la comida de Courier se cobra adentro. */}
           {item.orderKind === 'MERCHANT' && item.paymentStatus !== 'paid' && (
@@ -205,8 +217,18 @@ export const MyErrandsScreen = () => {
       <OrderActionsSheet
         order={actionsOrder}
         onClose={() => setActionsOrder(null)}
-        onDelete={(order) => void deleteOrder(order)}
+        // La hoja de acciones se está cerrando: la de cancelar se abre al
+        // terminar, porque iOS no presenta un modal sobre otro que sale.
+        onDelete={(order) => setTimeout(() => setCancelando(order), 320)}
         onHide={(order) => hide(order.id)}
+      />
+
+      <CancelarMandadoSheet
+        visible={cancelando !== null}
+        onClose={() => setCancelando(null)}
+        onConfirm={(motivo, notas) => cancelando && void deleteOrder(cancelando, motivo, notas)}
+        busy={cancelBusy}
+        conRepartidor={cancelando?.status === 'ASSIGNED'}
       />
     </View>
   )

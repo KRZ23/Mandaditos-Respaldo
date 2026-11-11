@@ -1,6 +1,8 @@
 export { Skeleton, Bone, BoneCircle, BonePill } from './Skeleton'
 export {
   OrderCardBones,
+  OrderCardCompactBones,
+  DriverOrderListSkeleton,
   MerchantRowBones,
   ListRowBones,
   OrderListSkeleton,

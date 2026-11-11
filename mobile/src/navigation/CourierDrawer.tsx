@@ -8,7 +8,8 @@
 
 import React, { useMemo } from 'react'
 import { createDrawerNavigator } from '@react-navigation/drawer'
-import { CommonActions } from '@react-navigation/native'
+import { CommonActions, useNavigation } from '@react-navigation/native'
+import { CourierAvisoSheet } from '../components/CourierAvisoSheet'
 import { CourierStack } from './CourierStack'
 import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { useAuthStore } from '../store/authStore'
@@ -19,6 +20,7 @@ import { typography } from '../theme/claymorphism'
 const Drawer = createDrawerNavigator()
 
 export const CourierDrawer = () => {
+  const rootNavigation = useNavigation<any>()
   const logout = useAuthStore((s) => s.logout)
   const user = useAuthStore((s) => s.user)
   const { cambiar: pasarARepartidor, texto: textoRepartidor } = useCambiarModo('DRIVER')
@@ -50,25 +52,20 @@ export const CourierDrawer = () => {
   )
 
   return (
+    <>
     <Drawer.Navigator
       drawerContent={(props) => (
         <AppDrawerContent
           navigation={props.navigation}
           state={props.state}
-          items={[
-            ...items,
-            {
-              label: 'Volver a Mandados',
-              icon: 'swap-horizontal-outline',
-              dividerBefore: true,
-              tint: Colors.info,
-              onPress: () => {
-                props.navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))
-              },
-            },
-            ...itemsOtrosModos,
-          ]}
+          items={[...items, ...itemsOtrosModos]}
           onLogout={logout}
+          // 2026-11-09: el mismo selector que en Mandados, con Courier marcado.
+          modulo={{
+            actual: 'courier',
+            irAMandados: () => props.navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' })),
+            irACourier: () => {},
+          }}
         />
       )}
       screenOptions={{
@@ -85,5 +82,11 @@ export const CourierDrawer = () => {
         options={{ drawerItemStyle: { display: 'none' } }}
       />
     </Drawer.Navigator>
+    {/* 2026-11-09: Courier solo tiene comercios aliados. Si el que busca no
+        está, la salida es pedir por su cuenta y mandar a recoger. */}
+    <CourierAvisoSheet
+      onPedirMandado={() => rootNavigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'Home' } })}
+    />
+    </>
   )
 }

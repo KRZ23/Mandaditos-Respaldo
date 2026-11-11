@@ -28,6 +28,10 @@ export interface RegisterInput {
   role: 'CLIENT' | 'DRIVER'
   /** Ciclo 71: la versión de términos que el usuario vio y marcó. Obligatoria. */
   termsVersion: string
+  /** 2026-11-09: 8 dígitos. Una cuenta por DNI (409 `dni_en_uso`). */
+  dni: string
+  /** 2026-11-09: `AAAA-MM-DD`. Mayor de 18 (lo decide el servidor). */
+  birthDate: string
 }
 
 export interface LoginInput {

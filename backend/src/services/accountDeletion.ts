@@ -191,6 +191,10 @@ export async function borrarCuenta(userId: string): Promise<boolean> {
               photo_file_name = NULL,
               public_key = NULL,
               vehicle_plate = NULL,
+              -- 2026-11-09: DNI y fecha de nacimiento son PII. Limpiar el DNI
+              -- además lo libera para una cuenta nueva de la misma persona.
+              dni = NULL,
+              birth_date = NULL,
               password_hash = '!',
               -- Plan 90: sin esto, volver a entrar con la misma cuenta de
               -- Google chocaría con el índice único de la lápida.

@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
-import { DELIVERY_TO_ORDER_STATUS } from '../config/deliveryStatus'
+import { DELIVERY_TO_ORDER_STATUS, estadoPrevioValido } from '../config/deliveryStatus'
 import { canTransition, type OrderStatus } from '../config/orderStatus'
 import { enforceGeofence } from '../services/geofence'
 import { marcarRecogido } from '../services/merchantOrders'
@@ -67,6 +67,7 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         // repartidor estaba sin señal. Repetir el estado actual sí pasa, así
         // que un evento ya aplicado no se queda reintentando.
         if (!canTransition(assigned[0].status, orderStatus as OrderStatus)) continue
+        if (!estadoPrevioValido(status, assigned[0].status)) continue
 
         // Ciclo 35: la geocerca también se aplica al drenar la cola. El evento
         // offline no lleva coordenadas — se usa la última reportada y fresca;
@@ -115,7 +116,10 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
         }
 
         await query(
-          `UPDATE deliveries SET status = $1 WHERE order_id = $2 AND driver_id = $3`,
+          // Un IN_TRANSIT reenviado no borra que ya llegó a la entrega.
+          `UPDATE deliveries SET status = $1::text
+            WHERE order_id = $2 AND driver_id = $3 AND released_at IS NULL
+              AND NOT (status = 'ARRIVED_TO_DROPOFF' AND $1::text = 'IN_TRANSIT')`,
           [status, orderId, req.user!.userId]
         )
         await query(`UPDATE orders SET status = $1 WHERE id = $2`, [orderStatus, orderId])

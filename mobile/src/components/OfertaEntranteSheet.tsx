@@ -82,9 +82,9 @@ export const OfertaEntranteSheet = () => {
       setEligiendo(true)
       try {
         await bidService.accept(orderId, bidId)
-        // La hoja se va sola: aceptar saca el pedido de PENDING_ASSIGNMENT y
-        // el servidor manda `bid:gone` por las demás.
-        descartar(orderId)
+        // Elegida: las ofertas de este pedido se borran aquí mismo, sin esperar
+        // a que el servidor avise por cada una (antes quedaban y reaparecían).
+        useOfertasStore.getState().olvidarPedido(orderId)
         notify.success('Repartidor asignado', 'Ya va en camino a recoger tu pedido.')
         // Al seguimiento: ahí está el repartidor en el mapa, el chat y el
         // código de confirmación de la entrega.

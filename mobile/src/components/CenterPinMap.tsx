@@ -9,6 +9,8 @@ import {
   Camera,
   Marker,
   MapPin,
+  PackageMarker,
+  FlagMarker,
   RoutePolyline,
   MAP_STYLE_URL,
   PIURA_CENTER,
@@ -35,6 +37,8 @@ const FOCUS_ZOOM = 16
 interface PinMarker {
   coords: Coordinates
   color: string
+  /** `package` = punto A (recojo), `flag` = punto B (entrega). Sin él, un punto de color. */
+  kind?: 'dot' | 'package' | 'flag'
 }
 
 interface CenterPinMapProps {
@@ -353,10 +357,18 @@ export const CenterPinMap = ({
         ))}
         {markers.map((marker) => (
           <Marker
-            key={`${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
+            key={`${marker.kind ?? 'dot'}-${marker.color}-${marker.coords.latitude}-${marker.coords.longitude}`}
             lngLat={toLngLat(marker.coords)}
+            // El paquete y la bandera tienen punta: la punta es la coordenada.
+            anchor={marker.kind === 'package' || marker.kind === 'flag' ? 'bottom' : 'center'}
           >
-            <MapPin color={marker.color} />
+            {marker.kind === 'package' ? (
+              <PackageMarker />
+            ) : marker.kind === 'flag' ? (
+              <FlagMarker />
+            ) : (
+              <MapPin color={marker.color} />
+            )}
           </Marker>
         ))}
       </MapView>

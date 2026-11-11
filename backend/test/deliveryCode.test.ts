@@ -68,6 +68,13 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
         [id, email, rol],
       )
     }
+    // Las pruebas de entrega ocurren en el destino, con GPS reciente para la
+    // geocerca; de lo contrario se detienen antes de validar el código.
+    await db.query(
+      `INSERT INTO driver_gps_track (driver_id, is_online, last_lat, last_lng, updated_at)
+       VALUES ($1, true, -5.091, -81.116, now())`,
+      [ids.driver],
+    )
 
     tokDriver = generateToken({ userId: ids.driver, email: 'd', role: 'DRIVER', tokenVersion: 0 })
     tokCliente = generateToken({ userId: ids.cliente, email: 'c', role: 'CLIENT', tokenVersion: 0 })
@@ -93,6 +100,7 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
       await db.query(`DELETE FROM deliveries WHERE order_id = ANY($1)`, [ordersToClean])
       await db.query(`DELETE FROM orders WHERE id = ANY($1)`, [ordersToClean])
     }
+    await db.query(`DELETE FROM driver_gps_track WHERE driver_id = $1`, [ids.driver])
     await db.query(`DELETE FROM users WHERE id IN ($1, $2)`, [ids.driver, ids.cliente])
     server?.close()
   })

@@ -55,7 +55,7 @@ export function geofenceTarget(status: string, order: {
     if (order.pickup_lat == null || order.pickup_lng == null) return null
     return { lat: Number(order.pickup_lat), lng: Number(order.pickup_lng) }
   }
-  if (status === 'DELIVERED') {
+  if (status === 'DELIVERED' || status === 'ARRIVED_TO_DROPOFF') {
     if (order.delivery_lat == null || order.delivery_lng == null) return null
     return { lat: Number(order.delivery_lat), lng: Number(order.delivery_lng) }
   }

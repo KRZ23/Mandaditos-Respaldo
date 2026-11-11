@@ -6,6 +6,8 @@ import {
   ORDER_PENDING_TTL_MINUTES,
   ASSIGNED_STALE_MINUTES,
   ASSIGNED_OFFLINE_GRACE_MINUTES,
+  ASSIGNED_WARN_BEFORE_MINUTES,
+  ASSIGNED_OFFLINE_WARN_MINUTES,
   MAX_ORDER_RELEASES,
   HANDOFF_TTL_MINUTES,
   MERCHANT_AUTO_CONFIRM_HOURS,
@@ -29,11 +31,11 @@ import { barrerPromosVencidas } from './promoPlazo'
 // la purga de GPS del ciclo 30.
 
 /**
- * Cada cuánto se revisa. Más corto que los otros dos barridos —presencia va a
- * 60 s, ofertas a 30— porque de este cuelga la publicación diferida: con un
- * minuto, la ventana de gracia de 30 s se convertiría en hasta 90.
+ * El mantenimiento conserva su frecuencia; la publicación se revisa aparte
+ * para reducir la espera sin ejecutar todos los barridos cada cinco segundos.
  */
 const SWEEP_INTERVAL_MS = 15_000
+const PUBLISH_INTERVAL_MS = 5_000
 
 /**
  * Anuncia los mandados cuya ventana de gracia ya venció.
@@ -149,6 +151,95 @@ async function expirarPendientes(): Promise<number> {
 }
 
 /**
+ * Avisa ANTES de quitar el mandado (2026-11-09).
+ *
+ * `liberarAsignadosMuertos` se lo quitaba sin decir nada: el repartidor se
+ * enteraba cuando ya no lo tenía, y el cliente veía volver la búsqueda sin
+ * saber por qué. Ahora, unos minutos antes, los dos reciben un aviso —por
+ * socket y por push, que es lo que llega con la app cerrada o navegando en
+ * Maps—. Una sola vez por entrega: `stale_warned_at` lo marca en el mismo
+ * UPDATE que la elige, así dos pasadas del barrido no avisan dos veces.
+ */
+async function avisarAsignadosLentos(): Promise<number> {
+  const avisados = await query<{
+    order_id: string
+    driver_id: string
+    client_id: string
+    motivo: 'sin_avanzar' | 'offline'
+    release_at: Date
+  }>(
+    `WITH candidatos AS (
+       SELECT d.id AS delivery_id, o.id AS order_id, d.driver_id, o.client_id,
+              CASE WHEN g.updated_at IS NULL
+                     OR g.updated_at < now() - ($3 || ' minutes')::interval
+                   THEN 'offline' ELSE 'sin_avanzar' END AS motivo,
+              CASE WHEN g.updated_at IS NULL
+                     OR g.updated_at < now() - ($3 || ' minutes')::interval
+                   THEN LEAST(
+                          (d.assigned_at AT TIME ZONE 'UTC') + ($1 || ' minutes')::interval,
+                          GREATEST(
+                            (d.assigned_at AT TIME ZONE 'UTC'),
+                            COALESCE(g.updated_at AT TIME ZONE 'UTC', now())
+                          ) + ($4 || ' minutes')::interval
+                        )
+                   ELSE (d.assigned_at AT TIME ZONE 'UTC') + ($1 || ' minutes')::interval
+              END AS release_at
+         FROM orders o
+         JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+         LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
+        WHERE o.status = 'ASSIGNED'
+          AND o.order_kind IN ('ERRAND', 'MERCHANT')
+          AND d.picked_up_at IS NULL
+          AND d.stale_warned_at IS NULL
+          AND (
+            d.assigned_at < now() - (($1::int - $2::int) || ' minutes')::interval
+            OR (
+              (g.updated_at IS NULL OR g.updated_at < now() - ($3 || ' minutes')::interval)
+              AND d.assigned_at < now() - ($3 || ' minutes')::interval
+            )
+          )
+     )
+     UPDATE deliveries d
+        SET stale_warned_at = now()
+       FROM candidatos c
+      WHERE d.id = c.delivery_id
+     RETURNING c.order_id, c.driver_id, c.client_id, c.motivo, c.release_at`,
+    [
+      String(ASSIGNED_STALE_MINUTES),
+      String(ASSIGNED_WARN_BEFORE_MINUTES),
+      String(ASSIGNED_OFFLINE_WARN_MINUTES),
+      String(ASSIGNED_OFFLINE_GRACE_MINUTES),
+    ],
+  )
+
+  for (const fila of avisados) {
+    const releaseAt = new Date(fila.release_at).toISOString()
+    const minutos = Math.max(1, Math.round((new Date(fila.release_at).getTime() - Date.now()) / 60_000))
+    const evento = { orderId: fila.order_id, releaseAt, reason: fila.motivo }
+    getIo().to(`user:${fila.driver_id}`).emit('delivery:stale-warning', evento)
+    getIo().to(`order:${fila.order_id}`).emit('order:stale-warning', evento)
+
+    notifyUser(
+      fila.driver_id,
+      fila.motivo === 'offline' ? 'No recibimos tu ubicación' : 'Se acaba el tiempo',
+      fila.motivo === 'offline'
+        ? `Abre la app y activa el GPS. En ${minutos} min el mandado vuelve a la lista y cuenta como abandono.`
+        : `Llega al punto de recojo en ${minutos} min o el mandado vuelve a la lista y cuenta como abandono.`,
+      { type: 'delivery_stale_warning', orderId: fila.order_id },
+    ).catch(() => {})
+    notifyUser(
+      fila.client_id,
+      'Tu repartidor no avanza',
+      `Si no llega al recojo en ${minutos} min, buscaremos otro repartidor automáticamente. No tienes que hacer nada.`,
+      { type: 'order_stale_warning', orderId: fila.order_id },
+    ).catch(() => {})
+  }
+
+  if (avisados.length > 0) console.log(`[Orders] ${avisados.length} aviso(s) de inactividad`)
+  return avisados.length
+}
+
+/**
  * Quita el mandado a quien lo aceptó y no llegó nunca al recojo.
  *
  * Dos umbrales, porque son dos historias distintas. Al que dejó de reportar
@@ -194,6 +285,17 @@ async function liberarAsignadosMuertos(): Promise<number> {
     if (!resultado.ok || !resultado.order) continue
 
     await avisarAlClienteDeLaLiberacion(resultado, 'DRIVER_INACTIVO')
+    // Y a él: con la app cerrada o en Maps no se entera por el socket.
+    if (resultado.driverId) {
+      notifyUser(
+        resultado.driverId,
+        'Te quitamos el mandado',
+        fila.motivo === 'offline'
+          ? 'Dejamos de recibir tu ubicación y volvió a la lista. Cuenta como abandono.'
+          : 'No llegaste al recojo a tiempo y volvió a la lista. Cuenta como abandono.',
+        { type: 'delivery_released', orderId: fila.id },
+      ).catch(() => {})
+    }
     liberados++
   }
 
@@ -307,6 +409,7 @@ async function avisarAlClienteDeLaLiberacion(
   }
   if (resultado.driverId) {
     getIo().to(`user:${resultado.driverId}`).emit('order:taken', { orderId: orden.id })
+    getIo().to(`user:${resultado.driverId}`).emit('delivery:released', { orderId: orden.id, reason })
   }
 }
 
@@ -353,6 +456,7 @@ async function autoConfirmarMerchantDelivered(): Promise<number> {
 export async function sweepOrders(): Promise<void> {
   await publicarPendientes()
   await expirarPendientes()
+  await avisarAsignadosLentos()
   await liberarAsignadosMuertos()
   await cerrarCustodiasVencidas()
   await autoConfirmarMerchantDelivered()
@@ -369,6 +473,10 @@ export async function sweepOrders(): Promise<void> {
 }
 
 export function startOrderSweep(): NodeJS.Timeout {
+  const publicationTimer = setInterval(() => {
+    publicarPendientes().catch((err) => console.error('[Orders] publish error:', err))
+  }, PUBLISH_INTERVAL_MS)
+  publicationTimer.unref()
   const timer = setInterval(() => {
     sweepOrders().catch((err) => console.error('[Orders] sweep error:', err))
   }, SWEEP_INTERVAL_MS)

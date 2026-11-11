@@ -70,6 +70,11 @@ export interface BidView {
   /** Al punto de recojo. `null` si el repartidor perdió la posición después de ofertar. */
   distanceKm: number | null
   etaMinutes: number | null
+  /** Archivo de la foto de perfil; `null` = iniciales. */
+  driverPhotoFileName: string | null
+  /** Promedio de estrellas; `null` sin calificaciones. */
+  driverRating: number | null
+  driverRatingCount: number
 }
 
 interface BidRow {
@@ -84,6 +89,9 @@ interface BidRow {
   last_name: string
   completed_errands: string
   distance_km: string | null
+  photo_file_name: string | null
+  rating_avg: string | null
+  rating_count: string
 }
 
 function mapBid(row: BidRow): BidView {
@@ -103,6 +111,9 @@ function mapBid(row: BidRow): BidView {
     // sobre calles que no consultamos sería inventarlo.
     distanceKm,
     etaMinutes: distanceKm == null ? null : Math.max(1, Math.round((distanceKm / AVERAGE_SPEED_KMH) * 60)),
+    driverPhotoFileName: row.photo_file_name ?? null,
+    driverRating: row.rating_avg == null ? null : Number(row.rating_avg),
+    driverRatingCount: Number(row.rating_count),
   }
 }
 
@@ -117,7 +128,11 @@ function mapBid(row: BidRow): BidView {
  */
 const BID_SELECT = `
   SELECT b.id, b.order_id, b.driver_id, b.amount, b.published_fee, b.created_at, b.expires_at,
-         u.first_name, u.last_name,
+         u.first_name, u.last_name, u.photo_file_name,
+         -- 2026-11-09: la cara y la calificación ayudan a elegir. La foto se
+         -- sirve con sesión por GET /users/:id/photo; acá solo va el nombre.
+         (SELECT round(avg(r.rating)::numeric, 1) FROM driver_reviews r WHERE r.driver_id = b.driver_id) AS rating_avg,
+         (SELECT count(*) FROM driver_reviews r WHERE r.driver_id = b.driver_id) AS rating_count,
          (SELECT count(*) FROM deliveries d
             JOIN orders o2 ON o2.id = d.order_id
            WHERE d.driver_id = b.driver_id
@@ -256,6 +271,29 @@ export async function withdrawBid(orderId: string, driverId: string): Promise<st
     [orderId, driverId],
   )
   return row?.id ?? null
+}
+
+/**
+ * 2026-11-09. El cliente rechaza una oferta. Antes "Rechazar" solo la ocultaba
+ * en su teléfono y el repartidor seguía esperando hasta que vencía. Devuelve
+ * el repartidor para avisarle, o `null` si la oferta ya no estaba viva.
+ */
+export async function rejectBid(orderId: string, bidId: string): Promise<string | null> {
+  return withTransaction(async (client) => {
+    const { rows } = await client.query<{ driver_id: string }>(
+      'SELECT driver_id FROM order_bids WHERE id = $1 AND order_id = $2', [bidId, orderId],
+    )
+    if (!rows[0]) return null
+    // Mismo lock que aceptar: rechazar no puede intercalarse entre la lectura
+    // de una oferta viva y su asignación, enviando dos resultados opuestos.
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [rows[0].driver_id])
+    const rejected = await client.query<{ driver_id: string }>(
+      `UPDATE order_bids SET status = 'REJECTED'
+        WHERE id = $1 AND order_id = $2 AND status = 'PENDING'
+        RETURNING driver_id`, [bidId, orderId],
+    )
+    return rejected.rows[0]?.driver_id ?? null
+  })
 }
 
 export type AcceptBidError = 'bid_gone' | 'driver_busy' | 'order_taken'

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   View,
   Text,
@@ -10,11 +10,11 @@ import {
   Linking,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
-import { API_BASE_URL } from '../../services'
 import { Ionicons } from '@expo/vector-icons'
+import Constants from 'expo-constants'
+import { API_BASE_URL, authService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
 import { useOrderStore } from '../../store/orderStore'
-import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { formatCurrency } from '../../utils'
 import { AppHeader } from '../../components/AppHeader'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
@@ -24,10 +24,36 @@ import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { CambiarModoButton } from '../../components/CambiarModoButton'
-import { authService } from '../../services'
+import { TermsModal } from '../../components/TermsModal'
 import { isValidPeruPhone } from '../../config/errandDetails'
 import { notify } from '../../store/feedbackStore'
+import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
+import type { Order } from '../../types'
+
+// ============================================================
+// Perfil del cliente (2026-11-09)
+// ============================================================
+// Mismo lenguaje que el menú y el login: tarjetas blancas sobre crema, íconos en
+// baldosa. La lógica no cambia (foto, teléfono, modos, borrado, privacidad);
+// suma un resumen de lo pedido, los términos a mano, y "Cerrar sesión" pide
+// confirmación como en el menú — aquí salía al primer toque.
+
+const VERSION = Constants.expoConfig?.version ?? ''
+
+const fechaCorta = (iso: string) =>
+  new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })
+
+/** Baldosa de ícono, la misma del menú lateral. */
+const IconTile = ({ name, tone = 'neutral' }: { name: keyof typeof Ionicons.glyphMap; tone?: 'neutral' | 'brand' | 'warn' }) => (
+  <View style={[styles.tile, tone === 'brand' && styles.tileBrand, tone === 'warn' && styles.tileWarn]}>
+    <Ionicons
+      name={name}
+      size={19}
+      color={tone === 'brand' ? Colors.primary : tone === 'warn' ? Colors.warningText : Colors.textSecondary}
+    />
+  </View>
+)
 
 /**
  * Teléfono editable (plan 90). Una cuenta creada con Google nace sin teléfono
@@ -61,49 +87,51 @@ const TelefonoEditable = ({ phone }: { phone?: string | null }) => {
 
   if (!editando && phone) {
     return (
-      <View style={styles.infoRow}>
-        <Ionicons name="call-outline" size={20} color={Colors.textSecondary} />
-        <View style={styles.infoContent}>
-          <Text style={styles.infoLabel}>Teléfono</Text>
-          <Text style={styles.infoValue}>{phone}</Text>
+      <View style={styles.row}>
+        <IconTile name="call-outline" />
+        <View style={styles.rowText}>
+          <Text style={styles.rowLabel}>Celular</Text>
+          <Text style={styles.rowValue}>{phone}</Text>
         </View>
         <TouchableOpacity
-          onPress={() => setEditando(true)}
+          onPress={() => {
+            setValor(phone)
+            setEditando(true)
+          }}
           accessibilityRole="button"
-          accessibilityLabel="Cambiar teléfono"
-          hitSlop={12}
+          accessibilityLabel="Cambiar celular"
+          style={styles.rowAction}
         >
-          <Ionicons name="create-outline" size={20} color={Colors.textSecondary} />
+          <Text style={styles.rowActionText}>Cambiar</Text>
         </TouchableOpacity>
       </View>
     )
   }
 
   return (
-    <View style={styles.infoRow}>
-      <Ionicons name="call-outline" size={20} color={phone ? Colors.textSecondary : Colors.warning} />
-      <View style={styles.infoContent}>
-        <Text style={styles.infoLabel}>Teléfono</Text>
-        {!phone && (
-          <Text style={styles.telefonoAviso}>Agrégalo para que el repartidor pueda llamarte.</Text>
-        )}
+    <View style={styles.row}>
+      <IconTile name="call-outline" tone={phone ? 'neutral' : 'warn'} />
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel}>Celular</Text>
+        {!phone && <Text style={styles.telefonoAviso}>Agrégalo para que el repartidor pueda llamarte.</Text>}
         <View style={styles.telefonoFila}>
           <TextInput
             style={styles.telefonoInput}
             value={valor}
-            onChangeText={setValor}
+            onChangeText={(v) => setValor(v.replace(/\D/g, '').slice(0, 9))}
             placeholder="987654321"
             placeholderTextColor={Colors.textDisabled}
             keyboardType="phone-pad"
-            maxLength={15}
-            accessibilityLabel="Teléfono"
+            maxLength={9}
+            accessibilityLabel="Celular"
+            autoFocus={Boolean(phone)}
           />
           <TouchableOpacity
             style={styles.telefonoGuardar}
             onPress={guardar}
             disabled={guardando}
             accessibilityRole="button"
-            accessibilityLabel="Guardar teléfono"
+            accessibilityLabel="Guardar celular"
           >
             {guardando ? (
               <ActivityIndicator size="small" color={Colors.white} />
@@ -112,7 +140,31 @@ const TelefonoEditable = ({ phone }: { phone?: string | null }) => {
             )}
           </TouchableOpacity>
         </View>
+        {phone ? (
+          <TouchableOpacity onPress={() => setEditando(false)} accessibilityRole="button" style={styles.cancelarEdicion}>
+            <Text style={styles.cancelarEdicionTexto}>Cancelar</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
+    </View>
+  )
+}
+
+/** Fila de un pedido completado: comida (Courier) o mandado. */
+const PedidoReciente = ({ order }: { order: Order }) => {
+  const esComida = order.orderKind === 'MERCHANT'
+  return (
+    <View style={styles.row}>
+      <IconTile name={esComida ? 'storefront-outline' : 'cube-outline'} tone="brand" />
+      <View style={styles.rowText}>
+        <Text style={styles.rowValue} numberOfLines={1}>
+          {esComida && order.merchantName ? order.merchantName : order.deliveryAddress}
+        </Text>
+        <Text style={styles.rowLabel} numberOfLines={1}>
+          {esComida ? 'Pedido de Courier' : 'Mandado'} · {fechaCorta(order.createdAt)}
+        </Text>
+      </View>
+      <Text style={styles.monto}>{formatCurrency(order.deliveryFee)}</Text>
     </View>
   )
 }
@@ -123,110 +175,186 @@ export const ProfileScreen = () => {
   const { orders } = useOrderStore()
   const { ocupado, elegirOrigen } = useProfilePhoto()
   const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
-  // El FAB de Courier tapaba "Política de privacidad", y con tres botones
-  // también la barra del sistema.
+  const [terminosVisibles, setTerminosVisibles] = useState(false)
   const bottomSpace = useBottomSpace()
-  // Historial solo con pedidos completados (y pagados): las canceladas se
-  // borran de la BD y nunca aparecen acá.
-  const completedOrders = orders.filter((o) => o.status === 'COMPLETED_CONFIRMED')
+
+  // Historial solo con pedidos completados: los cancelados se borran de la base
+  // y nunca aparecen acá.
+  const completados = useMemo(
+    () =>
+      orders
+        .filter((o) => o.status === 'COMPLETED_CONFIRMED')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [orders],
+  )
+  // Lo pagado en repartos (la tarifa), no la comida: es lo único que la app
+  // sabe de todos los pedidos.
+  const enRepartos = completados.reduce((t, o) => t + (Number(o.deliveryFee) || 0), 0)
 
   if (!user) return null
+
+  const salir = async () => {
+    const ok = await confirmar({
+      titulo: 'Cerrar sesión',
+      mensaje: '¿Quieres salir de tu cuenta? Vas a tener que volver a ingresar.',
+      aceptar: 'Cerrar sesión',
+      destructivo: true,
+    })
+    if (ok) logout()
+  }
 
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Perfil" />
-      <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab }}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.avatarBoton}
-          onPress={elegirOrigen}
-          disabled={ocupado}
-          accessibilityRole="button"
-          accessibilityLabel={user.photoFileName ? 'Cambiar mi foto' : 'Agregar mi foto'}
-        >
-          <UserAvatar
-            userId={user.id}
-            photoFileName={user.photoFileName}
-            firstName={user.firstName}
-            lastName={user.lastName}
-            size={80}
-            style={styles.avatar}
-          />
-          <View style={styles.camara}>
-            {ocupado ? (
-              <ActivityIndicator size="small" color={Colors.surface} />
-            ) : (
-              <Ionicons name="camera" size={15} color={Colors.surface} />
-            )}
-          </View>
-        </TouchableOpacity>
-        <Text style={styles.name}>{user.firstName} {user.lastName}</Text>
-        <View style={styles.roleBadge}>
-          <Ionicons name="person-outline" size={14} color={Colors.textSecondary} />
-          <Text style={styles.roleText}>Cliente</Text>
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Información Personal</Text>
-        <View style={styles.infoCard}>
-          <View style={styles.infoRow}>
-            <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} />
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Email</Text>
-              <Text style={styles.infoValue}>{user.email}</Text>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpace.scrollWithFab }]}>
+        {/* ── Quién eres ── */}
+        <View style={styles.card}>
+          <View style={styles.identidad}>
+            <TouchableOpacity
+              onPress={elegirOrigen}
+              disabled={ocupado}
+              accessibilityRole="button"
+              accessibilityLabel={user.photoFileName ? 'Cambiar mi foto' : 'Agregar mi foto'}
+            >
+              <UserAvatar
+                userId={user.id}
+                photoFileName={user.photoFileName}
+                firstName={user.firstName}
+                lastName={user.lastName}
+                size={76}
+              />
+              <View style={styles.camara}>
+                {ocupado ? (
+                  <ActivityIndicator size="small" color={Colors.surface} />
+                ) : (
+                  <Ionicons name="camera" size={14} color={Colors.surface} />
+                )}
+              </View>
+            </TouchableOpacity>
+            <View style={styles.identidadTexto}>
+              <Text style={styles.nombre} numberOfLines={2}>
+                {user.firstName} {user.lastName}
+              </Text>
+              <Text style={styles.email} numberOfLines={1}>
+                {user.email}
+              </Text>
+              <View style={styles.rolChip}>
+                <Ionicons name="person" size={12} color={Colors.primaryText} />
+                <Text style={styles.rolTexto}>Cliente</Text>
+              </View>
             </View>
           </View>
-          <View style={styles.divider} />
+
+          <View style={styles.stats}>
+            <View style={styles.stat}>
+              <Text style={styles.statValor}>{completados.length}</Text>
+              <Text style={styles.statLabel}>{completados.length === 1 ? 'pedido completado' : 'pedidos completados'}</Text>
+            </View>
+            <View style={styles.statDivisor} />
+            <View style={styles.stat}>
+              <Text style={styles.statValor}>{formatCurrency(enRepartos)}</Text>
+              <Text style={styles.statLabel}>en repartos</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* ── Tus datos ── */}
+        <Text style={styles.seccion}>Tus datos</Text>
+        <View style={styles.card}>
+          <View style={styles.row}>
+            <IconTile name="mail-outline" />
+            <View style={styles.rowText}>
+              <Text style={styles.rowLabel}>Email</Text>
+              <Text style={styles.rowValue} numberOfLines={1}>
+                {user.email}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.divisor} />
           <TelefonoEditable phone={user.phone} />
         </View>
-      </View>
 
-      <View style={styles.historySection}>
-        <Text style={styles.historyTitle}>Historial reciente</Text>
-        {completedOrders.length === 0 ? (
-          <Text style={styles.emptyText}>No tienes pedidos recientes</Text>
-        ) : (
-          completedOrders.slice(0, 5).map((order) => (
-            <View key={order.id} style={styles.historyItem}>
-              <View style={styles.historyRow}>
-                <Text style={styles.historyAddress} numberOfLines={1}>
-                  {order.deliveryAddress}
-                </Text>
-                <Text style={styles.historyAmount}>
-                  {formatCurrency(order.deliveryFee)}
-                </Text>
-              </View>
-              <OrderStatusBadge status={order.status} />
-            </View>
-          ))
-        )}
-      </View>
-
-      {/* Ciclo 89: solo para quien el admin habilitó como repartidor o
-          vinculó a un comercio. Sin la condición acá, la sección vacía dejaría
-          su margen en el perfil de cualquier cliente. */}
-      {user?.isDriver || user?.isMerchant ? (
-        <View style={[styles.section, styles.modos]}>
-          <CambiarModoButton hacia="DRIVER" />
-          <CambiarModoButton hacia="MERCHANT" />
+        {/* ── Pedidos recientes ── */}
+        <View style={styles.seccionFila}>
+          <Text style={[styles.seccion, styles.seccionSinMargen]}>Pedidos recientes</Text>
+          {completados.length > 0 && (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('MyErrands')}
+              accessibilityRole="link"
+              style={styles.verTodos}
+            >
+              <Text style={styles.verTodosTexto}>Ver mis mandados</Text>
+            </TouchableOpacity>
+          )}
         </View>
-      ) : null}
+        <View style={styles.card}>
+          {completados.length === 0 ? (
+            <View style={styles.vacio}>
+              <Ionicons name="cube-outline" size={28} color={Colors.textDisabled} />
+              <Text style={styles.vacioTexto}>Aquí verás tus pedidos cuando se completen.</Text>
+            </View>
+          ) : (
+            completados.slice(0, 4).map((order, i) => (
+              <React.Fragment key={order.id}>
+                {i > 0 && <View style={styles.divisor} />}
+                <PedidoReciente order={order} />
+              </React.Fragment>
+            ))
+          )}
+        </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Cuenta</Text>
-        <TouchableOpacity accessibilityRole="button" style={styles.logoutButton} onPress={logout}>
-          <Ionicons name="log-out-outline" size={20} color={Colors.error} />
-          <Text style={styles.logoutText}>Cerrar Sesión</Text>
-          <Ionicons name="chevron-forward" size={20} color={Colors.error} />
-        </TouchableOpacity>
+        {/* Ciclo 89: solo para quien el admin habilitó como repartidor o vinculó
+            a un comercio. */}
+        {user.isDriver || user.isMerchant ? (
+          <>
+            <Text style={styles.seccion}>Otros modos</Text>
+            <View style={styles.modos}>
+              <CambiarModoButton hacia="DRIVER" />
+              <CambiarModoButton hacia="MERCHANT" />
+            </View>
+          </>
+        ) : null}
 
-        {/* Ciclo 66. Play exige un camino de borrado dentro de la app desde que
-            se puede crear una cuenta. Va debajo de "Cerrar sesión", en gris y
-            no en rojo: el rojo ya lo tiene la salida, y dos botones rojos
-            pegados es la forma de que alguien toque el que no era. */}
+        {/* ── Cuenta ── */}
+        <Text style={styles.seccion}>Cuenta</Text>
+        <View style={styles.card}>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => setTerminosVisibles(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Términos y condiciones"
+          >
+            <IconTile name="document-text-outline" />
+            <Text style={[styles.rowValue, styles.flex]}>Términos y condiciones</Text>
+            <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
+          </TouchableOpacity>
+          <View style={styles.divisor} />
+          {/* Ciclo 67. Play espera que la política sea alcanzable desde la app.
+              Abre la misma URL pública que se declara en Play Console. */}
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => void Linking.openURL(`${API_BASE_URL}/privacidad`)}
+            accessibilityRole="link"
+            accessibilityLabel="Política de privacidad"
+          >
+            <IconTile name="shield-checkmark-outline" />
+            <Text style={[styles.rowValue, styles.flex]}>Política de privacidad</Text>
+            <Ionicons name="open-outline" size={18} color={Colors.textDisabled} />
+          </TouchableOpacity>
+          <View style={styles.divisor} />
+          <TouchableOpacity style={styles.row} onPress={salir} accessibilityRole="button" accessibilityLabel="Cerrar sesión">
+            <View style={[styles.tile, styles.tileError]}>
+              <Ionicons name="log-out-outline" size={19} color={Colors.errorText} />
+            </View>
+            <Text style={[styles.rowValue, styles.flex, styles.salirTexto]}>Cerrar sesión</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Ciclo 66. Play exige un camino de borrado dentro de la app. Va aparte,
+            en gris y no en rojo: el rojo ya lo tiene la salida, y dos botones
+            rojos pegados es la forma de que alguien toque el que no era. */}
         <TouchableOpacity
-          style={styles.borrarCuentaButton}
+          style={styles.borrar}
           onPress={pedirBorrado}
           disabled={borrando}
           accessibilityRole="button"
@@ -235,32 +363,200 @@ export const ProfileScreen = () => {
           {borrando ? (
             <ActivityIndicator size="small" color={Colors.textSecondary} />
           ) : (
-            <Ionicons name="trash-outline" size={18} color={Colors.textSecondary} />
+            <Ionicons name="trash-outline" size={16} color={Colors.textSecondary} />
           )}
-          <Text style={styles.borrarCuentaText}>Eliminar mi cuenta</Text>
+          <Text style={styles.borrarTexto}>Eliminar mi cuenta</Text>
         </TouchableOpacity>
 
-        {/* Ciclo 67. Play espera que la política sea alcanzable desde la app y
-            no solo desde la ficha de la tienda. Abre la misma URL pública que
-            se declara en Play Console, así que nunca se desincronizan. */}
-        <TouchableOpacity
-          style={styles.enlaceLegal}
-          onPress={() => void Linking.openURL(`${API_BASE_URL}/privacidad`)}
-          accessibilityRole="link"
-          accessibilityLabel="Política de privacidad"
-        >
-          <Ionicons name="shield-checkmark-outline" size={16} color={Colors.textSecondary} />
-          <Text style={styles.enlaceLegalText}>Política de privacidad</Text>
-        </TouchableOpacity>
-      </View>
+        <Text style={styles.version}>
+          Mandaditos {VERSION ? `v${VERSION}` : ''} · Paita, Piura
+        </Text>
       </ScrollView>
+
+      <TermsModal visible={terminosVisibles} onClose={() => setTerminosVisibles(false)} />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  modos: {
-    gap: spacing.sm,
+  pantalla: { flex: 1, backgroundColor: Colors.background },
+  scroll: { padding: spacing.md + 4, gap: 0 },
+  flex: { flex: 1 },
+  card: {
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+    ...clayShadow,
+  },
+  identidad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md + 2,
+  },
+  camara: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.surface,
+  },
+  identidadTexto: { flex: 1, gap: 2 },
+  nombre: {
+    ...typography.title,
+    fontFamily: 'NunitoSans_800ExtraBold',
+  },
+  email: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+  },
+  rolChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: Colors.chipBg,
+  },
+  rolTexto: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_700Bold',
+    color: Colors.primaryText,
+  },
+  stats: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+  stat: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.md - 2,
+  },
+  statValor: {
+    ...typography.title,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textPrimary,
+  },
+  statLabel: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  statDivisor: {
+    width: 1,
+    backgroundColor: Colors.border,
+    marginVertical: spacing.sm,
+  },
+  seccion: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+    marginLeft: 4,
+  },
+  seccionFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+  seccionSinMargen: { marginTop: 0, marginBottom: 0 },
+  verTodos: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 },
+  verTodosTexto: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.primaryText,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 60,
+    paddingVertical: 10,
+    paddingHorizontal: spacing.md,
+  },
+  rowText: { flex: 1, gap: 1 },
+  rowLabel: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  rowValue: {
+    ...typography.body,
+    fontFamily: 'NunitoSans_700Bold',
+    color: Colors.textPrimary,
+  },
+  rowAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  rowActionText: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.primaryText,
+  },
+  tile: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.background,
+  },
+  tileBrand: { backgroundColor: Colors.chipBg },
+  tileWarn: { backgroundColor: Colors.warningBg },
+  tileError: { backgroundColor: Colors.errorBg },
+  divisor: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginLeft: spacing.md + 38 + 12,
+  },
+  monto: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.primaryText,
+  },
+  vacio: {
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.md,
+  },
+  vacioTexto: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  modos: { gap: spacing.sm },
+  salirTexto: { color: Colors.errorText },
+  borrar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    marginTop: spacing.md,
+  },
+  borrarTexto: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_500Medium',
+    color: Colors.textSecondary,
+  },
+  version: {
+    ...typography.small,
+    color: Colors.textDisabled,
+    textAlign: 'center',
+    marginTop: spacing.xs,
   },
   telefonoAviso: {
     ...typography.small,
@@ -276,10 +572,10 @@ const styles = StyleSheet.create({
   telefonoInput: {
     ...typography.body,
     flex: 1,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.background,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.borderWarm,
     paddingHorizontal: 12,
     minHeight: 44,
   },
@@ -294,181 +590,10 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     color: Colors.white,
   },
-  pantalla: { flex: 1, backgroundColor: Colors.background },
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  header: {
-    alignItems: 'center',
-    paddingBottom: 24,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
-  avatarBoton: {
-    marginBottom: 12,
-  },
-  avatar: {
-    ...clayShadow,
-  },
-  camara: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Colors.surface,
-  },
-  name: {
-    ...typography.title,
-  },
-  roleBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    backgroundColor: Colors.chipBg,
-    borderRadius: radius.full,
-    ...clayShadow,
-  },
-  roleText: {
-    ...typography.small,
-    color: Colors.textSecondary,
-  },
-  section: {
-    paddingHorizontal: 20,
-    paddingTop: 24,
-  },
-  sectionTitle: {
-    ...typography.small,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: 12,
-  },
-  infoCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    ...clayShadow,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-  },
-  infoContent: {
-    flex: 1,
-    gap: 2,
-  },
-  infoLabel: {
-    ...typography.small,
-    color: Colors.textDisabled,
-  },
-  infoValue: {
-    fontSize: 15,
-    color: Colors.textPrimary,
-    fontFamily: 'NunitoSans_500Medium',
-    fontWeight: '500',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginLeft: 48,
-  },
-  enlaceLegal: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 4,
-    paddingVertical: 12,
-  },
-  enlaceLegalText: {
-    fontFamily: 'NunitoSans_400Regular',
-    fontSize: 14,
-    color: Colors.textSecondary,
-  },
-  borrarCuentaButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 12,
-    paddingVertical: 12,
-  },
-  borrarCuentaText: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    fontFamily: 'NunitoSans_500Medium',
-    fontWeight: '500',
-  },
-  logoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: Colors.surface,
-    borderRadius: radius.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    ...clayShadow,
-  },
-  logoutText: {
-    fontSize: 15,
-    color: Colors.errorText,
+  cancelarEdicion: { alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' },
+  cancelarEdicionTexto: {
+    ...typography.caption,
     fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '600',
-    flex: 1,
-  },
-  historySection: {
-    marginTop: 20,
-    paddingHorizontal: 20,
-  },
-  historyTitle: {
-    ...typography.bodyBold,
-    marginBottom: 12,
-  },
-  historyItem: {
-    backgroundColor: Colors.surface,
-    borderRadius: radius.md,
-    padding: 12,
-    marginBottom: 8,
-    ...clayShadow,
-  },
-  historyRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  historyAddress: {
-    flex: 1,
-    fontFamily: 'NunitoSans_400Regular',
-    fontSize: 13,
-    color: Colors.textPrimary,
-  },
-  historyAmount: {
-    fontSize: 13,
-    fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '600',
-    color: Colors.primaryText,
-    marginLeft: 8,
-  },
-  emptyText: {
-    fontFamily: 'NunitoSans_400Regular',
-    fontSize: 13,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingVertical: 16,
   },
 })

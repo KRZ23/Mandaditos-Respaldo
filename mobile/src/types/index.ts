@@ -95,6 +95,14 @@ export interface Order {
   recipientName?: string | null
   /** Código de entrega sin validar: obligatorio en toda entrega (ciclo 81), el repartidor lo pide en persona. */
   deliveryCodeRequired?: boolean
+  /** 2026-11-09: el repartidor ya dijo "llegué" en la entrega; el cliente puede generar el código. */
+  driverAtDropoff?: boolean
+  /** 2026-11-09: foto del repartidor asignado; `null` = iniciales. */
+  driverPhotoFileName?: string | null
+  /** 2026-11-09: hasta cuándo tiene el repartidor para llegar al recojo antes de que se lo quiten. Solo en `ASSIGNED`. */
+  releaseAt?: string | null
+  /** Desde cuándo se avisa (unos minutos antes de `releaseAt`). */
+  releaseWarnAt?: string | null
   /** Courier: lo que se pidió. Precios solo para el cliente dueño. */
   merchantItems?: Array<{
     name: string
@@ -170,6 +178,8 @@ export interface OrderContact {
   name: string
   phone: string
   canCall: boolean
+  /** 2026-11-09: foto de perfil de la contraparte; `null` = iniciales. */
+  photoFileName?: string | null
   /** Ciclo 79: hay un bloqueo entre los dos, en cualquier sentido. */
   blocked?: boolean
   /** Ciclo 79: el bloqueo lo puse yo (y lo puedo deshacer). */
@@ -180,6 +190,8 @@ export type DeliveryStatus =
   | 'ASSIGNED'
   | 'ARRIVED_TO_PICKUP'
   | 'IN_TRANSIT'
+  /** 2026-11-09: en la puerta de la entrega. El pedido sigue `IN_TRANSIT`. */
+  | 'ARRIVED_TO_DROPOFF'
   | 'DELIVERED'
 
 /** `payment_failed`: el último intento de cobro se rechazó (ciclo 81). */

@@ -73,6 +73,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
       setStatus('disconnected')
       setCurrentLocation(null)
       setRoute([])
+      lastCoordRef.current = null
       // Así el primer punto de la próxima entrega se registra sin esperar.
       lastHistoryAt.current = 0
       // Ojo: acá NO se toca la disponibilidad. Antes había un
@@ -96,8 +97,6 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
         return
       }
 
-      setStatus('connected')
-
       // Algunos fixes de Android llegan con NaN/Infinity (o 0,0 antes de fijar
       // satélite). Si uno entra al rastro, el LineString queda con geometría
       // inválida y MapLibre tira "Invalid geometry in line layer" en cada
@@ -112,6 +111,7 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
 
       const emit = (coord: Coordinates) => {
         if (cancelled || !isValid(coord)) return
+        setStatus('connected')
         lastCoordRef.current = coord
         setCurrentLocation(coord)
         setRoute((prev) => [...prev, coord])
@@ -138,17 +138,15 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
         sendLocation?.(ultima)
       }, HEARTBEAT_MS)
 
-      try {
-        const initial = await Location.getCurrentPositionAsync({})
-        emit({ latitude: initial.coords.latitude, longitude: initial.coords.longitude })
-      } catch {
-        // Sin fix inicial no se inventa una posición: `watchPositionAsync` da la
-        // suya en cuanto el GPS enganche. Antes se emitía `PIURA_CENTER`, que se
-        // guardaba en el servidor como si el repartidor estuviera en el centro
-        // de la ciudad y falseaba las distancias de "repartidores cerca".
-      }
+      // Una lectura inicial puede quedar pendiente indefinidamente; no debe
+      // bloquear la suscripción que recibe los siguientes puntos del GPS.
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+        .then((initial) => {
+          if (!lastCoordRef.current) emit({ latitude: initial.coords.latitude, longitude: initial.coords.longitude })
+        })
+        .catch(() => {})
 
-      subscription = await Location.watchPositionAsync(
+      const watcher = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.High,
           timeInterval: GPS_INTERVAL_MS,
@@ -156,6 +154,11 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
         },
         (loc) => emit({ latitude: loc.coords.latitude, longitude: loc.coords.longitude })
       )
+      if (cancelled) {
+        watcher.remove()
+        return
+      }
+      subscription = watcher
 
       // Volver de otra app —típicamente del navegador— reporta al instante.
       //
@@ -171,7 +174,9 @@ export function useDriverGps({ isActive, orderId, onLocationChange, sendLocation
       })
     }
 
-    start()
+    start().catch(() => {
+      if (!cancelled) setStatus('disconnected')
+    })
 
     return () => {
       cancelled = true

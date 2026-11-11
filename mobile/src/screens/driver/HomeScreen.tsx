@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
+import { AppState, View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
@@ -19,7 +19,8 @@ import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
 import { BidSheet } from '../../components/BidSheet'
 import { EmptyState } from '../../components/EmptyState'
-import { OrderListSkeleton } from '../../components/skeleton'
+import { SolicitudSheet } from '../../components/SolicitudSheet'
+import { DriverOrderListSkeleton } from '../../components/skeleton'
 import { OfflineBanner } from '../../components/OfflineBanner'
 import { CustodyCard } from '../../components/CustodyCard'
 import { gpsService, orderService } from '../../services'
@@ -99,10 +100,29 @@ function toOrder(event: AvailableOrderEvent): Order {
  */
 async function getCurrentCoords(): Promise<Coordinates> {
   const { status } = await Location.requestForegroundPermissionsAsync()
-  if (status !== 'granted') throw new Error('Location permission denied')
-  const position = await Location.getCurrentPositionAsync({})
-  return { latitude: position.coords.latitude, longitude: position.coords.longitude }
+  if (status !== 'granted') {
+    throw new Error('Necesitamos tu ubicación para ponerte en línea. Actívala en los ajustes del teléfono.')
+  }
+  try {
+    const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+    return { latitude: position.coords.latitude, longitude: position.coords.longitude }
+  } catch {
+    // 2026-11-09: sin señal (bajo techo, GPS apagado) iOS tira
+    // `kCLErrorDomain error 0` y el aviso mostraba ese texto técnico en inglés.
+    // Una posición reciente —de los últimos 2 min y a 200 m— sirve igual para
+    // entrar en línea; el rastreo la corrige apenas el GPS engancha.
+    const ultima = await Location.getLastKnownPositionAsync({ maxAge: 120_000, requiredAccuracy: 200 }).catch(() => null)
+    if (ultima) return { latitude: ultima.coords.latitude, longitude: ultima.coords.longitude }
+    throw new Error('No pudimos encontrar tu ubicación. Revisa que el GPS esté encendido y vuelve a intentarlo.')
+  }
 }
+
+/**
+ * Rechazos de oferta que son reglas del negocio, no fallos: la penalidad por
+ * abandonar (ciclo 43), estar fuera de línea, con una entrega o un encargo en
+ * custodia, o que el mandado ya no esté (lo tomó otro).
+ */
+const REGLAS_DE_OFERTA = new Set(['abandon_cooldown', 'driver_offline', 'driver_busy', 'custodia_pendiente', 'order_gone'])
 
 export const HomeScreen = () => {
   // El botón de ganancias va al pie: con tres botones quedaba bajo la barra del sistema.
@@ -145,6 +165,35 @@ export const HomeScreen = () => {
 
   const [isOnline, setIsOnline] = React.useState(false)
   const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
+  const availabilityRevision = React.useRef(0)
+  const availabilityChanging = React.useRef(false)
+  const syncAvailability = React.useCallback(async () => {
+    if (availabilityChanging.current) return
+    const revision = availabilityRevision.current
+    try {
+      const status = await gpsService.getMyStatus()
+      if (revision === availabilityRevision.current) setIsOnline(status.isOnline)
+    } catch {
+      // La red no confirma un cambio de disponibilidad.
+    }
+  }, [])
+
+  useFocusEffect(React.useCallback(() => {
+    void syncAvailability()
+  }, [syncAvailability]))
+
+  React.useEffect(() => {
+    const socket = getTrackingSocket()
+    const onConnect = () => { void syncAvailability() }
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') void syncAvailability()
+    })
+    socket.on('connect', onConnect)
+    return () => {
+      appState.remove()
+      socket.off('connect', onConnect)
+    }
+  }, [syncAvailability])
 
   // ── Dónde estoy, para saber a qué distancia queda cada mandado ──
   //
@@ -185,12 +234,6 @@ export const HomeScreen = () => {
   // La disponibilidad vive en el servidor, no acá: al abrir la app el
   // interruptor arrancaba siempre en "desconectado" aunque el repartidor
   // siguiera en línea, y tocarlo para "activarse" lo apagaba.
-  React.useEffect(() => {
-    gpsService
-      .getMyStatus()
-      .then((status) => setIsOnline(status.isOnline))
-      .catch(() => {})
-  }, [])
 
   React.useEffect(() => {
     const socket = getTrackingSocket()
@@ -213,6 +256,7 @@ export const HomeScreen = () => {
     // disponible mientras no le llega ni un mandado y no hay forma de que
     // entienda por qué.
     const handleForcedOffline = (_data: DriverOfflineEvent) => {
+      availabilityRevision.current += 1
       setIsOnline(false)
       notify.warning(
         'Te desconectamos',
@@ -275,6 +319,8 @@ export const HomeScreen = () => {
   })
 
   const handleToggleOnline = async (online: boolean) => {
+    availabilityChanging.current = true
+    availabilityRevision.current += 1
     setIsOnline(online)
     setIsTogglingOnline(true)
     try {
@@ -315,7 +361,10 @@ export const HomeScreen = () => {
       notifyError(err, 'No se pudo cambiar tu disponibilidad')
       setIsOnline(!online) // revert on failure
     } finally {
+      availabilityChanging.current = false
+      availabilityRevision.current += 1
       setIsTogglingOnline(false)
+      void syncAvailability()
     }
   }
 
@@ -326,27 +375,38 @@ export const HomeScreen = () => {
   // queda esperando con su cronómetro hasta que llegue `bid:accepted`.
   const [bidOrder, setBidOrder] = React.useState<Order | null>(null)
   const [bidError, setBidError] = React.useState<string | null>(null)
+  // Si el rechazo fue una regla del servidor (penalidad, fuera de línea…) y no
+  // un fallo: se muestra en ámbar, no en rojo.
+  const [bidErrorEsRegla, setBidErrorEsRegla] = React.useState(false)
+  // 2026-11-09: el pedido abierto en la vista de solicitud (mapa + aceptar u
+  // ofertar). La lista ya no tiene botones: solo muestra qué hay.
+  const [solicitud, setSolicitud] = React.useState<Order | null>(null)
 
   const placeBid = React.useCallback(
     async (orderId: string, amount: number) => {
+      // Si la oferta anterior se había caído, el aviso deja de tener sentido.
+      if (useBidStore.getState().outcomes[orderId]) clearOutcome(orderId)
       const result = await useBidStore.getState().place(orderId, amount)
       if (result.ok) {
+        // La solicitud queda abierta: ahora muestra "Ofertaste … esperando".
         setBidOrder(null)
         setBidError(null)
         return
       }
-      // Con la hoja abierta el motivo va dentro, que es donde está mirando. Sin
-      // hoja —el botón Aceptar— va por el canal común del ciclo 29.
-      if (bidOrder) setBidError(result.message)
+      // Con una hoja abierta el motivo va dentro, que es donde está mirando.
+      if (result.code === 'driver_offline') {
+        availabilityRevision.current += 1
+        setIsOnline(false)
+      }
+      const esRegla = REGLAS_DE_OFERTA.has(result.code ?? '')
+      if (bidOrder || solicitud) {
+        setBidError(result.message)
+        setBidErrorEsRegla(esRegla)
+      } else if (esRegla) notify.warning(result.message)
       else notify.error(result.message)
     },
-    [bidOrder],
+    [bidOrder, solicitud, clearOutcome],
   )
-
-  const handleAccept = (orderId: string) => {
-    const order = availableOrders.find((o) => o.id === orderId)
-    if (order) void placeBid(orderId, order.deliveryFee)
-  }
 
   /**
    * Los mandados con sus distancias, del más cercano al más lejano.
@@ -389,22 +449,32 @@ export const HomeScreen = () => {
     () => ordersWithDistance.find((i) => i.order.id === bidOrder?.id),
     [ordersWithDistance, bidOrder],
   )
+  const solicitudDistances = React.useMemo(
+    () => ordersWithDistance.find((i) => i.order.id === solicitud?.id),
+    [ordersWithDistance, solicitud],
+  )
+
+  // Si el pedido abierto desaparece de la bolsa (lo tomó otro, se canceló),
+  // la solicitud se cierra sola en vez de quedarse ofreciendo algo que ya no está.
+  React.useEffect(() => {
+    if (solicitud && !availableOrders.some((o) => o.id === solicitud.id)) {
+      setSolicitud(null)
+      setBidError(null)
+    }
+  }, [availableOrders, solicitud])
 
   const renderOrder = ({ item }: { item: OrderWithDistance }) => (
     <OrderCard
       order={item.order}
       distance={item.toPickup}
       tripDistance={item.trip}
-      onAccept={handleAccept}
-      onBid={(order) => {
+      // Solo informativa: tocarla abre la solicitud, con el mapa y las acciones.
+      onPress={(order) => {
         setBidError(null)
-        setBidOrder(order)
+        setSolicitud(order)
       }}
-      onWithdraw={(orderId) => void withdrawBid(orderId)}
-      onDismissOutcome={clearOutcome}
       myBid={myBids[item.order.id] ?? null}
       bidOutcome={outcomes[item.order.id] ?? null}
-      showAccept
     />
   )
 
@@ -452,7 +522,7 @@ export const HomeScreen = () => {
         }
         ListEmptyComponent={
           primeraCarga ? (
-            <OrderListSkeleton label="Buscando mandados" />
+            <DriverOrderListSkeleton />
           ) : (
             <EmptyState
               icon="bicycle-outline"
@@ -471,6 +541,36 @@ export const HomeScreen = () => {
         <Text style={styles.earningsText}>Mis Ganancias</Text>
         <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
       </TouchableOpacity>
+
+      <SolicitudSheet
+        order={solicitud}
+        myCoords={myCoords}
+        toPickup={solicitudDistances?.toPickup}
+        isOnline={isOnline}
+        myBid={solicitud ? myBids[solicitud.id] ?? null : null}
+        clienteRechazoOferta={!!solicitud && outcomes[solicitud.id] === 'client_rejected'}
+        busy={isPlacingBid}
+        error={solicitud ? bidError : null}
+        errorEsRegla={bidErrorEsRegla}
+        onBid={(amount) => {
+          if (solicitud) void placeBid(solicitud.id, amount)
+        }}
+        onCustomBid={() => {
+          // Dos modales apilados no se llevan bien en iOS: se cierra uno y se
+          // abre la hoja del monto libre.
+          const order = solicitud
+          setSolicitud(null)
+          setBidError(null)
+          setBidOrder(order)
+        }}
+        onWithdraw={() => {
+          if (solicitud) void withdrawBid(solicitud.id)
+        }}
+        onClose={() => {
+          setSolicitud(null)
+          setBidError(null)
+        }}
+      />
 
       <BidSheet
         order={bidOrder}

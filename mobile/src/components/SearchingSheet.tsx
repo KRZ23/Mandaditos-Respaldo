@@ -1,15 +1,19 @@
-import React from 'react'
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native'
+import React, { useEffect, useState } from 'react'
+import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Switch } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { BidRow } from './BidRow'
 import { Colors } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { formatCurrency } from '../utils'
 import { MIN_FEE } from '../store/errandDraftStore'
 
-/** Ajustes rápidos de la tarifa mientras se espera, como en la hoja de precio. */
-const FEE_UP_STEPS = [2, 3, 5] as const
-const FEE_DOWN_STEP = 0.5
+/**
+ * Negociar la tarifa mientras se espera (2026-11-09, estilo inDrive): el precio
+ * al centro con − y + de a medio sol, y atajos para subir. Los toques arman un
+ * borrador; recién "Subir a …" / "Bajar a …" lo manda. Antes cada toque iba
+ * directo al servidor y a todos los repartidores cercanos como un aviso.
+ */
+const FEE_FINE_STEP = 0.5
+const FEE_QUICK_STEPS = [1, 2, 3, 5] as const
 
 /** Suma y redondea a medio sol, sin bajar nunca del mínimo. */
 function ajustar(fee: number, delta: number): number {
@@ -38,6 +42,12 @@ interface SearchingSheetProps {
   /** Rechazo del servidor al elegir. Franja dentro de la hoja, no `Alert`. */
   chooseError?: string | null
   onDismissChooseError?: () => void
+  /**
+   * 2026-11-09. Asignar solo al primer repartidor que acepte el precio
+   * publicado, sin esperar a que el cliente toque "Elegir".
+   */
+  autoAceptar?: boolean
+  onToggleAutoAceptar?: (valor: boolean) => void
 }
 
 function formatElapsed(totalSeconds: number): string {
@@ -104,6 +114,133 @@ function describeSuggestion(
   }
 }
 
+/**
+ * El bloque para subir o bajar la tarifa. `fee` es la publicada; el borrador
+ * vuelve a ella cada vez que el servidor la cambia (también si la cambió otro
+ * camino, como el botón de la sugerencia).
+ */
+const FeeNegotiator = ({
+  fee,
+  suggested,
+  busy,
+  onConfirm,
+}: {
+  fee: number
+  suggested: number | null
+  busy: boolean
+  onConfirm: (fee: number) => void
+}) => {
+  const [draft, setDraft] = useState(fee)
+  useEffect(() => setDraft(fee), [fee])
+
+  const changed = draft !== fee
+  const atMin = draft <= MIN_FEE
+  const delta = Math.round((draft - fee) * 100) / 100
+
+  return (
+    <View style={styles.negotiator}>
+      <View style={styles.priceRow}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`Bajar ${formatCurrency(FEE_FINE_STEP)}`}
+          style={[styles.roundStep, (busy || atMin) && styles.disabled]}
+          onPress={() => setDraft(ajustar(draft, -FEE_FINE_STEP))}
+          disabled={busy || atMin}
+          hitSlop={6}
+        >
+          <Ionicons name="remove" size={22} color={atMin ? Colors.textDisabled : Colors.textPrimary} />
+        </TouchableOpacity>
+
+        <View style={styles.priceCenter} accessible accessibilityLabel={`Tu oferta: ${formatCurrency(draft)}`}>
+          <Text style={styles.priceValue}>{formatCurrency(draft)}</Text>
+          <Text style={styles.priceLabel}>
+            {changed ? `Antes ${formatCurrency(fee)}` : atMin ? 'Tarifa mínima' : 'Tu oferta'}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`Subir ${formatCurrency(FEE_FINE_STEP)}`}
+          style={[styles.roundStep, busy && styles.disabled]}
+          onPress={() => setDraft(ajustar(draft, FEE_FINE_STEP))}
+          disabled={busy}
+          hitSlop={6}
+        >
+          <Ionicons name="add" size={22} color={Colors.primaryText} />
+        </TouchableOpacity>
+      </View>
+
+      {suggested != null && suggested > fee ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Usar la tarifa sugerida, ${formatCurrency(suggested)}`}
+            style={[styles.chip, styles.chipSuggested, draft === suggested && styles.chipOn]}
+            onPress={() => setDraft(suggested)}
+            disabled={busy}
+          >
+            <Ionicons name="trending-up" size={14} color={draft === suggested ? Colors.white : Colors.primaryText} />
+            {/* `paddingRight`: en iOS la negrita mide 1-2 px menos de lo que pinta y se comía el último cero. */}
+            <Text style={[styles.chipText, styles.chipTextRoom, draft === suggested && styles.chipTextOn]}>
+              Sugerido {formatCurrency(suggested)}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+      <View style={styles.chips}>
+        {FEE_QUICK_STEPS.map((step) => {
+          const on = delta === step
+          return (
+            <TouchableOpacity
+              key={step}
+              accessibilityRole="button"
+              accessibilityLabel={`Subir ${formatCurrency(step)} sobre tu oferta`}
+              accessibilityState={{ selected: on, disabled: busy }}
+              style={[styles.chip, styles.chipQuick, on && styles.chipOn, busy && styles.disabled]}
+              onPress={() => setDraft(ajustar(fee, step))}
+              disabled={busy}
+            >
+              <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
+              +S/ {step}
+            </Text>
+            </TouchableOpacity>
+          )
+        })}
+      </View>
+
+      {changed ? (
+        <View style={styles.confirmRow}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.undo}
+            onPress={() => setDraft(fee)}
+            disabled={busy}
+          >
+            <Text style={styles.undoText}>Deshacer</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={[styles.confirm, busy && styles.disabled]}
+            onPress={() => onConfirm(draft)}
+            disabled={busy}
+          >
+            {busy ? (
+              <ActivityIndicator size="small" color={Colors.white} />
+            ) : (
+              <Text style={styles.confirmText}>
+                {draft > fee ? 'Subir' : 'Bajar'} a {formatCurrency(draft)}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <Text style={styles.negotiatorHint}>
+          Sube para que te tomen antes, o baja si ya subiste de más.
+        </Text>
+      )}
+    </View>
+  )
+}
+
 export const SearchingSheet = ({
   fee,
   pickupAddress,
@@ -118,6 +255,8 @@ export const SearchingSheet = ({
   onChooseBid,
   chooseError,
   onDismissChooseError,
+  autoAceptar = false,
+  onToggleAutoAceptar,
 }: SearchingSheetProps) => {
   // El mensaje sale de datos reales —cuánta gente hay cerca y a qué precio se
   // toman los mandados en la zona—, no de un cronómetro. Mientras el servidor
@@ -141,7 +280,12 @@ export const SearchingSheet = ({
           información de verdad, que son los precios concretos de abajo. */}
       {hasBids ? (
         <>
-          <Text style={styles.hint}>Elige con quién quieres hacer tu mandado</Text>
+          <View style={styles.arriba}>
+            <Ionicons name="arrow-up-circle" size={18} color={Colors.primary} />
+            <Text style={styles.arribaTexto}>
+              Tus ofertas están arriba. Acepta la que prefieras o rechaza las que no.
+            </Text>
+          </View>
 
           {chooseError ? (
             <TouchableOpacity accessibilityRole="button" style={styles.errorCard} onPress={onDismissChooseError}>
@@ -150,28 +294,34 @@ export const SearchingSheet = ({
             </TouchableOpacity>
           ) : null}
 
-          <View style={styles.bidList}>
-            {bids.map((bid) => (
-              <BidRow key={bid.id} bid={bid} onChoose={onChooseBid!} busy={busy} />
-            ))}
-          </View>
         </>
       ) : (
         <>
           <Text style={styles.hint}>{advice.text}</Text>
-
-          {advice.raiseTo != null && (
-            <TouchableOpacity accessibilityRole="button"
-              style={styles.suggestionButton}
-              onPress={() => onRaiseFee(advice.raiseTo!)}
-              disabled={busy}
-            >
-              <Ionicons name="trending-up" size={16} color={Colors.surface} />
-              <Text style={styles.suggestionText}>Subir a {formatCurrency(advice.raiseTo)}</Text>
-            </TouchableOpacity>
-          )}
         </>
       )}
+
+      {onToggleAutoAceptar ? (
+        <View style={[styles.autoFila, autoAceptar && styles.autoFilaOn]}>
+          <View style={styles.autoIcono}>
+            <Ionicons name="flash" size={16} color={autoAceptar ? Colors.primary : Colors.textSecondary} />
+          </View>
+          <View style={styles.autoTexto}>
+            <Text style={styles.autoTitulo}>Aceptar automáticamente</Text>
+            <Text style={styles.autoSub}>
+              El primer repartidor que acepte {formatCurrency(fee)} queda asignado, sin que tengas que elegir.
+            </Text>
+          </View>
+          <Switch
+            value={autoAceptar}
+            onValueChange={onToggleAutoAceptar}
+            trackColor={{ false: Colors.border, true: Colors.primary }}
+            thumbColor={Colors.white}
+            ios_backgroundColor={Colors.border}
+            accessibilityLabel={`Aceptar automáticamente al primer repartidor que acepte ${formatCurrency(fee)}`}
+          />
+        </View>
+      ) : null}
 
       <View style={styles.tripCard}>
         <View style={styles.tripRow}>
@@ -189,42 +339,15 @@ export const SearchingSheet = ({
           cada repartidor: tocar el propio no cambia ninguna de las que están
           abajo ni acelera nada, y encima confunde sobre cuál es el precio que
           se va a pagar. Con ofertas se muestra el monto, sin los botones. */}
-      <View style={styles.feeRow}>
-        <View>
-          <Text style={styles.feeLabel}>{hasBids ? 'Tu oferta publicada' : 'Tu oferta'}</Text>
-          <Text style={styles.feeValue}>{formatCurrency(fee)}</Text>
+      {hasBids ? (
+        <View style={styles.publicado}>
+          <Ionicons name="pricetag-outline" size={15} color={Colors.textSecondary} />
+          <Text style={styles.publicadoTexto}>
+            Tu precio publicado: <Text style={styles.publicadoMonto}>{formatCurrency(fee)}</Text>
+          </Text>
         </View>
-        {hasBids ? <Text style={styles.feeNote}>Elige una oferta de arriba</Text> : null}
-      </View>
-
-      {!hasBids && (
-        <View style={styles.feeSteps}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={`Bajar ${formatCurrency(FEE_DOWN_STEP)}`}
-            style={[styles.feeStep, (busy || fee <= MIN_FEE) && styles.feeStepDisabled]}
-            onPress={() => onRaiseFee(ajustar(fee, -FEE_DOWN_STEP))}
-            disabled={busy || fee <= MIN_FEE}
-          >
-            <Ionicons name="remove" size={16} color={fee <= MIN_FEE ? Colors.textDisabled : Colors.textPrimary} />
-            <Text style={[styles.feeStepText, fee <= MIN_FEE && styles.feeStepTextDisabled]}>
-              {FEE_DOWN_STEP.toFixed(2)}
-            </Text>
-          </TouchableOpacity>
-          {FEE_UP_STEPS.map((delta) => (
-            <TouchableOpacity
-              key={delta}
-              accessibilityRole="button"
-              accessibilityLabel={`Subir ${formatCurrency(delta)}`}
-              style={[styles.feeStep, busy && styles.feeStepDisabled]}
-              onPress={() => onRaiseFee(ajustar(fee, delta))}
-              disabled={busy}
-            >
-              <Ionicons name="add" size={16} color={Colors.primary} />
-              <Text style={styles.feeStepTextUp}>S/ {delta}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      ) : (
+        <FeeNegotiator fee={fee} suggested={advice.raiseTo} busy={busy} onConfirm={onRaiseFee} />
       )}
 
       <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={onCancel} disabled={busy}>
@@ -260,18 +383,18 @@ const styles = StyleSheet.create({
   hint: {
     ...typography.caption,
   },
-  suggestionButton: {
+  arriba: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
+    gap: 8,
+    padding: 10,
     borderRadius: radius.md,
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.chipBg,
   },
-  suggestionText: {
-    ...typography.bodyBold,
-    color: Colors.surface,
+  arribaTexto: {
+    ...typography.caption,
+    color: Colors.textPrimary,
+    flex: 1,
   },
   tripCard: {
     backgroundColor: Colors.background,
@@ -288,55 +411,168 @@ const styles = StyleSheet.create({
     ...typography.body,
     flex: 1,
   },
-  feeRow: {
+  // ── Aceptar automáticamente ──
+  autoFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  autoFilaOn: {
+    backgroundColor: Colors.chipBg,
+    borderColor: Colors.primaryBorder,
+  },
+  autoIcono: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  autoTexto: { flex: 1, gap: 1 },
+  autoTitulo: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+  },
+  autoSub: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  publicado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: Colors.background,
+  },
+  publicadoTexto: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+  },
+  publicadoMonto: {
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textPrimary,
+  },
+  // ── Negociar la tarifa ──
+  negotiator: {
+    backgroundColor: Colors.background,
+    borderRadius: radius.lg,
+    padding: 14,
+    gap: 12,
+  },
+  priceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  feeLabel: {
-    ...typography.caption,
+  roundStep: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  feeValue: {
+  priceCenter: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  priceValue: {
     ...typography.metric,
-    color: Colors.primaryText,
+    color: Colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
-  feeNote: {
+  priceLabel: {
     ...typography.small,
     color: Colors.textSecondary,
-    maxWidth: 130,
-    textAlign: 'right',
   },
-  feeSteps: {
+  chips: {
     flexDirection: 'row',
     gap: 8,
   },
-  feeStep: {
+  // Los cuatro atajos en una fila, del mismo ancho.
+  chipQuick: {
     flex: 1,
-    minHeight: 44,
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+  },
+  chip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.full,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    borderRadius: radius.full,
+    gap: 4,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: Colors.surface,
   },
-  feeStepDisabled: {
-    opacity: 0.4,
+  chipSuggested: {
+    alignSelf: 'center',
+    paddingHorizontal: 18,
+    borderColor: Colors.primaryBorder,
+    backgroundColor: Colors.chipBg,
   },
-  feeStepText: {
-    ...typography.caption,
-    fontFamily: 'NunitoSans_700Bold',
-    color: Colors.textPrimary,
+  // Elegido: naranja oscuro con letra blanca (5.4:1). El naranja de marca con
+  // letra blanca chica no llega al contraste mínimo (ciclo 88).
+  chipOn: {
+    backgroundColor: Colors.primaryText,
+    borderColor: Colors.primaryText,
   },
-  feeStepTextDisabled: {
-    color: Colors.textDisabled,
-  },
-  feeStepTextUp: {
+  chipText: {
     ...typography.caption,
     fontFamily: 'NunitoSans_800ExtraBold',
     color: Colors.primaryText,
+  },
+  chipTextRoom: {
+    paddingRight: 2,
+  },
+  chipTextOn: {
+    color: Colors.white,
+  },
+  disabled: {
+    opacity: 0.4,
+  },
+  confirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  undo: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  undoText: {
+    ...typography.bodyBold,
+    color: Colors.textSecondary,
+  },
+  confirm: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.full,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmText: {
+    ...typography.bodyBold,
+    color: Colors.white,
+  },
+  negotiatorHint: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    textAlign: 'center',
   },
   cancelButton: {
     flexDirection: 'row',
@@ -350,9 +586,6 @@ const styles = StyleSheet.create({
     color: Colors.errorText,
   },
   // ── Ofertas (ciclo 27) ──
-  bidList: {
-    gap: 8,
-  },
   errorCard: {
     flexDirection: 'row',
     alignItems: 'center',

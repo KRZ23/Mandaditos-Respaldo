@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState, useRef } from 'react'
 import {
   View,
   Text,
@@ -14,8 +14,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
-import { Ionicons } from '@expo/vector-icons'
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
+import { useRutaDelMandado } from '../../hooks/useRutaDelMandado'
+import { AvisoReemplazoCliente } from '../../components/AvisoPlazo'
+import { ChoqueDeManos } from '../../components/ChoqueDeManos'
+import { SosBoton } from '../../components/Sos'
+import { CancelarMandadoSheet } from '../../components/CancelarMandadoSheet'
+import type { CancelMotivo } from '../../services/orderService'
 import { ContactCard } from '../../components/ContactCard'
 import { DeliveryCodeCard } from '../../components/DeliveryCodeCard'
 import { useOrderStore, isTrackable } from '../../store/orderStore'
@@ -28,21 +34,23 @@ import { notifyError } from '../../utils/errorMessage'
 import { Colors, legible } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
-import { categoryLabel, deliveryModeLabel } from '../../config/errandDetails'
-import type { Order, OrderStatus, Coordinates } from '../../types'
+import { categoryLabel, deliveryModeLabel, ERRAND_CATEGORIES } from '../../config/errandDetails'
+import type { Order, OrderStatus } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
 import { useErrandDraftStore } from '../../store/errandDraftStore'
 
 type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
 
-const STEPS: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED']
+// 2026-11-09: los pasos son los de la entrega. "Pendiente" sobraba —aquí se
+// llega con repartidor asignado— y faltaba "Recogido": con el encargo ya en la
+// moto la barra seguía diciendo "Asignado". Lo que no tiene repartidor todavía
+// (comercio en cocina, buscando) queda antes del primer paso.
+const STEPS = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'] as const
 
 const STATUS_ORDER: Record<OrderStatus, number> = {
-  // Un pedido de comercio en cocina todavía no busca repartidor: se pinta antes
-  // del primer paso, no dentro de él.
-  PREPARING: 0,
-  PENDING_ASSIGNMENT: 0,
-  ASSIGNED: 1,
+  PREPARING: -1,
+  PENDING_ASSIGNMENT: -1,
+  ASSIGNED: 0,
   PICKED_UP: 1,
   IN_TRANSIT: 2,
   DELIVERED: 3,
@@ -50,7 +58,17 @@ const STATUS_ORDER: Record<OrderStatus, number> = {
   CANCELLED: -1,
 }
 
-const STEP_LABELS = ['Pendiente', 'Asignado', 'En Camino', 'Entregado']
+const STEP_LABELS = ['Asignado', 'Recogido', 'En camino', 'Entregado']
+
+/** Lo que pasa ahora, dicho como lo diría una persona. */
+const ESTADO: Partial<Record<OrderStatus, { titulo: string; icono: keyof typeof Ionicons.glyphMap }>> = {
+  ASSIGNED: { titulo: 'Tu repartidor va al punto de recojo', icono: 'bicycle' },
+  PICKED_UP: { titulo: 'Ya recogió tu encargo', icono: 'cube' },
+  IN_TRANSIT: { titulo: 'Va en camino a la entrega', icono: 'navigate' },
+  DELIVERED: { titulo: 'Llegó tu encargo', icono: 'checkmark-done' },
+  COMPLETED_CONFIRMED: { titulo: 'Mandado completado', icono: 'checkmark-circle' },
+  CANCELLED: { titulo: 'Pedido cancelado', icono: 'close-circle' },
+}
 
 /**
  * Qué puede mostrar esta pantalla: lo que se sigue en vivo, más el pedido ya
@@ -115,6 +133,9 @@ export const TrackingScreen = () => {
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewComment, setReviewComment] = useState('')
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
+  // 2026-11-09: choque de manos al confirmar; después, calificar y al mapa.
+  const [celebrando, setCelebrando] = useState(false)
+  const salirTrasCalificar = useRef(false)
 
 
   // Todos los hooks van ANTES del early return de "sin pedido activo": si
@@ -122,20 +143,16 @@ export const TrackingScreen = () => {
   // hooks que en el render anterior y revienta con "Rendered fewer hooks than
   // expected". `order` puede ser undefined acá — de ahí los `?.`.
 
-  const pickupCoords: Coordinates | null =
-    order?.pickupLat != null && order?.pickupLng != null
-      ? { latitude: order.pickupLat, longitude: order.pickupLng }
-      : null
-  const deliveryCoords: Coordinates | null =
-    order?.deliveryLat != null && order?.deliveryLng != null
-      ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
-      : null
+  // 2026-11-09: el mismo mapa que ve el repartidor. Una meta a la vez —el
+  // paquete y la ruta hasta él mientras va a recogerlo; la bandera y la ruta a
+  // la entrega cuando ya lo lleva—, con la moto donde está.
+  const { mapProps: rutaProps } = useRutaDelMandado(order, driverLocation)
 
   const mapProps = {
-    storeCoords: pickupCoords,
-    deliveryCoords,
+    ...rutaProps,
     currentLocation: driverLocation,
     trail: currentStep > 0 ? route.slice(0, currentStep + 1) : [],
+    trailStyle: { color: Colors.textDisabled, width: 2, dashed: true },
   }
 
   // `Home` es una pestaña dentro de `Main` (el drawer): desde aquí hay que
@@ -166,22 +183,40 @@ export const TrackingScreen = () => {
    * Al asignarse, el borrador se había limpiado (`leaveSearching`), así que sin
    * esto el cliente no tenía dónde ver las ofertas nuevas ni cambiar la tarifa.
    */
-  const retomarBusqueda = (o: NonNullable<typeof order>) => {
+  const retomarBusqueda = useCallback((o: Order) => {
     const draft = useErrandDraftStore.getState()
-    draft.reset()
-    draft.setPickup(
-      o.pickupAddress ?? '',
-      o.pickupLat != null && o.pickupLng != null ? { latitude: o.pickupLat, longitude: o.pickupLng } : null,
-    )
-    draft.setDelivery(
-      o.deliveryAddress ?? '',
-      o.deliveryLat != null && o.deliveryLng != null ? { latitude: o.deliveryLat, longitude: o.deliveryLng } : null,
-    )
-    draft.setDescription(o.itemDescription ?? '')
-    useErrandDraftStore.setState({ fee: o.deliveryFee })
-    draft.startSearching(o.id)
-    irAlMapa()
-  }
+    if (draft.step === 'searching' && draft.searchingOrderId === o.id) {
+      navigation.navigate('Main', { screen: 'Home' })
+      return
+    }
+    // Una sola actualización: el mapa nunca debe ver un borrador intermedio
+    // en «pickup» mientras estamos restaurando un mandado ya publicado.
+    useErrandDraftStore.setState({
+      step: 'searching', searchingOrderId: o.id, searchingStartedAt: Date.now(),
+      pickupAddress: o.pickupAddress ?? '',
+      pickupCoords: o.pickupLat != null && o.pickupLng != null ? { latitude: o.pickupLat, longitude: o.pickupLng } : null,
+      deliveryAddress: o.deliveryAddress ?? '',
+      deliveryCoords: o.deliveryLat != null && o.deliveryLng != null ? { latitude: o.deliveryLat, longitude: o.deliveryLng } : null,
+      description: o.itemDescription ?? '', fee: o.deliveryFee, feeTocado: true,
+      tarifa: null, routeKm: null,
+      deliveryMode: o.deliveryMode === 'AL_INMUEBLE' ? 'AL_INMUEBLE' : 'A_LA_PUERTA',
+      itemCategory: ERRAND_CATEGORIES.find((category) => category === o.itemCategory) ?? null,
+      senderPhone: o.senderPhone ?? '', recipientPhone: o.recipientPhone ?? '',
+      driverNotes: o.driverNotes ?? '', recipientType: o.recipientType === 'OTHER' ? 'OTHER' : 'SELF',
+      recipientName: o.recipientName ?? '', paymentMethod: o.paymentMethod ?? 'EFECTIVO',
+      recipientPays: false,
+    })
+    navigation.navigate('Main', { screen: 'Home' })
+  }, [navigation])
+
+  // Si el repartidor lo soltó, el pedido sigue activo en la bolsa. Volver a
+  // la espera permite ver y elegir ofertas sin pasar por una pantalla vacía.
+  useFocusEffect(useCallback(() => {
+    if (order?.status === 'PENDING_ASSIGNMENT' && order.orderKind !== 'MERCHANT' &&
+        (!requestedOrderId || order.id === requestedOrderId)) {
+      retomarBusqueda(order)
+    }
+  }, [order, requestedOrderId, retomarBusqueda]))
 
   // Sin pedido, o el pedido pedido ya no existe (cancelado y borrado), o
   // todavía nadie lo tomó.
@@ -212,7 +247,12 @@ export const TrackingScreen = () => {
   const isDelivered = order.status === 'DELIVERED'
   const isCompleted = order.status === 'COMPLETED_CONFIRMED'
   const connInfo = CONNECTION_MESSAGES[connectionStatus]
-  const hasDriver = currentStepIndex >= 1 && !isCompleted
+  const hasDriver =
+    order.status === 'ASSIGNED' ||
+    order.status === 'PICKED_UP' ||
+    order.status === 'IN_TRANSIT' ||
+    order.status === 'DELIVERED'
+  const estado = ESTADO[order.status]
   // Ciclo 38: cancelar sigue siendo posible después del recojo, pero deja de
   // ser gratis. `encargoYaRecogido` es lo que cambia el texto de la
   // confirmación, que es donde el cliente tiene que enterarse.
@@ -221,18 +261,46 @@ export const TrackingScreen = () => {
     order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED' || encargoYaRecogido
   const isCancelled = order.status === 'CANCELLED'
 
-  const handleConfirm = () => {
-    confirmDelivery(order.id)
+  const handleConfirm = async () => {
+    await confirmDelivery(order.id)
+    // Solo si de verdad quedó cerrado: el store ya avisó si falló.
+    const cerrado = useOrderStore.getState().orders.find((o) => o.id === order.id)
+    if (cerrado?.status === 'COMPLETED_CONFIRMED') setCelebrando(true)
   }
 
-  const handleCancelOrder = async () => {
+  /** Terminó la celebración: calificar (si hay repartidor) y volver al mapa. */
+  const despuesDeCelebrar = () => {
+    setCelebrando(false)
+    if (order.driverId) {
+      salirTrasCalificar.current = true
+      setReviewRating(5)
+      setReviewComment('')
+      setReviewVisible(true)
+    } else {
+      irAlMapa()
+    }
+  }
+
+  const cerrarCalificacion = () => {
+    setReviewVisible(false)
+    if (salirTrasCalificar.current) {
+      salirTrasCalificar.current = false
+      irAlMapa()
+    }
+  }
+
+  const handleCancelOrder = async (cancelMotivo: CancelMotivo, cancelNotas: string) => {
     setCancelError(null)
     // Ciclo 77: con el encargo recogido, el servidor exige la constancia de que
     // se aceptó este aviso. Solo se manda desde acá, que es donde se muestra.
     const ok = await updateOrderStatus(
       order.id,
       'CANCELLED',
-      encargoYaRecogido ? { lateCancelAck: true } : undefined,
+      {
+        ...(encargoYaRecogido ? { lateCancelAck: true as const } : {}),
+        cancelMotivo,
+        cancelNotas: cancelNotas || undefined,
+      },
     )
     if (ok) {
       setConfirmCancelVisible(false)
@@ -251,8 +319,8 @@ export const TrackingScreen = () => {
         comment: reviewComment.trim() || undefined,
       })
       notify.success('¡Gracias por calificar!')
-      setReviewVisible(false)
       setReviewComment('')
+      cerrarCalificacion()
     } catch (err) {
       // 409 con `review_exists` lo traduce el servidor; los 4xx llegan intactos.
       notifyError(err, 'No se pudo guardar la calificación')
@@ -261,28 +329,44 @@ export const TrackingScreen = () => {
     }
   }
 
+  // Ciclo 23: lo que se detalló al pedirlo, para comprobarlo sin volver a abrir el mandado.
+  const detalles = [deliveryModeLabel(order.deliveryMode), categoryLabel(order.itemCategory)].filter(Boolean)
+
   return (
+    <View style={styles.container}>
+      {/* Fija arriba: dentro del scroll se iba con el contenido y lo de abajo
+          quedaba medio cortado bajo ella. */}
+      {navBar}
     <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab }}
+      style={styles.flex}
+      contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab, paddingTop: spacing.sm }}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
       }
     >
-      {/* Barra de navegación */}
-      {navBar}
-
-      <View style={styles.header}>
-        <Text style={styles.subtitle}>{order.itemDescription}</Text>
-        {/* Ciclo 23: lo que se detalló al pedirlo, para poder comprobarlo sin
-            volver a abrir el mandado. */}
-        <Text style={styles.detailsLine}>
-          {[deliveryModeLabel(order.deliveryMode), categoryLabel(order.itemCategory)]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
+      {/* Qué pasa ahora, en grande; debajo, qué se pidió. */}
+      <View style={styles.estado}>
+        {estado ? (
+          <View style={[styles.estadoIcono, isCancelled && styles.estadoIconoError]}>
+            <Ionicons name={estado.icono} size={22} color={isCancelled ? Colors.errorText : Colors.primary} />
+          </View>
+        ) : null}
+        <View style={styles.flex}>
+          <Text style={styles.estadoTitulo}>{estado?.titulo ?? 'Seguimiento'}</Text>
+          <Text style={styles.estadoSub} numberOfLines={2}>
+            {order.itemDescription}
+            {detalles.length > 0 ? ` · ${detalles.join(' · ')}` : ''}
+          </Text>
+        </View>
       </View>
+
+      {/* El repartidor no llega al recojo: se lo cambiamos solos. */}
+      <AvisoReemplazoCliente
+        status={order.status}
+        releaseAt={order.releaseAt}
+        releaseWarnAt={order.releaseWarnAt}
+      />
 
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
@@ -299,21 +383,46 @@ export const TrackingScreen = () => {
           <Ionicons name={connInfo.icon} size={14} color={connInfo.color} />
           <Text style={[styles.connectionText, { color: legible(connInfo.color) }]}>{connInfo.label}</Text>
           {lastUpdateAgo !== null && connectionStatus === 'connected' && (
-            <Text style={styles.connectionAgo}>{lastUpdateAgo}s</Text>
+            <Text style={styles.connectionAgo}>
+              · hace {lastUpdateAgo < 60 ? `${lastUpdateAgo} s` : `${Math.floor(lastUpdateAgo / 60)} min`}
+            </Text>
           )}
         </View>
 
+        {/* Leyenda con los mismos íconos del mapa: solo la meta de ahora. */}
         <View style={styles.mapPinOverlay}>
-          <View style={styles.pinItem}>
-            <View style={[styles.pin, { backgroundColor: Colors.mapStore }]} />
-            <Text style={styles.pinLabel}>Recojo</Text>
-          </View>
-          <View style={styles.pinDivider} />
-          <View style={styles.pinItem}>
-            <View style={[styles.pin, { backgroundColor: Colors.mapDelivery }]} />
-            <Text style={styles.pinLabel}>Entrega</Text>
-          </View>
+          {rutaProps.storeCoords ? (
+            <View style={styles.pinItem}>
+              <View style={[styles.leyendaIcono, { backgroundColor: Colors.mapStore }]}>
+                <Ionicons name="cube" size={10} color={Colors.white} />
+              </View>
+              <Text style={styles.pinLabel}>Recojo</Text>
+            </View>
+          ) : (
+            <View style={styles.pinItem}>
+              <View style={[styles.leyendaIcono, { backgroundColor: Colors.textPrimary }]}>
+                <Ionicons name="flag" size={10} color={Colors.white} />
+              </View>
+              <Text style={styles.pinLabel}>Entrega</Text>
+            </View>
+          )}
+          {hasDriver ? (
+            <>
+              <View style={styles.pinDivider} />
+              <View style={styles.pinItem}>
+                <View style={[styles.leyendaIcono, { backgroundColor: Colors.primary }]}>
+                  <MaterialCommunityIcons name="moped" size={11} color={Colors.white} />
+                </View>
+                <Text style={styles.pinLabel}>Repartidor</Text>
+              </View>
+            </>
+          ) : null}
         </View>
+
+        {/* 2026-11-09: emergencias mientras el mandado está en curso. */}
+        {hasDriver && !isCompleted && !isCancelled && order.status !== 'DELIVERED' ? (
+          <SosBoton orderId={order.id} style={styles.sosMapa} />
+        ) : null}
       </View>
 
       <Modal
@@ -345,7 +454,7 @@ export const TrackingScreen = () => {
                     : { backgroundColor: Colors.border },
                 ]}
               >
-                {index < currentStepIndex ? (
+                {index < currentStepIndex || isCompleted ? (
                   <Ionicons name="checkmark" size={14} color={Colors.white} />
                 ) : (
                   <Text style={[styles.stepNumber, { color: index <= currentStepIndex ? Colors.white : Colors.textPrimary }]}>
@@ -383,9 +492,23 @@ export const TrackingScreen = () => {
       )}
 
       <View style={styles.infoCard}>
-        <Text style={styles.infoTitle}>Detalle del Pedido</Text>
+        <Text style={styles.infoTitle}>Tu mandado</Text>
+        <View style={styles.rutaFila}>
+          <View style={[styles.rutaPunto, { backgroundColor: Colors.mapStore }]}>
+            <Text style={styles.rutaLetra}>A</Text>
+          </View>
+          <Text style={styles.rutaTexto} numberOfLines={2}>{order.pickupAddress}</Text>
+        </View>
+        <View style={styles.rutaLinea} />
+        <View style={styles.rutaFila}>
+          <View style={[styles.rutaPunto, { backgroundColor: Colors.textPrimary }]}>
+            <Text style={styles.rutaLetra}>B</Text>
+          </View>
+          <Text style={styles.rutaTexto} numberOfLines={2}>{order.deliveryAddress}</Text>
+        </View>
+        <View style={styles.infoDivisor} />
         <View style={styles.infoRow}>
-          <Ionicons name="card-outline" size={16} color={Colors.textSecondary} />
+          <Ionicons name="cash-outline" size={16} color={Colors.textSecondary} />
           <Text style={styles.infoLabel}>Tarifa del repartidor</Text>
           <Text style={styles.infoValue}>{formatCurrency(order.deliveryFee)}</Text>
         </View>
@@ -462,63 +585,22 @@ export const TrackingScreen = () => {
         </View>
       )}
 
-      <Modal
+      {/* 2026-11-09: cancelar pide motivo y escribir CANCELAR. */}
+      <CancelarMandadoSheet
         visible={confirmCancelVisible}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setConfirmCancelVisible(false)}
-      >
-        <KeyboardAvoidingView style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {encargoYaRecogido ? '¿Cancelar con tu encargo ya recogido?' : '¿Cancelar el pedido?'}
-            </Text>
-            {/*
-              Cancelar después del recojo NO es lo mismo que antes, y hay que
-              decirlo acá —en la pantalla que decide— y no después. El encargo
-              está en la moto del repartidor: si cancela, lo pierde. Enterarse
-              de eso al leer la notificación siguiente sería descubrir lo que
-              perdió cuando ya no hay vuelta atrás.
-            */}
-            <Text style={styles.modalBody}>
-              {encargoYaRecogido
-                ? 'El repartidor ya recogió tu encargo y podrá quedarse con él. La tarifa se cobra igual porque el viaje ya está hecho. Esta acción no se puede deshacer.'
-                : 'No se te cobrará nada. Esta acción no se puede deshacer.'}
-            </Text>
-            {encargoYaRecogido && (
-              <TouchableOpacity
-                // Un Modal encima de otro no se presenta en iOS: se cierra este,
-                // se lee la cláusula y al cerrarla se vuelve a la confirmación.
-                onPress={() => {
-                  setConfirmCancelVisible(false)
-                  setClausulaVisible(true)
-                }}
-                accessibilityRole="link"
-              >
-                <Text style={styles.modalLink}>Ver cláusula 5 de los términos</Text>
-              </TouchableOpacity>
-            )}
-            {cancelError && <Text style={styles.modalError}>{cancelError}</Text>}
-            <View style={styles.modalButtons}>
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.modalCancelButton}
-                onPress={() => setConfirmCancelVisible(false)}
-                disabled={isLoading}
-              >
-                <Text style={styles.modalCancelText}>No, seguir</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.modalConfirmButton}
-                onPress={handleCancelOrder}
-                disabled={isLoading}
-              >
-                <Text style={styles.modalConfirmText}>{isLoading ? 'Cancelando...' : 'Sí, cancelar'}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        onClose={() => setConfirmCancelVisible(false)}
+        onConfirm={handleCancelOrder}
+        busy={isLoading}
+        error={cancelError}
+        conRepartidor={hasDriver}
+        conEncargo={encargoYaRecogido}
+        onVerClausula={() => {
+          // Un modal encima de otro no se presenta en iOS: se cierra este, se
+          // lee la cláusula y al cerrarla se vuelve acá.
+          setConfirmCancelVisible(false)
+          setClausulaVisible(true)
+        }}
+      />
       {/* Ciclo 77: la cláusula completa, a un toque del botón que la dispara. */}
       <TermsModal
         visible={clausulaVisible}
@@ -533,7 +615,7 @@ export const TrackingScreen = () => {
         visible={reviewVisible}
         animationType="fade"
         transparent
-        onRequestClose={() => setReviewVisible(false)}
+        onRequestClose={cerrarCalificacion}
       >
         <KeyboardAvoidingView style={styles.modalOverlay}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -573,7 +655,7 @@ export const TrackingScreen = () => {
             <View style={styles.modalButtons}>
               <TouchableOpacity accessibilityRole="button"
                 style={styles.modalCancelButton}
-                onPress={() => setReviewVisible(false)}
+                onPress={cerrarCalificacion}
                 disabled={reviewSubmitting}
               >
                 <Text style={styles.modalCancelText}>Después</Text>
@@ -592,6 +674,12 @@ export const TrackingScreen = () => {
         </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
+    <ChoqueDeManos
+      visible={celebrando}
+      subtitulo="Tu mandado llegó. Gracias por confiar en Mandaditos."
+      onFin={despuesDeCelebrar}
+    />
+    </View>
   )
 }
 
@@ -616,25 +704,8 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'center',
   },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
-  },
   title: {
     ...typography.headline,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginTop: 4,
-  },
-  detailsLine: {
-    ...typography.small,
-    color: Colors.textDisabled,
-    marginTop: 2,
   },
   mapContainer: {
     height: 240,
@@ -691,6 +762,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: Colors.textDisabled,
   },
+  sosMapa: { position: 'absolute', right: 10, bottom: 10 },
   mapPinOverlay: {
     position: 'absolute',
     bottom: 10,
@@ -708,11 +780,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  pin: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
   },
   pinLabel: {
     fontSize: 11,
@@ -763,6 +830,66 @@ const styles = StyleSheet.create({
     height: 2,
     marginBottom: 22,
   },
+  flex: { flex: 1 },
+  estado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm + 4,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.surface,
+    ...clayShadow,
+  },
+  estadoIcono: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.chipBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  estadoIconoError: { backgroundColor: Colors.errorBg },
+  estadoTitulo: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    fontSize: 17,
+  },
+  estadoSub: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  leyendaIcono: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rutaFila: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rutaPunto: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rutaLetra: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.white,
+  },
+  rutaTexto: { ...typography.caption, color: Colors.textPrimary, flex: 1 },
+  rutaLinea: {
+    width: 2,
+    height: 12,
+    backgroundColor: Colors.border,
+    marginLeft: 10,
+    marginVertical: 2,
+  },
+  infoDivisor: { height: 1, backgroundColor: Colors.border, marginVertical: spacing.sm + 2 },
   infoCard: {
     backgroundColor: Colors.surface,
     margin: 16,
@@ -794,6 +921,9 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   confirmButton: {
+    // 2026-11-09: aire fijo con el bloque de arriba (antes quedaba pegado al
+    // código de entrega).
+    marginTop: spacing.md,
     backgroundColor: Colors.success,
     flexDirection: 'row',
     alignItems: 'center',
@@ -820,6 +950,9 @@ const styles = StyleSheet.create({
     ...clayShadow,
   },
   completedSection: {
+    // 2026-11-09: aire fijo con el bloque de arriba (antes quedaba pegado al
+    // código de entrega).
+    marginTop: spacing.md,
     gap: 10,
   },
   completedActions: {
@@ -895,6 +1028,9 @@ const styles = StyleSheet.create({
     color: Colors.successText,
   },
   cancelledButton: {
+    // 2026-11-09: aire fijo con el bloque de arriba (antes quedaba pegado al
+    // código de entrega).
+    marginTop: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -911,6 +1047,9 @@ const styles = StyleSheet.create({
     color: Colors.errorText,
   },
   cancelledBanner: {
+    // 2026-11-09: aire fijo con el bloque de arriba (antes quedaba pegado al
+    // código de entrega).
+    marginTop: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

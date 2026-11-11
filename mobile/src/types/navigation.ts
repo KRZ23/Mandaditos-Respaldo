@@ -99,6 +99,7 @@ export type DriverScreensParamList = {
   Home: undefined
   ActiveDelivery: undefined
   Earnings: undefined
+  History: undefined
   ShiftSubscription: undefined
   Profile: undefined
 }

@@ -18,6 +18,7 @@ import {
   listMyBids,
   placeBid,
   withdrawBid,
+  rejectBid,
   type PlaceBidError,
 } from '../services/bids'
 
@@ -188,6 +189,36 @@ const ACCEPT_MESSAGES = {
   driver_busy: 'Ese repartidor acaba de tomar otro mandado',
   order_taken: 'Este mandado ya tiene repartidor',
 } as const
+
+// 2026-11-09: el cliente rechaza una oferta. Al repartidor le llega en el
+// acto (`bid:rejected` con `client_rejected`) en vez de esperar a que venza.
+router.post('/orders/:id/bids/:bidId/reject', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{ client_id: string }>('SELECT client_id FROM orders WHERE id = $1', [req.params.id])
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    const orderId = String(req.params.id)
+    const bidId = String(req.params.bidId)
+    const driverId = await rejectBid(orderId, bidId)
+    // Ya no estaba viva (venció, la retiró, la eligieron): no es un error.
+    if (!driverId) {
+      res.json({ ok: true, already: true })
+      return
+    }
+    getIo().to(`user:${driverId}`).emit('bid:rejected', { orderId, bidId, reason: 'client_rejected' })
+    getIo().to(`order:${orderId}`).emit('bid:gone', { orderId, bidId, reason: 'rejected' })
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[Bids] reject error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
 
 router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, res: Response) => {
   try {

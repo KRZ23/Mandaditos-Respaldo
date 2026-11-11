@@ -2,7 +2,6 @@ import React from 'react'
 import {
   View,
   Text,
-  Modal,
   Pressable,
   TouchableOpacity,
   TextInput,
@@ -16,6 +15,7 @@ import { useKeyboardVisible } from '../hooks/useKeyboardVisible'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, radius, clayShadow } from '../theme/claymorphism'
+import { HojaModal } from './HojaModal'
 
 /**
  * Soltar un mandado que no se puede terminar (ciclo 38).
@@ -79,7 +79,7 @@ export const ReleaseOrderSheet = ({
   const puedeConfirmar = reason !== null && notasSuficientes && !busy
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.teclado}
         // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
@@ -170,7 +170,7 @@ export const ReleaseOrderSheet = ({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
-    </Modal>
+    </HojaModal>
   )
 }
 
@@ -178,7 +178,6 @@ const styles = StyleSheet.create({
   teclado: { flex: 1 },
   overlay: {
     flex: 1,
-    backgroundColor: Colors.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {

@@ -17,11 +17,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSharedValue, withTiming } from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
 import { ContinuarConGoogle } from './ContinuarConGoogle'
+import { isValidEmail } from '../../utils'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
 import { LoginBanner } from './login/LoginBanner'
 import { PHONE_BANNER, TABLET_BANNER } from './login/bannerGeometry'
-import { MAP_PHONE_XML, MAP_TABLET_XML, WAVES_PHONE_XML, WAVES_TABLET_XML } from './login/mapXml'
+import { MAP_PHONE_XML, MAP_TABLET_XML, WAVES_TABLET_XML } from './login/mapXml'
+import { BottomWaves, useAlturaOlas } from './login/BottomWaves'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
 import {
   LockIcon,
   LoginAlert,
@@ -60,6 +63,9 @@ export const LoginScreen = () => {
   const login = useAuthStore((s) => s.login)
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
+  // Olas al pie y barra del sistema (ver `BottomWaves`). Antes del retorno de tablet: son hooks.
+  const olasH = useAlturaOlas(Math.min(width, PHONE_MAX))
+  const { scroll: scrollBottom } = useBottomSpace()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -96,6 +102,12 @@ export const LoginScreen = () => {
     clearError()
     if (!email.trim() || !password.trim()) {
       showError('Completa tu email y tu contraseña.', { email: !email.trim(), password: !password.trim() })
+      return
+    }
+    // Un correo mal escrito no llega ni al servidor: se ahorra un intento del
+    // límite de 10 cada 15 min y el aviso dice qué corregir.
+    if (!isValidEmail(email.trim())) {
+      showError('Revisa tu email: parece que está mal escrito.', { email: true, password: false })
       return
     }
     setIsSubmitting(true)
@@ -186,7 +198,6 @@ export const LoginScreen = () => {
   const cw = Math.min(width, PHONE_MAX)
   const s = cw / PHONE_BANNER.w
   const bannerH = PHONE_BANNER.h * s
-  const wavesH = (64 * cw) / 402
 
   return (
     <View style={[styles.root, width > PHONE_MAX && styles.wideRoot]}>
@@ -210,16 +221,9 @@ export const LoginScreen = () => {
             {/* La hoja tapa los últimos 30 del banner (empieza en y = 300). Las
                 olas van pegadas al borde, también bajo el indicador de inicio:
                 son decorado. Lo que se lee termina antes. */}
-            <View style={[styles.sheet, { marginTop: -30 * s, paddingBottom: wavesH + 12 }]}>
+            <View style={[styles.sheet, { marginTop: -30 * s, paddingBottom: Math.max(olasH + 12, scrollBottom) }]}>
               {form}
-              <View
-                style={[styles.waves, { height: wavesH }]}
-                pointerEvents="none"
-                importantForAccessibility="no-hide-descendants"
-                accessibilityElementsHidden
-              >
-                <SvgXml xml={WAVES_PHONE_XML} width={cw} height={wavesH} preserveAspectRatio="none" />
-              </View>
+              <BottomWaves width={cw} />
             </View>
           </View>
         </ScrollView>

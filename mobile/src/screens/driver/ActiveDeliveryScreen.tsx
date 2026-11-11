@@ -17,12 +17,12 @@ import { Ionicons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useOrderStore } from '../../store/orderStore'
 import { notify } from '../../store/feedbackStore'
+import { avisar } from '../../store/dialogoStore'
 import { PickupCodeCard } from '../../components/PickupCodeCard'
 import { orderService, mapsService } from '../../services'
 import { useDriverGps } from '../../hooks/useDriverGps'
 import { useOfflineSync } from '../../hooks/useOfflineSync'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
-import { useNavigationRoute } from '../../hooks/useNavigationRoute'
 import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
 import { ContactCard } from '../../components/ContactCard'
 import { OfflineBanner } from '../../components/OfflineBanner'
@@ -31,9 +31,15 @@ import { ReleaseOrderSheet } from '../../components/ReleaseOrderSheet'
 import { NavAppSheet } from '../../components/NavAppSheet'
 import { usePickupProof } from '../../hooks/usePickupProof'
 import { AppHeader } from '../../components/AppHeader'
+import { SlideToConfirm } from '../../components/SlideToConfirm'
+import { AvisoPlazoRepartidor } from '../../components/AvisoPlazo'
+import { ChoqueDeManos } from '../../components/ChoqueDeManos'
+import { SosBoton } from '../../components/Sos'
+import { useRutaDelMandado, vaAlRecojo, type FaseEntrega } from '../../hooks/useRutaDelMandado'
+import { getTrackingSocket } from '../../ws/trackingSocket'
 import { Colors, tint } from '../../theme/colors'
-import { clay, typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
-import { formatCurrency, toE164Peru } from '../../utils'
+import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
+import { formatCurrency, toE164Peru, toWhatsappNumber } from '../../utils'
 import { errorMessage } from '../../utils/errorMessage'
 import {
   openExternalNavigation,
@@ -47,29 +53,52 @@ import {
   DELIVERY_MODE_LABELS,
   type DeliveryMode,
 } from '../../config/errandDetails'
-import type { DeliveryStatus, Coordinates, PaymentMethod, OrderStatus } from '../../types'
+import type { DeliveryStatus, PaymentMethod } from '../../types'
 import type { DriverScreensParamList } from '../../types/navigation'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
-/** Mientras el mandado está en curso los teléfonos se muestran; después no. */
-const PHONE_VISIBLE_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 /**
- * Cada botón reporta el estado al que se PASA, no en el que se está.
+ * Los cuatro pasos del mandado (2026-11-09).
  *
- * Estaba corrido una posición: "Llegué al punto de recojo" mandaba `ASSIGNED`,
- * que es donde el pedido ya estaba. El resultado es que ningún botón hacía
- * avanzar nada — en la base, todas las entregas quedaron en `ASSIGNED`, con
- * `picked_up_at` y `delivered_at` en NULL, y ningún pedido llegó nunca a
- * `DELIVERED`. Las etiquetas siempre describieron bien la acción; el estado
- * que viajaba era el equivocado.
+ * Cada paso se cierra deslizando, no tocando: un toque en falso con el
+ * teléfono en el soporte de la moto marcaba "llegué" sin haber llegado. Cada
+ * uno reporta el estado al que se PASA (ver `faseDeEntrega`).
  */
-const NEXT_ACTIONS: { status: DeliveryStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { status: 'ARRIVED_TO_PICKUP', label: 'Llegué al punto de recojo', icon: 'cube-outline' },
-  { status: 'IN_TRANSIT', label: 'Encargo recogido, en camino', icon: 'car-outline' },
-  { status: 'DELIVERED', label: 'Encargo entregado', icon: 'checkmark-circle-outline' },
-]
+const PASOS: Record<
+  Exclude<FaseEntrega, 'TERMINADO'>,
+  { num: number; titulo: string; ayuda: string; accion: string; icono: keyof typeof Ionicons.glyphMap }
+> = {
+  AL_RECOJO: {
+    num: 1,
+    titulo: 'Ve al punto de recojo',
+    ayuda: 'Cuando estés en la puerta, desliza para avisar que llegaste.',
+    accion: 'Llegué al punto de recojo',
+    icono: 'location',
+  },
+  EN_RECOJO: {
+    num: 2,
+    titulo: 'Recoge el encargo',
+    ayuda: 'Ya puedes llamar o escribir a quien te lo entrega.',
+    accion: 'Ya tengo el paquete',
+    icono: 'cube',
+  },
+  A_LA_ENTREGA: {
+    num: 3,
+    titulo: 'Lleva el encargo a la entrega',
+    ayuda: 'Al llegar a la puerta, desliza: el cliente recibe su código de entrega.',
+    accion: 'Llegué a la entrega',
+    icono: 'flag',
+  },
+  EN_ENTREGA: {
+    num: 4,
+    titulo: 'Pide el código de entrega',
+    ayuda: 'El cliente ya lo tiene en su app. Escríbelo y termina el mandado.',
+    accion: 'Terminar mandado',
+    icono: 'checkmark-done',
+  },
+}
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   YAPE: 'Yape',
@@ -138,6 +167,48 @@ export const ActiveDeliveryScreen = () => {
     }, [navigation]),
   })
 
+  // El barrido le quitó el mandado (no llegó al recojo a tiempo): ya no es
+  // suyo. Escucha `delivery:released` y no `order:taken`, que también le llega
+  // al repartidor que acaba de GANAR ese mandado. Sin esto la pantalla seguía mostrando una
+  // "Entrega activa" que en el servidor era de nadie.
+  const orderIdActual = order?.id
+  useEffect(() => {
+    if (!orderIdActual) return
+    const socket = getTrackingSocket()
+    const alPerderlo = (data: { orderId: string; reason: string }) => {
+      if (data.orderId !== orderIdActual) return
+      useOrderStore.getState().setActiveOrder(null)
+      notify.error(
+        'Te quitamos el mandado',
+        data.reason === 'DRIVER_INACTIVO'
+          ? 'No llegaste al recojo a tiempo y volvió a la lista. Cuenta como abandono.'
+          : 'Volvió a la lista de mandados.',
+      )
+      navigation.navigate('Home')
+    }
+    // 2026-11-09: el cliente canceló. Con el repartidor ya en el recojo o con
+    // el encargo encima, se le dice que puede quedárselo o desecharlo
+    // (cláusula 5). Llega por la room del pedido y por la suya: una vez basta.
+    const avisados = new Set<string>()
+    const alCancelar = (data: { orderId: string; reason: string }) => {
+      if (data.orderId !== orderIdActual || avisados.has(data.orderId)) return
+      avisados.add(data.orderId)
+      if (data.reason === 'CLIENTE_DESISTIO_CON_ENCARGO') {
+        void avisar(
+          'El cliente canceló el mandado',
+          'Ya estabas en el recojo o con el encargo. Tienes la potestad de quedarte con el encargo o desecharlo: no tienes que devolverlo.',
+        )
+      }
+      // Sin encargo de por medio basta el aviso general de `useAppNotifications`.
+    }
+    socket.on('delivery:released', alPerderlo)
+    socket.on('order:cancelled', alCancelar)
+    return () => {
+      socket.off('delivery:released', alPerderlo)
+      socket.off('order:cancelled', alCancelar)
+    }
+  }, [orderIdActual, navigation])
+
   const handleLocationChange = useCallback((coords: { latitude: number; longitude: number }) => {
     if (isConnected) return
     enqueue('GPS_COORDINATE', {
@@ -159,6 +230,8 @@ export const ActiveDeliveryScreen = () => {
   })
 
   const [mapExpanded, setMapExpanded] = useState(false)
+  // 2026-11-09: choque de manos al terminar; después, al inicio.
+  const [celebrando, setCelebrando] = useState(false)
 
   // Ciclo 35: el cliente genera un código de confirmación y lo dicta EN
   // PERSONA. El repartidor lo ingresa acá antes de marcar la entrega como
@@ -182,44 +255,21 @@ export const ActiveDeliveryScreen = () => {
   // Ciclo 19 fase 7: la foto del encargo, que el ciclo 41 hizo posible.
   const { enviarPrueba, enviandoPrueba } = usePickupProof(order?.id)
 
-  const [codeModalVisible, setCodeModalVisible] = useState(false)
   const [codeInput, setCodeInput] = useState('')
   const [codeError, setCodeError] = useState<string | null>(null)
   const [verifyingCode, setVerifyingCode] = useState(false)
 
-  const storeCoords: Coordinates | null =
-    order?.pickupLat != null && order?.pickupLng != null
-      ? { latitude: order.pickupLat, longitude: order.pickupLng }
-      : null
-  const deliveryCoords: Coordinates | null =
-    order?.deliveryLat != null && order?.deliveryLng != null
-      ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
-      : null
-
-  // Antes del recojo el repartidor va hacia el encargo; después, a entregarlo.
-  const headingToPickup = order?.status === 'ASSIGNED' || order?.status === 'PENDING_ASSIGNMENT'
-
-  // Tramo hacia el recojo (ámbar): solo mientras no haya recogido el encargo.
-  const routeToStore = useNavigationRoute(
-    headingToPickup ? currentLocation : null,
-    headingToPickup ? storeCoords : null,
-  )
-  // Tramo hacia la entrega (teal): parte del punto de recojo mientras va hacia
-  // él, y de la posición del repartidor una vez que ya salió con el encargo.
-  const routeToDelivery = useNavigationRoute(
-    headingToPickup ? storeCoords : currentLocation,
-    deliveryCoords,
-  )
+  // Una sola meta a la vez: el recojo hasta tener el encargo, después la
+  // entrega. Es el mismo mapa que ve el cliente en su seguimiento.
+  const { fase, destino, mapProps: rutaProps } = useRutaDelMandado(order, currentLocation)
+  const [avanzando, setAvanzando] = useState(false)
 
   const mapProps = {
-    storeCoords,
-    deliveryCoords,
+    ...rutaProps,
     currentLocation,
     trail: route,
-    // Atenuado: acá lo importante son los tramos que faltan por recorrer.
+    // Atenuado: acá lo importante es el tramo que falta por recorrer.
     trailStyle: { color: Colors.textDisabled, width: 2, dashed: true },
-    routeToStore,
-    routeToDelivery,
   }
 
   // Marca la entrega como hecha y refresca el pedido del store. Se llama por
@@ -245,10 +295,11 @@ export const ActiveDeliveryScreen = () => {
       const fresh = await orderService.getById(orderId)
       useOrderStore.getState().setActiveOrder(fresh)
       reportStatus('DELIVERED')
+      setCelebrando(true)
     } catch (err) {
       const code = (err as { code?: string })?.code
       if (code === 'delivery_code_required') {
-        setCodeModalVisible(true)
+        notify.warning('Falta el código', 'Pídeselo al cliente y escríbelo arriba.')
         return
       }
       notify.error(
@@ -281,20 +332,11 @@ export const ActiveDeliveryScreen = () => {
     return 'ASSIGNED'
   })()
 
-  const currentStepIndex = (() => {
-    if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') return 3
-    if (order.status === 'IN_TRANSIT') return 2
-    if (order.status === 'PICKED_UP') return 1
-    return 0
-  })()
-
-  const currentAction = NEXT_ACTIONS[currentStepIndex]
-
   // Un relevo cuyo encargo todavía no ha cambiado de manos: el mandado es suyo
   // pero el paquete no. `isHandoff` deja de venir en cuanto el traspaso se
   // confirma, porque el servidor limpia la custodia.
   const esRelevoPendiente = Boolean(order.isHandoff) && order.status === 'ASSIGNED'
-  const isComplete = order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED'
+  const isComplete = fase === 'TERMINADO'
   const esRecojoEnLocal = order.orderKind === 'MERCHANT' && order.status === 'ASSIGNED' && !esRelevoPendiente
 
   // Solo `paid` cuenta como prepagado, y lo escribe el webhook de la pasarela.
@@ -303,13 +345,13 @@ export const ActiveDeliveryScreen = () => {
   const isPrepaid = order.paymentStatus === 'paid'
   const isUnconfirmedCard = order.paymentMethod === 'TARJETA' && !isPrepaid
 
-  // Mismo ciclo de vida que `ContactCard`: los teléfonos están a mano mientras
-  // el mandado se está haciendo, no después.
-  const showContactPhones = PHONE_VISIBLE_STATUSES.includes(order.status)
-
-  // A dónde tiene que ir ahora: al encargo si todavía no lo recogió, y al
-  // destino una vez que salió con él.
-  const navTarget = headingToPickup ? storeCoords : deliveryCoords
+  const alRecojo = vaAlRecojo(fase)
+  const paso = isComplete ? null : PASOS[fase as Exclude<FaseEntrega, 'TERMINADO'>]
+  // Los contactos del tramo de recojo están disponibles desde la asignación.
+  const conContactos = !isComplete
+  const codigoListo = !order.deliveryCodeRequired
+  // De camino se navega; parado en el punto, no hace falta.
+  const enMovimiento = fase === 'AL_RECOJO' || fase === 'A_LA_ENTREGA'
 
   /**
    * Suelta el mandado.
@@ -352,11 +394,12 @@ export const ActiveDeliveryScreen = () => {
   /**
    * Navegar hacia donde toque, con la app que el repartidor prefiera.
    *
-   * La primera vez pregunta; después va directo. Preguntar en cada entrega
-   * sería un toque de más justo cuando menos ganas hay de tocar la pantalla.
+   * El destino es el de la etapa actual. Maps recibe además el mismo origen
+   * que ve el repartidor en el mapa; Waze usa el GPS de su propia app.
+   * Solo se omite el selector cuando eligió recordar expresamente.
    */
   const handleOpenMaps = async () => {
-    if (!navTarget) return
+    if (!destino) return
     const preferida = await getPreferredNavApp()
     if (!preferida) {
       setEligiendoNavApp(true)
@@ -366,8 +409,8 @@ export const ActiveDeliveryScreen = () => {
   }
 
   const navegarCon = async (app: NavApp) => {
-    if (!navTarget) return
-    const opened = await openExternalNavigation(navTarget, app)
+    if (!destino) return
+    const opened = await openExternalNavigation(destino, app, currentLocation)
     if (!opened) {
       notify.error(
         'No se pudo abrir el navegador',
@@ -381,6 +424,14 @@ export const ActiveDeliveryScreen = () => {
       await Linking.openURL(`tel:${toE164Peru(phone)}`)
     } catch {
       notify.error('No se pudo llamar', 'Abre el marcador e ingresa el número a mano')
+    }
+  }
+
+  const abrirWhatsApp = async (phone: string) => {
+    try {
+      await Linking.openURL(`https://wa.me/${toWhatsappNumber(phone)}`)
+    } catch {
+      notify.error('WhatsApp no disponible', 'Abre la conversación desde la app de WhatsApp')
     }
   }
 
@@ -406,32 +457,28 @@ export const ActiveDeliveryScreen = () => {
     }
   }
 
+  // El código ya no cierra la entrega solo: se valida, y terminar es un gesto
+  // aparte (deslizar). Así un código bien escrito no entrega por su cuenta
+  // algo que todavía está en la mano del repartidor.
   const handleConfirmCode = async () => {
-    const orderId = order?.id
-    if (!orderId) return
     const clean = codeInput.trim()
     if (!/^\d{6}$/.test(clean)) {
       setCodeError('El código tiene 6 dígitos')
       return
     }
+    if (!isConnected) {
+      setCodeError('Necesitas conexión: el código se valida en línea.')
+      return
+    }
     setVerifyingCode(true)
     setCodeError(null)
     try {
-      await orderService.verifyDeliveryCode(orderId, clean)
-      setCodeModalVisible(false)
+      await orderService.verifyDeliveryCode(order.id, clean)
       setCodeInput('')
-      deliverOrder()
+      const fresh = await orderService.getById(order.id)
+      useOrderStore.getState().setActiveOrder(fresh)
+      notify.success('Código correcto', 'Ya puedes terminar el mandado.')
     } catch (err) {
-      const code = (err as { code?: string })?.code
-      if (code === 'no_active_code') {
-        // El cliente todavía no generó el código (el texto del servidor se lo
-        // dice). Se refresca por si ya se verificó en otro lado y el flag
-        // tiene que bajar. Un código vencido responde `code_expired`.
-        orderService
-          .getById(orderId)
-          .then((fresh) => useOrderStore.getState().setActiveOrder(fresh))
-          .catch(() => {})
-      }
       setCodeError(
         (err as { message?: string })?.message ??
           'No se pudo validar el código. Revisa tu conexión.',
@@ -441,45 +488,97 @@ export const ActiveDeliveryScreen = () => {
     }
   }
 
-  const handleNext = () => {
-    if (!currentAction) return
-
-    // Entregar exige validar el código contra el servidor: encolado sin señal,
-    // el servidor lo descartaría al sincronizar y el repartidor creería que
-    // ya entregó.
-    if (!isConnected && currentAction.status === 'DELIVERED' && order.deliveryCodeRequired) {
-      notify.warning(
-        'Necesitas conexión para entregar',
-        'El código de entrega se valida en línea. Busca señal y vuelve a intentarlo.',
-      )
-      return
-    }
-
+  /** Pasa al siguiente paso. Sin señal se encola, salvo terminar. */
+  const avanzar = async (status: DeliveryStatus) => {
     if (!isConnected) {
       enqueue('STATUS_CHANGE', {
         orderId: order.id,
-        status: currentAction.status,
+        status,
         timestamp: new Date().toISOString(),
       })
+      notify.info('Sin señal', 'Lo enviamos apenas vuelva la conexión.')
       return
     }
-
-    if (currentAction.status === 'DELIVERED') {
-      // Código de entrega sin validar: primero pedirlo en persona.
-      if (order.deliveryCodeRequired) {
-        setCodeModalVisible(true)
-        return
-      }
-      deliverOrder()
-      return
+    setAvanzando(true)
+    try {
+      await updateDeliveryStatus(order.id, status, currentLocation ?? undefined)
+    } finally {
+      setAvanzando(false)
     }
-
-    updateDeliveryStatus(order.id, currentAction.status, currentLocation ?? undefined)
-    reportStatus(currentAction.status)
   }
 
+  const alDeslizar = async () => {
+    switch (fase) {
+      case 'AL_RECOJO':
+        return avanzar('ARRIVED_TO_PICKUP')
+      case 'EN_RECOJO':
+        return avanzar('IN_TRANSIT')
+      case 'A_LA_ENTREGA':
+        return avanzar('ARRIVED_TO_DROPOFF')
+      case 'EN_ENTREGA':
+        // Entregar exige el código validado en el servidor: encolado sin
+        // señal, se descartaría al sincronizar y el repartidor creería que
+        // ya entregó.
+        if (!isConnected) {
+          notify.warning('Necesitas conexión para terminar', 'Busca señal y vuelve a deslizar.')
+          return
+        }
+        setAvanzando(true)
+        try {
+          await deliverOrder()
+        } finally {
+          setAvanzando(false)
+        }
+        return
+    }
+  }
+
+  /** Alguien que no tiene la app: quien entrega o quien recibe. */
+  const tarjetaPersona = (
+    titulo: string,
+    nombre: string | null | undefined,
+    telefono: string | null | undefined,
+    tono: 'recojo' | 'entrega',
+  ) => (
+    <View style={styles.persona}>
+      <View style={[styles.personaIcono, tono === 'recojo' ? styles.iconoRecojo : styles.iconoEntrega]}>
+        <Ionicons name="person" size={18} color={Colors.white} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={styles.personaTitulo}>{titulo}</Text>
+        <Text style={styles.personaNombre} numberOfLines={1}>
+          {nombre || (telefono ? `+51 ${telefono}` : 'Sin datos')}
+        </Text>
+      </View>
+      {telefono ? (
+        <>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Llamar a ${nombre || titulo.toLowerCase()}`}
+            style={[styles.personaBoton, styles.personaLlamar]}
+            onPress={() => callPhone(telefono)}
+          >
+            <Ionicons name="call" size={18} color={Colors.white} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Escribir por WhatsApp a ${nombre || titulo.toLowerCase()}`}
+            style={[styles.personaBoton, styles.personaWa]}
+            onPress={() => abrirWhatsApp(telefono)}
+          >
+            <Ionicons name="logo-whatsapp" size={18} color={Colors.white} />
+          </TouchableOpacity>
+        </>
+      ) : null}
+    </View>
+  )
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* En Courier lo que ubica al repartidor es el local del que recoge, no
           la descripción del encargo: el título lo dice antes de entrar. */}
       <AppHeader
@@ -493,20 +592,25 @@ export const ActiveDeliveryScreen = () => {
 
       <OfflineBanner isConnected={isConnected} />
 
-      <DeliveryStepIndicator currentStatus={deliveryStatus} />
+      {/* Cuánto le queda para llegar al recojo antes de que se lo quiten, y
+          en rojo si no hay GPS, se acaba el tiempo o no se mueve. */}
+      {fase === 'AL_RECOJO' && (
+        <AvisoPlazoRepartidor
+          releaseAt={order.releaseAt}
+          releaseWarnAt={order.releaseWarnAt}
+          posicion={currentLocation}
+          recojo={
+            order.pickupLat != null && order.pickupLng != null
+              ? { latitude: order.pickupLat, longitude: order.pickupLng }
+              : null
+          }
+          gpsActivo={gpsStatus === 'connected'}
+        />
+      )}
 
-      <ContactCard
-        orderId={order.id}
-        status={order.status}
-        // El chat y la llamada de esta tarjeta son con quien pidió el mandado.
-        // Cuando el encargo es para un tercero son dos personas distintas, y el
-        // destinatario ni siquiera tiene la app.
-        hint={
-          order.recipientType === 'OTHER'
-            ? 'Pidió el mandado, pero no es quien lo recibe'
-            : undefined
-        }
-      />
+      <View style={styles.pasosContainer}>
+        <DeliveryStepIndicator currentStatus={deliveryStatus} />
+      </View>
 
       <View style={styles.mapContainer}>
         <DeliveryMap {...mapProps} />
@@ -521,14 +625,17 @@ export const ActiveDeliveryScreen = () => {
 
         <View style={[styles.gpsBadge, { backgroundColor: gpsStatus === 'connected' ? Colors.success + '20' : Colors.surface + 'E6', borderColor: gpsStatus === 'connected' ? Colors.success : Colors.border }]}>
           <Ionicons
-            name={gpsStatus === 'connected' ? 'radio-outline' : 'radio-outline'}
+            name="radio-outline"
             size={14}
             color={gpsStatus === 'connected' ? Colors.success : Colors.textDisabled}
           />
-          <Text style={[styles.gpsText, { color: gpsStatus === 'connected' ? Colors.success : Colors.textDisabled }]}>
+          <Text style={[styles.gpsText, { color: gpsStatus === 'connected' ? Colors.successText : Colors.textSecondary }]}>
             {gpsStatus === 'connected' ? 'GPS activo' : 'GPS inactivo'}
           </Text>
         </View>
+
+        {/* 2026-11-09: emergencias, con los números de la ciudad donde está. */}
+        {!isComplete && <SosBoton orderId={order.id} posicion={currentLocation} style={styles.sosMapa} />}
       </View>
 
       <Modal
@@ -548,306 +655,301 @@ export const ActiveDeliveryScreen = () => {
         </View>
       </Modal>
 
-      {/* El mapa de arriba dibuja el recorrido, pero no dice "gira a la derecha
-          en 200 m". Sin esto el repartidor copiaba la dirección a mano en otra
-          app. El destino cambia solo según dónde esté del mandado. */}
-      {navTarget && !isComplete && (
-        <TouchableOpacity accessibilityRole="button" style={styles.navButton} onPress={handleOpenMaps}>
-          <Ionicons name="navigate-circle" size={22} color={Colors.textPrimary} />
-          <View style={styles.navTexts}>
-            <Text style={styles.navTitle}>
-              {headingToPickup ? 'Navegar al recojo' : 'Navegar a la entrega'}
-            </Text>
-            <Text style={styles.navHint} numberOfLines={1}>
-              {headingToPickup ? order.pickupAddress : order.deliveryAddress}
-            </Text>
-          </View>
-          <Ionicons name="open-outline" size={18} color={Colors.textSecondary} />
-        </TouchableOpacity>
-      )}
+      <View style={styles.cuerpo}>
+        {/* Qué toca ahora, con el punto al que hay que ir y lo que hace falta
+            saber para ese tramo. Lo del otro tramo no se muestra todavía. */}
+        {paso && (
+          <View style={[styles.ahora, alRecojo ? styles.ahoraRecojo : styles.ahoraEntrega]}>
+            <View style={styles.ahoraCabecera}>
+              <View style={[styles.ahoraIcono, alRecojo ? styles.iconoRecojo : styles.iconoEntrega]}>
+                <Ionicons name={alRecojo ? 'cube' : 'flag'} size={18} color={Colors.white} />
+              </View>
+              <View style={[styles.flex, styles.ahoraTitulos]}>
+                <Text style={[styles.ahoraPaso, { color: alRecojo ? Colors.primaryText : Colors.successText }]}>
+                  PASO {paso.num} DE 4 · {alRecojo ? 'RECOJO' : 'ENTREGA'}
+                </Text>
+                <Text style={styles.ahoraTitulo}>{paso.titulo}</Text>
+              </View>
+            </View>
 
-      <View style={styles.addressCard}>
-        <View style={styles.addressRow}>
-          <View style={[styles.dot, { backgroundColor: Colors.mapStore }]} />
-          <View style={styles.addressContent}>
-            <Text style={styles.addressLabel}>Recojo</Text>
-            <Text style={styles.addressText}>{order.pickupAddress}</Text>
-          </View>
-        </View>
-        <View style={styles.addressDivider} />
-        <View style={styles.addressRow}>
-          <View style={[styles.dot, { backgroundColor: Colors.mapDelivery }]} />
-          <View style={styles.addressContent}>
-            <Text style={styles.addressLabel}>Entrega</Text>
-            <Text style={styles.addressText}>{order.deliveryAddress}</Text>
-          </View>
-        </View>
-      </View>
-
-      {/*
-        Ciclo 23: lo que el cliente detalló al pedirlo. El teléfono del
-        destinatario puede ser el de otra persona —quien recibe no siempre es
-        quien pidió— y por eso va aparte del `ContactCard`, que llama al cliente.
-      */}
-      <View style={styles.deliveryDetailsCard}>
-        <View style={styles.detailRow}>
-          <Ionicons
-            name={order.deliveryMode === 'AL_INMUEBLE' ? 'business-outline' : 'walk-outline'}
-            size={18}
-            color={Colors.textSecondary}
-          />
-          <View style={styles.detailTexts}>
-            <Text style={styles.detailTitle}>{deliveryModeLabel(order.deliveryMode)}</Text>
-            <Text style={styles.detailHint}>
-              {DELIVERY_MODE_LABELS[(order.deliveryMode ?? 'A_LA_PUERTA') as DeliveryMode]?.hint ?? ''}
-            </Text>
-          </View>
-        </View>
-
-        {/* El último metro: a quién hay que buscar al llegar. Sin esto el
-            repartidor tocaba una puerta sin saber por quién preguntar. */}
-        {order.recipientType === 'OTHER' && (
-          <View style={styles.detailRow}>
-            <Ionicons name="person-circle-outline" size={18} color={Colors.primary} />
-            <View style={styles.detailTexts}>
-              <Text style={styles.detailTitle}>
-                Entregar a {order.recipientName ?? 'otra persona'}
+            <View style={styles.ahoraUbicacion}>
+              <Text style={styles.ahoraUbicacionLabel}>
+                {alRecojo ? 'Dirección de recojo' : 'Dirección de entrega'}
               </Text>
-              <Text style={styles.detailHint}>
-                No es quien pidió el mandado: pregunta por esta persona
+              <Text style={styles.ahoraDireccion}>
+                {order.isHandoff && alRecojo ? order.handoffAddress || order.pickupAddress : alRecojo ? order.pickupAddress : order.deliveryAddress}
               </Text>
             </View>
-          </View>
-        )}
+            <Text style={styles.ahoraAyuda}>{paso.ayuda}</Text>
 
-        {categoryLabel(order.itemCategory) && (
-          <View style={styles.detailRow}>
-            <Ionicons name="pricetag-outline" size={18} color={Colors.textSecondary} />
-            <View style={styles.detailTexts}>
-              <Text style={styles.detailTitle}>{categoryLabel(order.itemCategory)}</Text>
-              <Text style={styles.detailHint}>Qué estás llevando</Text>
-            </View>
-          </View>
-        )}
-
-        {order.driverNotes ? (
-          <View style={styles.detailRow}>
-            <Ionicons name="chatbubble-ellipses-outline" size={18} color={Colors.textSecondary} />
-            <View style={styles.detailTexts}>
-              <Text style={styles.detailTitle}>Nota del cliente</Text>
-              <Text style={styles.detailHint}>{order.driverNotes}</Text>
-            </View>
-          </View>
-        ) : null}
-
-        {/* Los números se ocultan al cerrar el mandado, igual que en
-            `ContactCard`: terminado el trabajo, dejan de estar a mano. */}
-        {showContactPhones && (order.senderPhone || order.recipientPhone) ? (
-          <View style={styles.phoneRow}>
-            {order.senderPhone ? (
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.phoneButton}
-                onPress={() => callPhone(order.senderPhone!)}
-              >
-                <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
-                <Text style={styles.phoneText}>Quien entrega</Text>
-              </TouchableOpacity>
+            {/* Detalles del tramo */}
+            {alRecojo && categoryLabel(order.itemCategory) ? (
+              <View style={styles.detailRow}>
+                <Ionicons name="pricetag-outline" size={16} color={Colors.textSecondary} />
+                <Text style={styles.detailHint}>Llevas: {categoryLabel(order.itemCategory)}</Text>
+              </View>
             ) : null}
-            {order.recipientPhone ? (
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.phoneButton}
-                onPress={() => callPhone(order.recipientPhone!)}
-              >
-                <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
-                {/* Con nombre cuando lo hay: "Llamar a María" es más útil en la
-                    puerta que un genérico "Quien recibe". */}
-                <Text style={styles.phoneText} numberOfLines={1}>
-                  {order.recipientName ? `Llamar a ${order.recipientName}` : 'Quien recibe'}
+            {!alRecojo ? (
+              <View style={styles.detailRow}>
+                <Ionicons
+                  name={order.deliveryMode === 'AL_INMUEBLE' ? 'business-outline' : 'walk-outline'}
+                  size={16}
+                  color={Colors.textSecondary}
+                />
+                <Text style={styles.detailHint}>
+                  {deliveryModeLabel(order.deliveryMode)} ·{' '}
+                  {DELIVERY_MODE_LABELS[(order.deliveryMode ?? 'A_LA_PUERTA') as DeliveryMode]?.hint ?? ''}
+                </Text>
+              </View>
+            ) : null}
+            {order.driverNotes ? (
+              <View style={styles.detailRow}>
+                <Ionicons name="chatbubble-ellipses-outline" size={16} color={Colors.textSecondary} />
+                <Text style={styles.detailHint}>Nota del cliente: {order.driverNotes}</Text>
+              </View>
+            ) : null}
+
+            {enMovimiento && destino ? (
+              <TouchableOpacity accessibilityRole="button" style={styles.navButton} onPress={handleOpenMaps}>
+                <Ionicons name="navigate" size={18} color={Colors.white} />
+                <Text style={styles.navTitle}>
+                  {alRecojo ? 'Ir al recojo con Maps o Waze' : 'Ir a la entrega con Maps o Waze'}
                 </Text>
               </TouchableOpacity>
             ) : null}
           </View>
-        ) : null}
-      </View>
+        )}
 
-      {/*
-        Qué tiene que hacer el repartidor con el dinero. Antes decía siempre "A
-        cobrar al entregar", también en los pedidos que el cliente ya había
-        pagado con tarjeta: el repartidor le pedía la plata otra vez.
-      */}
-      {/*
-        Courier: lo que se pagó en la app es SOLO la comida. La tarifa del
-        repartidor se cobra igual en la puerta; antes decía "No le cobres nada"
-        y el repartidor entregaba sin cobrar su propio trabajo.
-      */}
-      {order.orderKind === 'MERCHANT' ? (
-        <>
-          {isPrepaid && (
+        {/* Contactos del tramo. En el recojo, quien entrega el encargo; en la
+            entrega, quien lo recibe si no es el cliente. El chat y la llamada
+            de `ContactCard` son con el cliente, que pidió el mandado. */}
+        {conContactos && alRecojo && order.senderPhone
+          ? tarjetaPersona('Quien te entrega el encargo', null, order.senderPhone, 'recojo')
+          : null}
+        {conContactos && !alRecojo && order.recipientType === 'OTHER'
+          ? tarjetaPersona('Quien recibe', order.recipientName, order.recipientPhone, 'entrega')
+          : null}
+        {conContactos && (
+          <ContactCard
+            orderId={order.id}
+            status={order.status}
+            hint={
+              order.recipientType === 'OTHER'
+                ? 'Pidió el mandado, pero no es quien lo recibe'
+                : undefined
+            }
+          />
+        )}
+
+        {/* Paso 4: el código que el cliente dicta en persona. */}
+        {fase === 'EN_ENTREGA' && (
+          <View style={[styles.codigoCard, codigoListo && styles.codigoListo]}>
+            {codigoListo ? (
+              <View style={styles.detailRow}>
+                <Ionicons name="checkmark-circle" size={22} color={Colors.success} />
+                <View style={styles.flex}>
+                  <Text style={[styles.codigoTitulo, { color: Colors.successText }]}>Código validado</Text>
+                  <Text style={styles.detailHint}>Desliza abajo para terminar el mandado.</Text>
+                </View>
+              </View>
+            ) : (
+              <>
+                <View style={styles.detailRow}>
+                  <Ionicons name="keypad" size={20} color={Colors.primary} />
+                  <View style={styles.flex}>
+                    <Text style={styles.codigoTitulo}>Código de entrega</Text>
+                    <Text style={styles.detailHint}>
+                      Pídeselo en persona a {order.recipientType === 'OTHER' && order.recipientName ? order.recipientName : 'quien recibe'}. Nunca llega por chat.
+                    </Text>
+                  </View>
+                </View>
+                <TextInput
+                  style={styles.codeInput}
+                  value={codeInput}
+                  onChangeText={(text) => {
+                    setCodeInput(text.replace(/[^0-9]/g, '').slice(0, 6))
+                    setCodeError(null)
+                  }}
+                  keyboardType="number-pad"
+                  placeholder="000000"
+                  placeholderTextColor={Colors.textDisabled}
+                  maxLength={6}
+                  editable={!verifyingCode}
+                  accessibilityLabel="Código de entrega de 6 dígitos"
+                />
+                {codeError ? <Text style={styles.codeError}>{codeError}</Text> : null}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[styles.codigoBoton, (codeInput.length !== 6 || verifyingCode) && styles.codeModalConfirmDisabled]}
+                  onPress={handleConfirmCode}
+                  disabled={verifyingCode || codeInput.length !== 6}
+                >
+                  <Text style={styles.codeModalConfirmText}>
+                    {verifyingCode ? 'Validando…' : 'Validar código'}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        )}
+
+        {/*
+          Qué tiene que hacer con el dinero: va con la entrega, que es donde se
+          cobra. Courier: lo pagado en la app es SOLO la comida; la tarifa del
+          repartidor se cobra igual en la puerta.
+        */}
+        {!alRecojo && !isComplete && (
+          order.orderKind === 'MERCHANT' ? (
+            <>
+              {isPrepaid && (
+                <View style={[styles.receiptCard, styles.receiptCardPaid]}>
+                  <View style={styles.receiptTextBlock}>
+                    <Text style={styles.receiptTitlePaid}>La comida ya está pagada</Text>
+                    <Text style={styles.receiptSubtitle}>No la cobres: solo tu tarifa</Text>
+                  </View>
+                  <Ionicons name="checkmark-circle" size={26} color={Colors.success} />
+                </View>
+              )}
+              <View style={styles.receiptCard}>
+                <Text style={styles.receiptTitle}>Tu tarifa, a cobrar al entregar</Text>
+                <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
+              </View>
+            </>
+          ) : isPrepaid ? (
             <View style={[styles.receiptCard, styles.receiptCardPaid]}>
               <View style={styles.receiptTextBlock}>
-                <Text style={styles.receiptTitlePaid}>La comida ya está pagada</Text>
-                <Text style={styles.receiptSubtitle}>No la cobres: solo tu tarifa</Text>
+                <Text style={styles.receiptTitlePaid}>Ya pagado por la app</Text>
+                <Text style={styles.receiptSubtitle}>No le cobres nada al entregar</Text>
               </View>
               <Ionicons name="checkmark-circle" size={26} color={Colors.success} />
             </View>
-          )}
-          <View style={styles.receiptCard}>
-            <Text style={styles.receiptTitle}>Tu tarifa, a cobrar al entregar</Text>
-            <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
+          ) : (
+            <View style={styles.receiptCard}>
+              <View style={styles.receiptTextBlock}>
+                <Text style={styles.receiptTitle}>A cobrar al entregar</Text>
+                <View style={styles.paymentMethodRow}>
+                  <Ionicons
+                    name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
+                    size={16}
+                    color={Colors.textSecondary}
+                  />
+                  <Text style={styles.paymentMethodText}>
+                    Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
+            </View>
+          )
+        )}
+
+        {isUnconfirmedCard && order.orderKind !== 'MERCHANT' && !alRecojo && (
+          <View style={styles.paymentWarning}>
+            <Ionicons name="alert-circle" size={18} color={Colors.warning} />
+            <Text style={styles.paymentWarningText}>
+              Pago con tarjeta sin confirmar. Verifica antes de entregar.
+            </Text>
           </View>
-        </>
-      ) : isPrepaid ? (
-        <View style={[styles.receiptCard, styles.receiptCardPaid]}>
-          <View style={styles.receiptTextBlock}>
-            <Text style={styles.receiptTitlePaid}>Ya pagado por la app</Text>
-            <Text style={styles.receiptSubtitle}>No le cobres nada al entregar</Text>
+        )}
+
+        {/*
+          Relevo pendiente (ciclo 38): este mandado trae el encargo en la moto de
+          otro. Hasta que se lo entregue con código, avanzar no tiene sentido.
+        */}
+        {esRelevoPendiente && (
+          <View style={styles.relevoAviso}>
+            <Ionicons name="swap-horizontal" size={20} color={Colors.warning} />
+            <View style={styles.relevoAvisoTexto}>
+              <Text style={styles.relevoAvisoTitulo}>Recoge el encargo del otro repartidor</Text>
+              <Text style={styles.relevoAvisoBody}>
+                {order.handoffAddress
+                  ? `Está en ${order.handoffAddress}. Cuando lo tengas, pídele su código.`
+                  : 'Ve al punto marcado en el mapa y pídele su código cuando te lo entregue.'}
+              </Text>
+            </View>
           </View>
-          <Ionicons name="checkmark-circle" size={26} color={Colors.success} />
-        </View>
-      ) : (
-        <View style={styles.receiptCard}>
-          <Text style={styles.receiptTitle}>A cobrar al entregar</Text>
-          <Text style={styles.receiptAmount}>{formatCurrency(order.deliveryFee)}</Text>
-          <View style={styles.paymentMethodRow}>
-            <Ionicons
-              name={PAYMENT_METHOD_ICONS[order.paymentMethod ?? 'EFECTIVO']}
-              size={16}
-              color={Colors.textSecondary}
+        )}
+
+        {esRelevoPendiente && (
+          <TouchableOpacity accessibilityRole="button"
+            style={styles.actionButton}
+            onPress={() => {
+              setHandoffCodeError(null)
+              setHandoffCodeVisible(true)
+            }}
+          >
+            <Ionicons name="keypad-outline" size={22} color={Colors.white} />
+            <Text style={styles.actionText}>Ya lo tengo — ingresar código</Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Courier: en el local no se marca "llegué"; el repartidor muestra su
+            código, el local lo ingresa y el pedido pasa a recogido solo. */}
+        {esRecojoEnLocal && (
+          <View style={styles.bloque}>
+            <PickupCodeCard order={order} />
+          </View>
+        )}
+
+        {paso && !esRelevoPendiente && !esRecojoEnLocal && (
+          <View style={styles.riel}>
+            <SlideToConfirm
+              // Un riel por paso: al avanzar se monta otro, con la perilla al inicio.
+              key={fase}
+              label={paso.accion}
+              icon={fase === 'EN_ENTREGA' ? 'checkmark' : 'chevron-forward'}
+              color={alRecojo ? Colors.primary : Colors.success}
+              busy={avanzando || isLoading}
+              disabled={fase === 'EN_ENTREGA' && !codigoListo}
+              disabledHint="Primero valida el código de entrega"
+              onConfirm={alDeslizar}
             />
-            <Text style={styles.paymentMethodText}>
-              Pago: {PAYMENT_METHOD_LABELS[order.paymentMethod ?? 'EFECTIVO']}
-            </Text>
           </View>
-        </View>
-      )}
+        )}
 
-      {/*
-        Eligió tarjeta pero el pago no está confirmado. No es lo mismo que un
-        pedido en efectivo: cobrarlo a mano sería cobrar por fuera de lo que el
-        cliente aceptó, y entregarlo sin más puede terminar en encargo sin pagar.
-      */}
-      {isUnconfirmedCard && order.orderKind !== 'MERCHANT' && (
-        <View style={styles.paymentWarning}>
-          <Ionicons name="alert-circle" size={18} color={Colors.warning} />
-          <Text style={styles.paymentWarningText}>
-            Pago con tarjeta sin confirmar. Verifica antes de entregar.
-          </Text>
-        </View>
-      )}
-
-      {/*
-        Código de entrega, obligatorio en toda entrega (ciclo 81). Se recuerda
-        antes del botón para que el repartidor lo pida EN PERSONA — el sistema
-        nunca lo manda por chat ni por push.
-      */}
-      {order.deliveryCodeRequired && !isComplete && (
-        <View style={styles.codeRequiredBanner}>
-          <Ionicons name="keypad-outline" size={20} color={Colors.warning} />
-          <Text style={styles.codeRequiredText}>
-            Para cerrar la entrega pide el código de entrega a quien recibe. El
-            cliente lo genera en su app.
-          </Text>
-        </View>
-      )}
-
-      {/*
-        Relevo pendiente (ciclo 38): este mandado trae el encargo en la moto de
-        otro. Hasta que se lo entregue con código, avanzar de estado no tiene
-        sentido —no tiene nada que llevar—, así que el botón de recoger se
-        sustituye por el del traspaso.
-      */}
-      {esRelevoPendiente && (
-        <View style={styles.relevoAviso}>
-          <Ionicons name="swap-horizontal" size={20} color={Colors.warning} />
-          <View style={styles.relevoAvisoTexto}>
-            <Text style={styles.relevoAvisoTitulo}>Recoge el encargo del otro repartidor</Text>
-            <Text style={styles.relevoAvisoBody}>
-              {order.handoffAddress
-                ? `Está en ${order.handoffAddress}. Cuando lo tengas, pídele su código.`
-                : 'Ve al punto marcado en el mapa y pídele su código cuando te lo entregue.'}
+        {/*
+          Ciclo 19 fase 7: la foto del encargo, opcional y solo con el encargo
+          delante — antes de eso no hay nada que fotografiar.
+        */}
+        {(fase === 'EN_RECOJO' || fase === 'A_LA_ENTREGA') && (
+          <TouchableOpacity accessibilityRole="button"
+            style={styles.pruebaButton}
+            onPress={enviarPrueba}
+            disabled={enviandoPrueba}
+          >
+            <Ionicons name="camera-outline" size={20} color={Colors.textPrimary} />
+            <Text style={styles.pruebaText}>
+              {enviandoPrueba ? 'Enviando foto...' : 'Enviar foto del encargo'}
             </Text>
+            <Text style={styles.pruebaOpcional}>opcional</Text>
+          </TouchableOpacity>
+        )}
+
+        {/*
+          Soltar va acá abajo y en texto plano, nunca al lado del riel: son la
+          acción esperada y la excepcional.
+        */}
+        {!isComplete && (
+          <TouchableOpacity accessibilityRole="button"
+            style={styles.releaseLink}
+            onPress={() => {
+              setReleaseError(null)
+              setReleaseVisible(true)
+            }}
+            disabled={isLoading || releasing}
+          >
+            <Ionicons name="alert-circle-outline" size={18} color={Colors.textSecondary} />
+            <Text style={styles.releaseLinkText}>No puedo terminar este mandado</Text>
+          </TouchableOpacity>
+        )}
+
+        {isComplete && (
+          <View style={styles.completedBanner}>
+            <Ionicons name="checkmark-circle" size={28} color={Colors.success} />
+            <Text style={styles.completedText}>Entrega completada</Text>
           </View>
-        </View>
-      )}
-
-      {esRelevoPendiente && (
-        <TouchableOpacity accessibilityRole="button"
-          style={styles.actionButton}
-          onPress={() => {
-            setHandoffCodeError(null)
-            setHandoffCodeVisible(true)
-          }}
-        >
-          <Ionicons name="keypad-outline" size={24} color={Colors.textPrimary} />
-          <Text style={styles.actionText}>Ya lo tengo — ingresar código</Text>
-        </TouchableOpacity>
-      )}
-
-      {/* Courier: en el local no se marca "llegué"; el repartidor muestra su
-          código, el local lo ingresa y el pedido pasa a recogido solo. */}
-      {esRecojoEnLocal && <PickupCodeCard order={order} />}
-
-      {currentAction && !isComplete && !esRelevoPendiente && !esRecojoEnLocal && (
-        <TouchableOpacity accessibilityRole="button"
-          style={styles.actionButton}
-          onPress={handleNext}
-          disabled={isLoading}
-        >
-          <Ionicons name={currentAction.icon} size={24} color={Colors.textPrimary} />
-          <Text style={styles.actionText}>
-            {isLoading
-              ? 'Actualizando...'
-              : currentAction.status === 'DELIVERED' && order.deliveryCodeRequired
-                ? 'Pedir código de confirmación'
-                : currentAction.label}
-          </Text>
-        </TouchableOpacity>
-      )}
-
-      {/*
-        Ciclo 19 fase 7: la foto del encargo, opcional y solo con el encargo ya
-        recogido — antes de eso no hay nada que fotografiar. La versión vieja
-        bloqueaba el flujo con `needsPhoto`; esta no frena nada.
-      */}
-      {(order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT') && (
-        <TouchableOpacity accessibilityRole="button"
-          style={styles.pruebaButton}
-          onPress={enviarPrueba}
-          disabled={enviandoPrueba}
-        >
-          <Ionicons name="camera-outline" size={20} color={Colors.textPrimary} />
-          <Text style={styles.pruebaText}>
-            {enviandoPrueba ? 'Enviando foto...' : 'Enviar foto del encargo'}
-          </Text>
-          <Text style={styles.pruebaOpcional}>opcional</Text>
-        </TouchableOpacity>
-      )}
-
-      {/*
-        Soltar va acá abajo y en texto plano, nunca al lado del botón de
-        avanzar: son la acción esperada y la excepcional, y confundirlas con un
-        toque en falso le cuesta el mandado a alguien que iba bien.
-      */}
-      {!isComplete && (
-        <TouchableOpacity accessibilityRole="button"
-          style={styles.releaseLink}
-          onPress={() => {
-            setReleaseError(null)
-            setReleaseVisible(true)
-          }}
-          disabled={isLoading || releasing}
-        >
-          <Ionicons name="alert-circle-outline" size={18} color={Colors.textSecondary} />
-          <Text style={styles.releaseLinkText}>No puedo terminar este mandado</Text>
-        </TouchableOpacity>
-      )}
-
-      {isComplete && (
-        <View style={styles.completedBanner}>
-          <Ionicons name="checkmark-circle" size={28} color={Colors.success} />
-          <Text style={styles.completedText}>Entrega completada</Text>
-        </View>
-      )}
+        )}
+      </View>
 
       <NavAppSheet
         visible={eligiendoNavApp}
@@ -868,8 +970,8 @@ export const ActiveDeliveryScreen = () => {
         onConfirm={handleRelease}
       />
 
-      {/* Mismo modal que el código de entrega, pero entre dos repartidores: el
-          que tiene el encargo dicta, el que llega teclea. */}
+      {/* Mismo código que el de entrega, pero entre dos repartidores: el que
+          tiene el encargo dicta, el que llega teclea. */}
       <Modal
         visible={handoffCodeVisible}
         transparent
@@ -930,84 +1032,260 @@ export const ActiveDeliveryScreen = () => {
         </KeyboardAvoidingView>
       </Modal>
 
-      <Modal
-        visible={codeModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (verifyingCode) return
-          setCodeModalVisible(false)
-          setCodeInput('')
-          setCodeError(null)
+      <ChoqueDeManos
+        visible={celebrando}
+        subtitulo={`Ganaste ${formatCurrency(order.deliveryFee)}. ¡Buen trabajo!`}
+        onFin={() => {
+          setCelebrando(false)
+          useOrderStore.getState().setActiveOrder(null)
+          navigation.navigate('Home')
         }}
-      >
-        <KeyboardAvoidingView style={styles.codeModalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.codeModalCard}>
-            <Text style={styles.codeModalTitle}>Código de confirmación</Text>
-            <Text style={styles.codeModalHint}>
-              Pídelo al cliente EN PERSONA y escríbelo. Sin ese código no se
-              puede marcar la entrega como hecha.
-            </Text>
-            <TextInput
-              style={styles.codeInput}
-              value={codeInput}
-              onChangeText={(text) => {
-                setCodeInput(text.replace(/[^0-9]/g, '').slice(0, 6))
-                setCodeError(null)
-              }}
-              keyboardType="number-pad"
-              placeholder="000000"
-              placeholderTextColor={Colors.textDisabled}
-              maxLength={6}
-              autoFocus
-              editable={!verifyingCode}
-            />
-            {codeError ? <Text style={styles.codeError}>{codeError}</Text> : null}
-            <View style={styles.codeModalActions}>
-              <TouchableOpacity accessibilityRole="button"
-                style={styles.codeModalCancel}
-                onPress={() => {
-                  setCodeModalVisible(false)
-                  setCodeInput('')
-                  setCodeError(null)
-                }}
-                disabled={verifyingCode}
-              >
-                <Text style={styles.codeModalCancelText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button"
-                style={[
-                  styles.codeModalConfirm,
-                  codeInput.length !== 6 && styles.codeModalConfirmDisabled,
-                ]}
-                onPress={handleConfirmCode}
-                disabled={verifyingCode || codeInput.length !== 6}
-              >
-                <Text style={styles.codeModalConfirmText}>
-                  {verifyingCode ? 'Validando...' : 'Confirmar código'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      />
     </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  sosMapa: { position: 'absolute', right: 10, bottom: 10 },
+  cuerpo: {
+    paddingBottom: spacing.sm,
+  },
+  bloque: {
+    marginHorizontal: 16,
+    marginTop: 12,
+  },
+  ahora: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 18,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: 16,
+  },
+  ahoraRecojo: {
+    backgroundColor: Colors.chipBg,
+    borderColor: Colors.primaryBorder,
+  },
+  ahoraEntrega: {
+    backgroundColor: tint(Colors.success, 0x14 / 255),
+    borderColor: Colors.successBorder,
+  },
+  ahoraCabecera: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  ahoraTitulos: { gap: 6 },
+  ahoraUbicacion: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingTop: 14,
+    gap: 6,
+  },
+  ahoraUbicacionLabel: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  ahoraIcono: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconoRecojo: { backgroundColor: Colors.primary },
+  iconoEntrega: { backgroundColor: Colors.success },
+  ahoraPaso: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    letterSpacing: 0.5,
+  },
+  ahoraTitulo: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    fontSize: 18,
+    lineHeight: 25,
+    color: Colors.textPrimary,
+  },
+  ahoraDireccion: {
+    ...typography.body,
+    fontSize: 16,
+    lineHeight: 25,
+    fontFamily: 'NunitoSans_600SemiBold',
+    color: Colors.textPrimary,
+  },
+  ahoraAyuda: {
+    ...typography.caption,
+    lineHeight: 21,
+    color: Colors.textSecondary,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  detailHint: {
+    ...typography.caption,
+    color: Colors.textSecondary,
+    flex: 1,
+  },
+  navButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 46,
+    marginTop: 4,
+    borderRadius: radius.full,
+    backgroundColor: Colors.textPrimary,
+  },
+  navTitle: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    fontSize: 15,
+    color: Colors.white,
+  },
+  persona: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.surface,
+    ...clayShadow,
+  },
+  personaIcono: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  personaTitulo: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
+  personaNombre: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textPrimary,
+  },
+  personaBoton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  personaLlamar: { backgroundColor: Colors.primary },
+  personaWa: { backgroundColor: Colors.successText },
+  codigoCard: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 14,
+    gap: 10,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+    ...clayShadow,
+  },
+  codigoListo: {
+    borderColor: Colors.successBorder,
+    backgroundColor: tint(Colors.success, 0x14 / 255),
+  },
+  codigoTitulo: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textPrimary,
+  },
+  codigoBoton: {
+    minHeight: 48,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+  },
+  riel: {
+    marginHorizontal: 16,
+    marginTop: 16,
+  },
+  receiptCard: {
+    backgroundColor: Colors.surface,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 16,
+    borderRadius: radius.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    ...clayShadow,
+  },
+  paymentWarning: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.warningBg,
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.primary,
+    marginHorizontal: 16,
+    marginTop: 16,
+    minHeight: 54,
+    borderRadius: radius.lg,
+    ...clayPrimaryShadow,
+  },
+  pruebaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginHorizontal: 16,
+    marginTop: 12,
+  },
+  relevoAviso: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: Colors.warningBg,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: radius.md,
+    padding: 14,
+    marginHorizontal: 16,
+    marginTop: 12,
+  },
+  completedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 16,
+    paddingVertical: 16,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.successBg,
+  },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
   },
-  title: {
-    ...typography.headline,
-  },
-  subtitle: {
-    ...typography.caption,
-    marginTop: 4,
-  },
+  pasosContainer: { marginTop: spacing.md },
   mapContainer: {
     height: 240,
     marginHorizontal: 16,
@@ -1058,128 +1336,6 @@ const styles = StyleSheet.create({
   gpsText: {
     ...typography.small,
   },
-  addressCard: {
-    backgroundColor: Colors.surface,
-    marginHorizontal: 16,
-    marginTop: 16,
-    padding: 16,
-    borderRadius: radius.lg,
-    ...clayShadow,
-  },
-  addressRow: {
-    flexDirection: 'row',
-    gap: 12,
-    alignItems: 'flex-start',
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginTop: 4,
-  },
-  addressContent: {
-    flex: 1,
-    gap: 2,
-  },
-  addressLabel: {
-    ...typography.small,
-    fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '600',
-  },
-  addressText: {
-    fontFamily: 'NunitoSans_400Regular',
-    fontSize: 14,
-    color: Colors.textPrimary,
-  },
-  addressDivider: {
-    width: 2,
-    height: 20,
-    backgroundColor: Colors.border,
-    marginLeft: 4,
-    marginVertical: 6,
-  },
-  navButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: Colors.surface,
-    borderRadius: radius.lg,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginTop: 12,
-    ...clayShadow,
-  },
-  navTexts: {
-    flex: 1,
-  },
-  navTitle: {
-    ...typography.bodyBold,
-  },
-  navHint: {
-    ...typography.small,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  deliveryDetailsCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    marginTop: 12,
-    gap: 12,
-    ...clayShadow,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  detailTexts: {
-    flex: 1,
-  },
-  detailTitle: {
-    ...typography.caption,
-    fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  detailHint: {
-    ...typography.small,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  phoneRow: {
-    flexDirection: 'row',
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    paddingTop: 12,
-  },
-  phoneButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Colors.background,
-    borderRadius: radius.md,
-    paddingVertical: 10,
-  },
-  phoneText: {
-    ...typography.caption,
-    fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '600',
-  },
-  receiptCard: {
-    backgroundColor: Colors.surface,
-    marginHorizontal: 16,
-    marginTop: 12,
-    padding: 16,
-    borderRadius: radius.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    ...clayShadow,
-  },
   receiptTitle: {
     ...typography.caption,
     flex: 1,
@@ -1204,17 +1360,6 @@ const styles = StyleSheet.create({
   receiptSubtitle: {
     ...typography.caption,
   },
-  paymentWarning: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 16,
-    marginTop: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: radius.lg,
-    backgroundColor: Colors.warning + '1A',
-  },
   paymentWarningText: {
     ...typography.caption,
     flex: 1,
@@ -1230,31 +1375,9 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: Colors.textSecondary,
   },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.primary,
-    marginHorizontal: 16,
-    marginTop: 16,
-    paddingVertical: 16,
-    borderRadius: radius.lg,
-    ...clayPrimaryShadow,
-  },
   actionText: {
     ...typography.bodyBold,
     color: Colors.white,
-  },
-  pruebaButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.surface,
-    borderRadius: radius.md,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    marginTop: 12,
   },
   pruebaText: { ...typography.body, color: Colors.textPrimary, flex: 1 },
   pruebaOpcional: { ...typography.small, color: Colors.textDisabled },
@@ -1271,17 +1394,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textDecorationLine: 'underline',
   },
-  relevoAviso: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: Colors.warningBg,
-    borderWidth: 1,
-    borderColor: Colors.warningBorder,
-    borderRadius: radius.md,
-    padding: 14,
-    marginBottom: 12,
-  },
   relevoAvisoTexto: {
     flex: 1,
   },
@@ -1294,37 +1406,9 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  completedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginHorizontal: 16,
-    marginTop: 16,
-    paddingVertical: 16,
-    borderRadius: radius.lg,
-    backgroundColor: Colors.successBg,
-    ...clayShadow,
-  },
   completedText: {
     ...typography.bodyBold,
     color: Colors.successText,
-  },
-  codeRequiredBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 16,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: radius.lg,
-    backgroundColor: Colors.warning + '1A',
-  },
-  codeRequiredText: {
-    ...typography.caption,
-    flex: 1,
-    color: Colors.textPrimary,
   },
   codeModalBackdrop: {
     flex: 1,

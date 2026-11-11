@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
+import type { CancelMotivo } from '../services/orderService'
 import { orderService } from '../services'
 import { seguirPedido } from '../ws/trackingSocket'
 import { useOfertasStore } from './ofertasStore'
@@ -52,7 +53,11 @@ interface OrderState {
    * `lateCancelAck` (ciclo 77): el cliente aceptó el aviso de la cláusula 5. El
    * servidor lo exige para cancelar con el encargo ya recogido.
    */
-  updateOrderStatus: (orderId: string, status: OrderStatus, opts?: { lateCancelAck?: true }) => Promise<boolean>
+  updateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    opts?: { lateCancelAck?: true; cancelMotivo?: CancelMotivo; cancelNotas?: string; soloSiBuscando?: true },
+  ) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
   /** Mandado nuevo anunciado por socket: entra en la lista de disponibles. */
@@ -60,6 +65,8 @@ interface OrderState {
   /** Lo tomó otro repartidor: sale de la lista, sin tocar lo que ya es mío. */
   removeAvailableOrder: (orderId: string) => void
   applyRemoteStatus: (orderId: string, status: OrderStatus) => void
+  /** Cambia campos sueltos de un pedido que avisó el servidor (sin pedirlo de nuevo). */
+  patchOrder: (orderId: string, patch: Partial<Order>) => void
   updateDeliveryFee: (orderId: string, fee: number) => Promise<boolean>
   applyRemoteFee: (orderId: string, fee: number) => void
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus, coordinates?: Coordinates) => Promise<void>
@@ -302,6 +309,14 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         state.activeOrder?.id === orderId
           ? { ...state.activeOrder, status }
           : state.activeOrder,
+    }))
+  },
+
+  patchOrder: (orderId, patch) => {
+    set((state) => ({
+      orders: state.orders.map((o) => (o.id === orderId ? { ...o, ...patch } : o)),
+      activeOrder:
+        state.activeOrder?.id === orderId ? { ...state.activeOrder, ...patch } : state.activeOrder,
     }))
   },
 

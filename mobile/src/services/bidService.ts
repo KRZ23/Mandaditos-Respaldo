@@ -25,6 +25,11 @@ class BidService {
   }
 
   /** Ofertar. `amount` igual a la tarifa publicada es el botón "Aceptar". */
+  /** 2026-11-09: el cliente rechaza una oferta; al repartidor le llega en el acto. */
+  async reject(orderId: string, bidId: string): Promise<void> {
+    await this.api.post(`/orders/${orderId}/bids/${bidId}/reject`, {})
+  }
+
   async place(orderId: string, amount: number): Promise<Bid> {
     return this.api.post<Bid>(`/orders/${orderId}/bids`, { amount })
   }

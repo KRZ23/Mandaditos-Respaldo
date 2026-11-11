@@ -27,6 +27,15 @@ export const ORDER_PENDING_TTL_MINUTES = Number(process.env.ORDER_PENDING_TTL_MI
 export const ASSIGNED_STALE_MINUTES = Number(process.env.ASSIGNED_STALE_MINUTES ?? 12)
 
 /**
+ * 2026-11-09. Cuántos minutos ANTES de quitarle el mandado se avisa al
+ * repartidor (y al cliente). Antes se lo quitaba sin decir nada.
+ */
+export const ASSIGNED_WARN_BEFORE_MINUTES = Number(process.env.ASSIGNED_WARN_BEFORE_MINUTES ?? 4)
+
+/** Sin reportar posición este rato, se le avisa que se le va a quitar. */
+export const ASSIGNED_OFFLINE_WARN_MINUTES = Number(process.env.ASSIGNED_OFFLINE_WARN_MINUTES ?? 2)
+
+/**
  * Lo mismo, pero cuando el repartidor dejó de reportar posición.
  *
  * Coincide con `DRIVER_STALE_MINUTES` a propósito: si el sistema ya lo da por
@@ -79,13 +88,10 @@ export const MAX_ACTIVE_ORDERS_PER_CLIENT = Number(
  * dirección puede corregirla sin despertar a nadie. Por eso cancelar aquí
  * NUNCA cuenta para el freno de cancelaciones (`announced_at` sigue en NULL).
  *
- * 45 s desde 2026-11-04 (antes 30). El barrido publica cada 15 s, así que en
- * la práctica el mandado llega a la flota entre los 45 y los 60 s.
- *
- * Con siete repartidores el tiempo hasta la primera oferta se mide en minutos:
- * medio minuto de reloj no cambia la experiencia de nadie.
+ * Una gracia de 10 s permite cancelar un error inmediato. La publicación se
+ * revisa cada 5 s: normalmente llega a la flota entre los 10 y los 15 s.
  */
-export const PUBLISH_DELAY_SECONDS = Number(process.env.PUBLISH_DELAY_SECONDS ?? 45)
+export const PUBLISH_DELAY_SECONDS = Number(process.env.PUBLISH_DELAY_SECONDS ?? 10)
 
 // ── Freno por cancelaciones (2026-11-04) ──
 //

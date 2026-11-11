@@ -2,7 +2,13 @@ import { useEffect } from 'react'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import { useAuthStore } from '../store/authStore'
 import { useOfertasStore } from '../store/ofertasStore'
-import type { BidGoneEvent, BidNewEvent } from '../ws/types'
+import type {
+  BidGoneEvent,
+  BidNewEvent,
+  OrderCancelledEvent,
+  OrderDeletedEvent,
+  OrderStatusEvent,
+} from '../ws/types'
 
 /** Cada cuánto se sacan de la hoja las ofertas que ya vencieron. */
 const PODA_MS = 1000
@@ -29,13 +35,23 @@ export function useOfertasEntrantes(): void {
     }
 
     const socket = getTrackingSocket()
-    const { agregar, quitar, podar } = useOfertasStore.getState()
+    const { agregar, quitar, podar, olvidarPedido } = useOfertasStore.getState()
 
     const alLlegar = (data: BidNewEvent) => agregar(data.bid)
     const alIrse = (data: BidGoneEvent) => quitar(data.orderId, data.bidId)
+    // 2026-11-09: un pedido que ya tiene repartidor —o que se canceló— no tiene
+    // ofertas que mirar. Sin esto las que quedaban vivas reaparecían en la hoja
+    // flotante después de haber aceptado a otro repartidor.
+    const alCambiarEstado = (data: OrderStatusEvent) => {
+      if (data.status !== 'PENDING_ASSIGNMENT') olvidarPedido(data.orderId)
+    }
+    const alTerminar = (data: OrderCancelledEvent | OrderDeletedEvent) => olvidarPedido(data.orderId)
 
     socket.on('bid:new', alLlegar)
     socket.on('bid:gone', alIrse)
+    socket.on('order:status', alCambiarEstado)
+    socket.on('order:cancelled', alTerminar)
+    socket.on('order:deleted', alTerminar)
 
     // El servidor las apaga con su propio barrido, pero ese aviso puede tardar
     // medio minuto. Mientras tanto la hoja seguiría ofreciendo elegir algo que
@@ -45,6 +61,9 @@ export function useOfertasEntrantes(): void {
     return () => {
       socket.off('bid:new', alLlegar)
       socket.off('bid:gone', alIrse)
+      socket.off('order:status', alCambiarEstado)
+      socket.off('order:cancelled', alTerminar)
+      socket.off('order:deleted', alTerminar)
       clearInterval(timer)
     }
   }, [token, role])

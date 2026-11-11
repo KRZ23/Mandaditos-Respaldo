@@ -9,9 +9,9 @@ import {
   Keyboard,
   Animated,
 } from 'react-native'
+import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import BottomSheet, {
   BottomSheetView,
-  BottomSheetScrollView,
   BottomSheetTextInput,
 } from '@gorhom/bottom-sheet'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -20,6 +20,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { CenterPinMap } from '../../components/CenterPinMap'
 import { AutocompleteInput } from '../../components/AutocompleteInput'
 import { ErrandExtrasSheet } from '../../components/ErrandExtrasSheet'
+import { OfertasArriba } from '../../components/OfertasArriba'
+import { confirmar } from '../../store/dialogoStore'
 import { ErrandSummarySheet } from '../../components/ErrandSummarySheet'
 import { PriceOfferSheet } from '../../components/PriceOfferSheet'
 import { SearchingSheet } from '../../components/SearchingSheet'
@@ -38,8 +40,10 @@ import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
 import { useChatStore } from '../../store/chatStore'
 import { notify } from '../../store/feedbackStore'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { secondsLeft } from '../../config/bids'
 import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
-import { orderService } from '../../services'
+import { orderService, bidService } from '../../services'
 import { useTrackingSocket } from '../../hooks/useTrackingSocket'
 import { useSearchInsights } from '../../hooks/useSearchInsights'
 import { useOrderBids } from '../../hooks/useOrderBids'
@@ -55,16 +59,34 @@ import type { Coordinates, Order } from '../../types'
 // Posiciones de reposo de la hoja. La baja deja el mapa casi entero a la
 // vista para colocar el pin; un solo punto fijo evita arrastres innecesarios.
 const PICKING_SNAP_POINTS = ['35%']
-// `details` y `extras` comparten esta lista, y comparten la referencia: darle a
-// la hoja un array nuevo la obliga a reconfigurar sus posiciones justo cuando
-// además está montando el formulario entero, y eso se ve como un tirón. Así,
-// pasar a los extras es solo animar del índice 0 al 1.
+// Resumen, extras y precio comparten alturas; cada paso monta su propia hoja
+// para que el índice inicial corresponda a sus posiciones ya configuradas.
 const DETAILS_SNAP_POINTS = ['48%', '88%']
-// La espera no tiene campos ni teclado: una sola posición, y baja, para dejar
-// las ondas a la vista.
-// Dos posiciones desde el ciclo 27: sin ofertas alcanza con la baja, y con la
-// lista en pantalla la hoja sube sola para que se vean sin arrastrar.
-const SEARCHING_SNAP_POINTS = ['42%', '85%']
+// La espera permite ver el mapa, el contenido o la hoja expandida.
+const SEARCHING_SNAP_POINTS = ['24%', '42%', '88%']
+/**
+ * 2026-11-09. Posición mínima de la espera: el título y una línea a la vista,
+ * para que la hoja deje libre el mapa y las ofertas que entran por arriba, y se
+ * pueda volver a subir con el mismo dedo.
+ */
+const SEARCHING_PEEK = 0.24
+/** Índice de cada posición de la espera dentro de sus snap points. */
+const SEARCHING_IDX_PEEK = 0
+const SEARCHING_IDX_CONTENIDO = 1
+/** Preferencia del teléfono: elegir solo la primera oferta al precio publicado. */
+const AUTO_ACEPTAR_KEY = 'auto-aceptar-precio'
+/**
+ * 2026-11-09. La espera abre la hoja a la altura de su contenido (búsqueda,
+ * direcciones, tarifa y "Cancelar"), medido, entre estos dos topes. Con el 42 %
+ * fijo, el botón de confirmar la tarifa quedaba pegado al borde —justo donde
+ * Android pone sus tres botones— y "Cancelar mandado" fuera de la vista.
+ */
+const SEARCHING_MIN = 0.42
+const SEARCHING_MAX = 0.85
+/** El asa de la hoja, por encima del contenido. */
+const SHEET_HANDLE_H = 24
+/** Referencia estable para "sin recorrido": un `[]` nuevo en cada render redibujaría la capa. */
+const NO_ROUTE: Coordinates[] = []
 
 const STEP_COPY = {
   pickup: {
@@ -143,6 +165,13 @@ export const HomeScreen = () => {
   // Alto de la cabecera flotante: el encuadre del recorrido la descuenta.
   const [topOverlayHeight, setTopOverlayHeight] = useState(0)
   const [containerHeight, setContainerHeight] = useState(0)
+  const sheetPosition = useSharedValue(0)
+  // La ventana del scroll debe seguir a la hoja también durante el arrastre
+  // y los cambios del teclado, no solo cuando termina un snap.
+  const scrollViewportStyle = useAnimatedStyle(() => ({
+    height: Math.max(0, containerHeight - sheetPosition.value - SHEET_HANDLE_H),
+    flexGrow: 0,
+  }), [containerHeight])
 
   const [isMapMoving, setIsMapMoving] = useState(false)
   const fadeAnim = useRef(new Animated.Value(1)).current
@@ -528,6 +557,29 @@ export const HomeScreen = () => {
   // La espera deja de ser pasiva: en vez de que el primer repartidor que toque
   // el botón se lleve el mandado, acá se eligen.
   const { bids, choose } = useOrderBids(searchingOrderId, isSearching)
+  // 2026-11-09: "Rechazar" la saca de la pantalla al toque y avisa al
+  // servidor, que se lo dice al repartidor en el acto.
+  const [rechazadas, setRechazadas] = useState<Set<string>>(() => new Set())
+  useEffect(() => {
+    setRechazadas(new Set())
+  }, [searchingOrderId])
+  const bidsVisibles = useMemo(() => bids.filter((b) => !rechazadas.has(b.id)), [bids, rechazadas])
+  const rechazarOferta = useCallback(
+    (bidId: string) => {
+      setRechazadas((prev) => new Set(prev).add(bidId))
+      if (searchingOrderId) {
+        bidService.reject(searchingOrderId, bidId).catch(() => {
+          setRechazadas((prev) => {
+            const next = new Set(prev)
+            next.delete(bidId)
+            return next
+          })
+          notify.warning('No se pudo rechazar la oferta', 'Revisa tu conexión e inténtalo de nuevo.')
+        })
+      }
+    },
+    [searchingOrderId],
+  )
   // Mientras la hoja de búsqueda está arriba, las ofertas ya se ven ahí.
   useSilenciarOfertas(searchingOrderId, isSearching)
   const [chooseError, setChooseError] = useState<string | null>(null)
@@ -551,13 +603,54 @@ export const HomeScreen = () => {
     [choose, handleDriverFound],
   )
 
-  const handleCancelSearch = useCallback(async () => {
-    if (!searchingOrderId) return
-    setSearchBusy(true)
-    const ok = await updateOrderStatus(searchingOrderId, 'CANCELLED')
-    setSearchBusy(false)
-    if (ok) leaveSearching()
-  }, [searchingOrderId, updateOrderStatus, leaveSearching])
+  // ── Aceptar automáticamente (2026-11-09) ──
+  // Preferencia de este teléfono: si está prendida, la primera oferta que acepta
+  // el precio publicado se elige sola. Las que piden más siguen esperando a que
+  // el cliente decida. Corre mientras la app está abierta (aquí llegan las
+  // ofertas en vivo); con la app cerrada no hay quién elija.
+  const [autoAceptar, setAutoAceptar] = useState(false)
+  useEffect(() => {
+    AsyncStorage.getItem(AUTO_ACEPTAR_KEY)
+      .then((v) => setAutoAceptar(v === '1'))
+      .catch(() => {})
+  }, [])
+  const cambiarAutoAceptar = useCallback((valor: boolean) => {
+    setAutoAceptar(valor)
+    AsyncStorage.setItem(AUTO_ACEPTAR_KEY, valor ? '1' : '0').catch(() => {})
+  }, [])
+
+  // Una oferta se intenta una sola vez: si el servidor la rechaza (se fue, el
+  // repartidor quedó ocupado) no se reintenta en bucle.
+  const intentadasRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!isSearching || !autoAceptar || searchBusy) return
+    const candidata = bidsVisibles
+      .filter((b) => b.amount <= b.publishedFee && secondsLeft(b.expiresAt) > 5 && !intentadasRef.current.has(b.id))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
+    if (!candidata) return
+    intentadasRef.current.add(candidata.id)
+    notify.info('Asignando automáticamente', `${candidata.driverName} aceptó tu precio.`)
+    void handleChooseBid(candidata.id)
+  }, [isSearching, autoAceptar, searchBusy, bidsVisibles, handleChooseBid])
+
+  const handleCancelSearch = useCallback(
+    async () => {
+      if (!searchingOrderId) return
+      const confirmado = await confirmar({ titulo: 'Cancelar mandado', mensaje: '¿Estás seguro de que quieres cancelar el mandado?', aceptar: 'Sí, cancelar', cancelar: 'No', destructivo: true })
+      if (!confirmado) return
+      setSearchBusy(true)
+      const ok = await updateOrderStatus(searchingOrderId, 'CANCELLED', {
+        soloSiBuscando: true,
+      })
+      setSearchBusy(false)
+      if (ok) {
+        leaveSearching()
+      } else {
+        void useOrderStore.getState().fetchOrders()
+      }
+    },
+    [searchingOrderId, updateOrderStatus, leaveSearching],
+  )
 
   const handleCreateAndSearch = useCallback(async () => {
     const draft = useErrandDraftStore.getState()
@@ -615,19 +708,37 @@ export const HomeScreen = () => {
     draft.startSearching(orderId)
   }, [createOrder])
 
+  // Alto real del contenido de la espera. Solo crece: si se encogiera cada vez
+  // que aparece o se va el botón de confirmar la tarifa, la hoja saltaría.
+  const [searchingContentH, setSearchingContentH] = useState(0)
+  useEffect(() => {
+    if (step !== 'searching') setSearchingContentH(0)
+  }, [step])
+
+  const searchingSnapPoints = useMemo(() => {
+    if (containerHeight <= 0 || searchingContentH <= 0) return SEARCHING_SNAP_POINTS
+    const frac = Math.min(SEARCHING_MAX, Math.max(SEARCHING_MIN, (searchingContentH + SHEET_HANDLE_H) / containerHeight))
+    // Abajo del todo, la posición mínima; en el medio, el alto del contenido;
+    // arriba, el tope. Siempre tres, para que los índices no cambien.
+    return [`${Math.round(SEARCHING_PEEK * 100)}%`, `${Math.ceil(frac * 100)}%`, `${Math.round(SEARCHING_MAX * 100) + 3}%`]
+  }, [containerHeight, searchingContentH])
+
   const snapPoints = useMemo(
     () =>
       isDetails
         ? DETAILS_SNAP_POINTS
         : step === 'searching'
-          ? SEARCHING_SNAP_POINTS
+          ? searchingSnapPoints
           : PICKING_SNAP_POINTS,
-    [isDetails, step],
+    [isDetails, step, searchingSnapPoints],
   )
 
-  useEffect(() => {
-    sheetRef.current?.snapToIndex(step === 'extras' || step === 'price' ? 1 : 0)
-  }, [step])
+  // La espera abre a la altura de su contenido; los demás pasos, abajo (o
+  // arriba en extras y precio, que tienen campos).
+  const indiceDelPaso = step === 'extras' || step === 'price' ? 1 : step === 'searching' ? SEARCHING_IDX_CONTENIDO : 0
+  // Cada paso monta su hoja con el índice inicial correcto. Un snap imperativo
+  // aquí leía los detents del paso anterior (calculados en el hilo de UI) y
+  // fallaba al pasar de un solo punto a índice 1: «expected between -1, 0».
 
   // El alto de la hoja se deduce de su snap point en cuanto se conoce el paso.
   // Esperar al `onChange` no alcanza: al montar no se dispara (el mapa se
@@ -637,7 +748,7 @@ export const HomeScreen = () => {
   // Android; `onChange` la sigue corrigiendo cuando la persona mueve la hoja.
   useEffect(() => {
     if (containerHeight <= 0) return
-    const index = Math.min(step === 'extras' || step === 'price' ? 1 : 0, snapPoints.length - 1)
+    const index = Math.min(indiceDelPaso, snapPoints.length - 1)
     const fraction = parseFloat(snapPoints[index]) / 100
     if (Number.isFinite(fraction)) setSheetHeight(Math.round(containerHeight * fraction))
   }, [snapPoints, step, containerHeight])
@@ -664,28 +775,26 @@ export const HomeScreen = () => {
     }
   }, [containerHeight])
 
-  // Subir la hoja a su posición más alta al enfocar un campo.
-  //
-  // El índice se calcula, no va fijo en 1: los pasos con un solo snap point
-  // (`extras`, `searching`) reventaban con "'index' was provided but out of the
-  // provided snap points range", porque ahí el único índice válido es 0.
+  // La propia hoja conoce su posición máxima ya calculada en el hilo de UI.
   const snapToTop = useCallback(() => {
-    sheetRef.current?.snapToIndex(snapPoints.length - 1)
-  }, [snapPoints.length])
+    sheetRef.current?.expand()
+  }, [])
 
-  // La primera oferta sube la hoja: el mapa con las ondas deja de ser lo
-  // importante en cuanto hay algo que elegir. Solo en el salto de cero a una —si
-  // subiera con cada oferta nueva, le pelearía la hoja a quien la bajó a
-  // propósito para mirar el mapa.
+  // La primera oferta mueve la hoja. Solo en el salto de cero a una: si se
+  // moviera con cada oferta nueva, le pelearía la hoja a quien la subió a
+  // propósito.
   const hadBidsRef = useRef(false)
   useEffect(() => {
     if (!isSearching) {
       hadBidsRef.current = false
       return
     }
-    if (bids.length > 0 && !hadBidsRef.current) snapToTop()
+    // 2026-11-09: al revés que antes. Las ofertas entran ARRIBA, sobre el
+    // mapa: la hoja baja a su posición mínima para no taparlas, y se sube con
+    // el dedo si hace falta la tarifa o cancelar.
+    if (bids.length > 0 && !hadBidsRef.current) sheetRef.current?.snapToIndex(SEARCHING_IDX_PEEK)
     hadBidsRef.current = bids.length > 0
-  }, [isSearching, bids.length, snapToTop])
+  }, [isSearching, bids.length])
 
   // Al escribir una dirección aparecen las sugerencias: la hoja sube para que
   // no queden cortadas.
@@ -748,14 +857,19 @@ export const HomeScreen = () => {
   const markers = useMemo(
     () =>
       [
-        // En la espera el punto de recojo lo marcan las ondas, no un pin.
-        step !== 'pickup' && !isSearching && pickupCoords
-          ? { coords: pickupCoords, color: Colors.mapStore }
+        // 2026-11-09: el punto A es un paquete —lo que se recoge—, también en la
+        // espera, en medio de las ondas.
+        step !== 'pickup' && pickupCoords
+          ? { coords: pickupCoords, color: Colors.mapStore, kind: 'package' as const }
           : null,
-        (isDetails || isSearching) && deliveryCoords
-          ? { coords: deliveryCoords, color: Colors.mapDelivery }
+        // El B (bandera de meta) solo con el recorrido a la vista. Mientras se
+        // busca repartidor no hay recorrido todavía: lo que importa es el A.
+        isDetails && deliveryCoords
+          ? { coords: deliveryCoords, color: Colors.mapDelivery, kind: 'flag' as const }
           : null,
-      ].filter((m): m is { coords: Coordinates; color: string } => m !== null),
+      ].filter(
+        (m): m is { coords: Coordinates; color: string; kind: 'package' | 'flag' } => m !== null,
+      ),
     [step, isDetails, isSearching, pickupCoords, deliveryCoords],
   )
 
@@ -868,7 +982,9 @@ export const HomeScreen = () => {
         // Mapa quieto mientras espera: el overlay de las ondas está centrado,
         // así que moverlo las despegaría del punto de recojo.
         gesturesEnabled={!isSearching}
-        route={route}
+        // Buscando repartidor no se traza nada: el recorrido se dibuja cuando
+        // alguien lo toma (seguimiento).
+        route={isSearching ? NO_ROUTE : route}
         fitPoints={fitPoints}
         onRegionIsChanging={() => setIsMapMoving(true)}
         onRegionDidChange={() => setIsMapMoving(false)}
@@ -969,6 +1085,23 @@ export const HomeScreen = () => {
         )}
       </Animated.View>
 
+      {/* 2026-11-09: las ofertas entran por arriba, sobre el mapa; la hoja de
+          abajo se queda con la ruta y la tarifa. Su alto es lo que queda entre
+          la cabecera y la hoja. */}
+      {isSearching && bidsVisibles.length > 0 && (
+        <OfertasArriba
+          bids={bidsVisibles}
+          onChoose={handleChooseBid}
+          onReject={rechazarOferta}
+          busy={searchBusy}
+          style={{ top: topOverlayHeight + 8 }}
+          maxHeight={Math.max(
+            170,
+            containerHeight * (1 - parseFloat(searchingSnapPoints[0]) / 100) - topOverlayHeight - 20,
+          )}
+        />
+      )}
+
       {/* El desplazamiento va en el contenedor y la sombra en el botón: animar
           un `transform` sobre una vista con `elevation` vuelve a dejar el halo
           gris de Android durante el movimiento. */}
@@ -999,9 +1132,11 @@ export const HomeScreen = () => {
       {MAPS_ENABLED ? (
         <GestureDetector gesture={sheetSwipe}>
         <BottomSheet
+          key={step}
           ref={sheetRef}
-          index={0}
+          index={indiceDelPaso}
           snapPoints={snapPoints}
+          animatedPosition={sheetPosition}
           // Nunca se cierra del todo: sin hoja no hay forma de seguir el flujo.
           enablePanDownToClose={false}
           // Sin paneo desde el contenido, y por eso funciona `sheetSwipe`.
@@ -1032,7 +1167,16 @@ export const HomeScreen = () => {
           {isSearching ? (
             // Scroll y no vista fija: con varias ofertas la hoja crece más allá
             // de su snap point y las últimas quedarían fuera de alcance.
-            <BottomSheetScrollView contentContainerStyle={sheetContentStyle}>
+            <Reanimated.ScrollView
+              style={scrollViewportStyle}
+              contentContainerStyle={sheetContentStyle}
+              // Mide todo el contenido, con su relleno de abajo (que ya suma la
+              // barra del sistema), para abrir la hoja a esa altura.
+              onContentSizeChange={(_w, h) => {
+                const alto = Math.ceil(h)
+                setSearchingContentH((prev) => (alto > prev + 2 ? alto : prev))
+              }}
+            >
               <SearchingSheet
                 fee={fee}
                 pickupAddress={pickupAddress}
@@ -1041,16 +1185,19 @@ export const HomeScreen = () => {
                 nearbyCount={nearbyCount}
                 suggestion={suggestion}
                 onRaiseFee={handleRaiseFee}
-                onCancel={handleCancelSearch}
+                onCancel={() => { void handleCancelSearch() }}
                 busy={searchBusy}
-                bids={bids}
+                bids={bidsVisibles}
                 onChooseBid={handleChooseBid}
                 chooseError={chooseError}
                 onDismissChooseError={() => setChooseError(null)}
+                autoAceptar={autoAceptar}
+                onToggleAutoAceptar={cambiarAutoAceptar}
               />
-            </BottomSheetScrollView>
+            </Reanimated.ScrollView>
           ) : step === 'price' ? (
-            <BottomSheetScrollView
+            <Reanimated.ScrollView
+              style={scrollViewportStyle}
               contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
@@ -1059,9 +1206,10 @@ export const HomeScreen = () => {
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
-            </BottomSheetScrollView>
+            </Reanimated.ScrollView>
           ) : step === 'extras' ? (
-            <BottomSheetScrollView
+            <Reanimated.ScrollView
+              style={scrollViewportStyle}
               contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
@@ -1070,13 +1218,14 @@ export const HomeScreen = () => {
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
-            </BottomSheetScrollView>
+            </Reanimated.ScrollView>
           ) : step === 'details' ? (
             // Con scroll, como los demás pasos: la hoja reposa al 48 % y el
             // resumen es más alto, así que "Ofrece tu precio" y el botón de
             // buscar repartidor quedaban debajo y solo se alcanzaban subiendo
             // la hoja desde el asa.
-            <BottomSheetScrollView
+            <Reanimated.ScrollView
+              style={scrollViewportStyle}
               contentContainerStyle={sheetContentStyle}
               keyboardShouldPersistTaps="handled"
             >
@@ -1091,7 +1240,7 @@ export const HomeScreen = () => {
                 InputComponent={BottomSheetTextInput}
                 onInputFocus={handleDetailsFocus}
               />
-            </BottomSheetScrollView>
+            </Reanimated.ScrollView>
           ) : (
             <BottomSheetView style={sheetContentStyle}>{pickingContent}</BottomSheetView>
           )}
@@ -1122,6 +1271,7 @@ export const HomeScreen = () => {
           )}
         </View>
       )}
+
     </View>
   )
 }

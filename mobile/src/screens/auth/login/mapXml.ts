@@ -10,3 +10,5 @@ export const WAVES_PHONE_XML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=
 
 export const WAVES_TABLET_XML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"620\" height=\"80\" viewBox=\"0 0 620 80\"><path d=\"M0 26C60 8 130 8 190 24S300 42 370 24 520 6 620 22V80H0Z\" fill=\"#39B9E8\" fill-opacity=\".45\"/><path d=\"M0 44C70 28 140 28 210 42S350 60 420 42 560 30 620 40V80H0Z\" fill=\"#087AC1\"/></svg>"
 
+/** El azul de la ola de abajo (el mismo `fill` del SVG): rellena bajo la barra de Android. */
+export const WAVES_BASE_COLOR = '#087AC1'

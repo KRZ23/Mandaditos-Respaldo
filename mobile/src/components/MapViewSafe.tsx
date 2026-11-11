@@ -1,6 +1,6 @@
 import React from 'react'
 import { Platform, View, Text, StyleSheet } from 'react-native'
-import { Ionicons } from '@expo/vector-icons'
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { Map, Camera, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
 import type { CameraRef, MapRef } from '@maplibre/maplibre-react-native'
 import { Colors } from '../theme/colors'
@@ -131,8 +131,18 @@ export function fitCameraToArea(
   duration = 500,
 ): void {
   if (!camera || points.length === 0) return
+  // Sin medidas todavía no se encuadra con márgenes: con el mapa en 0×0,
+  // `fitBounds` falla con "padding is greater than map's height or width"
+  // (salía en rojo al abrir el inicio del cliente). Se centra y listo; el
+  // encuadre bueno llega en cuanto el mapa tiene tamaño.
   if (viewport.width <= 0 || viewport.height <= 0) {
-    fitCameraToPoints(camera, points, duration)
+    const lngs0 = points.map((p) => p.longitude)
+    const lats0 = points.map((p) => p.latitude)
+    const centro: [number, number] = [
+      (Math.min(...lngs0) + Math.max(...lngs0)) / 2,
+      (Math.min(...lats0) + Math.max(...lats0)) / 2,
+    ]
+    runCameraCommand(() => camera.easeTo({ center: centro, duration }))
     return
   }
 
@@ -176,6 +186,36 @@ export function fitCameraToArea(
 
 export const MapPin = ({ color }: { color: string }) => (
   <View style={[styles.pin, { backgroundColor: color }]} />
+)
+
+// ── Marcadores de un mandado (2026-11-09) ──
+// El punto A es un paquete —es lo que se recoge—, y el B una bandera de meta.
+// Globo redondo con una punta abajo: el `Marker` va con `anchor="bottom"`, así
+// la punta cae justo sobre la coordenada.
+
+const ErrandBadge = ({ icon, color, label }: { icon: 'cube' | 'flag'; color: string; label: string }) => (
+  <View style={styles.badgeWrap} accessible accessibilityLabel={label}>
+    <View style={[styles.badge, { backgroundColor: color }]}>
+      <Ionicons name={icon} size={18} color={Colors.white} />
+    </View>
+    <View style={[styles.badgeTail, { borderTopColor: color }]} />
+  </View>
+)
+
+/** Punto A: dónde se recoge el encargo. */
+export const PackageMarker = () => <ErrandBadge icon="cube" color={Colors.mapStore} label="Punto de recojo" />
+
+/** Punto B: la entrega, la recta final. */
+export const FlagMarker = () => <ErrandBadge icon="flag" color={Colors.textPrimary} label="Punto de entrega" />
+
+/**
+ * El repartidor en el mapa: una moto, para que no se confunda con los puntos
+ * del mandado. Va centrada en su posición (sin punta).
+ */
+export const DriverMarker = () => (
+  <View style={styles.driver} accessible accessibilityLabel="Tu repartidor">
+    <MaterialCommunityIcons name="moped" size={22} color={Colors.white} />
+  </View>
 )
 
 export const RoutePolyline = ({
@@ -237,6 +277,40 @@ export const MapFallback = ({ style }: { style?: any }) => (
 )
 
 const styles = StyleSheet.create({
+  driver: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.primary,
+    borderWidth: 3,
+    borderColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: `0 3px 10px ${Colors.textPrimary}55`,
+  },
+  badgeWrap: {
+    alignItems: 'center',
+  },
+  badge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 3,
+    borderColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: `0 3px 8px ${Colors.textPrimary}40`,
+  },
+  badgeTail: {
+    width: 0,
+    height: 0,
+    marginTop: -2,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderTopWidth: 8,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+  },
   pin: {
     width: 16,
     height: 16,

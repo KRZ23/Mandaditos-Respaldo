@@ -74,13 +74,22 @@ export function getTrackingSocket(): TypedSocket {
     } else if (err.message.includes('Authentication')) {
       console.warn('[SocketIO] Auth required, will retry with token:', err.message)
     } else {
-      console.error('[SocketIO] Connection error:', err.message)
+      // `log` y no `error`: un corte de red o el servidor reiniciándose es
+      // normal, el socket se reconecta solo (backoff) y la app ya avisa sin
+      // conexión con `OfflineBanner`. En desarrollo `console.error` abría la
+      // pantalla roja de LogBox cada vez que el backend se recargaba.
+      console.log('[SocketIO] Sin conexión, reintentando:', err.message)
     }
   })
 
   if (token) socket.connect()
 
   return socket
+}
+
+/** ¿Hay un socket y está conectado? No lo crea: solo mira (lo usa `useNetworkStatus`). */
+export function isTrackingSocketConnected(): boolean {
+  return socket?.connected ?? false
 }
 
 export function disconnectTrackingSocket(): void {

@@ -25,6 +25,7 @@ const STATUS_MAP: Record<DeliveryStatus, number> = {
   ASSIGNED: 0,
   ARRIVED_TO_PICKUP: 1,
   IN_TRANSIT: 2,
+  ARRIVED_TO_DROPOFF: 2,
   DELIVERED: 3,
 }
 

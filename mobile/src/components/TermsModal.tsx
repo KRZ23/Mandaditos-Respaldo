@@ -9,7 +9,6 @@ import {
   identificacionLegal,
 } from '../config/legal'
 import {
-  Modal,
   View,
   Text,
   StyleSheet,
@@ -22,6 +21,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../theme/claymorphism'
 import { API_BASE_URL } from '../config/api'
+import { HojaModal } from './HojaModal'
 
 type Pestana = 'terms' | 'privacy' | 'rol'
 
@@ -237,7 +237,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" transparent presentationStyle="overFullScreen">
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={[styles.container, { paddingBottom: insets.bottom + spacing.md }]}>
           {/* Header */}
@@ -328,7 +328,7 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 
                 <Text style={styles.paragraphTitle}>2. Registro y Veracidad de Datos</Text>
                 <Text style={styles.paragraph}>
-                  Al registrarte, declaras que eres mayor de edad, que la información proporcionada (nombres, teléfono peruano y correo electrónico) es verídica y que mantendrás la confidencialidad de tus credenciales.
+                  Al registrarte, declaras que eres mayor de 18 años, que la información proporcionada (nombres, DNI, fecha de nacimiento, teléfono peruano y correo electrónico) es verídica y que mantendrás la confidencialidad de tus credenciales.
                 </Text>
 
                 <Text style={styles.paragraphTitle}>3. Tarifa de Reparto y Pagos</Text>
@@ -456,14 +456,13 @@ export const TermsModal: React.FC<TermsModalProps> = ({
           </View>
         </View>
       </View>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: Colors.overlay,
     justifyContent: 'flex-end',
   },
   container: {

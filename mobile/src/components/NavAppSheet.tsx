@@ -1,17 +1,16 @@
 import React from 'react'
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Switch } from 'react-native'
+import { View, Text, Pressable, TouchableOpacity, StyleSheet, Switch } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { NAV_APPS, type NavApp } from '../utils/externalNavigation'
 import { Colors } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
+import { HojaModal } from './HojaModal'
 
 /**
  * ¿Con qué app navegar? (ciclo 40)
  *
- * Solo aparece **la primera vez**: un repartidor usa siempre la misma app, y
- * preguntárselo en cada entrega sería un toque de más en el momento en que
- * menos ganas tiene de tocar la pantalla.
+ * Pregunta en cada uso, salvo que el repartidor active expresamente recordar.
  *
  * Las dos opciones se muestran siempre, sin comprobar si están instaladas.
  * Detectarlo en Android 11+ exige declarar `queries` en el manifest —config
@@ -27,10 +26,14 @@ interface NavAppSheetProps {
 
 export const NavAppSheet = ({ visible, onClose, onSelect }: NavAppSheetProps) => {
   const insets = useSafeAreaInsets()
-  const [recordar, setRecordar] = React.useState(true)
+  const [recordar, setRecordar] = React.useState(false)
+
+  React.useEffect(() => {
+    if (visible) setRecordar(false)
+  }, [visible])
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <Pressable accessible={false} style={styles.overlay} onPress={onClose}>
         <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
@@ -59,12 +62,12 @@ export const NavAppSheet = ({ visible, onClose, onSelect }: NavAppSheetProps) =>
           <Text style={styles.nota}>Puedes cambiarla desde tu perfil.</Text>
         </Pressable>
       </Pressable>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,

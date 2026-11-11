@@ -2,7 +2,6 @@ import React from 'react'
 import {
   View,
   Text,
-  Modal,
   Pressable,
   TouchableOpacity,
   TextInput,
@@ -20,6 +19,7 @@ import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { errorMessage } from '../../utils/errorMessage'
 import type { ChatReportPayload, ChatReportReason } from '../../services/chatService'
+import { HojaModal } from '../HojaModal'
 
 /**
  * Reportar y bloquear desde el chat (ciclo 79).
@@ -118,7 +118,7 @@ export const ChatSafetySheet = ({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.teclado}
         // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
@@ -284,13 +284,13 @@ export const ChatSafetySheet = ({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
   teclado: { flex: 1 },
-  overlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,

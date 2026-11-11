@@ -83,10 +83,12 @@ interface FieldProps extends Omit<TextInputProps, 'style'> {
   /** Contraseña: agrega el ojo para mostrarla u ocultarla. */
   secure?: boolean
   size: FieldSize
+  /** Texto de ayuda debajo del campo (en rojo si el campo está en error). */
+  hint?: string
 }
 
 export const LoginField = forwardRef<TextInput, FieldProps>(
-  ({ label, icon, error = false, disabled = false, secure = false, size, onFocus, onBlur, ...input }, ref) => {
+  ({ label, icon, error = false, disabled = false, secure = false, size, hint, onFocus, onBlur, ...input }, ref) => {
     const [focused, setFocused] = useState(false)
     const [visible, setVisible] = useState(false)
     const tablet = size === 'tablet'
@@ -115,6 +117,7 @@ export const LoginField = forwardRef<TextInput, FieldProps>(
             ref={ref}
             {...input}
             accessibilityLabel={label}
+            accessibilityHint={hint}
             accessibilityState={{ disabled }}
             aria-invalid={error}
             editable={!disabled}
@@ -144,6 +147,15 @@ export const LoginField = forwardRef<TextInput, FieldProps>(
             </Pressable>
           )}
         </View>
+        {hint ? (
+          <Text
+            style={[styles.hint, error && styles.hintError]}
+            maxFontSizeMultiplier={MAX_SCALE}
+            importantForAccessibility="no"
+          >
+            {hint}
+          </Text>
+        ) : null}
       </View>
     )
   },
@@ -191,10 +203,15 @@ export const LoginButton = ({
   loading,
   onPress,
   size,
+  label = 'Iniciar sesión',
+  loadingLabel = 'Ingresando…',
 }: {
   loading: boolean
   onPress: () => void
   size: FieldSize
+  /** Por defecto, los del login. */
+  label?: string
+  loadingLabel?: string
 }) => {
   const tablet = size === 'tablet'
   return (
@@ -202,7 +219,7 @@ export const LoginButton = ({
       onPress={onPress}
       disabled={loading}
       accessibilityRole="button"
-      accessibilityLabel={loading ? 'Ingresando' : 'Iniciar sesión'}
+      accessibilityLabel={loading ? loadingLabel.replace('…', '') : label}
       accessibilityState={{ disabled: loading, busy: loading }}
       style={({ pressed }) => [
         styles.button,
@@ -213,7 +230,7 @@ export const LoginButton = ({
     >
       {loading && <Spinner />}
       <Text style={styles.buttonText} maxFontSizeMultiplier={1.15} numberOfLines={1}>
-        {loading ? 'Ingresando…' : 'Iniciar sesión'}
+        {loading ? loadingLabel : label}
       </Text>
     </Pressable>
   )
@@ -225,6 +242,8 @@ const styles = StyleSheet.create({
   fieldBlock: { gap: 6 },
   label: { fontFamily: F.extrabold, fontSize: 13, lineHeight: 18, color: C.ink },
   labelTablet: { fontSize: 14, lineHeight: 20 },
+  hint: { fontFamily: F.semibold, fontSize: 12.5, lineHeight: 17, color: C.muted, marginTop: -1 },
+  hintError: { color: C.errorText },
   field: {
     minHeight: 54,
     borderRadius: 18,

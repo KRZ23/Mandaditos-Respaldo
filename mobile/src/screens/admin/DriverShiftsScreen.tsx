@@ -12,7 +12,6 @@ import {
   FlatList,
   TouchableOpacity,
   StyleSheet,
-  Modal,
   Pressable,
   ActivityIndicator,
   RefreshControl,
@@ -32,6 +31,7 @@ import { clay, typography, radius, clayShadow, spacing } from '../../theme/claym
 import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { HojaModal } from '../../components/HojaModal'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
 type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'
@@ -285,7 +285,7 @@ export const DriverShiftsScreen = () => {
       )}
 
       {/* Modal asignar */}
-      <Modal visible={assignModalVisible} transparent animationType="slide">
+      <HojaModal visible={assignModalVisible} onRequestClose={() => setAssignModalVisible(false)}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -348,7 +348,7 @@ export const DriverShiftsScreen = () => {
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
-      </Modal>
+      </HojaModal>
     </View>
   )
 }
@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
   emptyText: { ...typography.body, color: Colors.textSecondary, marginTop: 12 },
   // Modal
   flex: { flex: 1 },
-  modalOverlay: { flex: 1, backgroundColor: Colors.overlay, justifyContent: 'flex-end' },
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
   modalContent: {
     backgroundColor: Colors.surface,
     borderTopLeftRadius: 24,

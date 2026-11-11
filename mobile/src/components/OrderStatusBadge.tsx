@@ -28,14 +28,15 @@ const STATUS_COLORS: Record<OrderStatus, string> = {
 
 interface OrderStatusBadgeProps {
   status: OrderStatus
+  label?: string
 }
 
-export const OrderStatusBadge = ({ status }: OrderStatusBadgeProps) => {
+export const OrderStatusBadge = ({ status, label }: OrderStatusBadgeProps) => {
   const color = STATUS_COLORS[status]
   return (
     <View style={[styles.badge, { backgroundColor: color + '20' }]}>
       <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.label, { color: legible(color) }]}>{ORDER_STATUS_LABELS[status]}</Text>
+      <Text style={[styles.label, { color: legible(color) }]}>{label ?? ORDER_STATUS_LABELS[status]}</Text>
     </View>
   )
 }

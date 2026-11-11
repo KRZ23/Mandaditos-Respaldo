@@ -3,7 +3,7 @@ import { usePostAuthStore } from './postAuthStore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { User } from '../types'
 import { authService } from '../services'
-import type { AuthResponse, RegisterResponse, ModoDeUso } from '../services/authService'
+import type { AuthResponse, RegisterInput, RegisterResponse, ModoDeUso } from '../services/authService'
 import { apiService } from '../services'
 import { notificationService } from '../services/notifications'
 import { publishPublicKey } from '../services/keyService'
@@ -85,7 +85,7 @@ interface AuthState {
   /** Plan 90: la cuenta ya existía; su contraseña la vincula con Google. */
   linkGoogle: (idToken: string, password: string) => Promise<void>
   /** Ciclo 76: no abre sesión; manda un código al correo. */
-  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<RegisterResponse>
+  register: (data: RegisterInput) => Promise<RegisterResponse>
   /** Ciclo 76: el código correcto abre la sesión, exactamente como el login. */
   verifyEmail: (email: string, code: string) => Promise<void>
   /** @returns segundos para poder pedir otro. */

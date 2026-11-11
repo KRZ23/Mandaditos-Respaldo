@@ -66,9 +66,12 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
     return null
   }
 
-  const enCamino = order.status === 'IN_TRANSIT' || order.status === 'PICKED_UP'
   const codeExpired = codeSecondsLeft === 0
   const hasActiveCode = Boolean(deliveryCode && !codeExpired)
+  // 2026-11-09: el código se genera cuando el repartidor dice "llegué" en la
+  // puerta, no antes. Generado de camino, vencía (15 min) antes de usarse o
+  // circulaba sin que hiciera falta.
+  const puedeGenerar = Boolean(order.driverAtDropoff)
 
   const handleGenerateCode = async () => {
     setGeneratingCode(true)
@@ -158,7 +161,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
             </Text>
           </View>
         </>
-      ) : !enCamino ? (
+      ) : !puedeGenerar ? (
         <>
           <View style={styles.codeHeaderRow}>
             <Ionicons name="keypad" size={18} color={Colors.textSecondary} />
@@ -167,7 +170,9 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
           <View style={styles.codeWaitingBox}>
             <Ionicons name="time-outline" size={18} color={Colors.textSecondary} />
             <Text style={styles.codeWaitingText}>
-              Podrás generar el código de entrega cuando el repartidor recoja tu pedido y esté en camino.
+              {order.status === 'IN_TRANSIT'
+                ? 'Tu repartidor va en camino. Cuando llegue a la puerta te avisamos y aquí aparece el botón para generar el código.'
+                : 'Podrás generar el código de entrega cuando el repartidor llegue a la puerta con tu encargo.'}
             </Text>
           </View>
         </>

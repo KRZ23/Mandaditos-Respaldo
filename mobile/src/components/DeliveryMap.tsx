@@ -1,5 +1,5 @@
-import React, { useRef, useEffect } from 'react'
-import { StyleSheet } from 'react-native'
+import React, { useRef, useEffect, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import {
   MAPS_ENABLED,
   MapFallback,
@@ -7,6 +7,9 @@ import {
   Camera,
   Marker,
   MapPin,
+  PackageMarker,
+  FlagMarker,
+  DriverMarker,
   RoutePolyline,
   MAP_STYLE_URL,
   PIURA_CENTER,
@@ -33,6 +36,21 @@ interface DeliveryMapProps {
   routeToStore?: Coordinates[]
   /** Tramo navegable hacia la entrega. */
   routeToDelivery?: Coordinates[]
+  /**
+   * 2026-11-09. Recorrido completo del mandado, de A a B, debajo de todo lo
+   * demás. Es el trazo que el cliente ve en su seguimiento.
+   */
+  tripRoute?: Coordinates[]
+  /**
+   * `errand`: el A es un paquete y el B una bandera (seguimiento del cliente).
+   * `pins` (por defecto): puntos de color, como lo usan el repartidor y Courier.
+   */
+  markerStyle?: 'pins' | 'errand'
+  /**
+   * 2026-11-09. Encuadra todo —repartidor, A y B— en vez de seguir al
+   * repartidor. Para mirar un mandado antes de aceptarlo.
+   */
+  fitAll?: boolean
   style?: any
 }
 
@@ -44,14 +62,53 @@ export const DeliveryMap = ({
   trailStyle,
   routeToStore = [],
   routeToDelivery = [],
+  tripRoute = [],
+  markerStyle = 'pins',
+  fitAll = false,
   style,
 }: DeliveryMapProps) => {
+  const errand = markerStyle === 'errand'
   const cameraRef = useRef<CameraRef>(null)
+  // Encuadrar antes de que el mapa cargue su estilo no hace nada: la cámara
+  // todavía no existe y el mapa se quedaba centrado solo en el recojo.
+  const [listo, setListo] = useState(false)
+  // Tamaño real del mapa. Sin él, el margen del encuadre podía ser mayor que el
+  // mapa (mientras se acomoda en pantalla o mientras abre una hoja) y MapLibre
+  // fallaba con "padding is greater than map's height or width".
+  const [tam, setTam] = useState({ w: 0, h: 0 })
+
+  /** El margen pedido, recortado para que nunca pase de un tercio del mapa por eje. */
+  const margen = (top: number, lados: number, bottom: number) => {
+    const maxV = tam.h / 3
+    const maxH = tam.w / 3
+    return {
+      top: Math.min(top, maxV),
+      bottom: Math.min(bottom, maxV),
+      left: Math.min(lados, maxH),
+      right: Math.min(lados, maxH),
+    }
+  }
+  const medido = tam.w > 40 && tam.h > 40
 
   // Con GPS activo seguimos la posición del repartidor; si no, encuadramos el
   // trayecto completo (recojo → entrega) en vez de quedarnos en un punto fijo.
   useEffect(() => {
     const camera = cameraRef.current
+    if (fitAll) {
+      if (!listo || !medido) return
+      // La ruta también: en las curvas se sale de la caja de A y B.
+      const all = [
+        currentLocation,
+        storeCoords,
+        deliveryCoords,
+        ...tripRoute,
+        ...routeToStore,
+        ...routeToDelivery,
+      ].filter((p): p is Coordinates => p !== null)
+      // Arriba más aire: ahí van las etiquetas de distancia y tapaban la bandera.
+      fitCameraToPoints(camera, all, 500, margen(84, 48, 48))
+      return
+    }
     if (currentLocation) {
       if (!camera) return
       runCameraCommand(() =>
@@ -60,10 +117,22 @@ export const DeliveryMap = ({
       return
     }
 
+    if (!medido) return
     const points = [storeCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
-    fitCameraToPoints(cameraRef.current, points)
+    fitCameraToPoints(cameraRef.current, points, 500, margen(40, 40, 40))
   }, [
-    currentLocation,
+    fitAll,
+    listo,
+    medido,
+    tam.w,
+    tam.h,
+    tripRoute.length,
+    routeToStore.length,
+    routeToDelivery.length,
+    // Encuadrando todo, la posición solo pesa al aparecer: re-encuadrar en cada
+    // lectura del GPS le quitaba el mapa de las manos a quien lo movía. La ruta
+    // se recalcula cada 150 m, y con ella vuelve el encuadre.
+    fitAll ? currentLocation != null : currentLocation,
     storeCoords?.latitude,
     storeCoords?.longitude,
     deliveryCoords?.latitude,
@@ -75,11 +144,20 @@ export const DeliveryMap = ({
   }
 
   return (
-    <MapView style={[styles.map, style]} mapStyle={MAP_STYLE_URL}>
+    <View
+      style={[styles.map, style]}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout
+        setTam((t) => (Math.abs(t.w - width) < 1 && Math.abs(t.h - height) < 1 ? t : { w: width, h: height }))
+      }}
+    >
+    <MapView style={styles.fill} mapStyle={MAP_STYLE_URL} onDidFinishLoadingStyle={() => setListo(true)}>
       <Camera
         ref={cameraRef}
         initialViewState={{ center: toLngLat(storeCoords ?? PIURA_CENTER), zoom: 14 }}
       />
+      {/* Recorrido del mandado, A → B */}
+      <RoutePolyline id="trip" coordinates={tripRoute} color={Colors.mapRoute} width={4} />
       {/* Recorrido ya hecho */}
       <RoutePolyline
         id="trail"
@@ -93,26 +171,30 @@ export const DeliveryMap = ({
       {/* Tramo hacia la entrega */}
       <RoutePolyline id="to-delivery" coordinates={routeToDelivery} color={Colors.mapDelivery} width={4} />
       {storeCoords && (
-        <Marker lngLat={toLngLat(storeCoords)}>
-          <MapPin color={Colors.mapStore} />
+        <Marker lngLat={toLngLat(storeCoords)} anchor={errand ? 'bottom' : 'center'}>
+          {errand ? <PackageMarker /> : <MapPin color={Colors.mapStore} />}
         </Marker>
       )}
       {deliveryCoords && (
-        <Marker lngLat={toLngLat(deliveryCoords)}>
-          <MapPin color={Colors.mapDelivery} />
+        <Marker lngLat={toLngLat(deliveryCoords)} anchor={errand ? 'bottom' : 'center'}>
+          {errand ? <FlagMarker /> : <MapPin color={Colors.mapDelivery} />}
         </Marker>
       )}
       {currentLocation && (
         <Marker lngLat={toLngLat(currentLocation)}>
-          <MapPin color={Colors.primary} />
+          {errand ? <DriverMarker /> : <MapPin color={Colors.primary} />}
         </Marker>
       )}
     </MapView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   map: {
+    flex: 1,
+  },
+  fill: {
     flex: 1,
   },
 })

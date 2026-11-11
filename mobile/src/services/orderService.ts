@@ -38,6 +38,49 @@ export interface UpdateOrderStatusInput {
   status: OrderStatus
   /** Ciclo 77: aceptó el aviso de cancelación tardía (cláusula 5). */
   lateCancelAck?: true
+  /** 2026-11-09: por qué cancela el cliente. */
+  cancelMotivo?: CancelMotivo
+  cancelNotas?: string
+  soloSiBuscando?: true
+}
+
+/** Mismos valores que `CANCEL_MOTIVOS_CLIENTE` del backend. */
+export type CancelMotivo =
+  | 'YA_NO_LO_NECESITO'
+  | 'TARDA_MUCHO'
+  | 'ERROR_EN_DATOS'
+  | 'LO_RESOLVI_DE_OTRA_FORMA'
+  | 'PROBLEMA_CON_REPARTIDOR'
+  | 'OTRO'
+
+/** Un mandado que entregó el repartidor (2026-11-09). */
+export interface DriverHistoryItem {
+  id: string
+  orderKind: 'ERRAND' | 'MERCHANT'
+  status: string
+  description: string | null
+  category: string | null
+  pickupAddress: string | null
+  deliveryAddress: string | null
+  fee: number
+  deliveredAt: string | null
+  clientName: string | null
+  merchantName: string | null
+  rating: number | null
+  comment: string | null
+}
+
+export interface ContactoSos {
+  servicio: string
+  etiqueta: string
+  icono: string
+  telefono: string
+  alcance: 'REGION' | 'NACIONAL'
+}
+
+export interface ContactosSos {
+  region: { id: string; nombre: string } | null
+  contactos: ContactoSos[]
 }
 
 export interface UpdateDeliveryStatusInput {
@@ -165,6 +208,27 @@ class OrderService {
 
   async getDriverEarnings(): Promise<CompletedDelivery[]> {
     return this.api.get<CompletedDelivery[]>('/orders/driver/earnings')
+  }
+
+  /** 2026-11-09: lo que entregó el repartidor, de 30 en 30 (`before` = el último que ya tiene). */
+  async getDriverHistory(before?: string): Promise<DriverHistoryItem[]> {
+    const q = before ? `?before=${encodeURIComponent(before)}` : ''
+    return this.api.get<DriverHistoryItem[]>(`/orders/driver/history${q}`)
+  }
+
+  /** 2026-11-09: números de emergencia de la región donde está la persona. */
+  async getContactosSos(coords?: { latitude: number; longitude: number } | null): Promise<ContactosSos> {
+    const q = coords ? `?lat=${coords.latitude}&lng=${coords.longitude}` : ''
+    return this.api.get<ContactosSos>(`/sos/contactos${q}`)
+  }
+
+  /** Deja constancia de que se llamó a emergencias desde un mandado y avisa al equipo. */
+  async reportarSos(orderId: string, servicio: string, coords?: { latitude: number; longitude: number } | null) {
+    return this.api.post(`/orders/${orderId}/sos`, {
+      servicio,
+      lat: coords?.latitude,
+      lng: coords?.longitude,
+    })
   }
 
   /** Contacto de la contraparte — el servidor decide a quién se lo muestra. */
