@@ -1,5 +1,5 @@
 -- ============================================================
--- 92 — Tarifa de servicio: la comisión de la pasarela la paga quien causa el cobro
+-- 96 — Tarifa de servicio: la comisión de la pasarela la paga quien causa el cobro
 -- ============================================================
 -- Mercado Pago descuenta su comisión de la cuenta del comercio (S/1.18 + 4.13 %
 -- medido en el sandbox). Para que al comercio le llegue el precio de su carta,

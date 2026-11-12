@@ -57,6 +57,7 @@ import type { DeliveryStatus, PaymentMethod } from '../../types'
 import type { DriverScreensParamList } from '../../types/navigation'
 import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { deliveryStatusForOrder } from '../../config/deliveryProgress'
 
 
 /**
@@ -98,6 +99,32 @@ const PASOS: Record<
     accion: 'Terminar mandado',
     icono: 'checkmark-done',
   },
+}
+
+/**
+ * Courier (2026-11-12): en el local no se desliza "Llegué". El repartidor
+ * muestra su código, el local lo ingresa y eso ya es el recojo (ver
+ * `49_courier_pickup_code.sql`). Los textos del mandado decían otra cosa.
+ */
+function pasoDe(fase: Exclude<FaseEntrega, 'TERMINADO'>, merchantName: string | null | undefined) {
+  const paso = PASOS[fase]
+  if (!merchantName) return paso
+  if (fase === 'AL_RECOJO') {
+    return {
+      ...paso,
+      titulo: `Ve a ${merchantName}`,
+      ayuda: 'Al llegar, pide tu código de recojo y muéstraselo al local. Cuando lo ingrese, el pedido es tuyo.',
+    }
+  }
+  if (fase === 'EN_RECOJO') {
+    return {
+      ...paso,
+      titulo: 'Ya tienes el pedido',
+      ayuda: `${merchantName} confirmó que te lo entregó. Desliza para salir hacia el cliente.`,
+      accion: 'Voy a la entrega',
+    }
+  }
+  return paso
 }
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -347,12 +374,9 @@ export const ActiveDeliveryScreen = () => {
     )
   }
 
-  const deliveryStatus = ((): DeliveryStatus => {
-    if (order.status === 'DELIVERED' || order.status === 'COMPLETED_CONFIRMED') return 'DELIVERED'
-    if (order.status === 'IN_TRANSIT') return 'IN_TRANSIT'
-    if (order.status === 'PICKED_UP') return 'ARRIVED_TO_PICKUP'
-    return 'ASSIGNED'
-  })()
+  // La misma cuenta que el seguimiento del cliente: con `driverAtDropoff` el
+  // paso es "Llegó", no "En camino".
+  const deliveryStatus: DeliveryStatus = deliveryStatusForOrder(order) ?? 'ASSIGNED'
 
   // Un relevo cuyo encargo todavía no ha cambiado de manos: el mandado es suyo
   // pero el paquete no. `isHandoff` deja de venir en cuanto el traspaso se
@@ -368,7 +392,9 @@ export const ActiveDeliveryScreen = () => {
   const isUnconfirmedCard = order.paymentMethod === 'TARJETA' && !isPrepaid
 
   const alRecojo = vaAlRecojo(fase)
-  const paso = isComplete ? null : PASOS[fase as Exclude<FaseEntrega, 'TERMINADO'>]
+  const paso = isComplete
+    ? null
+    : pasoDe(fase as Exclude<FaseEntrega, 'TERMINADO'>, order.orderKind === 'MERCHANT' ? order.merchantName || 'el local' : null)
   // Los contactos del tramo de recojo están disponibles desde la asignación.
   const conContactos = !isComplete
   const codigoListo = !order.deliveryCodeRequired
@@ -618,8 +644,8 @@ export const ActiveDeliveryScreen = () => {
           en rojo si no hay GPS, se acaba el tiempo o no se mueve. */}
       {fase === 'AL_RECOJO' && (
         <AvisoPlazoRepartidor
+          arriveBy={order.arriveBy}
           releaseAt={order.releaseAt}
-          releaseWarnAt={order.releaseWarnAt}
           posicion={currentLocation}
           recojo={
             order.pickupLat != null && order.pickupLng != null
@@ -627,6 +653,7 @@ export const ActiveDeliveryScreen = () => {
               : null
           }
           gpsActivo={gpsStatus === 'connected'}
+          esComercio={order.orderKind === 'MERCHANT'}
         />
       )}
 

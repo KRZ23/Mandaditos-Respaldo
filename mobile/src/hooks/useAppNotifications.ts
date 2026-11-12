@@ -12,6 +12,7 @@ import { useAuthStore } from '../store/authStore'
 import { useOrderStore } from '../store/orderStore'
 import { notify } from '../store/feedbackStore'
 import { formatCurrency } from '../utils'
+import { useOfertasStore } from '../store/ofertasStore'
 import type {
   BidAcceptedEvent,
   BidNewEvent,
@@ -47,31 +48,45 @@ export function useAppNotifications() {
       if (data.courierReady) {
         notify.success('Tu pedido está listo', 'Confirma la entrega en el mapa, ofrece tu precio y elige repartidor.')
       } else if (data.status === 'ASSIGNED') {
-        notify.info('Repartidor asignado', 'Tu mandado ya tiene repartidor')
+        notify.info('Repartidor asignado', 'Ya va hacia el punto de recojo')
+      } else if (data.status === 'ARRIVED_TO_PICKUP' || data.status === 'PICKED_UP') {
+        notify.info('Tu repartidor está en el recojo', 'En breve sale hacia la entrega')
       } else if (data.status === 'IN_TRANSIT') {
-        notify.info('Repartidor en camino', 'Tu mandado va hacia la entrega')
+        notify.info('Repartidor en camino', 'Ya va hacia la entrega')
       } else if (data.status === 'ARRIVED_TO_DROPOFF') {
-        notify.success('Tu repartidor llegó', 'Genera el código de entrega y díctaselo en persona')
+        notify.success('Tu repartidor llegó', 'Sal a recibirlo. Genera el código de entrega y díctaselo en persona')
       } else if (data.status === 'DELIVERED') {
-        notify.success('Mandado entregado', 'Confirma la entrega para cerrar el pedido')
+        notify.success('Entregado', 'Confirma la entrega para cerrar el pedido')
       }
     }
 
     const handleBidNew = (data: BidNewEvent) => {
       if (useAuthStore.getState().user?.role !== 'CLIENT') return
+      // En Courier lo que se reparte es un pedido de comida, no un mandado.
+      const esComida = useOfertasStore.getState().rubroPorPedido[data.bid.orderId] === 'MERCHANT'
       notify.info(
         'Nueva oferta',
-        `Un repartidor propuso ${formatCurrency(data.bid.amount)} por tu mandado`,
+        `Un repartidor propuso ${formatCurrency(data.bid.amount)} por ${esComida ? 'el reparto de tu pedido' : 'tu mandado'}`,
       )
     }
 
-    const handleBidAccepted = (_data: BidAcceptedEvent) => {
+    const handleBidAccepted = (data: BidAcceptedEvent) => {
       if (useAuthStore.getState().user?.role !== 'DRIVER') return
-      notify.success('¡Te eligieron!', 'Ve al punto de recojo de tu mandado')
+      // Con el nombre del comercio, el repartidor que lo conoce sale sin mirar el mapa.
+      notify.success(
+        '¡Te eligieron!',
+        data.merchantName ? `Ve a recoger el pedido a ${data.merchantName}` : 'Ve al punto de recojo de tu mandado',
+      )
     }
 
     const handleBidRejected = (data: BidRejectedEvent) => {
       if (useAuthStore.getState().user?.role !== 'DRIVER') return
+      // El rechazo del cliente se dice tal cual, en ámbar: no es "no te
+      // eligieron", es que no le sirvió el precio.
+      if (data.reason === 'client_rejected') {
+        notify.warning('El cliente rechazó tu oferta', BID_REJECTED_REASON.client_rejected)
+        return
+      }
       notify.info('Tu oferta no fue elegida', BID_REJECTED_REASON[data.reason])
     }
 
@@ -105,20 +120,29 @@ export function useAppNotifications() {
       const role = useAuthStore.getState().user?.role
       const min = minutosHasta(data.releaseAt)
       // El pedido guarda el plazo: así la franja de la pantalla lo cuenta igual.
-      useOrderStore.getState().patchOrder(data.orderId, { releaseAt: data.releaseAt })
+      useOrderStore.getState().patchOrder(data.orderId, {
+        releaseAt: data.releaseAt,
+        releaseWarnAt: new Date().toISOString(),
+      })
       if (role === 'DRIVER') {
         notify.error(
-          data.reason === 'offline' ? 'No recibimos tu ubicación' : 'Se acaba el tiempo',
+          data.reason === 'offline' ? 'No recibimos tu ubicación' : 'No estás avanzando al recojo',
           data.reason === 'offline'
             ? `Activa el GPS. En ${min} min el mandado vuelve a la lista y cuenta como abandono.`
-            : `Llega al recojo en ${min} min o el mandado vuelve a la lista y cuenta como abandono.`,
+            : `Sigue hacia el recojo. Si en ${min} min no te acercas, el mandado vuelve a la lista y cuenta como abandono.`,
         )
       } else if (role === 'CLIENT') {
         notify.warning(
           'Tu repartidor no avanza',
-          `Si no llega al recojo en ${min} min, buscaremos otro repartidor. No tienes que hacer nada.`,
+          `Si en ${min} min no se acerca al recojo, buscaremos otro repartidor. No tienes que hacer nada.`,
         )
       }
+    }
+
+    // 2026-11-12: volvió a acercarse al recojo. El aviso anterior ya no corre,
+    // y la franja roja tiene que irse sola, sin esperar a otra lectura.
+    const handleStaleCleared = (data: { orderId: string }) => {
+      useOrderStore.getState().patchOrder(data.orderId, { releaseAt: null, releaseWarnAt: null })
     }
 
     // Volvió a la lista. Va acá y no en el seguimiento: el cliente puede estar
@@ -138,6 +162,8 @@ export function useAppNotifications() {
     socket.on('order:status', handleOrderStatus)
     socket.on('order:stale-warning', handleStaleWarning)
     socket.on('delivery:stale-warning', handleStaleWarning)
+    socket.on('order:stale-cleared', handleStaleCleared)
+    socket.on('delivery:stale-cleared', handleStaleCleared)
     socket.on('order:released', handleReleased)
     socket.on('bid:new', handleBidNew)
     socket.on('bid:accepted', handleBidAccepted)
@@ -149,6 +175,8 @@ export function useAppNotifications() {
       socket.off('order:status', handleOrderStatus)
       socket.off('order:stale-warning', handleStaleWarning)
       socket.off('delivery:stale-warning', handleStaleWarning)
+      socket.off('order:stale-cleared', handleStaleCleared)
+      socket.off('delivery:stale-cleared', handleStaleCleared)
       socket.off('order:released', handleReleased)
       socket.off('bid:new', handleBidNew)
       socket.off('bid:accepted', handleBidAccepted)

@@ -214,6 +214,13 @@ router.post('/orders/:id/bids/:bidId/reject', requireAuth, async (req: Request, 
     }
     getIo().to(`user:${driverId}`).emit('bid:rejected', { orderId, bidId, reason: 'client_rejected' })
     getIo().to(`order:${orderId}`).emit('bid:gone', { orderId, bidId, reason: 'rejected' })
+    // Y por push: con la app cerrada o en otra app, el socket no llega.
+    notifyUser(
+      driverId,
+      'El cliente rechazó tu oferta',
+      'Puedes ofrecer otro precio o pasar a otro mandado.',
+      { type: 'bid_rejected', orderId },
+    ).catch(() => {})
     res.json({ ok: true })
   } catch (err) {
     console.error('[Bids] reject error:', err)
@@ -223,8 +230,10 @@ router.post('/orders/:id/bids/:bidId/reject', requireAuth, async (req: Request, 
 
 router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, res: Response) => {
   try {
-    const order = await queryOne<{ client_id: string; order_kind: string; merchant_id: string | null }>(
-      'SELECT client_id, order_kind, merchant_id FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; order_kind: string; merchant_id: string | null; merchant_name: string | null }>(
+      `SELECT o.client_id, o.order_kind, o.merchant_id, m.name AS merchant_name
+         FROM orders o LEFT JOIN merchants m ON m.id = o.merchant_id
+        WHERE o.id = $1`,
       [req.params.id],
     )
     if (!order) {

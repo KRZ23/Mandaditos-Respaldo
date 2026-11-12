@@ -245,8 +245,8 @@ const AVISO_AL_CLIENTE: Record<MotivoSinPago, { titulo: string; cuerpo: string }
  * Cancela un pedido de comercio que no se pagó. Lo usan el barrido (motivo
  * `SIN_PAGO`) y el cliente que decide no pagarlo (`CLIENTE_DESISTIO`).
  *
- * Solo toca pedidos sin pagar: uno pagado lo cancela el local o el admin, con
- * reembolso. La cocina no lo vio nunca —el tablero filtra por pagado— y la
+ * Solo toca pedidos sin pagar. Los pagados tienen su cancelación aparte: la
+ * voluntaria del cliente no devuelve dinero. La cocina no lo vio nunca —el tablero filtra por pagado— y la
  * flota tampoco, así que no hay a quién más avisar que al cliente.
  *
  * Los cupos de promoción se liberan solos: se cuentan sobre pedidos no

@@ -46,8 +46,8 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number]
 const TRANSICIONES: Record<OrderStatus, readonly OrderStatus[]> = {
   // Ciclo 44: PREPARING es del pedido MERCHANT pagado. A `PENDING_ASSIGNMENT`
   // lo mueve el panel (carta lista) o el barrido (publicar al estar lista);
-  // a `CANCELLED` solo un incidente del local o el admin — el cliente NO puede
-  // cancelar aquí, ya pagó y está en cocina.
+  // El dueño también puede cancelar sin reembolso con confirmación explícita
+  // en `cancelarCourierPagado`; no abre PREPARING para Mandados.
   PREPARING: ['PENDING_ASSIGNMENT', 'CANCELLED'],
   PENDING_ASSIGNMENT: ['ASSIGNED', 'CANCELLED'],
   ASSIGNED: ['PICKED_UP', 'CANCELLED', 'PENDING_ASSIGNMENT'],

@@ -41,6 +41,9 @@ export interface UpdateOrderStatusInput {
   cancelMotivo?: CancelMotivo
   cancelNotas?: string
   soloSiBuscando?: true
+  /** Courier pagado: aceptó la pérdida del dinero y escribió CANCELAR. */
+  noRefundAck?: true
+  cancelConfirm?: string
 }
 
 /** Mismos valores que `CANCEL_MOTIVOS_CLIENTE` del backend. */
@@ -67,6 +70,33 @@ export interface DriverHistoryItem {
   merchantName: string | null
   rating: number | null
   comment: string | null
+}
+
+/** 2026-11-12: un mandado del historial del repartidor, con todo lo que pasó. */
+export interface DriverHistoryDetail {
+  id: string
+  orderKind: 'ERRAND' | 'MERCHANT'
+  status: string
+  description: string | null
+  category: string | null
+  pickupAddress: string | null
+  pickupLat: number | null
+  pickupLng: number | null
+  deliveryAddress: string | null
+  deliveryLat: number | null
+  deliveryLng: number | null
+  fee: number
+  routeKm: number | null
+  routeMin: number | null
+  deliveryMode: string | null
+  paymentMethod: string | null
+  assignedAt: string | null
+  arrivedAt: string | null
+  pickedUpAt: string | null
+  deliveredAt: string | null
+  client: { id: string; name: string; photoFileName: string | null }
+  merchantName: string | null
+  review: { rating: number; comment: string | null; createdAt: string | null } | null
 }
 
 export interface ContactoSos {
@@ -213,6 +243,11 @@ class OrderService {
   async getDriverHistory(before?: string): Promise<DriverHistoryItem[]> {
     const q = before ? `?before=${encodeURIComponent(before)}` : ''
     return this.api.get<DriverHistoryItem[]>(`/orders/driver/history${q}`)
+  }
+
+  /** 2026-11-12: el detalle de uno de su historial. */
+  async getDriverHistoryDetail(orderId: string): Promise<DriverHistoryDetail> {
+    return this.api.get<DriverHistoryDetail>(`/orders/driver/history/${orderId}`)
   }
 
   /** 2026-11-09: números de emergencia de la región donde está la persona. */

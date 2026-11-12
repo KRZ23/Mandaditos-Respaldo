@@ -121,9 +121,13 @@ export const isTrackable = (order: Order | null | undefined): boolean =>
  * dejar.
  */
 export const selectTrackableOrder = (state: OrderState): Order | null => {
-  if (isTrackable(state.activeOrder)) return state.activeOrder
+  // Solo mandados: un pedido de Courier se sigue desde Courier. Con él acá, el
+  // aviso de "Pedir" llevaba al seguimiento de Mandados, y si el repartidor
+  // lo soltaba, la espera de Mandados se armaba con un pedido de comida.
+  const esMandado = (o: Order | null | undefined) => isTrackable(o) && o!.orderKind !== 'MERCHANT'
+  if (esMandado(state.activeOrder)) return state.activeOrder
   for (let i = state.orders.length - 1; i >= 0; i--) {
-    if (isTrackable(state.orders[i])) return state.orders[i]
+    if (esMandado(state.orders[i])) return state.orders[i]
   }
   return null
 }

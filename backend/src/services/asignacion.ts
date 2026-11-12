@@ -132,6 +132,21 @@ export async function avisarAsignacion(
   const io = getIo()
   const timestamp = new Date().toISOString()
 
+  // El local, si es de comercio: el repartidor necesita saber adónde ir apenas
+  // se entera (lo agregó front-post-produccion en `bid:accepted` y en la push).
+  const order = await queryOne<{
+    order_kind: string
+    merchant_id: string | null
+    merchant_name: string | null
+    pickup_lat: string | null
+    pickup_lng: string | null
+  }>(
+    `SELECT o.order_kind, o.merchant_id, m.name AS merchant_name, o.pickup_lat, o.pickup_lng
+       FROM orders o LEFT JOIN merchants m ON m.id = o.merchant_id
+      WHERE o.id = $1`,
+    [orderId],
+  )
+
   // Al cliente (y a él mismo en otro dispositivo): el mandado ya tiene dueño.
   io.to(`order:${orderId}`).emit('order:status', { orderId, status: 'ASSIGNED', timestamp })
   // Y a los repartidores, para que salga de su lista de disponibles.
@@ -144,6 +159,7 @@ export async function avisarAsignacion(
       bidId,
       amount: result.amount,
       deliveryId: result.deliveryId,
+      merchantName: order?.merchant_name ?? null,
     })
   } else if (origen !== 'BID') {
     io.to(`user:${result.driverId}`).emit('delivery:assigned', {
@@ -155,12 +171,6 @@ export async function avisarAsignacion(
   }
 
   // Al comercio: quién va a recoger. Solo para pedidos de comercio.
-  const order = await queryOne<{
-    order_kind: string
-    merchant_id: string | null
-    pickup_lat: string | null
-    pickup_lng: string | null
-  }>(`SELECT order_kind, merchant_id, pickup_lat, pickup_lng FROM orders WHERE id = $1`, [orderId])
   if (order?.order_kind === 'MERCHANT' && order.merchant_id) {
     const driver = await queryOne<{ first_name: string; last_name: string; vehicle_plate: string | null }>(
       `SELECT first_name, last_name, vehicle_plate FROM users WHERE id = $1`,
@@ -196,10 +206,17 @@ export async function avisarAsignacion(
     }
   }
 
+  const monto = `S/ ${result.amount.toFixed(2)}`
+  const recoge = order?.merchant_name ? ` Recoge en ${order.merchant_name}.` : ''
   const textoRepartidor: Record<Origen, [string, string]> = {
-    BID: ['Te eligieron', `El cliente aceptó tu oferta de S/ ${result.amount.toFixed(2)}`],
-    ADMIN: ['Te asignaron un mandado', `El equipo te asignó un mandado por S/ ${result.amount.toFixed(2)}. Ábrelo para ver adónde ir.`],
-    SUGGESTION: ['Mandado asignado', `Es tuyo, por S/ ${result.amount.toFixed(2)}. Ábrelo para ver adónde ir.`],
+    BID: [
+      'Te eligieron',
+      order?.merchant_name
+        ? `El cliente aceptó tu oferta de ${monto}. Recoge en ${order.merchant_name}.`
+        : `El cliente aceptó tu oferta de ${monto}`,
+    ],
+    ADMIN: ['Te asignaron un mandado', `El equipo te asignó un mandado por ${monto}.${recoge || ' Ábrelo para ver adónde ir.'}`],
+    SUGGESTION: ['Mandado asignado', `Es tuyo, por ${monto}.${recoge || ' Ábrelo para ver adónde ir.'}`],
   }
   const [titulo, cuerpo] = textoRepartidor[origen]
   notifyUser(result.driverId, titulo, cuerpo, {

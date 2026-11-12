@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { CommonActions, useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { API_BASE_URL, authService } from '../../services'
@@ -40,6 +40,7 @@ import type { Order } from '../../types'
 // confirmación como en el menú — aquí salía al primer toque.
 
 const VERSION = Constants.expoConfig?.version ?? ''
+const PEDIDOS_POR_PAGINA = 5
 
 const fechaCorta = (iso: string) =>
   new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })
@@ -176,6 +177,7 @@ export const ProfileScreen = () => {
   const { ocupado, elegirOrigen } = useProfilePhoto()
   const { ocupado: borrando, pedirBorrado } = useDeleteAccount()
   const [terminosVisibles, setTerminosVisibles] = useState(false)
+  const [paginaRecientes, setPaginaRecientes] = useState(1)
   const bottomSpace = useBottomSpace()
 
   // Historial solo con pedidos completados: los cancelados se borran de la base
@@ -190,6 +192,16 @@ export const ProfileScreen = () => {
   // Lo pagado en repartos (la tarifa), no la comida: es lo único que la app
   // sabe de todos los pedidos.
   const enRepartos = completados.reduce((t, o) => t + (Number(o.deliveryFee) || 0), 0)
+  const totalPaginas = Math.max(1, Math.ceil(completados.length / PEDIDOS_POR_PAGINA))
+  const paginaActual = Math.min(paginaRecientes, totalPaginas)
+  const pedidosPagina = completados.slice((paginaActual - 1) * PEDIDOS_POR_PAGINA, paginaActual * PEDIDOS_POR_PAGINA)
+  // Hasta cinco números visibles para que un historial grande tampoco alargue el pie.
+  const primeraPagina = Math.max(1, Math.min(paginaActual - 2, totalPaginas - 4))
+  const paginasVisibles = Array.from({ length: Math.min(5, totalPaginas) }, (_, i) => primeraPagina + i)
+
+  useEffect(() => {
+    setPaginaRecientes((pagina) => Math.min(pagina, totalPaginas))
+  }, [totalPaginas])
 
   if (!user) return null
 
@@ -279,7 +291,13 @@ export const ProfileScreen = () => {
           <Text style={[styles.seccion, styles.seccionSinMargen]}>Pedidos recientes</Text>
           {completados.length > 0 && (
             <TouchableOpacity
-              onPress={() => navigation.navigate('MyErrands')}
+              // Por la raíz: el Perfil también vive dentro de Courier, donde
+              // 'MyErrands' a secas no existe.
+              onPress={() =>
+                navigation.dispatch(
+                  CommonActions.navigate({ name: 'ClientTabs', params: { screen: 'Main', params: { screen: 'MyErrands' } } }),
+                )
+              }
               accessibilityRole="link"
               style={styles.verTodos}
             >
@@ -294,12 +312,51 @@ export const ProfileScreen = () => {
               <Text style={styles.vacioTexto}>Aquí verás tus pedidos cuando se completen.</Text>
             </View>
           ) : (
-            completados.slice(0, 4).map((order, i) => (
+            pedidosPagina.map((order, i) => (
               <React.Fragment key={order.id}>
                 {i > 0 && <View style={styles.divisor} />}
                 <PedidoReciente order={order} />
               </React.Fragment>
             ))
+          )}
+          {totalPaginas > 1 && (
+            <View style={styles.paginacion}>
+              <Text style={styles.paginaIndicador}>Página {paginaActual} de {totalPaginas}</Text>
+              <View style={styles.paginas}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Página anterior de pedidos recientes"
+                  accessibilityState={{ disabled: paginaActual === 1 }}
+                  disabled={paginaActual === 1}
+                  style={styles.paginaBoton}
+                  onPress={() => setPaginaRecientes(paginaActual - 1)}
+                >
+                  <Ionicons name="chevron-back" size={18} color={paginaActual === 1 ? Colors.textDisabled : Colors.primaryText} />
+                </TouchableOpacity>
+                {paginasVisibles.map((pagina) => (
+                  <TouchableOpacity
+                    key={pagina}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Página ${pagina} de pedidos recientes`}
+                    accessibilityState={{ selected: pagina === paginaActual }}
+                    style={[styles.paginaBoton, pagina === paginaActual && styles.paginaActiva]}
+                    onPress={() => setPaginaRecientes(pagina)}
+                  >
+                    <Text style={[styles.paginaNumero, pagina === paginaActual && styles.paginaNumeroActivo]}>{pagina}</Text>
+                  </TouchableOpacity>
+                ))}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Página siguiente de pedidos recientes"
+                  accessibilityState={{ disabled: paginaActual === totalPaginas }}
+                  disabled={paginaActual === totalPaginas}
+                  style={styles.paginaBoton}
+                  onPress={() => setPaginaRecientes(paginaActual + 1)}
+                >
+                  <Ionicons name="chevron-forward" size={18} color={paginaActual === totalPaginas ? Colors.textDisabled : Colors.primaryText} />
+                </TouchableOpacity>
+              </View>
+            </View>
           )}
         </View>
 
@@ -526,6 +583,13 @@ const styles = StyleSheet.create({
     fontFamily: 'NunitoSans_800ExtraBold',
     color: Colors.primaryText,
   },
+  paginacion: { borderTopWidth: 1, borderTopColor: Colors.border, padding: spacing.sm },
+  paginaIndicador: { ...typography.small, color: Colors.textSecondary, textAlign: 'center', marginBottom: 4 },
+  paginas: { flexDirection: 'row', justifyContent: 'center', gap: 4 },
+  paginaBoton: { flex: 1, maxWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  paginaActiva: { backgroundColor: Colors.primary },
+  paginaNumero: { ...typography.bodyBold, color: Colors.primaryText },
+  paginaNumeroActivo: { color: Colors.white },
   vacio: {
     alignItems: 'center',
     gap: 6,

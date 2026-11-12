@@ -1,3 +1,4 @@
+import { RutaPuntos } from './RutaPuntos'
 import React, { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Switch } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -326,16 +327,10 @@ export const SearchingSheet = ({
         </View>
       ) : null}
 
-      <View style={styles.tripCard}>
-        <View style={styles.tripRow}>
-          <Ionicons name="cube" size={16} color={Colors.mapStore} />
-          <Text style={styles.tripAddress} numberOfLines={1}>{pickupAddress}</Text>
-        </View>
-        <View style={styles.tripRow}>
-          <Ionicons name="home" size={16} color={Colors.mapDelivery} />
-          <Text style={styles.tripAddress} numberOfLines={1}>{deliveryAddress}</Text>
-        </View>
-      </View>
+      <RutaPuntos
+        recojo={{ etiqueta: 'RECOJO', direccion: pickupAddress }}
+        entrega={{ etiqueta: 'ENTREGA', direccion: deliveryAddress }}
+      />
 
       {/* Cambiar la tarifa solo sirve MIENTRAS nadie ha ofertado. En cuanto
           hay ofertas en pantalla, el precio ya no es el publicado sino el de

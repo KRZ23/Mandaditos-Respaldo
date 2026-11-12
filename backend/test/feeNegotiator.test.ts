@@ -14,7 +14,9 @@ function harness(onDraftChange?:(fee:number)=>void){
   const jsx=(type:any,props:any)=>({type,props}),token=new Proxy({},{get:(_,key)=>key})
   const exports:any={}
   const mocks:Record<string,any>={react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
-    'react-native':{View:'View',Text:'Text',TouchableOpacity:'Button',ActivityIndicator:'Spinner',StyleSheet:{create:(value:any)=>value}},
+    'react-native':{View:'View',Text:'Text',TouchableOpacity:'Button',ActivityIndicator:'Spinner',Switch:'Switch',StyleSheet:{create:(value:any)=>value}},
+    // SearchingSheet dibuja también la ruta (front-post-produccion): para estas pruebas basta un nombre.
+    './RutaPuntos':{RutaPuntos:'RutaPuntos'},
     '@expo/vector-icons':{Ionicons:'Icon'},'../theme/colors':{Colors:token},'../theme/claymorphism':{typography:{},radius:token},
     '../utils':{formatCurrency:(value:number)=>`S/ ${value.toFixed(2)}`},'../store/errandDraftStore':{MIN_FEE:3}}
   runInNewContext(code,{exports,require:(id:string)=>{assert.ok(id in mocks,id);return mocks[id]}})

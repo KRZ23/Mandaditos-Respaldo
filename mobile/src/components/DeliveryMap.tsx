@@ -76,11 +76,17 @@ export const DeliveryMap = ({
   // mapa (mientras se acomoda en pantalla o mientras abre una hoja) y MapLibre
   // fallaba con "padding is greater than map's height or width".
   const [tam, setTam] = useState({ w: 0, h: 0 })
+  // El mismo tamaño, pero al día en el instante de encuadrar. El estado llega
+  // un render tarde: si el mapa se achica (se abre el panel del paso, cambia
+  // el contenido de abajo) y en ese render otro cambio dispara el encuadre, el
+  // margen salía del tamaño VIEJO y MapLibre volvía a fallar con "padding is
+  // greater than map's height or width".
+  const tamRef = useRef({ w: 0, h: 0 })
 
-  /** El margen pedido, recortado para que nunca pase de un tercio del mapa por eje. */
+  /** El margen pedido, recortado a un cuarto del mapa por eje: entre los dos lados nunca pasa de la mitad. */
   const margen = (top: number, lados: number, bottom: number) => {
-    const maxV = tam.h / 3
-    const maxH = tam.w / 3
+    const maxV = tamRef.current.h / 4
+    const maxH = tamRef.current.w / 4
     return {
       top: Math.min(top, maxV),
       bottom: Math.min(bottom, maxV),
@@ -89,13 +95,16 @@ export const DeliveryMap = ({
     }
   }
   const medido = tam.w > 40 && tam.h > 40
+  /** La posición redondeada a ~300 m: cambia solo cuando el repartidor avanzó de verdad. */
+  const tramoDe = (p: Coordinates | null | undefined) =>
+    p ? `${Math.round(p.latitude / 0.003)}:${Math.round(p.longitude / 0.003)}` : null
 
   // Con GPS activo seguimos la posición del repartidor; si no, encuadramos el
   // trayecto completo (recojo → entrega) en vez de quedarnos en un punto fijo.
   useEffect(() => {
     const camera = cameraRef.current
     if (fitAll) {
-      if (!listo || !medido) return
+      if (!listo || !medido || tamRef.current.h <= 40 || tamRef.current.w <= 40) return
       // La ruta también: en las curvas se sale de la caja de A y B.
       const all = [
         currentLocation,
@@ -117,7 +126,7 @@ export const DeliveryMap = ({
       return
     }
 
-    if (!medido) return
+    if (!medido || tamRef.current.h <= 40 || tamRef.current.w <= 40) return
     const points = [storeCoords, deliveryCoords].filter((p): p is Coordinates => p !== null)
     fitCameraToPoints(cameraRef.current, points, 500, margen(40, 40, 40))
   }, [
@@ -129,10 +138,11 @@ export const DeliveryMap = ({
     tripRoute.length,
     routeToStore.length,
     routeToDelivery.length,
-    // Encuadrando todo, la posición solo pesa al aparecer: re-encuadrar en cada
-    // lectura del GPS le quitaba el mapa de las manos a quien lo movía. La ruta
-    // se recalcula cada 150 m, y con ella vuelve el encuadre.
-    fitAll ? currentLocation != null : currentLocation,
+    // Encuadrando todo, la posición no pesa en cada lectura del GPS: eso le
+    // quitaba el mapa de las manos a quien lo movía. Pero sí cada ~300 m
+    // (2026-11-12): fiarse solo de que la ruta cambie dejaba la cámara en el
+    // encuadre viejo al llegar, con la moto y la bandera fuera de cuadro.
+    fitAll ? tramoDe(currentLocation) : currentLocation,
     storeCoords?.latitude,
     storeCoords?.longitude,
     deliveryCoords?.latitude,
@@ -148,6 +158,7 @@ export const DeliveryMap = ({
       style={[styles.map, style]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout
+        tamRef.current = { w: width, h: height }
         setTam((t) => (Math.abs(t.w - width) < 1 && Math.abs(t.h - height) < 1 ? t : { w: width, h: height }))
       }}
     >

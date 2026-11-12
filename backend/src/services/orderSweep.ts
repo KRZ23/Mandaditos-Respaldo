@@ -9,8 +9,14 @@ import {
   ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES,
   ASSIGNED_PICKUP_RADIUS_METERS,
   ASSIGNED_OFFLINE_GRACE_MINUTES,
-  ASSIGNED_WARN_BEFORE_MINUTES,
   ASSIGNED_OFFLINE_WARN_MINUTES,
+  ASSIGNED_NO_PROGRESS_MINUTES,
+  ASSIGNED_NO_PROGRESS_WARN_MINUTES,
+  ASSIGNED_PROGRESS_METERS,
+  ASSIGNED_ETA_SPEED_KMH,
+  ASSIGNED_ETA_BUFFER_MINUTES,
+  ASSIGNED_ETA_MIN_MINUTES,
+  ASSIGNED_ETA_MAX_MINUTES,
   MAX_ORDER_RELEASES,
   HANDOFF_TTL_MINUTES,
   MERCHANT_AUTO_CONFIRM_HOURS,
@@ -21,6 +27,7 @@ import type { DbOrder } from '../types/db'
 import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
 import { bloqueadosCon } from './blocks'
 import { sqlVisibleParaFlota } from '../config/merchants'
+import { ROAD_FACTOR } from '../config/pricing'
 import { barrerComerciosSinPagar } from './cobroComercio'
 import { barrerPagosSinConfirmar } from './pagoManual'
 import { barrerPromosVencidas } from './promoPlazo'
@@ -167,14 +174,141 @@ export async function expirarPendientes(): Promise<number> {
 }
 
 /**
- * Avisa ANTES de quitar el mandado (2026-11-09).
+ * A dónde va el repartidor mientras el pedido está ASSIGNED: el recojo, o el
+ * punto donde quedó el encargo si es un relevo.
+ */
+const DESTINO_LAT = `COALESCE(CASE WHEN o.handoff_from_driver_id IS NOT NULL THEN o.handoff_lat END, o.pickup_lat)::float8`
+const DESTINO_LNG = `COALESCE(CASE WHEN o.handoff_from_driver_id IS NOT NULL THEN o.handoff_lng END, o.pickup_lng)::float8`
+/** Metros entre la última posición del repartidor (`g`) y su destino. */
+const DISTANCIA_AL_DESTINO = `(6371000 * 2 * asin(sqrt(least(1,
+  power(sin(radians((${DESTINO_LAT} - g.last_lat::float8) / 2)), 2)
+  + cos(radians(g.last_lat::float8)) * cos(radians(${DESTINO_LAT}))
+    * power(sin(radians((${DESTINO_LNG} - g.last_lng::float8) / 2)), 2)
+))))`
+
+/**
+ * Cómo va cada entrega asignada, en un solo lugar para el aviso y para la
+ * liberación (2026-11-12). El plazo es `arrive_by` (según la distancia) o, sin
+ * él, la asignación + $1. Parámetros: $1 plazo fijo, $2 sin GPS para avisar,
+ * $3 sin GPS para quitar, $4 sin avance para quitar, $5 radio del recojo,
+ * $6 margen en la puerta.
  *
- * `liberarAsignadosMuertos` se lo quitaba sin decir nada: el repartidor se
- * enteraba cuando ya no lo tenía, y el cliente veía volver la búsqueda sin
- * saber por qué. Ahora, unos minutos antes, los dos reciben un aviso —por
- * socket y por push, que es lo que llega con la app cerrada o navegando en
- * Maps—. Una sola vez por entrega: `stale_warned_at` lo marca en el mismo
- * UPDATE que la elige, así dos pasadas del barrido no avisan dos veces.
+ * - `sin_gps`: dejó de reportar posición. Ese caso no cambia: si no sabemos
+ *   dónde está, no podemos saber si avanza.
+ * - `release_at`, con GPS: nunca antes del plazo, y además nunca antes de
+ *   que lleve `$4` minutos sin acercarse (o `$6` si ya está en la puerta). El
+ *   que avanza empuja ese reloj en cada pasada y no se le quita nunca.
+ */
+const ESTADO_ASIGNADOS = `
+  SELECT d.id AS delivery_id, o.id AS order_id, d.driver_id, o.client_id, d.stale_warned_at,
+         (g.updated_at IS NULL OR g.updated_at < now() - ($2 || ' minutes')::interval) AS sin_gps_aviso,
+         (g.updated_at IS NULL OR g.updated_at < now() - ($3 || ' minutes')::interval) AS sin_gps,
+         (d.assigned_at AT TIME ZONE 'UTC') AS asignado,
+         CASE WHEN g.updated_at IS NULL
+                OR g.updated_at < now() - ($2 || ' minutes')::interval
+              THEN LEAST(
+                     COALESCE(d.arrive_by, (d.assigned_at AT TIME ZONE 'UTC') + ($1 || ' minutes')::interval),
+                     GREATEST(
+                       (d.assigned_at AT TIME ZONE 'UTC'),
+                       COALESCE(g.updated_at AT TIME ZONE 'UTC', now())
+                     ) + ($3 || ' minutes')::interval
+                   )
+              -- Courier, en el local: el pedido lo tiene el comercio y lo
+              -- entrega cuando ingresa el código. Esperar ahí no es abandonar.
+              WHEN o.order_kind = 'MERCHANT' AND g.last_lat IS NOT NULL AND ${DESTINO_LAT} IS NOT NULL
+                   AND ${DISTANCIA_AL_DESTINO} <= $5::int
+              THEN 'infinity'::timestamptz
+              ELSE GREATEST(
+                     COALESCE(d.arrive_by, (d.assigned_at AT TIME ZONE 'UTC') + ($1 || ' minutes')::interval),
+                     COALESCE(d.progress_at, d.assigned_at AT TIME ZONE 'UTC')
+                       + (CASE WHEN g.last_lat IS NOT NULL AND ${DESTINO_LAT} IS NOT NULL
+                                    AND ${DISTANCIA_AL_DESTINO} <= $5::int
+                               THEN $6 ELSE $4 END || ' minutes')::interval
+                   )
+         END AS release_at
+    FROM orders o
+    JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+    LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
+   WHERE o.status = 'ASSIGNED'
+     AND o.order_kind IN ('ERRAND', 'MERCHANT')
+     AND d.picked_up_at IS NULL`
+
+const PARAMS_ESTADO = () => [
+  String(ASSIGNED_STALE_MINUTES),
+  String(ASSIGNED_OFFLINE_WARN_MINUTES),
+  String(ASSIGNED_OFFLINE_GRACE_MINUTES),
+  String(ASSIGNED_NO_PROGRESS_MINUTES),
+  String(ASSIGNED_PICKUP_RADIUS_METERS),
+  String(ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES),
+]
+
+/**
+ * Anota el avance hacia el recojo (2026-11-12).
+ *
+ * Solo cuenta acercarse al menos `ASSIGNED_PROGRESS_METERS` desde la última
+ * marca: el GPS tiembla y dar vueltas no es ir. Si se le había avisado que se
+ * lo íbamos a quitar y volvió a acercarse, el aviso se retira —en la base y en
+ * las dos apps—.
+ */
+async function registrarAvance(): Promise<void> {
+  const avances = await query<{ order_id: string; driver_id: string; estaba_avisado: boolean }>(
+    `WITH pos AS (
+       SELECT d.id, o.id AS order_id, d.driver_id, d.stale_warned_at,
+              round(${DISTANCIA_AL_DESTINO})::int AS dist
+         FROM orders o
+         JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+         JOIN driver_gps_track g ON g.driver_id = d.driver_id
+        WHERE o.status = 'ASSIGNED'
+          AND d.picked_up_at IS NULL
+          AND ${DESTINO_LAT} IS NOT NULL
+          AND g.last_lat IS NOT NULL
+          AND g.updated_at > now() - ($1 || ' minutes')::interval
+     )
+     UPDATE deliveries d
+        SET progress_dist_m = pos.dist,
+            progress_at = CASE WHEN pos.avanzo THEN now() ELSE COALESCE(d.progress_at, now()) END,
+            -- La primera vez que se lo ve: el plazo de llegada según SU
+            -- distancia, no uno igual para tres cuadras que para medio pueblo.
+            arrive_by = COALESCE(d.arrive_by, (d.assigned_at AT TIME ZONE 'UTC') + make_interval(secs =>
+              60 * LEAST($4::float8, GREATEST($5::float8,
+                pos.dist * $6::float8 / ($3::float8 * 1000 / 60) + $7::float8)))),
+            stale_warned_at = CASE WHEN pos.avanzo THEN NULL ELSE d.stale_warned_at END,
+            stale_release_at = CASE WHEN pos.avanzo THEN NULL ELSE d.stale_release_at END
+       FROM (SELECT pos.*, (dd.progress_dist_m IS NULL OR pos.dist <= dd.progress_dist_m - $2::int) AS avanzo,
+                    (dd.progress_dist_m IS NOT NULL AND pos.dist >= dd.progress_dist_m + $2::int) AS se_alejo
+               FROM pos JOIN deliveries dd ON dd.id = pos.id) pos
+      WHERE d.id = pos.id
+        -- Acercarse marca avance. Alejarse solo sube la marca, sin tocar el
+        -- reloj: así, cuando vuelva a acercarse, eso cuenta. Sin esto, quien
+        -- pasó cerca del recojo y se alejó ya no podía "avanzar" nunca más.
+        AND (pos.avanzo OR pos.se_alejo)
+     RETURNING pos.order_id, pos.driver_id, (pos.avanzo AND pos.stale_warned_at IS NOT NULL) AS estaba_avisado`,
+    [
+      String(ASSIGNED_OFFLINE_WARN_MINUTES),
+      String(ASSIGNED_PROGRESS_METERS),
+      String(ASSIGNED_ETA_SPEED_KMH),
+      String(ASSIGNED_ETA_MAX_MINUTES),
+      String(ASSIGNED_ETA_MIN_MINUTES),
+      String(ROAD_FACTOR),
+      String(ASSIGNED_ETA_BUFFER_MINUTES),
+    ],
+  )
+  for (const a of avances) {
+    if (!a.estaba_avisado) continue
+    const evento = { orderId: a.order_id }
+    getIo().to(`user:${a.driver_id}`).emit('delivery:stale-cleared', evento)
+    getIo().to(`order:${a.order_id}`).emit('order:stale-cleared', evento)
+  }
+}
+
+/**
+ * Avisa ANTES de quitar el mandado (2026-11-09; 2026-11-12: solo al que no avanza).
+ *
+ * Unos minutos antes de liberarlo, los dos reciben un aviso —por socket y por
+ * push, que es lo que llega con la app cerrada o navegando en Maps—. El que va
+ * en camino no recibe ninguno aunque se le pase el plazo: llegar tarde no es
+ * abandonar. Una sola vez por racha: `stale_warned_at` lo marca en el mismo
+ * UPDATE que la elige, y `registrarAvance` lo borra si vuelve a acercarse.
  */
 async function avisarAsignadosLentos(): Promise<number> {
   const avisados = await query<{
@@ -184,48 +318,22 @@ async function avisarAsignadosLentos(): Promise<number> {
     motivo: 'sin_avanzar' | 'offline'
     release_at: Date
   }>(
-    `WITH candidatos AS (
-       SELECT d.id AS delivery_id, o.id AS order_id, d.driver_id, o.client_id,
-              CASE WHEN g.updated_at IS NULL
-                     OR g.updated_at < now() - ($3 || ' minutes')::interval
-                   THEN 'offline' ELSE 'sin_avanzar' END AS motivo,
-              CASE WHEN g.updated_at IS NULL
-                     OR g.updated_at < now() - ($3 || ' minutes')::interval
-                   THEN LEAST(
-                          (d.assigned_at AT TIME ZONE 'UTC') + ($1 || ' minutes')::interval,
-                          GREATEST(
-                            (d.assigned_at AT TIME ZONE 'UTC'),
-                            COALESCE(g.updated_at AT TIME ZONE 'UTC', now())
-                          ) + ($4 || ' minutes')::interval
-                        )
-                   ELSE (d.assigned_at AT TIME ZONE 'UTC') + ($1 || ' minutes')::interval
-              END AS release_at
-         FROM orders o
-         JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
-         LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
-        WHERE o.status = 'ASSIGNED'
-          AND o.order_kind IN ('ERRAND', 'MERCHANT')
-          AND d.picked_up_at IS NULL
-          AND d.stale_warned_at IS NULL
+    `WITH estado AS (${ESTADO_ASIGNADOS}),
+     candidatos AS (
+       SELECT *, CASE WHEN sin_gps_aviso THEN 'offline' ELSE 'sin_avanzar' END AS motivo
+         FROM estado
+        WHERE stale_warned_at IS NULL
           AND (
-            d.assigned_at < now() - (($1::int - $2::int) || ' minutes')::interval
-            OR (
-              (g.updated_at IS NULL OR g.updated_at < now() - ($3 || ' minutes')::interval)
-              AND d.assigned_at < now() - ($3 || ' minutes')::interval
-            )
+            (sin_gps_aviso AND asignado < now() - ($2 || ' minutes')::interval)
+            OR (NOT sin_gps_aviso AND release_at <= now() + ($7 || ' minutes')::interval)
           )
      )
      UPDATE deliveries d
-        SET stale_warned_at = now()
+        SET stale_warned_at = now(), stale_release_at = c.release_at
        FROM candidatos c
       WHERE d.id = c.delivery_id
      RETURNING c.order_id, c.driver_id, c.client_id, c.motivo, c.release_at`,
-    [
-      String(ASSIGNED_STALE_MINUTES),
-      String(ASSIGNED_WARN_BEFORE_MINUTES),
-      String(ASSIGNED_OFFLINE_WARN_MINUTES),
-      String(ASSIGNED_OFFLINE_GRACE_MINUTES),
-    ],
+    [...PARAMS_ESTADO(), String(ASSIGNED_NO_PROGRESS_WARN_MINUTES)],
   )
 
   for (const fila of avisados) {
@@ -237,16 +345,16 @@ async function avisarAsignadosLentos(): Promise<number> {
 
     notifyUser(
       fila.driver_id,
-      fila.motivo === 'offline' ? 'No recibimos tu ubicación' : 'Se acaba el tiempo',
+      fila.motivo === 'offline' ? 'No recibimos tu ubicación' : 'No estás avanzando al recojo',
       fila.motivo === 'offline'
         ? `Abre la app y activa el GPS. En ${minutos} min el mandado vuelve a la lista y cuenta como abandono.`
-        : `Llega al punto de recojo en ${minutos} min o el mandado vuelve a la lista y cuenta como abandono.`,
+        : `Sigue hacia el recojo. Si en ${minutos} min no te acercas, el mandado vuelve a la lista y cuenta como abandono.`,
       { type: 'delivery_stale_warning', orderId: fila.order_id },
     ).catch(() => {})
     notifyUser(
       fila.client_id,
       'Tu repartidor no avanza',
-      `Si no llega al recojo en ${minutos} min, buscaremos otro repartidor automáticamente. No tienes que hacer nada.`,
+      `Si en ${minutos} min no se acerca al recojo, buscaremos otro repartidor automáticamente. No tienes que hacer nada.`,
       { type: 'order_stale_warning', orderId: fila.order_id },
     ).catch(() => {})
   }
@@ -256,51 +364,25 @@ async function avisarAsignadosLentos(): Promise<number> {
 }
 
 /**
- * Quita el mandado a quien lo aceptó y no llegó nunca al recojo.
+ * Quita el mandado a quien lo aceptó y no va al recojo.
  *
- * Dos umbrales, porque son dos historias distintas. Al que dejó de reportar
- * posición se le detecta rápido: si el sistema ya lo da por desconectado, su
- * mandado no puede seguir reservado a su nombre. Al que sigue conectado se le
- * da más margen, porque puede estar yendo y el tráfico existe.
+ * Dos historias distintas. Al que dejó de reportar posición se le detecta
+ * rápido: si el sistema ya lo da por desconectado, su mandado no puede seguir
+ * reservado a su nombre. Al que sigue conectado solo se le quita si, pasado el
+ * plazo, lleva un rato sin acercarse (2026-11-12): antes se le quitaba al que
+ * iba en camino, y una vez en la puerta misma del local.
  */
 async function liberarAsignadosMuertos(): Promise<number> {
   const muertos = await query<{ id: string; motivo: string }>(
-    `SELECT o.id,
-            CASE WHEN g.updated_at IS NULL
-                   OR g.updated_at < now() - ($2 || ' minutes')::interval
-                 THEN 'offline' ELSE 'sin_avanzar' END AS motivo
-       FROM orders o
-       JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
-       LEFT JOIN driver_gps_track g ON g.driver_id = d.driver_id
-      WHERE o.status = 'ASSIGNED'
-        AND o.order_kind IN ('ERRAND', 'MERCHANT')
-        AND d.picked_up_at IS NULL
-        AND (
-          d.assigned_at < now() - ($1 || ' minutes')::interval
-          OR (
-            (g.updated_at IS NULL OR g.updated_at < now() - ($2 || ' minutes')::interval)
-            AND d.assigned_at < now() - ($2 || ' minutes')::interval
-          )
-        )
-        -- Si el GPS fresco confirma que ya llegó al radio del recojo, dale
-        -- dos minutos para deslizar "Llegué". No se extiende si está sin GPS.
-        AND NOT (
-          g.updated_at > now() - ($2 || ' minutes')::interval
-          AND o.pickup_lat IS NOT NULL AND o.pickup_lng IS NOT NULL
-          AND g.last_lat IS NOT NULL AND g.last_lng IS NOT NULL
-          AND 6371000 * 2 * asin(sqrt(least(1,
-            power(sin(radians((o.pickup_lat::double precision - g.last_lat::double precision) / 2)), 2)
-            + cos(radians(g.last_lat::double precision)) * cos(radians(o.pickup_lat::double precision))
-              * power(sin(radians((o.pickup_lng::double precision - g.last_lng::double precision) / 2)), 2)
-          ))) <= $3::int
-          AND d.assigned_at >= now() - (($1::int + $4::int) || ' minutes')::interval
-        )`,
-    [
-      String(ASSIGNED_STALE_MINUTES),
-      String(ASSIGNED_OFFLINE_GRACE_MINUTES),
-      String(ASSIGNED_PICKUP_RADIUS_METERS),
-      String(ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES),
-    ],
+    `WITH estado AS (${ESTADO_ASIGNADOS})
+     SELECT order_id AS id, CASE WHEN sin_gps THEN 'offline' ELSE 'sin_avanzar' END AS motivo
+       FROM estado
+      WHERE (sin_gps AND asignado < now() - ($3 || ' minutes')::interval)
+         OR (NOT sin_gps_aviso AND release_at <= now())
+         -- Entre los dos umbrales de GPS (avisado pero aún no "desconectado")
+         -- manda el reloj de siempre.
+         OR (sin_gps_aviso AND NOT sin_gps AND release_at <= now())`,
+    PARAMS_ESTADO(),
   )
 
   let liberados = 0
@@ -311,7 +393,7 @@ async function liberarAsignadosMuertos(): Promise<number> {
       notes:
         fila.motivo === 'offline'
           ? 'El repartidor dejó de reportar posición.'
-          : 'El repartidor no llegó al punto de recojo.',
+          : 'El repartidor dejó de avanzar hacia el punto de recojo.',
       trigger: 'sweep',
       maxReleases: MAX_ORDER_RELEASES,
       reasonAlAgotar: 'DRIVER_INACTIVO',
@@ -326,7 +408,7 @@ async function liberarAsignadosMuertos(): Promise<number> {
         'Te quitamos el mandado',
         fila.motivo === 'offline'
           ? 'Dejamos de recibir tu ubicación y volvió a la lista. Cuenta como abandono.'
-          : 'No llegaste al recojo a tiempo y volvió a la lista. Cuenta como abandono.',
+          : 'Dejaste de avanzar hacia el recojo y volvió a la lista. Cuenta como abandono.',
         { type: 'delivery_released', orderId: fila.id },
       ).catch(() => {})
     }
@@ -490,6 +572,7 @@ async function autoConfirmarMerchantDelivered(): Promise<number> {
 export async function sweepOrders(): Promise<void> {
   await publicarPendientes()
   await expirarPendientes()
+  await registrarAvance()
   await avisarAsignadosLentos()
   await liberarAsignadosMuertos()
   await cerrarCustodiasVencidas()

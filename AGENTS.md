@@ -512,6 +512,7 @@ comercios del admin quedan exentas. Las que no verifican en 7 días las borra el
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
 | GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos (2026-11-09: y su `photoFileName`) |
 | GET | /orders/driver/history | JWT (DRIVER) | **2026-11-09:** lo que entregó, de 30 en 30 (`?before=` ISO) |
+| GET | /orders/driver/history/:id | JWT (DRIVER) | **2026-11-12:** uno de su historial: coordenadas de A y B, horarios (asignado, llegó, salió, entregó), cliente como "Nombre I." y la calificación que le dejó. Solo de la entrega que fue suya y terminó |
 | GET | /sos/contactos?lat&lng | JWT | **2026-11-09:** números de emergencia de la región (sin coordenadas, los nacionales) |
 | POST | /orders/:id/sos | JWT (participante) | `{ servicio, lat?, lng? }`: registra en `sos_alertas` y avisa a los admins |
 | POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
@@ -1034,14 +1035,25 @@ lo del tramo en curso:
   quedaba una "Entrega activa" que en el servidor ya era de nadie.
 - Courier usa la misma pantalla del repartidor. Su seguimiento (`CourierTrackingScreen`) también reutiliza `useRutaDelMandado`: ruta al recojo primero y ruta a la entrega después.
 
-**Aviso antes de quitar el mandado.** El barrido le quita el mandado a quien no llega al recojo en
-`ASSIGNED_STALE_MINUTES` (12) o deja de reportar GPS, y antes lo hacía sin avisar a nadie. Ahora:
+**Solo se quita el mandado a quien no avanza (2026-11-12, migración 92).** El plazo de llegada
+(`deliveries.arrive_by`, sale como `arriveBy`) se calcula con la distancia del repartidor al recojo al
+asignarse (`ASSIGNED_ETA_*`: línea recta × `ROAD_FACTOR` a 20 km/h + 3 min, entre 5 y 30); sin GPS
+queda `ASSIGNED_STALE_MINUTES` (12). **Pasar el plazo no quita el mandado**: `registrarAvance` (en
+`orderSweep`) anota cada acercamiento de ≥ `ASSIGNED_PROGRESS_METERS` (100) en `progress_at`, y solo se
+libera si, pasado el plazo, lleva `ASSIGNED_NO_PROGRESS_MINUTES` (4) sin acercarse (5 en la puerta).
+Alejarse sube la marca sin tocar el reloj. En Courier, dentro del radio del local no se libera nunca:
+espera a que el comercio ingrese el código. Sin GPS, la regla de siempre. `releaseAt` / `releaseWarnAt`
+ahora solo existen con aviso (`stale_release_at`); volver a acercarse lo retira (`order:stale-cleared`
+/ `delivery:stale-cleared`). En la app: "Vas con demora" en ámbar, rojo solo con aviso.
 
-- El pedido trae `releaseAt` / `releaseWarnAt` mientras está `ASSIGNED` (calculados desde
-  `deliveries.assigned_at AT TIME ZONE 'UTC'`).
-- `avisarAsignadosLentos` (en `orderSweep`) avisa **una vez por entrega** (`deliveries.stale_warned_at`,
-  migración 89), `ASSIGNED_WARN_BEFORE_MINUTES` (4) antes, o a los `ASSIGNED_OFFLINE_WARN_MINUTES` (2)
-  sin GPS: socket `delivery:stale-warning` al repartidor y `order:stale-warning` al cliente, y push a
+**Aviso antes de quitar el mandado.** Antes el barrido le quitaba el mandado a quien no llegaba al recojo
+en `ASSIGNED_STALE_MINUTES` (12) o dejaba de reportar GPS, sin avisar a nadie. Ahora:
+
+- El pedido trae `arriveBy` mientras está `ASSIGNED`, y `releaseAt` / `releaseWarnAt` solo si se le
+  avisó que no avanza.
+- `avisarAsignadosLentos` (en `orderSweep`) avisa **una vez por racha** (`deliveries.stale_warned_at`,
+  migración 89), `ASSIGNED_NO_PROGRESS_WARN_MINUTES` (2) antes de liberarlo, o a los
+  `ASSIGNED_OFFLINE_WARN_MINUTES` (2) sin GPS: socket `delivery:stale-warning` al repartidor y `order:stale-warning` al cliente, y push a
   los dos.
 - Al quitárselo: push al repartidor y socket `delivery:released` a su room. **No usar `order:taken`
   para eso**: también le llega al repartidor que acaba de ganar el mandado.
@@ -1648,6 +1660,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `87_promo_plazo_pago.sql` | Plan 92: `orders.promo_pay_deadline/_started_at/_expired_at/promo_before_expiry`. La promo con cupo se reserva 10 min (+5 de gracia si empezó a pagar) |
 | `90_sos.sql` | 2026-11-09: `sos_alertas` — quién llamó a emergencias desde un mandado, dónde y a qué servicio. Sin FK al pedido: el registro no se va si el mandado se borra |
 | `89_aviso_inactividad.sql` | 2026-11-09: `deliveries.stale_warned_at` — el aviso previo a quitar el mandado sale una sola vez |
+| `92_avance_al_recojo.sql` | 2026-11-12: `deliveries.progress_dist_m/progress_at` (avance al recojo), `stale_release_at` (cuándo se le quitará, tal como se avisó) y `arrive_by` (plazo según la distancia) |
 | `88_dni_y_fecha_nacimiento.sql` | 2026-11-09: `users.dni` (CHECK 8 dígitos, único entre cuentas vivas: `users_dni_unico`) y `users.birth_date`. Nullable: las cuentas anteriores, las del panel y las de Google no los tienen. La edad no se guarda, se calcula. El borrado de cuenta (ciclo 66) limpia los dos |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
@@ -1743,7 +1756,8 @@ Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
     | Preset (`components/skeleton/presets.tsx`) | Copia a |
     |---|---|
     | `OrderCardCompactBones` / `DriverOrderListSkeleton` | `components/OrderCard.tsx`, la tarjeta compacta del inicio del repartidor (2026-11-09) |
-    | `OrderCardBones` / `OrderListSkeleton` | Las tarjetas de Mis mandados (cliente) y de los pedidos de Courier |
+    | `OrderCardBones` / `OrderListSkeleton` | Las tarjetas de Mis mandados (cliente) |
+    | `CourierOrderCardBones` / `CourierOrderListSkeleton` | Tarjeta "en curso" de `CourierOrdersScreen` (Mis pedidos de Courier, 2026-11-12) |
     | `MerchantRowBones` / `MerchantListSkeleton` | Tarjeta "Cerca de ti" de `CourierHomeScreen` (60 px) y `merchantCard` de `CategoryScreen` (72 px) |
     | `CourierHomeSkeleton` | Secciones de `CourierHomeScreen`: promo, Destacados, Cerca de ti |
     | `MerchantGridSkeleton` | `commerceCard` de `ComerciosScreen` |

@@ -6,6 +6,8 @@ export {
   MerchantRowBones,
   ListRowBones,
   OrderListSkeleton,
+  CourierOrderCardBones,
+  CourierOrderListSkeleton,
   MerchantListSkeleton,
   RowListSkeleton,
   CourierHomeSkeleton,

@@ -13,6 +13,7 @@ import { AdminTabs } from './AdminTabs'
 import { MerchantDrawer } from './MerchantDrawer'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
+import { HistoryDetailScreen } from '../screens/driver/HistoryDetailScreen'
 import { useAuthStore } from '../store/authStore'
 import { usePostAuthStore } from '../store/postAuthStore'
 import { PostAuthLoadingScreen } from '../screens/loading/PostAuthLoadingScreen'
@@ -120,6 +121,7 @@ export const RootNavigator = () => {
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
             <Stack.Screen name="MisDocumentos" component={DriverDocumentosScreen} />
+            <Stack.Screen name="DriverHistoryDetail" component={HistoryDetailScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"

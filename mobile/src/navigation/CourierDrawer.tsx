@@ -45,8 +45,11 @@ export const CourierDrawer = () => {
       { route: 'CourierHome', label: 'Inicio', icon: 'home-outline' },
       { route: 'Comercios', label: 'Comercios', icon: 'storefront-outline' },
       { route: 'Promotions', label: 'Promociones', icon: 'pricetags-outline' },
-      { route: 'CourierOrders', label: 'Mis Pedidos', icon: 'receipt-outline' },
+      { route: 'CourierOrders', label: 'Mis pedidos', icon: 'receipt-outline' },
       { route: 'Cart', label: 'Carrito', icon: 'cart-outline' },
+      // La cuenta es una sola para Mandados y Courier: el mismo Perfil, y es
+      // el único lugar donde se cambian la foto y los datos.
+      { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
     ],
     [],
   )

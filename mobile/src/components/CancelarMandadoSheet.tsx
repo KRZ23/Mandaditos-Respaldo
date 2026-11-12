@@ -26,6 +26,9 @@ const MOTIVOS: { id: CancelMotivo; texto: string; icono: keyof typeof Ionicons.g
   { id: 'PROBLEMA_CON_REPARTIDOR', texto: 'Problema con el repartidor', icono: 'person-remove-outline' },
   { id: 'OTRO', texto: 'Otro motivo', icono: 'ellipsis-horizontal-circle-outline' },
 ]
+const MOTIVOS_COURIER = MOTIVOS
+  .filter((m) => m.id !== 'TARDA_MUCHO' && m.id !== 'PROBLEMA_CON_REPARTIDOR')
+  .map((m) => m.id === 'OTRO' ? { ...m, texto: 'Otro motivo personal' } : m)
 
 /** Con estos hay que explicar: sin texto no se sabe qué pasó. */
 const PIDEN_DETALLE: CancelMotivo[] = ['OTRO', 'PROBLEMA_CON_REPARTIDOR']
@@ -44,6 +47,9 @@ interface CancelarMandadoSheetProps {
   conEncargo?: boolean
   /** Abre la cláusula de cancelación de los términos. */
   onVerClausula?: () => void
+  /** Courier reutiliza el mismo freno con su advertencia de dinero. */
+  courier?: boolean
+  sinReembolso?: boolean
 }
 
 /**
@@ -64,11 +70,14 @@ export const CancelarMandadoSheet = ({
   conRepartidor = false,
   conEncargo = false,
   onVerClausula,
+  courier = false,
+  sinReembolso = false,
 }: CancelarMandadoSheetProps) => {
   const bottomSpace = useBottomSpace()
   const [motivo, setMotivo] = useState<CancelMotivo | null>(null)
   const [notas, setNotas] = useState('')
   const [palabra, setPalabra] = useState('')
+  const [aceptaSinReembolso, setAceptaSinReembolso] = useState(false)
 
   // Cada vez que se abre, desde cero.
   useEffect(() => {
@@ -76,17 +85,21 @@ export const CancelarMandadoSheet = ({
     setMotivo(null)
     setNotas('')
     setPalabra('')
+    setAceptaSinReembolso(false)
   }, [visible])
 
   const pideDetalle = motivo != null && PIDEN_DETALLE.includes(motivo)
+  const motivos = courier ? MOTIVOS_COURIER : MOTIVOS
   const detalleOk = !pideDetalle || notas.trim().length >= DETALLE_MIN
   const palabraOk = palabra.trim().toUpperCase() === PALABRA
-  const listo = motivo != null && detalleOk && palabraOk && !busy
+  const listo = motivo != null && detalleOk && palabraOk && (!sinReembolso || aceptaSinReembolso) && !busy
+  const titulo = courier ? 'Cancelar pedido' : 'Cancelar mandado'
+  const cerrar = () => { if (!busy) onClose() }
 
   return (
-    <HojaModal visible={visible} onRequestClose={onClose} statusBarTranslucent>
+    <HojaModal visible={visible} onRequestClose={cerrar} statusBarTranslucent>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Pressable accessible={false} style={styles.fuera} onPress={onClose}>
+        <Pressable accessible={false} style={styles.fuera} onPress={cerrar}>
           <Pressable accessible={false} style={styles.hoja} onPress={() => {}}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
@@ -94,10 +107,22 @@ export const CancelarMandadoSheet = ({
             >
               <View style={styles.asa} />
               <Text style={styles.titulo} accessibilityRole="header">
-                Cancelar mandado
+                {titulo}
               </Text>
 
-              {conEncargo ? (
+              {courier ? (
+                <View style={sinReembolso ? styles.alertaRoja : styles.alertaAmbar}>
+                  <Ionicons name="warning" size={20} color={sinReembolso ? Colors.errorText : Colors.warningText} />
+                  <View style={styles.flex}>
+                    <Text style={styles.alertaTitulo}>{sinReembolso ? 'Tu dinero no será reembolsado' : 'Todavía no pagaste este pedido'}</Text>
+                    <Text style={styles.alertaTexto}>
+                      {sinReembolso
+                        ? 'El dinero que pagaste por la comida no será reembolsado. Tu pedido no será entregado. Esta cancelación no se puede deshacer.'
+                        : 'No se te cobrará nada. Esta cancelación no se puede deshacer.'}
+                    </Text>
+                  </View>
+                </View>
+              ) : conEncargo ? (
                 <View style={styles.alertaRoja}>
                   <Ionicons name="warning" size={20} color={Colors.errorText} />
                   <View style={styles.flex}>
@@ -124,7 +149,7 @@ export const CancelarMandadoSheet = ({
 
               <Text style={styles.seccion}>¿Por qué cancelas?</Text>
               <View style={styles.motivos}>
-                {MOTIVOS.map((m) => {
+                {motivos.map((m) => {
                   const activo = motivo === m.id
                   return (
                     <TouchableOpacity
@@ -169,6 +194,19 @@ export const CancelarMandadoSheet = ({
                 accessibilityLabel={`Escribe ${PALABRA} para confirmar`}
               />
 
+              {sinReembolso ? (
+                <TouchableOpacity
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: aceptaSinReembolso, disabled: busy }}
+                  disabled={busy}
+                  style={styles.aceptacion}
+                  onPress={() => setAceptaSinReembolso((v) => !v)}
+                >
+                  <Ionicons name={aceptaSinReembolso ? 'checkbox' : 'square-outline'} size={24} color={Colors.errorText} />
+                  <Text style={[styles.alertaTexto, styles.flex]}>Entiendo y acepto que mi dinero no será reembolsado.</Text>
+                </TouchableOpacity>
+              ) : null}
+
               {error ? <Text style={styles.error}>{error}</Text> : null}
 
               <View style={styles.botones}>
@@ -185,7 +223,7 @@ export const CancelarMandadoSheet = ({
                   {busy ? (
                     <ActivityIndicator color={Colors.white} />
                   ) : (
-                    <Text style={styles.cancelarTexto}>Cancelar mandado</Text>
+                    <Text style={styles.cancelarTexto}>{titulo}</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -264,6 +302,7 @@ const styles = StyleSheet.create({
   pista: { ...typography.small, color: Colors.errorText, marginTop: -6 },
   error: { ...typography.caption, color: Colors.errorText, textAlign: 'center' },
   botones: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  aceptacion: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   volver: {
     flex: 1,
     minHeight: 50,

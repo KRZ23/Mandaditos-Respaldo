@@ -96,8 +96,11 @@ interface CenterPinMapProps {
   route?: Coordinates[]
   /** Encuadra estos puntos cuando cambian (recorrido completo). */
   fitPoints?: Coordinates[]
-  /** Callback cuando el mapa empieza a moverse o está moviéndose. */
-  onRegionIsChanging?: () => void
+  /**
+   * Callback cuando el mapa empieza a moverse o está moviéndose. `byUser` dice
+   * si lo mueve el dedo o la propia app (recentrar, encuadrar).
+   */
+  onRegionIsChanging?: (byUser: boolean) => void
   /** Callback cuando el mapa termina de moverse. */
   onRegionDidChange?: () => void
   /** Cámara compartida con el padre, para saltar a una dirección buscada. */
@@ -188,7 +191,7 @@ export const CenterPinMap = ({
     (event: NativeSyntheticEvent<ViewStateChangeEvent>) => {
       if (event.nativeEvent.userInteraction) userPanningRef.current = true
       animateLift(true)
-      onRegionIsChanging?.()
+      onRegionIsChanging?.(event.nativeEvent.userInteraction === true)
     },
     [animateLift, onRegionIsChanging],
   )
