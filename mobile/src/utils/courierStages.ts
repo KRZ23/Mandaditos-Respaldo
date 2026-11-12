@@ -1,6 +1,27 @@
 import type { Order } from '../types'
 import { DELIVERY_STEPS, DELIVERY_STATUS_INDEX, deliveryStatusForOrder } from '../config/deliveryProgress'
 
+import type { PasoHorizontal } from '../components/DeliveryStepIndicator'
+
+/** Los pasos de la cocina con su ícono, para `PasosHorizontales`. */
+export const PASOS_COCINA: PasoHorizontal[] = [
+  { label: 'Pago', icon: 'card' },
+  { label: 'Preparando', icon: 'restaurant' },
+  { label: 'Listo', icon: 'bag-check' },
+]
+/** Lo que pasa antes de tener repartidor, ya con la comida lista. */
+export const PASOS_ANTES_DEL_REPARTO: PasoHorizontal[] = [
+  { label: 'Confirmar destino', icon: 'location' },
+  { label: 'Elegir repartidor', icon: 'people' },
+]
+
+/** Dónde va una lista de pasos: el actual, o todos hechos (`length`), o ninguno (`-1`). */
+export function posicionDe(pasos: { state: 'done' | 'current' | 'pending' }[]): number {
+  const actual = pasos.findIndex((p) => p.state === 'current')
+  if (actual >= 0) return actual
+  return pasos.length > 0 && pasos.every((p) => p.state === 'done') ? pasos.length : -1
+}
+
 export type CourierStep = { label: string; state: 'done' | 'current' | 'pending' }
 const steps = (labels: string[], position: number): CourierStep[] => labels.map((label, index) => ({
   label,

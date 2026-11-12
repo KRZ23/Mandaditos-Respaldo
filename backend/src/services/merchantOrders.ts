@@ -1145,9 +1145,10 @@ export async function verificarCodigoRecojo(
     timestamp: new Date().toISOString(),
   })
   if (clienteId) {
-    notifyUser(clienteId, 'Actualización de pedido', 'El local le entregó tu pedido al repartidor', {
+    notifyUser(clienteId, 'Tu repartidor ya tiene tu pedido', 'El local se lo entregó. En breve sale hacia tu puerta.', {
       type: 'status_change',
       orderId,
+      orderKind: 'MERCHANT',
     }).catch(() => {})
   }
   getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {

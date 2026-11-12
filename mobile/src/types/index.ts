@@ -99,9 +99,14 @@ export interface Order {
   driverAtDropoff?: boolean
   /** 2026-11-09: foto del repartidor asignado; `null` = iniciales. */
   driverPhotoFileName?: string | null
-  /** 2026-11-09: hasta cuándo tiene el repartidor para llegar al recojo antes de que se lo quiten. Solo en `ASSIGNED`. */
+  /** 2026-11-12: plazo estimado para llegar al recojo. Pasarlo solo es ir con demora. Solo en `ASSIGNED`. */
+  arriveBy?: string | null
+  /**
+   * Cuándo se le quita el mandado al repartidor, SOLO si el servidor avisó que
+   * no avanza hacia el recojo (o no hay GPS). `null` mientras avance.
+   */
   releaseAt?: string | null
-  /** Desde cuándo se avisa (unos minutos antes de `releaseAt`). */
+  /** Cuándo se dio ese aviso. */
   releaseWarnAt?: string | null
   /** Courier: lo que se pidió. Precios solo para el cliente dueño. */
   merchantItems?: Array<{
@@ -144,6 +149,8 @@ export interface Order {
   merchantId?: string | null
   /** Nombre del comercio (solo MERCHANT). */
   merchantName?: string | null
+  /** Logo del comercio, en la lista de pedidos del cliente (2026-11-12). */
+  merchantLogo?: string | null
   /**
    * Tramo del comercio: `PREPARING` mientras embolsa, `READY` cuando se puede
    * recoger. Con despacho inmediato (ciclo 63) el pedido sale a la flota antes

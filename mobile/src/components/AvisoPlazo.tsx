@@ -7,13 +7,15 @@ import { haversineMeters } from '../services/maps'
 import type { Coordinates } from '../types'
 
 // ============================================================
-// Avisos del plazo para llegar al recojo (2026-11-09)
+// Avisos del plazo para llegar al recojo (2026-11-09, rehecho 2026-11-12)
 // ============================================================
-// El barrido le quita el mandado al repartidor que no llega al recojo a tiempo
-// (`liberarAsignadosMuertos`, 12 min por defecto). Antes nadie veía ese reloj:
-// el repartidor se enteraba cuando ya no tenía el mandado, y el cliente veía
-// volver la búsqueda sin saber por qué. El plazo viene del servidor
-// (`releaseAt`, `releaseWarnAt`); acá solo se cuenta hacia atrás.
+// Hay dos relojes y no hay que mezclarlos:
+// - `arriveBy`: el tiempo estimado para llegar. Pasarlo es ir con demora, y
+//   nada más: mientras el repartidor se acerque, el mandado es suyo.
+// - `releaseAt`: solo existe cuando el servidor avisó que NO avanza (o que no
+//   hay GPS). Recién ahí se habla de perder el mandado y de abandono.
+// Antes eran el mismo, y a quien iba en camino se le decía "se acaba el
+// tiempo, cuenta como abandono".
 
 /** Quieto este rato, lejos del recojo, ya es "no te estás moviendo". */
 const QUIETO_SEG = 120
@@ -42,27 +44,28 @@ function useSegundosHasta(iso: string | null | undefined): number | null {
 }
 
 interface AvisoRepartidorProps {
+  /** Plazo estimado de llegada. */
+  arriveBy?: string | null
+  /** Solo con aviso del servidor: cuándo se le quita. */
   releaseAt?: string | null
-  releaseWarnAt?: string | null
   posicion: Coordinates | null
   recojo: Coordinates | null
   gpsActivo: boolean
+  /**
+   * Courier: en el local no se desliza "Llegué"; se muestra el código y el
+   * local lo ingresa. Mientras espera ahí no corre ningún plazo.
+   */
+  esComercio?: boolean
 }
 
 /**
  * Lo que ve el repartidor mientras va al recojo: una línea tranquila con el
- * tiempo que le queda, que se pone roja si no hay GPS, si se le acaba el
- * tiempo o si lleva rato sin moverse lejos del punto.
+ * tiempo estimado; en ámbar si va con demora o lleva rato quieto; en rojo
+ * solo si de verdad está por perder el mandado.
  */
-export const AvisoPlazoRepartidor = ({
-  releaseAt,
-  releaseWarnAt,
-  posicion,
-  recojo,
-  gpsActivo,
-}: AvisoRepartidorProps) => {
-  const restante = useSegundosHasta(releaseAt)
-  const hastaAviso = useSegundosHasta(releaseWarnAt)
+export const AvisoPlazoRepartidor = ({ arriveBy, releaseAt, posicion, recojo, gpsActivo, esComercio = false }: AvisoRepartidorProps) => {
+  const restante = useSegundosHasta(arriveBy)
+  const hastaQuitar = useSegundosHasta(releaseAt)
 
   // Dónde y desde cuándo está "en el mismo lugar".
   const ancla = useRef<{ pos: Coordinates; t: number } | null>(null)
@@ -88,9 +91,47 @@ export const AvisoPlazoRepartidor = ({
   const cerca = posicion && recojo ? haversineMeters(posicion, recojo) < CERCA_M : false
   const quietoSeg = quietoDesde ? (ahora - quietoDesde) / 1000 : 0
 
-  // Al entrar al radio del recojo, el plazo deja de apurar: falta confirmar
-  // la llegada en pantalla. El servidor concede el mismo margen de 2 min.
-  if (cerca && gpsActivo) {
+  // Rojo: el servidor avisó que no avanza o no hay GPS. Es lo único que
+  // amenaza con quitarle el mandado, y trae su propio reloj.
+  // Courier, en el local: el servidor no le quita el pedido mientras espera
+  // que el comercio ingrese su código, así que aquí no hay reloj que mostrar.
+  if (esComercio && cerca && gpsActivo) {
+    return (
+      <View style={styles.tranquilo} accessibilityRole="text">
+        <Ionicons name="storefront" size={16} color={Colors.success} />
+        <Text style={styles.tranquiloTexto}>Estás en el local. Muestra tu código de recojo para que te entreguen el pedido.</Text>
+      </View>
+    )
+  }
+
+  if (hastaQuitar != null || !gpsActivo) {
+    const sinGps = !gpsActivo
+    return (
+      <View style={styles.rojo} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <View style={styles.rojoIcono}>
+          <Ionicons name={sinGps ? 'location-outline' : 'pause-circle-outline'} size={20} color={Colors.white} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.rojoTitulo}>{sinGps ? 'No recibimos tu ubicación' : 'No estás avanzando al recojo'}</Text>
+          <Text style={styles.rojoCuerpo}>
+            {sinGps
+              ? 'Activa el GPS y deja la app abierta. Sin tu ubicación el mandado vuelve a la lista y cuenta como abandono.'
+              : cerca
+                ? 'Ya estás en el recojo: desliza “Llegué” para no perder el mandado.'
+                : 'Sigue hacia el recojo y este aviso se va. Si no te acercas, el mandado vuelve a la lista y cuenta como abandono.'}
+          </Text>
+        </View>
+        {hastaQuitar != null ? (
+          <Text style={styles.rojoReloj} accessibilityLabel={`Quedan ${mmss(hastaQuitar)}`}>
+            {mmss(hastaQuitar)}
+          </Text>
+        ) : null}
+      </View>
+    )
+  }
+
+  // En la puerta, el plazo deja de apurar: falta confirmar la llegada.
+  if (cerca) {
     return (
       <View style={styles.tranquilo} accessibilityRole="text">
         <Ionicons name="location" size={16} color={Colors.success} />
@@ -101,57 +142,48 @@ export const AvisoPlazoRepartidor = ({
     )
   }
 
-  const motivo: 'gps' | 'tiempo' | 'quieto' | null = !gpsActivo
-    ? 'gps'
-    : (hastaAviso != null && hastaAviso <= 0) || restante <= 0
-      ? 'tiempo'
-      : quietoSeg >= QUIETO_SEG && !cerca
-        ? 'quieto'
-        : null
+  // Ámbar: quieto lejos del recojo. Todavía no pasa nada; es un recordatorio.
+  if (quietoSeg >= QUIETO_SEG) {
+    return (
+      <View style={styles.ambar} accessibilityRole="text" accessibilityLiveRegion="polite">
+        <View style={styles.ambarIcono}>
+          <Ionicons name="pause-circle-outline" size={20} color={Colors.white} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.ambarTitulo}>No te estás moviendo</Text>
+          <Text style={styles.rojoCuerpo}>
+            Llevas {Math.floor(quietoSeg / 60)} min en el mismo lugar. Si no avanzas hacia el recojo, el mandado puede volver a la lista.
+          </Text>
+        </View>
+      </View>
+    )
+  }
 
-  if (!motivo) {
+  if (restante > 0) {
     return (
       <View style={styles.tranquilo} accessibilityRole="text">
         <Ionicons name="time-outline" size={16} color={Colors.textSecondary} />
         <Text style={styles.tranquiloTexto}>
-          Tienes <Text style={styles.tranquiloFuerte}>{mmss(restante)}</Text> para llegar al recojo
+          Llega al recojo en <Text style={styles.tranquiloFuerte}>{mmss(restante)}</Text>
         </Text>
       </View>
     )
   }
 
-  const titulo =
-    motivo === 'gps'
-      ? 'No recibimos tu ubicación'
-      : motivo === 'quieto'
-        ? 'No te estás moviendo'
-        : restante <= 0
-          ? 'Se acabó el tiempo'
-          : 'Se acaba el tiempo'
-  const cuerpo =
-    motivo === 'gps'
-      ? 'Activa el GPS y deja la app abierta. Sin tu ubicación el mandado vuelve a la lista y cuenta como abandono.'
-      : motivo === 'quieto'
-        ? `Llevas ${Math.floor(quietoSeg / 60)} min en el mismo lugar. Si no llegas al recojo a tiempo, el mandado vuelve a la lista y cuenta como abandono.`
-        : restante <= 0
-          ? 'En cualquier momento el mandado vuelve a la lista. Si ya estás ahí, desliza "Llegué" ahora.'
-          : 'Llega al recojo y desliza "Llegué", o el mandado vuelve a la lista y cuenta como abandono.'
-
+  // Pasó el tiempo estimado pero va en camino: solo se le dice.
   return (
-    <View style={styles.rojo} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      <View style={styles.rojoIcono}>
-        <Ionicons
-          name={motivo === 'gps' ? 'location-outline' : motivo === 'quieto' ? 'pause-circle-outline' : 'alarm-outline'}
-          size={20}
-          color={Colors.white}
-        />
+    <View style={styles.ambar} accessibilityRole="text">
+      <View style={styles.ambarIcono}>
+        <Ionicons name="time-outline" size={20} color={Colors.white} />
       </View>
       <View style={styles.flex}>
-        <Text style={styles.rojoTitulo}>{titulo}</Text>
-        <Text style={styles.rojoCuerpo}>{cuerpo}</Text>
+        <Text style={styles.ambarTitulo}>Vas con demora</Text>
+        <Text style={styles.rojoCuerpo}>
+          Pasó el tiempo estimado. Sigue hacia el recojo: mientras avances, el mandado es tuyo.
+        </Text>
       </View>
-      <Text style={styles.rojoReloj} accessibilityLabel={`Quedan ${mmss(restante)}`}>
-        {mmss(restante)}
+      <Text style={styles.ambarReloj} accessibilityLabel={`${mmss(-restante)} de demora`}>
+        +{mmss(-restante)}
       </Text>
     </View>
   )
@@ -159,32 +191,47 @@ export const AvisoPlazoRepartidor = ({
 
 interface AvisoClienteProps {
   status: string
+  arriveBy?: string | null
   releaseAt?: string | null
-  releaseWarnAt?: string | null
 }
 
 /**
- * Lo que ve el cliente cuando su repartidor no llega al recojo: que se lo
- * vamos a cambiar solos y que no tiene que hacer nada. No aparece antes del
- * aviso: un reloj corriendo desde el primer minuto solo pone nervioso.
+ * Lo que ve el cliente cuando su repartidor tarda en llegar al recojo. Si va
+ * en camino, solo que va con demora. Si el servidor avisó que no avanza, que
+ * se lo cambiamos solos y que no tiene que hacer nada.
  */
-export const AvisoReemplazoCliente = ({ status, releaseAt, releaseWarnAt }: AvisoClienteProps) => {
-  const restante = useSegundosHasta(releaseAt)
-  const hastaAviso = useSegundosHasta(releaseWarnAt)
-  if (status !== 'ASSIGNED' || restante == null || hastaAviso == null || hastaAviso > 0) return null
+export const AvisoReemplazoCliente = ({ status, arriveBy, releaseAt }: AvisoClienteProps) => {
+  const restante = useSegundosHasta(arriveBy)
+  const hastaQuitar = useSegundosHasta(releaseAt)
+  if (status !== 'ASSIGNED') return null
 
+  if (hastaQuitar != null) {
+    return (
+      <View style={styles.ambar} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <View style={styles.ambarIcono}>
+          <Ionicons name="swap-horizontal" size={20} color={Colors.white} />
+        </View>
+        <View style={styles.flex}>
+          <Text style={styles.ambarTitulo}>Tu repartidor no avanza</Text>
+          <Text style={styles.rojoCuerpo}>
+            {hastaQuitar > 0
+              ? `Si en ${mmss(hastaQuitar)} no se acerca al recojo, buscaremos otro repartidor automáticamente. No tienes que hacer nada.`
+              : 'Estamos buscando otro repartidor. No tienes que hacer nada.'}
+          </Text>
+        </View>
+      </View>
+    )
+  }
+
+  if (restante == null || restante > 0) return null
   return (
-    <View style={styles.ambar} accessibilityRole="alert" accessibilityLiveRegion="polite">
+    <View style={styles.ambar} accessibilityRole="text">
       <View style={styles.ambarIcono}>
-        <Ionicons name="swap-horizontal" size={20} color={Colors.white} />
+        <Ionicons name="time-outline" size={20} color={Colors.white} />
       </View>
       <View style={styles.flex}>
-        <Text style={styles.ambarTitulo}>Tu repartidor no avanza</Text>
-        <Text style={styles.rojoCuerpo}>
-          {restante > 0
-            ? `Si no llega al recojo en ${mmss(restante)}, buscaremos otro repartidor automáticamente. No tienes que hacer nada.`
-            : 'Estamos buscando otro repartidor para tu mandado. No tienes que hacer nada.'}
-        </Text>
+        <Text style={styles.ambarTitulo}>Tu repartidor va con demora</Text>
+        <Text style={styles.rojoCuerpo}>Sigue en camino al recojo. Te avisamos si algo cambia.</Text>
       </View>
     </View>
   )
@@ -275,5 +322,11 @@ const styles = StyleSheet.create({
     ...typography.bodyBold,
     fontFamily: 'NunitoSans_800ExtraBold',
     color: Colors.warningText,
+  },
+  ambarReloj: {
+    ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.warningText,
+    fontVariant: ['tabular-nums'],
   },
 })

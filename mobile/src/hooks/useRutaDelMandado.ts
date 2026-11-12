@@ -61,15 +61,20 @@ export function useRutaDelMandado(order: Order | null | undefined, posicion: Coo
     !terminado && !alRecojo ? entrega : null,
   )
 
+  // 2026-11-12: terminado, el mapa cuenta el viaje entero —del punto A al B,
+  // con la ruta—. Antes mostraba solo el punto donde se dejó.
+  const viajeCompleto = useNavigationRoute(terminado ? recojo : null, terminado ? entrega : null)
+
   return {
     fase,
     /** Hacia dónde va ahora. */
     destino: alRecojo ? recojo : entrega,
     mapProps: {
-      storeCoords: alRecojo ? recojo : null,
-      deliveryCoords: alRecojo ? null : entrega,
+      storeCoords: terminado || alRecojo ? recojo : null,
+      deliveryCoords: terminado || !alRecojo ? entrega : null,
       routeToStore: rutaAlRecojo,
       routeToDelivery: rutaALaEntrega,
+      tripRoute: viajeCompleto,
       markerStyle: 'errand' as const,
       fitAll: true,
     },

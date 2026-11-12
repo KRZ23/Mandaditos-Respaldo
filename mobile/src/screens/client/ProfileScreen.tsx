@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { CommonActions, useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { API_BASE_URL, authService } from '../../services'
@@ -279,7 +279,13 @@ export const ProfileScreen = () => {
           <Text style={[styles.seccion, styles.seccionSinMargen]}>Pedidos recientes</Text>
           {completados.length > 0 && (
             <TouchableOpacity
-              onPress={() => navigation.navigate('MyErrands')}
+              // Por la raíz: el Perfil también vive dentro de Courier, donde
+              // 'MyErrands' a secas no existe.
+              onPress={() =>
+                navigation.dispatch(
+                  CommonActions.navigate({ name: 'ClientTabs', params: { screen: 'Main', params: { screen: 'MyErrands' } } }),
+                )
+              }
               accessibilityRole="link"
               style={styles.verTodos}
             >

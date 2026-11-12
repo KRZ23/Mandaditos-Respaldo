@@ -26,16 +26,36 @@ export const ORDER_PENDING_TTL_MINUTES = Number(process.env.ORDER_PENDING_TTL_MI
  */
 export const ASSIGNED_STALE_MINUTES = Number(process.env.ASSIGNED_STALE_MINUTES ?? 12)
 
-/** Un margen corto para que el driver que ya llegó al radio marque el recojo. */
-export const ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES = 2
+/**
+ * 2026-11-12. Pasado el plazo, solo se quita el mandado a quien lleva este rato
+ * SIN acercarse al recojo. El que avanza llega tarde, no abandona: se le dice
+ * que va con demora y se le deja llegar.
+ */
+export const ASSIGNED_NO_PROGRESS_MINUTES = Number(process.env.ASSIGNED_NO_PROGRESS_MINUTES ?? 4)
+/** Acercarse menos que esto no cuenta como avanzar (el GPS tiembla, dar vueltas no es ir). */
+export const ASSIGNED_PROGRESS_METERS = Number(process.env.ASSIGNED_PROGRESS_METERS ?? 100)
+/** Sin acercarse este rato (y ya cerca del plazo), se le avisa. */
+export const ASSIGNED_NO_PROGRESS_WARN_MINUTES = Number(process.env.ASSIGNED_NO_PROGRESS_WARN_MINUTES ?? 2)
+
+/**
+ * 2026-11-12. El plazo de llegada sale de la distancia al recojo al asignarse:
+ * metros en línea recta × ROAD_FACTOR a esta velocidad, más un colchón (el
+ * casco, la moto, un semáforo), entre un mínimo y un máximo. Sin GPS al
+ * asignarse queda ASSIGNED_STALE_MINUTES, el plazo fijo de antes.
+ */
+export const ASSIGNED_ETA_SPEED_KMH = Number(process.env.ASSIGNED_ETA_SPEED_KMH ?? 20)
+export const ASSIGNED_ETA_BUFFER_MINUTES = Number(process.env.ASSIGNED_ETA_BUFFER_MINUTES ?? 3)
+export const ASSIGNED_ETA_MIN_MINUTES = Number(process.env.ASSIGNED_ETA_MIN_MINUTES ?? 5)
+export const ASSIGNED_ETA_MAX_MINUTES = Number(process.env.ASSIGNED_ETA_MAX_MINUTES ?? 30)
+
+/**
+ * Ya en el radio del recojo, quieto es esperar en la puerta, no estar parado:
+ * tiene este rato desde que llegó para deslizar "Llegué".
+ */
+export const ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES = 5
 /** Debe coincidir con el radio de llegada que muestra la app. */
 export const ASSIGNED_PICKUP_RADIUS_METERS = 150
 
-/**
- * 2026-11-09. Cuántos minutos ANTES de quitarle el mandado se avisa al
- * repartidor (y al cliente). Antes se lo quitaba sin decir nada.
- */
-export const ASSIGNED_WARN_BEFORE_MINUTES = Number(process.env.ASSIGNED_WARN_BEFORE_MINUTES ?? 4)
 
 /** Sin reportar posición este rato, se le avisa que se le va a quitar. */
 export const ASSIGNED_OFFLINE_WARN_MINUTES = Number(process.env.ASSIGNED_OFFLINE_WARN_MINUTES ?? 2)

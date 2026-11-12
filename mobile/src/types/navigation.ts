@@ -29,6 +29,8 @@ export type RootStackParamList = {
   DriverProfile: { driverId: string }
   /** Ciclo 39: mis papeles. Solo repartidores. */
   MisDocumentos: undefined
+  /** 2026-11-12: un mandado del historial del repartidor. */
+  DriverHistoryDetail: { orderId: string }
 }
 
 /** Módulo Courier: marketplace de comida y tiendas */
@@ -52,6 +54,8 @@ export type CourierStackParamList = {
   CourierTracking: { orderId: string }
   /** Ciclo 81: pagar (o cancelar) un pedido que quedó sin pagar. */
   CourierPayment: { orderId: string }
+  /** El mismo Perfil de Mandados: la cuenta es una sola. */
+  Profile: undefined
 }
 
 export type AuthStackParamList = {

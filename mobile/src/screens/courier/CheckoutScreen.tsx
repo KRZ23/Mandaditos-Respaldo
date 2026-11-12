@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -24,6 +23,7 @@ import { notify } from '../../store/feedbackStore'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 import { PagoQrManual } from '../../components/PagoQrManual'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { pilaDesdeInicio } from '../../navigation/courierNav'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -104,7 +104,6 @@ export const CheckoutScreen = () => {
 
   const clearCart = useCartStore((s) => s.clearCart)
 
-  const [note, setNote] = useState('')
   const [method, setMethod] = useState<MerchantPaymentMethod>('TARJETA')
   // El local que cobra con su QR no acepta tarjeta: se fija Yape.
   useEffect(() => {
@@ -135,28 +134,22 @@ export const CheckoutScreen = () => {
   // listo. Lo que se muestra es una estimación.
 
   const checkoutLines = useMemo(() => {
-    const orderNote = note.trim()
-    return items.map((item, index) => ({
+    return items.map((item) => ({
       itemId: item.id,
       quantity: item.quantity,
-      // Cada línea lleva su propia nota (la que se escribió en el producto). El
-      // backend no tiene nota de pedido, así que la de esta pantalla se cuelga
-      // de la primera línea: la cocina la ve una vez, no repetida en cada plato.
-      note:
-        [item.note?.trim(), index === 0 ? orderNote : '']
-          .filter(Boolean)
-          .join(' — ')
-          .slice(0, MAX_NOTE_LENGTH) || undefined,
+      // Cada línea lleva su propia nota, la que se escribió en el producto. No
+      // hay nota de pedido: lo que la cocina tiene que saber va en el plato.
+      note: item.note?.trim().slice(0, MAX_NOTE_LENGTH) || undefined,
       options: item.options.map((o) => ({ groupId: o.groupId, optionId: o.optionId })),
     }))
-  }, [items, note])
+  }, [items])
 
   // Ciclo 75: `pagado` viaja a la pantalla de confirmación, que es la que
   // reproduce el sonido del cobro. Se decide acá porque es acá donde se sabe si
   // el dinero entró o si el usuario cerró la pasarela.
   const goToSuccess = useCallback(
     (orderId: string, pagado = true) => {
-      navigation.replace('OrderSuccess', { orderId, pagado })
+      pilaDesdeInicio(navigation, { name: 'OrderSuccess', params: { orderId, pagado } })
     },
     [navigation],
   )
@@ -244,7 +237,7 @@ export const CheckoutScreen = () => {
               onSuccess={goToSuccess}
               // Con QR no hay "pagar después" que mostrar: si ya subió la captura
               // está esperando al local, y eso se sigue desde "Mis pedidos".
-              onCancel={() => navigation.replace('CourierOrders')}
+              onCancel={() => pilaDesdeInicio(navigation, { name: 'CourierOrders' })}
             />
           ) : (
             <MercadoPagoPayment
@@ -281,15 +274,6 @@ export const CheckoutScreen = () => {
         <View style={[styles.section, clayShadow]}>
           <Text style={styles.sectionTitle}>Primero, tu pedido al comercio</Text>
           <Text style={styles.summaryFootnote}>Paga los productos y espera la preparación. Cuando estén listos, te avisaremos para confirmar la dirección en el mapa y elegir repartidor.</Text>
-          <TextInput
-            style={[styles.input, styles.notesInput]}
-            placeholder="Nota para el comercio (opcional)"
-            placeholderTextColor={Colors.textDisabled}
-            value={note}
-            onChangeText={setNote}
-            multiline
-            maxLength={MAX_NOTE_LENGTH}
-          />
         </View>
 
         <View style={[styles.section, clayShadow]}>
@@ -384,19 +368,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...typography.title,
     marginBottom: spacing.md,
-  },
-  input: {
-    ...typography.body,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: radius.md,
-    padding: spacing.sm + 4,
-    marginBottom: spacing.sm,
-    color: Colors.textPrimary,
-  },
-  notesInput: {
-    minHeight: 80,
-    textAlignVertical: 'top',
   },
   locationRow: {
     flexDirection: 'row',

@@ -140,8 +140,15 @@ export const OrderCard = ({
           </>
         ) : bidOutcome ? (
           <View style={styles.outcomeRow}>
-            <Ionicons name="information-circle-outline" size={15} color={Colors.textSecondary} />
-            <Text style={styles.outcomeText}>{OUTCOME_TEXT[bidOutcome]}</Text>
+            {/* El rechazo del cliente, en rojo: es lo único de acá que le pide actuar. */}
+            <Ionicons
+              name={bidOutcome === 'client_rejected' ? 'close-circle' : 'information-circle-outline'}
+              size={15}
+              color={bidOutcome === 'client_rejected' ? Colors.errorText : Colors.textSecondary}
+            />
+            <Text style={[styles.outcomeText, bidOutcome === 'client_rejected' && { color: Colors.errorText }]}>
+              {OUTCOME_TEXT[bidOutcome]}
+            </Text>
           </View>
         ) : aviso ? (
           <View style={styles.outcomeRow}>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, Vibration, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { DeliveryMap } from './DeliveryMap'
@@ -12,6 +12,7 @@ import { MIN_FEE } from '../store/errandDraftStore'
 import { categoryLabel, deliveryModeLabel } from '../config/errandDetails'
 import type { Coordinates, Order } from '../types'
 import { HojaModal } from './HojaModal'
+import Animated, { ZoomIn } from 'react-native-reanimated'
 
 // ============================================================
 // Solicitud: el mandado de cerca, antes de comprometerse (2026-11-09)
@@ -65,6 +66,11 @@ export const SolicitudSheet = ({
   onClose,
 }: Props) => {
   const insets = useSafeAreaInsets()
+  // Vibra cuando llega el rechazo con la hoja abierta: es la señal que no se
+  // puede perder, y el aviso global no se ve por encima de esta hoja.
+  useEffect(() => {
+    if (clienteRechazoOferta && order) Vibration.vibrate(400)
+  }, [clienteRechazoOferta, order])
   // El pedido se recuerda mientras la hoja se cierra, para que no se vacíe a
   // mitad de la animación.
   const [shown, setShown] = useState<Order | null>(order)
@@ -223,11 +229,24 @@ export const SolicitudSheet = ({
               </View>
             ) : null}
 
+            {/* 2026-11-12: el aviso global (toast) se dibuja DEBAJO de esta
+                hoja —en iOS un Modal tapa todo—, así que el rechazo se dice acá,
+                grande y con vibración, o el repartidor no se entera. */}
             {clienteRechazoOferta && !myBid && (
-              <View style={styles.aviso} accessibilityLiveRegion="polite">
-                <Ionicons name="information-circle-outline" size={16} color={Colors.warningText} />
-                <Text style={styles.avisoTexto}>El cliente rechazó tu oferta. Puedes ofrecer otro precio.</Text>
-              </View>
+              <Animated.View
+                entering={ZoomIn.springify().damping(14)}
+                style={styles.rechazo}
+                accessibilityRole="alert"
+                accessibilityLiveRegion="assertive"
+              >
+                <View style={styles.rechazoIcono}>
+                  <Ionicons name="close" size={20} color={Colors.white} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.rechazoTitulo}>El cliente rechazó tu oferta</Text>
+                  <Text style={styles.rechazoTexto}>Puedes ofrecer otro precio o pasar a otro mandado.</Text>
+                </View>
+              </Animated.View>
             )}
 
             {myBid ? (
@@ -440,6 +459,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.warningBg,
   },
   avisoTexto: { ...typography.caption, color: Colors.warningText, flex: 1 },
+  rechazo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
+    padding: 12,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    backgroundColor: Colors.errorSurface,
+    borderColor: Colors.errorBorder,
+  },
+  rechazoIcono: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rechazoTitulo: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.errorText },
+  rechazoTexto: { ...typography.small, color: Colors.textPrimary, marginTop: 1 },
   separador: { height: 1, backgroundColor: Colors.border, marginVertical: spacing.md },
   error: {
     flexDirection: 'row',

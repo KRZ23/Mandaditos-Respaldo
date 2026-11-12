@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  ActivityIndicator,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -13,7 +12,6 @@ import { Colors, legible } from '../theme/colors'
 import { typography, radius, spacing, clayShadow } from '../theme/claymorphism'
 import { useAuthStore } from '../store/authStore'
 import { UserAvatar } from '../components/UserAvatar'
-import { useProfilePhoto } from '../hooks/useProfilePhoto'
 import type { UserRole } from '../types'
 import { confirmar } from '../store/dialogoStore'
 import { BottomWaves, alturaOlas } from '../screens/auth/login/BottomWaves'
@@ -90,7 +88,10 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout, modulo }:
   const insets = useSafeAreaInsets()
   const user = useAuthStore((s) => s.user)
   const active = useActiveRoute(state, items.find((i) => i.route)?.route)
-  const { ocupado, elegirOrigen } = useProfilePhoto()
+  // 2026-11-12: la foto y los datos se cambian solo en el Perfil. El menú
+  // también la cambiaba, y eran dos lugares para lo mismo; ahora el avatar
+  // lleva al Perfil, si ese menú lo tiene.
+  const rutaPerfil = items.find((i) => i.route === 'Profile')?.route
   // El ancho real del menú, medido: calcularlo "a ojo" dejaba la ola corta.
   const [drawerW, setDrawerW] = useState(0)
   const wavesH = alturaOlas(drawerW)
@@ -127,10 +128,10 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout, modulo }:
         <View style={[styles.identity, { paddingTop: insets.top + spacing.md }]}>
           {conFoto ? (
             <TouchableOpacity
-              onPress={elegirOrigen}
-              disabled={ocupado}
-              accessibilityRole="button"
-              accessibilityLabel="Cambiar mi foto de perfil"
+              onPress={() => rutaPerfil && goTo(rutaPerfil)}
+              disabled={!rutaPerfil}
+              accessibilityRole={rutaPerfil ? 'button' : 'image'}
+              accessibilityLabel={rutaPerfil ? 'Ir a mi perfil' : 'Mi foto'}
             >
               <UserAvatar
                 userId={user.id}
@@ -139,15 +140,6 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout, modulo }:
                 lastName={user.lastName}
                 size={56}
               />
-              {/* La cámara hace visible que el avatar se puede tocar: sin ella
-                  nadie descubre que desde acá se cambia la foto. */}
-              <View style={styles.camara}>
-                {ocupado ? (
-                  <ActivityIndicator size="small" color={Colors.surface} />
-                ) : (
-                  <Ionicons name="camera" size={12} color={Colors.surface} />
-                )}
-              </View>
             </TouchableOpacity>
           ) : (
             <View style={styles.avatar}>
@@ -287,19 +279,6 @@ const styles = StyleSheet.create({
   avatarText: {
     ...typography.title,
     color: Colors.primaryText,
-  },
-  camara: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Colors.surface,
   },
   identityText: {
     flex: 1,

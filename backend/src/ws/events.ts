@@ -14,6 +14,10 @@ export interface ServerToClientEvents {
   'order:stale-warning': (data: StaleWarningEvent) => void
   /** El mismo aviso, al repartidor por su room de usuario. */
   'delivery:stale-warning': (data: StaleWarningEvent) => void
+  /** 2026-11-12: volvió a acercarse al recojo; el aviso anterior ya no corre. Room del pedido. */
+  'order:stale-cleared': (data: { orderId: string }) => void
+  /** El mismo, al repartidor por su room de usuario. */
+  'delivery:stale-cleared': (data: { orderId: string }) => void
   /**
    * Al repartidor: el barrido le quitó el mandado. No es `order:taken`, que
    * también le llega al que acaba de ganarlo y le borraría el suyo.
@@ -226,6 +230,8 @@ export interface BidAcceptedEvent {
   bidId: string
   amount: number
   deliveryId: string
+  /** Pedido de comercio: dónde se recoge. Un nombre conocido ahorra mirar el mapa. */
+  merchantName?: string | null
 }
 
 /** Eligieron a otro, o el mandado ya no está. */

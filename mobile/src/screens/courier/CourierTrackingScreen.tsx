@@ -10,7 +10,7 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { orderService } from '../../services'
 import { getTrackingSocket } from '../../ws/trackingSocket'
-import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
+import { DeliveryStepIndicator, PasosHorizontales } from '../../components/DeliveryStepIndicator'
 import { useRutaDelMandado } from '../../hooks/useRutaDelMandado'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
@@ -22,12 +22,17 @@ import { useOrderStore } from '../../store/orderStore'
 import { formatCurrency } from '../../utils'
 import type { Order, OrderStatus } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
-import {courierStages} from '../../utils/courierStages'
+import { courierStages, posicionDe, PASOS_COCINA, PASOS_ANTES_DEL_REPARTO } from '../../utils/courierStages'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { abrirDestino } from '../../navigation/courierNav'
+import { SosBoton } from '../../components/Sos'
+import { ChoqueDeManos } from '../../components/ChoqueDeManos'
+import { pilaDesdeInicio } from '../../navigation/courierNav'
 
 type CourierTrackingRouteProp = RouteProp<CourierStackParamList, 'CourierTracking'>
 
-const MAP_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
+// Con COMPLETED_CONFIRMED: en el historial, el mapa muestra el viaje de A a B.
+const MAP_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED_CONFIRMED']
 
 /** Cómo se pagó la comida, dicho para el cliente. */
 function medioDePago(order: Order): string | null {
@@ -46,6 +51,8 @@ export const CourierTrackingScreen = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [calificando, setCalificando] = useState(false)
+  const [celebrando, setCelebrando] = useState(false)
+  const salirTrasCalificar = useRef(false)
   const [confirmando, setConfirmando] = useState(false)
   const navigation = useNavigation<any>()
   const confirmDelivery = useOrderStore((st) => st.confirmDelivery)
@@ -158,18 +165,47 @@ export const CourierTrackingScreen = () => {
         ? 'El local está revisando tu pago'
         : 'Falta pagar'
 
+  const ahora = estadoAhora(order, stages.canConfirmDestination, cancelado)
+
+  // Como en Mandados: al confirmar, el choque de manos; después calificar al
+  // repartidor y, al cerrar, de vuelta al inicio de Courier. Antes se quedaba
+  // en el seguimiento de un pedido ya cerrado, sin animación ni calificación.
   const confirmarRecibido = async () => {
     setConfirmando(true)
     await confirmDelivery(order.id)
-    await fetchOrder()
     setConfirmando(false)
+    // Solo si de verdad quedó cerrado: el store ya avisó si falló.
+    const cerrado = useOrderStore.getState().orders.find((o) => o.id === order.id)
+    if (cerrado?.status === 'COMPLETED_CONFIRMED') setCelebrando(true)
+    else await fetchOrder()
+  }
+
+  const irAlInicio = () => pilaDesdeInicio(navigation)
+
+  const despuesDeCelebrar = () => {
+    setCelebrando(false)
+    if (order.driverId) {
+      salirTrasCalificar.current = true
+      setCalificando(true)
+    } else {
+      irAlInicio()
+    }
+  }
+
+  const cerrarCalificacion = () => {
+    setCalificando(false)
+    if (salirTrasCalificar.current) {
+      salirTrasCalificar.current = false
+      irAlInicio()
+    }
   }
 
   return (
     <View style={styles.container}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
+        // Aire arriba: sin mapa, la primera tarjeta quedaba pegada a la barra.
+        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: bottomSpace.scroll }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
@@ -185,7 +221,7 @@ export const CourierTrackingScreen = () => {
               currentLocation={driverLocation}
               style={styles.map}
             />
-            {!entregado && (
+            {!entregado && !completado && (
               <View style={styles.liveBadge}>
                 <Ionicons
                   name="radio-outline"
@@ -208,22 +244,37 @@ export const CourierTrackingScreen = () => {
             <View style={styles.legend}>
               <View style={[styles.legendDot, { backgroundColor: rutaProps.storeCoords ? Colors.mapStore : Colors.mapDelivery }]} />
               <Text style={styles.legendText}>{rutaProps.storeCoords ? 'Recojo' : 'Entrega'}</Text>
-              <View style={[styles.legendDot, { backgroundColor: Colors.primary, marginLeft: 10 }]} />
-              <Text style={styles.legendText}>Repartidor</Text>
+              <View style={[styles.legendDot, { backgroundColor: completado ? Colors.mapDelivery : Colors.primary, marginLeft: 10 }]} />
+              <Text style={styles.legendText}>{completado ? 'Entrega' : 'Repartidor'}</Text>
             </View>
+            {/* Emergencias mientras el reparto está en curso, igual que en Mandados. */}
+            {!entregado && !completado && order.driverId ? <SosBoton orderId={order.id} style={styles.sosMapa} /> : null}
           </View>
         )}
 
-        {/* Order header */}
+        {/* Cabecera: de qué local es, en qué va y qué significa eso ahora. */}
         <View style={[styles.card, clayShadow]}>
           <View style={styles.headerRow}>
-            <View style={styles.headerInfo}>
-              <Text style={styles.merchantName}>{order.merchantName || 'Comercio'}</Text>
-              <Text style={styles.orderId}>Pedido #{order.id.slice(0, 8)}</Text>
+            <View style={styles.localIcono}>
+              <Ionicons name="storefront" size={20} color={Colors.primary} />
             </View>
-            <View style={styles.statusBadge}>
-              <Ionicons name="bicycle-outline" size={12} color={Colors.primary} />
-              <Text style={styles.statusText}>{stages.canConfirmDestination ? 'Listo · confirma el destino' : ORDER_STATUS_LABELS[order.status] ?? order.status}</Text>
+            <View style={styles.headerInfo}>
+              <Text style={styles.merchantName} numberOfLines={2}>{order.merchantName || 'Comercio'}</Text>
+              <Text style={styles.orderId}>Pedido #{order.id.slice(0, 8).toUpperCase()}</Text>
+            </View>
+            <View style={[styles.statusBadge, { backgroundColor: ahora.fondo }]}>
+              <Text style={[styles.statusText, { color: ahora.texto }]} numberOfLines={1}>
+                {stages.canConfirmDestination ? 'Listo' : ORDER_STATUS_LABELS[order.status] ?? order.status}
+              </Text>
+            </View>
+          </View>
+          <View style={[styles.ahora, { backgroundColor: ahora.fondo }]}>
+            <View style={[styles.ahoraIcono, { backgroundColor: ahora.color }]}>
+              <Ionicons name={ahora.icono} size={20} color={Colors.white} />
+            </View>
+            <View style={styles.headerInfo}>
+              <Text style={styles.ahoraTitulo}>{ahora.titulo}</Text>
+              <Text style={styles.ahoraDetalle}>{ahora.detalle}</Text>
             </View>
           </View>
         </View>
@@ -231,7 +282,7 @@ export const CourierTrackingScreen = () => {
         {stages.canConfirmDestination && <View style={[styles.card,clayShadow]}>
           <Text style={styles.sectionTitle}>Tu pedido ya está listo</Text>
           <Text style={styles.bidsHint}>Confirma dónde lo entregamos, ofrece tu precio y elige entre las propuestas de los repartidores. El recojo ya está fijado en el negocio.</Text>
-          <TouchableOpacity accessibilityRole="button" style={[styles.confirmButton,{marginHorizontal:0,marginBottom:0,marginTop:16}]} onPress={()=>navigation.navigate('CourierDelivery',{orderId})}>
+          <TouchableOpacity accessibilityRole="button" style={[styles.confirmButton,{marginHorizontal:0,marginBottom:0,marginTop:16}]} onPress={()=>abrirDestino(navigation,orderId)}>
             <Text style={styles.confirmText}>Confirmar entrega y negociar reparto</Text>
           </TouchableOpacity>
         </View>}
@@ -247,7 +298,7 @@ export const CourierTrackingScreen = () => {
                 : 'Buscando repartidor'}
             </Text>
 
-            <TouchableOpacity accessibilityRole="button" style={[styles.confirmButton,{marginHorizontal:0,marginTop:12}]} onPress={()=>navigation.navigate('CourierDelivery',{orderId})}>
+            <TouchableOpacity accessibilityRole="button" style={[styles.confirmButton,{marginHorizontal:0,marginTop:12}]} onPress={()=>abrirDestino(navigation,orderId)}>
               <Text style={styles.confirmText}>Ver mapa y negociar tarifa</Text>
             </TouchableOpacity>
             {bids.length > 0 ? (
@@ -287,54 +338,21 @@ export const CourierTrackingScreen = () => {
           </View>
         )}
 
-        {/* Cancelado: la línea de tiempo prometería pasos que no van a pasar. */}
-        {cancelado && (
-          <View style={[styles.card, clayShadow, styles.cancelledCard]}>
-            <Ionicons name="close-circle" size={22} color={Colors.error} />
-            <Text style={styles.cancelledText}>Este pedido se canceló</Text>
-          </View>
-        )}
-
-        {/* Timeline */}
+        {/* Progreso: lo del negocio y lo del reparto en una sola tarjeta. */}
         {!cancelado && (
-        <View>
-        {[{title:'Preparación en el negocio',steps:stages.kitchen},{title:'Entrega con repartidor',steps:stages.delivery.slice(0,2)}].map(({title,steps})=><View key={title} style={[styles.card, clayShadow]}>
-          <Text style={styles.sectionTitle}>{title}</Text>
-          {title==='Entrega con repartidor' && stages.deliveryStatus ? (
-            <DeliveryStepIndicator currentStatus={stages.deliveryStatus}/>
-          ) : <View style={styles.timeline}>
-            {steps.map((step, index) => (
-              <View key={step.label} style={styles.stepContainer}>
-                <View
-                  style={[
-                    styles.stepDot,
-                    step.state === 'done' && styles.stepDotDone,
-                    step.state === 'current' && styles.stepDotCurrent,
-                    step.state === 'pending' && styles.stepDotPending,
-                  ]}
-                />
-                {index < steps.length - 1 && (
-                  <View
-                    style={[
-                      styles.stepLine,
-                      step.state === 'done' && styles.stepLineDone,
-                    ]}
-                  />
-                )}
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    step.state === 'current' && styles.stepLabelCurrent,
-                    step.state === 'pending' && styles.stepLabelPending,
-                  ]}
-                >
-                  {step.label}
-                </Text>
-              </View>
-            ))}
-          </View>}
-        </View>)}
-        </View>
+          <View style={[styles.card, clayShadow]}>
+            <Text style={styles.sectionTitle}>Progreso</Text>
+            <Text style={styles.grupo}>En el negocio</Text>
+            {/* Los dos tramos en fila, igual que en la lista de pedidos. */}
+            <PasosHorizontales plano pasos={PASOS_COCINA} activo={posicionDe(stages.kitchen)} />
+            <View style={styles.divider} />
+            <Text style={styles.grupo}>Reparto</Text>
+            {stages.deliveryStatus ? (
+              <DeliveryStepIndicator plano currentStatus={stages.deliveryStatus} terminado={completado} />
+            ) : (
+              <PasosHorizontales plano pasos={PASOS_ANTES_DEL_REPARTO} activo={posicionDe(stages.delivery.slice(0, 2))} />
+            )}
+          </View>
         )}
 
         {/* El repartidor, junto al estado: es a quien se sigue. ContactCard ya
@@ -447,21 +465,86 @@ export const CourierTrackingScreen = () => {
         visible={calificando}
         orderId={order.id}
         driverName={order.driverName}
-        onClose={() => setCalificando(false)}
+        onClose={cerrarCalificacion}
+      />
+      <ChoqueDeManos
+        visible={celebrando}
+        subtitulo="Tu pedido llegó. ¡Que lo disfrutes!"
+        onFin={despuesDeCelebrar}
       />
     </View>
   )
 }
 
+type Icono = keyof typeof Ionicons.glyphMap
+
+/** Lo que pasa ahora, en una frase y con su color. */
+function estadoAhora(order: Order, listo: boolean, cancelado: boolean) {
+  const naranja = { color: Colors.primary, fondo: Colors.chipBg, texto: Colors.primaryText }
+  const verde = { color: Colors.success, fondo: Colors.successBg, texto: Colors.successText }
+  const ambar = { color: Colors.warning, fondo: Colors.warningBg, texto: Colors.warningText }
+  const rojo = { color: Colors.error, fondo: Colors.errorSurface, texto: Colors.errorText }
+  const de = (t: typeof naranja, icono: Icono, titulo: string, detalle: string) => ({ ...t, icono, titulo, detalle })
+
+  if (cancelado) return de(rojo, 'close-circle', 'Pedido cancelado', 'Si pagaste la comida, se te devuelve.')
+  if (order.status === 'COMPLETED_CONFIRMED') return de(verde, 'happy', '¡Que lo disfrutes!', 'Pedido entregado y confirmado.')
+  if (order.status === 'DELIVERED') return de(verde, 'checkmark-done', 'Entregado', 'Confirma que lo recibiste.')
+  if (order.paymentStatus !== 'paid')
+    return de(ambar, 'card', 'Falta confirmar el pago', 'El local empieza a cocinar cuando se confirme.')
+  if (listo) return de(verde, 'bag-check', '¡Tu pedido está listo!', 'Confirma tu dirección y elige repartidor.')
+  if (order.status === 'PENDING_ASSIGNMENT') return de(naranja, 'search', 'Buscando repartidor', 'Elige una de las ofertas que lleguen.')
+  if (order.status === 'IN_TRANSIT' && order.driverAtDropoff)
+    return de(verde, 'location', 'Tu repartidor llegó', 'Sal a recibirlo y dale tu código de entrega.')
+  if (order.status === 'IN_TRANSIT') return de(naranja, 'bicycle', 'En camino a tu puerta', 'Tu repartidor ya lleva tu pedido.')
+  // PICKED_UP en Courier: el local ya ingresó el código y se lo entregó.
+  if (order.status === 'PICKED_UP') return de(naranja, 'bag-check', 'Tu repartidor ya tiene tu pedido', 'Está por salir hacia tu puerta.')
+  if (order.status === 'ASSIGNED') return de(naranja, 'bicycle', 'Repartidor asignado', 'Va hacia el local a recoger tu pedido.')
+  return de(naranja, 'restaurant', 'Se está preparando', 'Te avisamos apenas esté listo.')
+}
+
 const styles = StyleSheet.create({
-  cancelledCard: {
+  localIcono: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Colors.chipBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  ahora: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
+    marginTop: spacing.md,
+    padding: 12,
+    borderRadius: radius.lg,
   },
-  cancelledText: {
+  ahoraIcono: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ahoraTitulo: {
     ...typography.bodyBold,
-    color: Colors.errorText,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    fontSize: 17,
+    color: Colors.textPrimary,
+  },
+  ahoraDetalle: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  grupo: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: spacing.sm,
   },
   liveBadge: {
     position: 'absolute',
@@ -484,6 +567,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
   },
+  sosMapa: { position: 'absolute', right: 10, bottom: 10 },
   legend: {
     position: 'absolute',
     bottom: 10,
@@ -532,13 +616,13 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: Colors.border,
-    marginVertical: spacing.sm,
+    marginVertical: spacing.md,
   },
   amountRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
   amountInfo: {
     flex: 1,
@@ -614,7 +698,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   mapCard: {
-    margin: spacing.margin,
+    marginHorizontal: spacing.margin,
     marginBottom: spacing.md,
     borderRadius: radius.xl,
     overflow: 'hidden',
@@ -632,14 +716,16 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 8,
   },
   headerInfo: {
     flex: 1,
   },
   merchantName: {
     ...typography.bodyBold,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    fontSize: 17,
     marginBottom: 2,
   },
   orderId: {
@@ -652,8 +738,9 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: Colors.chipBg,
     borderRadius: radius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    maxWidth: 140,
   },
   statusText: {
     ...typography.small,
@@ -696,52 +783,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...typography.title,
     marginBottom: spacing.md,
-  },
-  timeline: {
-    marginLeft: spacing.sm,
-    gap: spacing.md,
-  },
-  stepContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  stepDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: Colors.textDisabled,
-    marginRight: spacing.md,
-  },
-  stepDotDone: {
-    backgroundColor: Colors.success,
-  },
-  stepDotCurrent: {
-    backgroundColor: Colors.primary,
-  },
-  stepDotPending: {
-    backgroundColor: Colors.border,
-  },
-  stepLine: {
-    position: 'absolute',
-    left: 7,
-    top: 20,
-    width: 2,
-    height: 24,
-    backgroundColor: Colors.border,
-  },
-  stepLineDone: {
-    backgroundColor: Colors.success,
-  },
-  stepLabel: {
-    ...typography.body,
-    color: Colors.textSecondary,
-  },
-  stepLabelCurrent: {
-    ...typography.bodyBold,
-    color: Colors.textPrimary,
-  },
-  stepLabelPending: {
-    opacity: 0.5,
   },
   detailRow: {
     flexDirection: 'row',

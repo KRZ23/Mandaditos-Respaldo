@@ -1,6 +1,6 @@
 import type { DbOrder } from '../types/db'
 import { blurCoordinate } from '../config/nearby'
-import { ASSIGNED_STALE_MINUTES, ASSIGNED_WARN_BEFORE_MINUTES } from '../config/orderLifetime'
+import { ASSIGNED_STALE_MINUTES } from '../config/orderLifetime'
 
 // ============================================================
 // MANDADITOS SAC - Cómo se ve un mandado desde afuera
@@ -19,6 +19,11 @@ export type OrderRow = DbOrder & {
   driver_photo_file_name?: string | null
   /** `deliveries.assigned_at` ya convertido a timestamptz (la columna es sin zona). */
   delivery_assigned_at?: Date | string | null
+  /** 2026-11-12: se le avisó que se le quitará por no avanzar, y cuándo. */
+  delivery_stale_warned_at?: Date | string | null
+  delivery_stale_release_at?: Date | string | null
+  /** 2026-11-12: plazo de llegada según la distancia al recojo al asignarse. */
+  delivery_arrive_by?: Date | string | null
   driver_id?: string
   driver_first_name?: string
   driver_last_name?: string
@@ -28,17 +33,30 @@ export type OrderRow = DbOrder & {
   delivery_code_expires_at?: Date | string | null
   delivery_code_verified_at?: Date | string | null
   merchant_name?: string
+  /** Lista del cliente: logo del comercio y lo que pagó por la comida. */
+  merchant_logo?: string | null
+  food_amount?: string | number | null
   /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
   merchant_status?: string | null
 }
 
-function plazoDeLlegada(row: OrderRow): { releaseAt: string | null; releaseWarnAt: string | null } {
-  if (row.status !== 'ASSIGNED' || !row.delivery_assigned_at) return { releaseAt: null, releaseWarnAt: null }
+/**
+ * El plazo para llegar al recojo y, aparte, si de verdad está por perderlo.
+ *
+ * 2026-11-12: antes `releaseAt` era el plazo mismo, y la app pintaba "se acaba
+ * el tiempo, cuenta como abandono" a quien iba en camino. Ahora:
+ * - `arriveBy`: el plazo. Pasarlo solo es ir con demora.
+ * - `releaseAt` / `releaseWarnAt`: solo cuando el barrido avisó que no avanza
+ *   (o no hay GPS), con la hora en que se le quitará. `null` mientras avance.
+ */
+function plazoDeLlegada(row: OrderRow): { arriveBy: string | null; releaseAt: string | null; releaseWarnAt: string | null } {
+  if (row.status !== 'ASSIGNED' || !row.delivery_assigned_at) return { arriveBy: null, releaseAt: null, releaseWarnAt: null }
   const asignado = new Date(row.delivery_assigned_at).getTime()
-  const vence = asignado + ASSIGNED_STALE_MINUTES * 60_000
+  const iso = (v: Date | string | null | undefined) => (v ? new Date(v).toISOString() : null)
   return {
-    releaseAt: new Date(vence).toISOString(),
-    releaseWarnAt: new Date(vence - ASSIGNED_WARN_BEFORE_MINUTES * 60_000).toISOString(),
+    arriveBy: iso(row.delivery_arrive_by) ?? new Date(asignado + ASSIGNED_STALE_MINUTES * 60_000).toISOString(),
+    releaseAt: row.delivery_stale_warned_at ? iso(row.delivery_stale_release_at) : null,
+    releaseWarnAt: iso(row.delivery_stale_warned_at),
   }
 }
 
@@ -149,6 +167,8 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     orderKind: row.order_kind ?? 'ERRAND',
     merchantId: row.merchant_id ?? null,
     merchantName: row.merchant_name ?? null,
+    ...(row.merchant_logo !== undefined ? { merchantLogo: row.merchant_logo } : {}),
+    ...(row.food_amount != null ? { foodAmount: Number(row.food_amount) } : {}),
     merchantStatus: row.merchant_status ?? null,
     courierDeliveryPending: row.courier_delivery_pending ?? false,
   }

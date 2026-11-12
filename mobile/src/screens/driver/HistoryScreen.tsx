@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native'
-import { useFocusEffect } from '@react-navigation/native'
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { AppHeader } from '../../components/AppHeader'
 import { EmptyState } from '../../components/EmptyState'
@@ -108,13 +108,21 @@ export const HistoryScreen = () => {
 }
 
 const TarjetaHistorial = ({ item }: { item: DriverHistoryItem }) => {
+  const navigation = useNavigation<any>()
   const titulo =
     item.orderKind === 'MERCHANT'
       ? `Pedido de ${item.merchantName ?? 'comercio'}`
       : item.description || categoryLabel(item.category) || 'Mandado'
   const confirmado = item.status === 'COMPLETED_CONFIRMED'
   return (
-    <View style={styles.tarjeta}>
+    // 2026-11-12: toda la tarjeta lleva al detalle (mapa, horarios, cliente y calificación).
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={`${titulo}, ver detalle`}
+      activeOpacity={0.85}
+      style={styles.tarjeta}
+      onPress={() => navigation.navigate('DriverHistoryDetail', { orderId: item.id })}
+    >
       <View style={styles.fila}>
         <View style={styles.flex}>
           <Text style={styles.titulo} numberOfLines={1}>
@@ -161,7 +169,11 @@ const TarjetaHistorial = ({ item }: { item: DriverHistoryItem }) => {
           “{item.comment}”
         </Text>
       ) : null}
-    </View>
+      <View style={styles.verDetalle}>
+        <Text style={styles.verDetalleTexto}>Ver detalle</Text>
+        <Ionicons name="chevron-forward" size={16} color={Colors.primaryText} />
+      </View>
+    </TouchableOpacity>
   )
 }
 
@@ -207,4 +219,6 @@ const styles = StyleSheet.create({
   estrellas: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ratingTexto: { ...typography.caption, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary },
   comentario: { ...typography.caption, color: Colors.textSecondary, fontStyle: 'italic' },
+  verDetalle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 },
+  verDetalleTexto: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.primaryText },
 })

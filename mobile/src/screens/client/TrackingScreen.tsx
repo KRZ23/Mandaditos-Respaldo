@@ -13,13 +13,14 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
-import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
+import { useNavigation, useRoute, useFocusEffect, CommonActions, type RouteProp } from '@react-navigation/native'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { useRutaDelMandado } from '../../hooks/useRutaDelMandado'
 import { AvisoReemplazoCliente } from '../../components/AvisoPlazo'
 import { ChoqueDeManos } from '../../components/ChoqueDeManos'
 import { SosBoton } from '../../components/Sos'
+import { RutaPuntos } from '../../components/RutaPuntos'
 import { CancelarMandadoSheet } from '../../components/CancelarMandadoSheet'
 import type { CancelMotivo } from '../../services/orderService'
 import { ContactCard } from '../../components/ContactCard'
@@ -46,7 +47,7 @@ type TrackingRouteProp = RouteProp<ClientTabParamList, 'Tracking'>
 // llega con repartidor asignado— y faltaba "Recogido": con el encargo ya en la
 // moto la barra seguía diciendo "Asignado". Lo que no tiene repartidor todavía
 // (comercio en cocina, buscando) queda antes del primer paso.
-const STEPS = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'] as const
+const STEPS = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED_TO_DROPOFF', 'DELIVERED'] as const
 
 const STATUS_ORDER: Record<OrderStatus, number> = {
   PREPARING: -1,
@@ -54,12 +55,13 @@ const STATUS_ORDER: Record<OrderStatus, number> = {
   ASSIGNED: 0,
   PICKED_UP: 1,
   IN_TRANSIT: 2,
-  DELIVERED: 3,
-  COMPLETED_CONFIRMED: 3,
+  DELIVERED: 4,
+  COMPLETED_CONFIRMED: 4,
   CANCELLED: -1,
 }
 
-const STEP_LABELS = ['Asignado', 'Recogido', 'En camino', 'Entregado']
+// 2026-11-12: "Llegó" (el repartidor ya está en la puerta) entre En camino y Entregado.
+const STEP_LABELS = ['Asignado', 'Recogido', 'En camino', 'Llegó', 'Entregado']
 
 /** Lo que pasa ahora, dicho como lo diría una persona. */
 const ESTADO: Partial<Record<OrderStatus, { titulo: string; icono: keyof typeof Ionicons.glyphMap }>> = {
@@ -119,8 +121,24 @@ export const TrackingScreen = () => {
   // cierre. Se muestra, pero no se elige por su cuenta.
   const order =
     (requestedOrderId && orders.find((o) => o.id === requestedOrderId)) ||
-    (isViewable(activeOrder) ? activeOrder : null) ||
-    [...orders].reverse().find(isTrackable)
+    (isViewable(activeOrder) && activeOrder?.orderKind !== 'MERCHANT' ? activeOrder : null) ||
+    [...orders].reverse().find((o) => isTrackable(o) && o.orderKind !== 'MERCHANT')
+
+  // Un pedido de Courier pedido por id (una notificación, un enlace viejo) no
+  // se sigue acá: se manda a su seguimiento, en su módulo. Aquí faltan la
+  // cocina y la elección de repartidor, y "Ver la búsqueda" armaba la espera
+  // de Mandados con un pedido de comida.
+  const esComida = order?.orderKind === 'MERCHANT'
+  useEffect(() => {
+    if (!esComida || !order) return
+    const destino = order.status === 'PENDING_ASSIGNMENT' || order.courierDeliveryPending ? 'CourierDelivery' : 'CourierTracking'
+    navigation.dispatch(
+      CommonActions.navigate({
+        name: 'CourierModule',
+        params: { screen: 'Main', params: { screen: destino, params: { orderId: order.id } } },
+      }),
+    )
+  }, [esComida, order?.id, order?.status, order?.courierDeliveryPending, navigation])
 
   const { driverLocation, connectionStatus, lastUpdateAgo, route, currentStep } = useClientTracking(order)
 
@@ -213,7 +231,7 @@ export const TrackingScreen = () => {
   // Si el repartidor lo soltó, el pedido sigue activo en la bolsa. Volver a
   // la espera permite ver y elegir ofertas sin pasar por una pantalla vacía.
   useFocusEffect(useCallback(() => {
-    if (order?.status === 'PENDING_ASSIGNMENT' && order.orderKind !== 'MERCHANT' &&
+    if (order?.status === 'PENDING_ASSIGNMENT' && !esComida &&
         (!requestedOrderId || order.id === requestedOrderId)) {
       retomarBusqueda(order)
     }
@@ -238,13 +256,13 @@ export const TrackingScreen = () => {
               : 'Crea un mandado para ver su seguimiento aquí'
           }
           buttonLabel={waitingForDriver ? 'Ver la búsqueda' : 'Ir al mapa'}
-          onButtonPress={() => (waitingForDriver && order ? retomarBusqueda(order) : irAlMapa())}
+          onButtonPress={() => (waitingForDriver && order && !esComida ? retomarBusqueda(order) : irAlMapa())}
         />
       </View>
     )
   }
 
-  const currentStepIndex = STATUS_ORDER[order.status]
+  const currentStepIndex = order.status === 'IN_TRANSIT' && order.driverAtDropoff ? 3 : STATUS_ORDER[order.status]
   const isDelivered = order.status === 'DELIVERED'
   const isCompleted = order.status === 'COMPLETED_CONFIRMED'
   const connInfo = CONNECTION_MESSAGES[connectionStatus]
@@ -262,7 +280,10 @@ export const TrackingScreen = () => {
       { latitude: order.pickupLat, longitude: order.pickupLng },
       { latitude: order.deliveryLat, longitude: order.deliveryLng },
     ) > 50
-  const estado = ESTADO[order.status]
+  const estado =
+    order.status === 'IN_TRANSIT' && order.driverAtDropoff
+      ? { titulo: 'Tu repartidor llegó: sal a recibirlo', icono: 'location' as const }
+      : ESTADO[order.status]
   // Ciclo 38: cancelar sigue siendo posible después del recojo, pero deja de
   // ser gratis. `encargoYaRecogido` es lo que cambia el texto de la
   // confirmación, que es donde el cliente tiene que enterarse.
@@ -374,8 +395,8 @@ export const TrackingScreen = () => {
       {/* El repartidor no llega al recojo: se lo cambiamos solos. */}
       <AvisoReemplazoCliente
         status={order.status}
+        arriveBy={order.arriveBy}
         releaseAt={order.releaseAt}
-        releaseWarnAt={order.releaseWarnAt}
       />
 
       <View style={styles.mapContainer}>
@@ -503,25 +524,15 @@ export const TrackingScreen = () => {
 
       <View style={styles.infoCard}>
         <Text style={styles.infoTitle}>Tu mandado</Text>
-        <View style={styles.rutaFila}>
-          <View style={[styles.rutaPunto, { backgroundColor: Colors.mapStore }]}>
-            <Text style={styles.rutaLetra}>A</Text>
-          </View>
-          <View style={styles.rutaDatos}>
-            <Text style={styles.rutaEtiqueta}>PUNTO DE RECOJO · A</Text>
-            <Text style={styles.rutaTexto} numberOfLines={2}>{order.pickupAddress}</Text>
-          </View>
-        </View>
-        <View style={styles.rutaLinea} />
-        <View style={styles.rutaFila}>
-          <View style={[styles.rutaPunto, { backgroundColor: Colors.textPrimary }]}>
-            <Text style={styles.rutaLetra}>B</Text>
-          </View>
-          <View style={styles.rutaDatos}>
-            <Text style={styles.rutaEtiqueta}>PUNTO DE ENTREGA · B</Text>
-            <Text style={styles.rutaTexto} numberOfLines={2}>{order.deliveryAddress}</Text>
-          </View>
-        </View>
+        {/* Los mismos íconos que el mapa: paquete en el recojo, bandera en la entrega. */}
+        <RutaPuntos
+          recojo={{ etiqueta: 'RECOJO', direccion: order.pickupAddress }}
+          entrega={{
+            etiqueta: 'ENTREGA',
+            direccion: order.deliveryAddress,
+            detalle: order.recipientType === 'OTHER' && order.recipientName ? `Recibe ${order.recipientName}` : null,
+          }}
+        />
         {mismaReferenciaDeMapa && (
           <Text style={styles.mismaReferencia}>
             El mapa encontró el mismo nombre de referencia para ambos puntos; A y B están marcados en lugares distintos.

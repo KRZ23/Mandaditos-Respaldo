@@ -69,6 +69,12 @@ export function useNotificationNavigator() {
         case 'status_change':
           if (role === 'DRIVER') {
             navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
+          } else if (data.orderKind === 'MERCHANT' && data.orderId) {
+            // Un pedido de comida se sigue en Courier, no en Mandados.
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
+            })
           } else {
             navigation.navigate('ClientTabs', {
               screen: 'Tracking',

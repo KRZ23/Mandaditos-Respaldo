@@ -119,6 +119,8 @@ const CANCEL_MOTIVO_TEXTO: Record<(typeof CANCEL_MOTIVOS_CLIENTE)[number], strin
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         (d.assigned_at AT TIME ZONE 'UTC') as delivery_assigned_at,
+        d.stale_warned_at as delivery_stale_warned_at, d.stale_release_at as delivery_stale_release_at,
+        d.arrive_by as delivery_arrive_by,
         u.photo_file_name as driver_photo_file_name,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
         cu.first_name as client_first_name, cu.last_name as client_last_name,
@@ -128,12 +130,20 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
     const user = req.user!
     const rows = await query<OrderRow>(
-      `SELECT ${ORDER_COLUMNS}
+      `SELECT ${ORDER_COLUMNS}, mo.status as merchant_status,
+              m.logo_file_name as merchant_logo, mc.charged_amount as food_amount
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id
        JOIN users cu ON cu.id = o.client_id
        LEFT JOIN merchants m ON m.id = o.merchant_id
+       -- El estado real de la cocina: sin él la lista de Courier dejaba el
+       -- pedido en "En preparación" aunque el local ya lo hubiera marcado listo,
+       -- y escondía el botón para confirmar destino y elegir repartidor.
+       LEFT JOIN merchant_orders mo ON mo.order_id = o.id
+       -- Lo que pagó por la comida, para el historial de Courier. Solo el
+       -- dueño llega acá: la consulta filtra por client_id.
+       LEFT JOIN merchant_charges mc ON mc.order_id = o.id
        WHERE o.client_id = $1
        ORDER BY o.created_at DESC`,
       [user.userId]
@@ -281,6 +291,116 @@ router.get('/orders/driver/history', requireAuth, requireRole('DRIVER'), async (
       return
     }
     console.error('[Orders] driver history error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Un mandado del historial del repartidor, con todo lo que pasó (2026-11-12):
+ * el viaje de A a B, cuándo llegó a cada punto, a quién se lo llevó y lo que
+ * le dejó de calificación. Solo de la entrega que fue SUYA y terminó: quien lo
+ * soltó a medias no lo ve acá.
+ *
+ * Del cliente va el primer nombre y la inicial, como en el perfil público: el
+ * teléfono y el nombre completo ya no le hacen falta con el mandado cerrado.
+ */
+router.get('/orders/driver/history/:id', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id)
+    const r = await queryOne<{
+      id: string
+      order_kind: string
+      status: string
+      item_description: string | null
+      item_category: string | null
+      pickup_address: string | null
+      pickup_lat: string | null
+      pickup_lng: string | null
+      delivery_address: string | null
+      delivery_lat: string | null
+      delivery_lng: string | null
+      delivery_fee: string
+      route_km: string | null
+      route_min: string | null
+      delivery_mode: string | null
+      payment_method: string | null
+      assigned_at: Date | null
+      arrived_at: Date | null
+      picked_up_at: Date | null
+      delivered_at: Date | null
+      client_first_name: string | null
+      client_last_name: string | null
+      client_photo: string | null
+      client_id: string
+      merchant_name: string | null
+      rating: number | null
+      comment: string | null
+      reviewed_at: Date | null
+    }>(
+      `SELECT o.id, o.order_kind, o.status, o.item_description, o.item_category,
+              o.pickup_address, o.pickup_lat, o.pickup_lng,
+              o.delivery_address, o.delivery_lat, o.delivery_lng,
+              o.delivery_fee, o.route_km, o.route_min, o.delivery_mode, o.payment_method,
+              (d.assigned_at AT TIME ZONE 'UTC') AS assigned_at,
+              (d.arrived_at AT TIME ZONE 'UTC') AS arrived_at,
+              (d.picked_up_at AT TIME ZONE 'UTC') AS picked_up_at,
+              (d.delivered_at AT TIME ZONE 'UTC') AS delivered_at,
+              cu.id AS client_id, cu.first_name AS client_first_name, cu.last_name AS client_last_name,
+              cu.photo_file_name AS client_photo,
+              m.name AS merchant_name,
+              r.rating, r.comment, (r.created_at AT TIME ZONE 'UTC') AS reviewed_at
+         FROM deliveries d
+         JOIN orders o ON o.id = d.order_id
+         JOIN users cu ON cu.id = o.client_id
+         LEFT JOIN merchants m ON m.id = o.merchant_id
+         LEFT JOIN driver_reviews r ON r.order_id = o.id
+        WHERE d.order_id = $1
+          AND d.driver_id = $2
+          AND d.released_at IS NULL
+          AND o.status IN ('DELIVERED', 'COMPLETED_CONFIRMED')`,
+      [id, req.user!.userId],
+    )
+    if (!r) {
+      res.status(404).json({ error: 'Mandado no encontrado' })
+      return
+    }
+    const num = (v: string | null) => (v == null ? null : Number(v))
+    const iso = (v: Date | null) => (v ? new Date(v).toISOString() : null)
+    res.json({
+      id: r.id,
+      orderKind: r.order_kind,
+      status: r.status,
+      description: r.item_description,
+      category: r.item_category,
+      pickupAddress: r.pickup_address,
+      pickupLat: num(r.pickup_lat),
+      pickupLng: num(r.pickup_lng),
+      deliveryAddress: r.delivery_address,
+      deliveryLat: num(r.delivery_lat),
+      deliveryLng: num(r.delivery_lng),
+      fee: Number(r.delivery_fee),
+      routeKm: num(r.route_km),
+      routeMin: num(r.route_min),
+      deliveryMode: r.delivery_mode,
+      paymentMethod: r.payment_method,
+      assignedAt: iso(r.assigned_at),
+      arrivedAt: iso(r.arrived_at),
+      pickedUpAt: iso(r.picked_up_at),
+      deliveredAt: iso(r.delivered_at),
+      client: {
+        id: r.client_id,
+        name: [r.client_first_name, r.client_last_name ? `${r.client_last_name.charAt(0)}.` : null].filter(Boolean).join(' '),
+        photoFileName: r.client_photo,
+      },
+      merchantName: r.merchant_name,
+      review: r.rating ? { rating: r.rating, comment: r.comment, createdAt: iso(r.reviewed_at) } : null,
+    })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: 'Pedido inválido' })
+      return
+    }
+    console.error('[Orders] driver history detail error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -748,33 +868,44 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       }
     }
 
-    // Notify client of delivery status change
-    const statusMessages: Record<string, string> = {
-      ARRIVED_TO_PICKUP: 'El repartidor llegó al punto de recojo',
-      IN_TRANSIT: 'Tu pedido está en camino',
-      ARRIVED_TO_DROPOFF: 'Tu repartidor llegó. Genera el código de entrega en la app y díctaselo.',
-      DELIVERED: 'Tu pedido fue entregado',
-    }
-    const msg = statusMessages[status]
-    if (msg) {
-      const order = await queryOne<DbOrder>(
-        'SELECT client_id, recipient_type, recipient_name FROM orders WHERE id = $1',
-        [req.params.id]
-      )
-      if (order) {
-        // "Tu pedido fue entregado" a quien no estaba en la puerta no le dice
-        // nada. Si el mandado era para otra persona, el aviso nombra a quien lo
-        // recibió, que es lo que el cliente necesita saber.
-        const text =
-          status === 'DELIVERED' && order.recipient_type === 'OTHER' && order.recipient_name
-            ? `Tu encargo fue entregado a ${order.recipient_name}`
-            : msg
-        notifyUser(
-          order.client_id,
-          'Actualización de pedido',
-          text,
-          { type: 'status_change', orderId: req.params.id }
-        ).catch(() => {})
+    // Cada cambio llega al celular del cliente (2026-11-12: con título propio y
+    // el rubro, para que la notificación abra el seguimiento correcto). El de
+    // "llegó" es el que más importa: es cuando tiene que salir a la puerta.
+    const order = await queryOne<DbOrder & { order_kind: string | null }>(
+      'SELECT client_id, recipient_type, recipient_name, order_kind FROM orders WHERE id = $1',
+      [req.params.id]
+    )
+    if (order) {
+      const esComida = order.order_kind === 'MERCHANT'
+      const cosa = esComida ? 'tu pedido' : 'tu encargo'
+      const avisos: Record<string, { titulo: string; texto: string }> = {
+        ARRIVED_TO_PICKUP: {
+          titulo: 'Tu repartidor llegó al recojo',
+          texto: esComida ? 'Está en el local recogiendo tu pedido.' : 'Está en el punto de recojo.',
+        },
+        IN_TRANSIT: { titulo: 'Va en camino', texto: `Tu repartidor ya lleva ${cosa} hacia la entrega.` },
+        ARRIVED_TO_DROPOFF: {
+          titulo: 'Tu repartidor llegó',
+          texto: 'Sal a recibirlo. Genera el código de entrega en la app y díctaselo.',
+        },
+        DELIVERED: {
+          titulo: esComida ? 'Pedido entregado' : 'Mandado entregado',
+          // "Tu pedido fue entregado" a quien no estaba en la puerta no le dice
+          // nada. Si el mandado era para otra persona, el aviso nombra a quien
+          // lo recibió, que es lo que el cliente necesita saber.
+          texto:
+            order.recipient_type === 'OTHER' && order.recipient_name
+              ? `Tu encargo fue entregado a ${order.recipient_name}. Confírmalo en la app.`
+              : `Entregamos ${cosa}. Confírmalo en la app.`,
+        },
+      }
+      const aviso = avisos[status]
+      if (aviso) {
+        notifyUser(order.client_id, aviso.titulo, aviso.texto, {
+          type: 'status_change',
+          orderId: req.params.id,
+          orderKind: order.order_kind ?? 'ERRAND',
+        }).catch(() => {})
       }
     }
 

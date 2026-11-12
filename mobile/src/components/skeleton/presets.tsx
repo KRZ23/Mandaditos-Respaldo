@@ -36,6 +36,33 @@ export const OrderCardBones = () => (
 )
 
 /**
+ * La tarjeta de "Mis pedidos" de Courier (`CourierOrdersScreen`, 2026-11-12):
+ * logo + nombre y fecha, la franja de estado, los pasos con nombre, los productos
+ * y el botón.
+ */
+export const CourierOrderCardBones = () => (
+  <View style={[styles.card, styles.courierOrderCard]}>
+    <View style={[styles.row, { gap: 12 }]}>
+      <Bone width={52} height={52} radius={radius.md} />
+      <View style={styles.flex}>
+        <Bone width="60%" height={16} />
+        <Bone width="45%" height={11} style={styles.mt8} />
+      </View>
+    </View>
+    <Bone height={40} radius={radius.md} style={{ marginTop: 14 }} />
+    {/* Los pasos: círculos de 24 con su nombre debajo. */}
+    <View style={[styles.rowBetween, styles.mt12, { paddingHorizontal: 14 }]}>
+      {repeat(5).map((i) => (
+        <BoneCircle key={i} size={24} />
+      ))}
+    </View>
+    <Bone width="90%" height={10} style={[styles.mt6, { alignSelf: 'center' }]} />
+    <Bone width="70%" height={13} style={styles.mt12} />
+    <Bone height={48} radius={radius.lg} style={{ marginTop: 14 }} />
+  </View>
+)
+
+/**
  * La tarjeta compacta del inicio del repartidor (`OrderCard`, 2026-11-09):
  * tipo + distancia + precio, descripción, A y B, y el pie de una línea.
  */
@@ -98,6 +125,15 @@ export const OrderListSkeleton = ({ count = 3, label = 'Cargando mandados', styl
   <Skeleton label={label} style={style}>
     {repeat(count).map((i) => (
       <OrderCardBones key={i} />
+    ))}
+  </Skeleton>
+)
+
+/** "Mis pedidos" de Courier. */
+export const CourierOrderListSkeleton = ({ count = 2, label = 'Cargando pedidos', style }: ListProps) => (
+  <Skeleton label={label} style={style}>
+    {repeat(count).map((i) => (
+      <CourierOrderCardBones key={i} />
     ))}
   </Skeleton>
 )
@@ -281,6 +317,10 @@ const styles = StyleSheet.create({
     paddingLeft: spacing.md + 6,
     marginBottom: 12,
     overflow: 'hidden',
+  },
+  courierOrderCard: {
+    padding: spacing.md,
+    marginBottom: 12,
   },
   compactCard: {
     borderRadius: radius.md,
