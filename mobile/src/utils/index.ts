@@ -68,3 +68,12 @@ export function tarifaDeServicio(
   const total = Math.round(((neto + cfg.fixed) / (1 - cfg.rate)) * 100) / 100
   return { total, fee: Math.round((total - neto) * 100) / 100 }
 }
+
+/**
+ * El tiempo de preparación como se muestra en el catálogo (plan 93). Un comercio
+ * sin cocina llega con 0 —su pedido queda listo al pagarse— y decir "0 min"
+ * parecería un error: se dice "Sin espera".
+ */
+export function etiquetaPreparacion(minutos: number): string {
+  return minutos > 0 ? `${minutos} min` : 'Sin espera'
+}

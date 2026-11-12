@@ -1,3 +1,5 @@
+import { candidatosParaPedido } from '../services/candidatos'
+import { asignarDirecto, avisarAsignacion, MENSAJE_NO_ELEGIBLE } from '../services/asignacion'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import bcrypt from 'bcrypt'
@@ -50,14 +52,15 @@ const motivo = z.string().trim().min(10).max(500)
  */
 router.get('/admin/orders', async (req: Request, res: Response) => {
   try {
-    const { status } = z
-      .object({ status: z.string().optional() })
+    const { status, urgent } = z
+      .object({ status: z.string().optional(), urgent: z.enum(['1', 'true']).optional() })
       .parse(req.query)
 
     const rows = await query(
       `SELECT o.id, o.status, o.item_description, o.delivery_fee, o.created_at,
               o.released_count,
               o.handoff_from_driver_id IS NOT NULL AS es_relevo,
+              o.urgent_at, o.pickup_address, o.delivery_address,
               round(extract(epoch FROM (now() - o.created_at)) / 60) AS minutos_de_vida,
               cu.first_name || ' ' || cu.last_name AS cliente,
               du.first_name || ' ' || du.last_name AS repartidor,
@@ -68,13 +71,84 @@ router.get('/admin/orders', async (req: Request, res: Response) => {
          LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
          LEFT JOIN users du ON du.id = d.driver_id
         WHERE ($1::text IS NULL OR o.status = $1)
-        ORDER BY o.created_at DESC
+          -- Plan 93: ?urgent=1 deja solo los traspasos que esperan repartidor.
+          AND (NOT $2 OR (o.urgent_at IS NOT NULL AND o.status = 'PENDING_ASSIGNMENT'))
+        -- Los urgentes arriba: son los que el equipo tiene que mirar primero.
+        ORDER BY (o.urgent_at IS NULL OR o.status <> 'PENDING_ASSIGNMENT'), o.urgent_at ASC, o.created_at DESC
         LIMIT 200`,
-      [status ?? null],
+      [status ?? null, !!urgent],
     )
     res.json(rows)
   } catch (err) {
     console.error('[Admin] orders error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Plan 93: a quién se le puede asignar este mandado ahora mismo, del más
+ * cercano al punto de recojo (o de traspaso) al más lejano. Es la lista que ve
+ * el admin al asignar; solo aparecen los que la asignación aceptaría.
+ */
+router.get('/admin/orders/:id/candidates', async (req: Request, res: Response) => {
+  try {
+    const filas = await candidatosParaPedido(String(req.params.id))
+    res.json(
+      filas.map((f) => ({
+        driverId: f.driver_id,
+        name: `${f.first_name} ${f.last_name}`.trim(),
+        vehiclePlate: f.vehicle_plate,
+        distanceMeters: f.distancia_m,
+      })),
+    )
+  } catch (err) {
+    console.error('[Admin] candidates error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Plan 93: asignar un mandado a un repartidor desde el panel.
+ *
+ * Para los traspasos que nadie tomó: el equipo coordina con un repartidor fuera
+ * de la app (lo llama, le pregunta si puede) y recién entonces se lo asigna acá.
+ * Se asigna a la tarifa publicada, con las mismas comprobaciones que una oferta
+ * —en línea, sin otra entrega, sin bloqueo con el cliente— y por la misma
+ * función que usa el cliente al elegir, así que no puede haber dos asignaciones.
+ * Como todo lo que escribe el admin, exige motivo y queda en `admin_audit`.
+ */
+router.post('/admin/orders/:id/assign', async (req: Request, res: Response) => {
+  try {
+    const { driverId, reason } = z
+      .object({ driverId: z.string().uuid('Elige un repartidor de la lista'), reason: motivo })
+      .parse(req.body)
+    const orderId = String(req.params.id)
+
+    const r = await asignarDirecto(orderId, driverId)
+    if (!r.ok) {
+      const code = r.error === 'order_taken' || r.error === 'bid_gone' ? 'order_gone' : r.error
+      res.status(409).json({ error: MENSAJE_NO_ELEGIBLE[code as keyof typeof MENSAJE_NO_ELEGIBLE] ?? 'No se pudo asignar', code })
+      return
+    }
+
+    const snapshot = await queryOne('SELECT * FROM orders WHERE id = $1', [orderId])
+    await auditarAdmin({
+      adminId: req.user!.userId,
+      action: 'ORDER_ASSIGNED',
+      targetType: 'ORDER',
+      targetId: orderId,
+      reason,
+      snapshot: { ...(snapshot as object), assigned_driver_id: driverId },
+    })
+    await avisarAsignacion(orderId, r, 'ADMIN')
+
+    res.json({ success: true, orderId, driverId, deliveryId: r.deliveryId, deliveryFee: r.amount })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] assign error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

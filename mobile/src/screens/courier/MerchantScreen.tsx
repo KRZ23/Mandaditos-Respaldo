@@ -13,6 +13,7 @@ import type { Merchant, MerchantMenu } from '../../services'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
 type MerchantRouteProp = RouteProp<CourierStackParamList, 'Merchant'>
@@ -102,7 +103,7 @@ export const MerchantScreen = () => {
               {merchant.available.abierto ? 'Abierto' : merchant.available.motivo}
             </Text>
             <Text style={styles.merchantDot}>•</Text>
-            <Text style={styles.merchantTime}>{merchant.prepMinutes} min</Text>
+            <Text style={styles.merchantTime}>{etiquetaPreparacion(merchant.prepMinutes)}</Text>
           </View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
         </View>

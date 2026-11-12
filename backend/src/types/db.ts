@@ -91,6 +91,8 @@ export interface DbOrder {
   announced_at?: Date | null;
   /** Veces que volvió a la bolsa tras caérsele a un repartidor. */
   released_count?: number;
+  /** Plan 93: desde cuándo espera repartidor con urgencia. */
+  urgent_at?: Date | string | null;
   /** Por qué murió. Se escribe en el mismo UPDATE que pone CANCELLED (lo lee el DW). */
   cancel_reason_code?: string | null;
   cancel_notes?: string | null;

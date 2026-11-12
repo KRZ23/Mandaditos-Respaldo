@@ -81,7 +81,7 @@ export const OrderCard = ({
         onPress: () => onPress(order),
         activeOpacity: 0.85,
         accessibilityRole: 'button' as const,
-        accessibilityLabel: `${tipo.etiqueta}: ${order.itemDescription ?? ''}. Ganas ${formatCurrency(order.deliveryFee)}. Ver ruta y ofertar`,
+        accessibilityLabel: `${order.urgent ? 'Urgente. ' : ''}${tipo.etiqueta}: ${order.itemDescription ?? ''}. Ganas ${formatCurrency(order.deliveryFee)}. Ver ruta y ofertar`,
       }
     : {}
 
@@ -89,7 +89,7 @@ export const OrderCard = ({
   // sin saberlo, iría a recoger a un lugar donde el encargo ya no está.
   const aviso = order.isHandoff
     ? { icono: 'swap-horizontal' as const, texto: 'Encargo ya recogido', color: Colors.warningText }
-    : esCourier && order.merchantStatus === 'PREPARING'
+    : esCourier && order.merchantStatus === 'PREPARING' && !order.quickOrder
       ? { icono: 'time-outline' as const, texto: 'Preparándose', color: Colors.warningText }
       : null
 
@@ -103,6 +103,13 @@ export const OrderCard = ({
           <Ionicons name={tipo.icono} size={13} color={tipo.color} />
           <Text style={[styles.badgeText, { color: legible(tipo.color) }]}>{tipo.etiqueta}</Text>
         </View>
+        {/* Plan 93: traspaso que nadie tomó. Va primero en la lista y se nota. */}
+        {order.urgent && (
+          <View style={styles.urgentBadge}>
+            <Ionicons name="flash" size={12} color={Colors.errorText} />
+            <Text style={styles.urgentText}>URGENTE</Text>
+          </View>
+        )}
         {distance !== undefined && (
           <View style={styles.distanceBadge}>
             <Ionicons name="navigate-outline" size={12} color={Colors.warning} />
@@ -222,6 +229,21 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 11,
     fontFamily: 'NunitoSans_700Bold',
+  },
+  urgentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    backgroundColor: Colors.error + '20',
+    borderRadius: radius.sm,
+  },
+  urgentText: {
+    fontSize: 11,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.errorText,
+    letterSpacing: 0.3,
   },
   distanceBadge: {
     flexDirection: 'row',

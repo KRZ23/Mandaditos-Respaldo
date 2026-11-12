@@ -1,3 +1,4 @@
+import { sqlReservadoParaOtro } from '../services/sugerencias'
 import { Router, Request, Response } from 'express'
 import multer from 'multer'
 import path from 'path'
@@ -122,7 +123,7 @@ const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         u.photo_file_name as driver_photo_file_name,
         u.first_name as driver_first_name, u.last_name as driver_last_name,
         cu.first_name as client_first_name, cu.last_name as client_last_name,
-        m.name as merchant_name`
+        m.name as merchant_name, m.immediate_dispatch as merchant_immediate_dispatch`
 
 router.get('/orders', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -174,7 +175,7 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (req: 
       `SELECT o.*, NULL::varchar as delivery_status, NULL::uuid as driver_id,
               NULL::varchar as driver_first_name, NULL::varchar as driver_last_name,
               NULL::varchar as client_first_name, NULL::varchar as client_last_name,
-              m.name as merchant_name, mo.status as merchant_status
+              m.name as merchant_name, m.immediate_dispatch as merchant_immediate_dispatch, mo.status as merchant_status
        FROM orders o
        LEFT JOIN merchants m ON m.id = o.merchant_id
        LEFT JOIN merchant_orders mo ON mo.order_id = o.id
@@ -184,7 +185,10 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (req: 
          AND ${sqlVisibleParaFlota('o')}
          -- Ciclo 79: nada de clientes con los que hay un bloqueo, en ningún sentido.
          AND ${sinBloqueoConCliente('o', '$1')}
-       ORDER BY o.created_at DESC`,
+         -- Plan 93: lo que está sugerido a otro repartidor no se le muestra.
+         AND NOT ${sqlReservadoParaOtro('o', '$1')}
+       -- Plan 93: los urgentes (traspasos sin dueño) primero, el más viejo antes.
+       ORDER BY (o.urgent_at IS NULL), o.urgent_at ASC, o.created_at DESC`,
       [req.user!.userId],
     )
     res.json(rows.map((r) => mapOrder(r)))

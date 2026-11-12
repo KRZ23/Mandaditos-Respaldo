@@ -50,6 +50,26 @@ export function despachoInmediatoPorRubro(kind: string): boolean {
 }
 
 /**
+ * Pedido rápido (plan 93): un comercio sin cocina (`immediate_dispatch`) pasa su
+ * pedido a LISTO apenas se confirma el pago, para que el cliente ponga la
+ * dirección sin esperar a que alguien toque "Listo" en el panel. `false` vuelve
+ * al comportamiento anterior (todo comercio espera su botón).
+ */
+export const QUICK_ORDER_AUTO_READY = process.env.QUICK_ORDER_AUTO_READY !== 'false'
+
+/**
+ * Los minutos de preparación que ve el cliente en el catálogo (plan 93). Un
+ * comercio sin cocina con el pedido rápido activo no prepara: 0, y la app lo
+ * muestra como "Sin espera". El valor guardado no se toca (el panel lo sigue
+ * mostrando y editando). `alias` es el de la tabla `merchants`.
+ */
+export function sqlPrepVisible(alias: string): string {
+  return QUICK_ORDER_AUTO_READY
+    ? `(CASE WHEN ${alias}.immediate_dispatch THEN 0 ELSE ${alias}.default_prep_minutes END)`
+    : `${alias}.default_prep_minutes`
+}
+
+/**
  * ¿Puede la flota ver este pedido? Un mandado sí; un pedido de comercio, solo
  * pagado (ciclo 81).
  *

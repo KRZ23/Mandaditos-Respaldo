@@ -1,5 +1,5 @@
 import { query } from '../db'
-import { BUSINESS_TIMEZONE } from '../config/merchants'
+import { BUSINESS_TIMEZONE, QUICK_ORDER_AUTO_READY } from '../config/merchants'
 
 // ============================================================
 // MANDADITOS SAC - ¿Se le puede pedir a este comercio AHORA? (ciclo 44)
@@ -56,6 +56,17 @@ export const SQL_PUEDE_COBRAR = `(
   END
 )`
 
+/**
+ * Minutos de preparación que cuentan para el corte del día (plan 93). Un comercio
+ * sin cocina no prepara nada: con el pedido rápido activo, su corte es el cierre
+ * menos el margen, sin restarle una "preparación" que no existe. Sin esto, una
+ * farmacia con `default_prep_minutes` 20 dejaba de recibir pedidos 30 minutos
+ * antes de cerrar por una cocina que no tiene.
+ */
+const PREP_EFECTIVO_SQL = QUICK_ORDER_AUTO_READY
+  ? '(CASE WHEN m.immediate_dispatch THEN 0 ELSE m.default_prep_minutes END)'
+  : 'm.default_prep_minutes'
+
 export const SQL_COMERCIO_PEDIBLE = `
   m.status = 'ACTIVE'
   AND m.is_open = true
@@ -68,7 +79,7 @@ export const SQL_COMERCIO_PEDIBLE = `
        -- EL CORTE: no basta con estar dentro del horario, tiene que quedar
        -- tiempo de cocinar antes de cerrar.
        AND (now() AT TIME ZONE '${BUSINESS_TIMEZONE}')::time
-           <= h.closes_at - make_interval(mins => m.default_prep_minutes + m.close_margin_minutes)
+           <= h.closes_at - make_interval(mins => ${PREP_EFECTIVO_SQL} + m.close_margin_minutes)
   )
   AND ${SQL_PUEDE_COBRAR}
 `
@@ -100,11 +111,11 @@ export async function comprobarDisponibilidad(merchantId: string): Promise<Dispo
               SELECT 1 FROM fn_franjas_hoy(m.id, $2) h
                WHERE (now() AT TIME ZONE $2)::time >= h.opens_at
                  AND (now() AT TIME ZONE $2)::time
-                     <= h.closes_at - make_interval(mins => m.default_prep_minutes + m.close_margin_minutes)
+                     <= h.closes_at - make_interval(mins => ${PREP_EFECTIVO_SQL} + m.close_margin_minutes)
             ) AS antes_del_corte,
             (
               SELECT to_char(
-                       max(h.closes_at - make_interval(mins => m.default_prep_minutes + m.close_margin_minutes)),
+                       max(h.closes_at - make_interval(mins => ${PREP_EFECTIVO_SQL} + m.close_margin_minutes)),
                        'HH24:MI')
                 FROM fn_franjas_hoy(m.id, $2) h
             ) AS corte_hoy,

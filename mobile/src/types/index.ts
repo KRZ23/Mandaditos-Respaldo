@@ -150,6 +150,11 @@ export interface Order {
    * de estar listo, así que el repartidor necesita distinguirlo.
    */
   merchantStatus?: string | null
+  /** Plan 93: comercio sin cocina; su pedido queda listo solo al pagarse. */
+  quickOrder?: boolean
+  /** Plan 93: traspaso que espera repartidor con urgencia. */
+  urgent?: boolean
+  urgentSince?: string | null
   courierDeliveryPending?: boolean
 }
 
@@ -204,4 +209,16 @@ export type PaymentMethod = 'YAPE' | 'PLIN' | 'TARJETA' | 'EFECTIVO'
 export interface Coordinates {
   latitude: number
   longitude: number
+}
+
+/**
+ * Plan 93: un traspaso que el sistema le ofrece a este repartidor por estar
+ * cerca. Solo él lo ve mientras dura la ventana; aceptarlo lo asigna directo.
+ */
+export interface OrderSuggestion {
+  order: Order
+  suggestionId: string
+  expiresAt: string
+  /** Hasta el punto de recojo (o de traspaso, si el encargo quedó en la calle). */
+  distanceMeters: number | null
 }

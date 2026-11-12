@@ -7,11 +7,21 @@ const steps = (labels: string[], position: number): CourierStep[] => labels.map(
   state: index < position ? 'done' : index === position ? 'current' : 'pending',
 }))
 
-/** La preparación acaba en listo. El traslado usa los estados de Mandaditos. */
-export function courierStages(order: Pick<Order, 'status' | 'merchantStatus' | 'paymentStatus' | 'courierDeliveryPending' | 'driverAtDropoff'>) {
+/**
+ * La preparación acaba en listo. El traslado usa los estados de Mandaditos.
+ *
+ * Plan 93 — pedido rápido: un comercio sin cocina (`quickOrder`) no tiene paso
+ * de preparación. Su pedido pasa a LISTO solo al pagarse, así que mostrar "En
+ * preparación" sería prometer una espera que no existe.
+ */
+export function courierStages(order: Pick<Order, 'status' | 'merchantStatus' | 'paymentStatus' | 'courierDeliveryPending' | 'driverAtDropoff' | 'quickOrder'>) {
   const handedOver = order.merchantStatus === 'PICKED_UP'
-  const kitchenPosition = order.paymentStatus !== 'paid' ? 0 : handedOver ? 3 : order.merchantStatus === 'READY' ? 2 : 1
-  const kitchen = steps(['Confirmación del pago', 'En preparación', 'Listo para recoger'], kitchenPosition)
+  const kitchen = order.quickOrder
+    ? steps(['Confirmación del pago', 'Listo para recoger'], order.paymentStatus !== 'paid' ? 0 : handedOver ? 2 : 1)
+    : steps(
+        ['Confirmación del pago', 'En preparación', 'Listo para recoger'],
+        order.paymentStatus !== 'paid' ? 0 : handedOver ? 3 : order.merchantStatus === 'READY' ? 2 : 1,
+      )
   const canConfirmDestination = !!order.courierDeliveryPending && order.merchantStatus === 'READY' && order.paymentStatus === 'paid' && order.status === 'PREPARING'
   const deliveryStatus = deliveryStatusForOrder(order)
   const deliveryPosition = order.courierDeliveryPending ? (canConfirmDestination ? 0 : -1)

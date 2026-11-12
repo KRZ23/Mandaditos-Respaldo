@@ -69,6 +69,12 @@ export interface PushNotificationData {
     | 'merchant_order_unpaid'
     | 'merchant_order_failed'
     | 'refund'
+    /** Plan 93: el admin le asignó un mandado al repartidor, o aceptó una sugerencia. */
+    | 'delivery_assigned'
+    /** Plan 93: un traspaso volvió a la bolsa como urgente (solo admins). */
+    | 'order_urgent'
+    /** Plan 93: le sugerimos al repartidor un traspaso cercano. */
+    | 'order_suggested'
   orderId?: string
   /** Ciclo 69. `MERCHANT` o `ERRAND`: el seguimiento de cada uno es otra pantalla. */
   orderKind?: string

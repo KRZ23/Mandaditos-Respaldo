@@ -12,6 +12,7 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -163,7 +164,7 @@ export const PromotionsScreen = () => {
                   <Text style={styles.promoSubtitle}>
                     {KIND_MAP[merchant.kind] ?? merchant.kind}
                     {' • '}{formatearDistancia(merchant.distanceKm)}
-                    {' • '}{merchant.prepMinutes} min
+                    {' • '}{etiquetaPreparacion(merchant.prepMinutes)}
                   </Text>
                 </View>
               </TouchableOpacity>

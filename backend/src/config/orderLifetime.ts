@@ -18,6 +18,17 @@
 export const ORDER_PENDING_TTL_MINUTES = Number(process.env.ORDER_PENDING_TTL_MINUTES ?? 10)
 
 /**
+ * Plan 93: cuánto espera un mandado URGENTE (traspaso que nadie tomó) antes de
+ * cancelarse, contado desde que quedó urgente.
+ *
+ * Los 10 minutos de arriba sirven para un mandado nuevo, pero no para un
+ * traspaso: ahí el admin tiene que llamar a un repartidor, coordinar y recién
+ * asignarlo, y a veces hay un encargo en la calle. Con 10 minutos el sistema lo
+ * cancelaba mientras el equipo todavía estaba al teléfono.
+ */
+export const ORDER_URGENT_TTL_MINUTES = Number(process.env.ORDER_URGENT_TTL_MINUTES ?? 30)
+
+/**
  * Cuánto aguanta un mandado asignado sin que el repartidor llegue al recojo,
  * estando él conectado.
  *

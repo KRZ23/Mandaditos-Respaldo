@@ -37,6 +37,8 @@ export type AdminAction =
   | 'MERCHANT_INVITE_RENEWED'
   // Ciclo 89: un cliente existente pasa a poder repartir con su misma cuenta.
   | 'DRIVER_ENABLED'
+  // Plan 93: el admin asigna un mandado tras coordinar con un repartidor.
+  | 'ORDER_ASSIGNED'
 
 export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
 

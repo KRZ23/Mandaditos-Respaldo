@@ -31,6 +31,7 @@ import type { MerchantListItem } from '../../services'
 import { courierPriority, inCourierFocus } from '../../utils/courierFocus'
 import { SingleMerchantNotice } from '../../components/courier/SingleMerchantNotice'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -319,7 +320,7 @@ export const CourierHomeScreen = () => {
                       <Text style={styles.nearbyCategory}>
                         {NOMBRE_POR_KIND[commerce.kind] ?? commerce.kind}
                         {' • '}{formatearDistancia(commerce.distanceKm)}
-                        {' • '}{commerce.prepMinutes} min
+                        {' • '}{etiquetaPreparacion(commerce.prepMinutes)}
                       </Text>
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
@@ -493,7 +494,7 @@ export const CourierHomeScreen = () => {
                         <View style={styles.nearbyMetaRow}>
                           <View style={styles.nearbyMetaItem}>
                             <Ionicons name="time-outline" size={12} color={Colors.textSecondary} />
-                            <Text style={styles.nearbyMetaText}>{merchant.prepMinutes} min</Text>
+                            <Text style={styles.nearbyMetaText}>{etiquetaPreparacion(merchant.prepMinutes)}</Text>
                           </View>
                           <Text style={styles.nearbyDot}>•</Text>
                           <View style={styles.nearbyMetaItem}>

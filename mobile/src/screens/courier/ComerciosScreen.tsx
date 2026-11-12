@@ -20,6 +20,7 @@ import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -219,7 +220,7 @@ export const ComerciosScreen = () => {
                   {merchant.distanceKm < 1
                     ? `${Math.round(merchant.distanceKm * 1000)} m`
                     : `${merchant.distanceKm.toFixed(1)} km`}
-                  {' • '}{merchant.prepMinutes} min
+                  {' • '}{etiquetaPreparacion(merchant.prepMinutes)}
                 </Text>
               </TouchableOpacity>
             ))}

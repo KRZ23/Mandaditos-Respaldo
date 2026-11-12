@@ -1244,6 +1244,38 @@ los sigue mostrando y el barrido sigue liberando los mandados muertos (la regla 
 12 minutos no se tocó). Se enciende cuando la flota sea lo bastante grande como para que el abuso de
 varios se note. Un repartidor sigue sin poder llevar más de un mandado a la vez.
 
+### Traspasos, urgencia, asignación del admin y pedido rápido (plan 93)
+
+Ver [`plan/93-traspaso-sugerido-y-pedido-rapido.md`](plan/93-traspaso-sugerido-y-pedido-rapido.md).
+
+- **Soltar anula el código de recojo** sin verificar (`releaseDelivery`): era del pedido, no de quien
+  lo pidió, y el que se iba podía usarlo en el local. El de entrega vive en `orders` y no se toca.
+- **Pedido rápido** (`QUICK_ORDER_AUTO_READY`, activo por defecto): un comercio `immediate_dispatch`
+  pasa a `READY` solo al confirmarse el pago (`anunciarPedidoPagado`) y el cliente pone la dirección
+  sin esperar al local. `merchant_orders.ready_auto` (migración 93) lo marca para que Finanzas no lo
+  cuente como cocina. El catálogo muestra 0 min ("Sin espera") y la app no dice "En preparación"
+  (`quickOrder`). Restaurantes sin cambios.
+- **Urgente** (`orders.urgent_at`, migración 94): un traspaso que ningún repartidor cercano tomó (o
+  sin nadie libre a quién sugerirlo) va primero en la bolsa con la etiqueta URGENTE y avisa a los admins
+  (`order_urgent`). Se limpia al asignarse. **No vence a los 10 min** como un pendiente normal: tiene su
+  propio plazo, `ORDER_URGENT_TTL_MINUTES` (30) desde que quedó urgente, para que el admin alcance a
+  coordinar. Mientras un mandado está sugerido a alguien tampoco vence.
+- **Tres formas de asignar, una sola función.** `asignarEnTransaccion` (en `services/bids.ts`) es el
+  núcleo que antes era `acceptBid`; la usan el cliente (oferta), el admin y la sugerencia. Los avisos
+  comunes viven en `avisarAsignacion` (`services/asignacion.ts`). Al repartidor le llega
+  `bid:accepted` si vino de una oferta y `delivery:assigned` si no.
+- **Admin asigna** (`POST /admin/orders/:id/assign { driverId, reason }`, audita `ORDER_ASSIGNED`)
+  tras coordinar con el repartidor fuera de la app. `GET /admin/orders/:id/candidates` lista solo a
+  quienes la asignación aceptaría, del más cercano al más lejano (`services/candidatos.ts`). En la
+  app: chip "Urgentes" y botón "Asignar" en `MandadosScreen`.
+- **Sugerencia al más cercano**, siempre activa (sin interruptor: es cómo funciona el traspaso). Se
+  ajusta con `SUGGEST_MAX_CANDIDATES` 3, `SUGGEST_WINDOW_SECONDS` 60 y `SUGGEST_RADIUS_KM` 5. Al soltar se reserva la primera **en la misma
+  transacción** (`order_suggestions`, migración 95, una `PENDING` por pedido). Mientras está
+  `PENDING` el pedido no se anuncia, no sale en la bolsa de otros y `placeBid` lo rechaza. Aceptar
+  asigna directo a la tarifa publicada; "No puedo" o vencer pasa al siguiente
+  (`escalarSugerencias`, ciclo de 5 s); sin nadie más, urgente. En la app: `SugerenciaSheet`.
+- Pruebas: `traspasoCodigos`, `pedidoRapido`, `asignacionAdmin`, `sugerencias`, y `courierStages`.
+
 ### Turnos del repartidor (ciclos 60-61)
 
 El repartidor compra acceso a un turno —`MORNING`, `NIGHT` o `BOTH`— y **sin turno vigente no

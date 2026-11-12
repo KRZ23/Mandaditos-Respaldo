@@ -1,7 +1,7 @@
 import { query } from '../db'
 import { SQL_COMERCIO_PEDIBLE } from './merchantAvailability'
 import { aplicarPromo, promosVigentes, vendibleAhora } from './menuPricing'
-import { BUSINESS_TIMEZONE } from '../config/merchants'
+import { BUSINESS_TIMEZONE, sqlPrepVisible } from '../config/merchants'
 
 /** Productos de locales que realmente reparten hasta el punto consultado. */
 export async function courierDiscovery(lat: number, lng: number) {
@@ -21,7 +21,7 @@ export async function courierDiscovery(lat: number, lng: number) {
     ORDER BY distancia_km,id LIMIT 12
   )
   SELECT m.id AS merchant_id,m.name AS merchant_name,m.kind,m.logo_file_name,
-    m.distancia_km,m.default_prep_minutes,to_char(now() AT TIME ZONE $3,'HH24:MI:SS') AS hora,
+    m.distancia_km,${sqlPrepVisible('m')} AS default_prep_minutes,to_char(now() AT TIME ZONE $3,'HH24:MI:SS') AS hora,
     i.*
     FROM covered m CROSS JOIN LATERAL (
       SELECT item_id,category_id,name,description,photo_url,price,is_available,stock,

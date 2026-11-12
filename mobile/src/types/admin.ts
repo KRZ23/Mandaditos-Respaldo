@@ -58,6 +58,19 @@ export interface AdminOrder {
   repartidor: string | null
   custody_state: string | null
   ofertas: number
+  /** Plan 93: desde cuándo espera repartidor con urgencia (traspaso sin dueño). */
+  urgent_at?: string | null
+  pickup_address?: string | null
+  delivery_address?: string | null
+}
+
+/** Plan 93: un repartidor al que se le puede asignar el mandado ahora mismo. */
+export interface AdminCandidate {
+  driverId: string
+  name: string
+  vehiclePlate: string | null
+  /** Hasta el punto de recojo (o de traspaso, si el encargo quedó en la calle). */
+  distanceMeters: number
 }
 
 export interface AdminUser {

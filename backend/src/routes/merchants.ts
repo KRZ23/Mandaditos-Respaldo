@@ -7,7 +7,7 @@ import { requireMerchantMember, requireMerchantOwner } from '../middleware/merch
 import { courierDiscovery } from '../services/courierDiscovery'
 import { SQL_COMERCIO_PEDIBLE, comprobarDisponibilidad } from '../services/merchantAvailability'
 import { estimarFeeDelivery } from '../services/merchantOrders'
-import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE } from '../config/merchants'
+import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE, sqlPrepVisible } from '../config/merchants'
 
 const router = Router()
 
@@ -82,7 +82,7 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
                 cos(radians($1)) * cos(radians(m.lat)) * cos(radians(m.lng) - radians($2))
                 + sin(radians($1)) * sin(radians(m.lat))
               )))::numeric, 2) AS distancia_km,
-              m.default_prep_minutes,
+              ${sqlPrepVisible('m')} AS default_prep_minutes,
               (SELECT count(*) FROM menu_promotions p
                 WHERE p.merchant_id = m.id AND p.is_active = true
                   AND (p.starts_at IS NULL OR p.starts_at <= now())
@@ -144,7 +144,7 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       payment_mode: string
     }>(
       `SELECT id, name, kind, address, lat, lng, logo_file_name,
-              default_prep_minutes, delivery_radius_km, menu_version, status,
+              ${sqlPrepVisible('merchants')} AS default_prep_minutes, delivery_radius_km, menu_version, status,
               immediate_dispatch, payment_mode
          FROM merchants WHERE id = $1`,
       [req.params.id],

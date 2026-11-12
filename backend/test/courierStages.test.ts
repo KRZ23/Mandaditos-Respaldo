@@ -41,3 +41,13 @@ test('el reparto usa exactamente los estados y pasos de Mandaditos',()=>{
  assert.equal(courierStages({...base,status:'IN_TRANSIT',driverAtDropoff:true,courierDeliveryPending:false}).deliveryStatus,'ARRIVED_TO_DROPOFF')
  assert.equal(courierStages(base).deliveryStatus,null)
 })
+
+test('plan 93: un pedido rápido no muestra "En preparación" y pide destino al pagarse',()=>{
+ const rapido=courierStages({...base,quickOrder:true,merchantStatus:'READY'})
+ assert.deepEqual(Array.from(rapido.kitchen,(s:any)=>s.label),['Confirmación del pago','Listo para recoger'])
+ assert.equal(rapido.kitchen[1].state,'current');assert.equal(rapido.canConfirmDestination,true)
+ const sinPagar=courierStages({...base,quickOrder:true,paymentStatus:'pending'})
+ assert.equal(sinPagar.kitchen[0].state,'current')
+ const entregado=courierStages({...base,quickOrder:true,merchantStatus:'PICKED_UP',courierDeliveryPending:false,status:'IN_TRANSIT'})
+ assert.ok(entregado.kitchen.every((s:any)=>s.state==='done'))
+})

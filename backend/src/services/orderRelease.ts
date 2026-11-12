@@ -1,3 +1,5 @@
+import { reservarSugerencia, type Reserva } from './sugerencias'
+import { despuesDeSoltar } from './traspaso'
 import type { PoolClient } from 'pg'
 import { withTransaction } from '../db'
 import { tieneEncargoEnMano } from '../config/orderStatus'
@@ -31,6 +33,10 @@ export interface ReleaseResult {
   esRelevo?: boolean
   /** Se agotaron los intentos y en vez de volver a la bolsa se canceló. */
   agotado?: boolean
+  /** Plan 93: volvió a la bolsa como urgente (los admins tienen que enterarse). */
+  urgente?: boolean
+  /** Plan 93, fase 3: la primera sugerencia reservada (o urgente si no había a quién). */
+  reserva?: Reserva
   driverId?: string
   clientId?: string
 }
@@ -92,6 +98,13 @@ export async function releaseDelivery(opciones: {
 }): Promise<ReleaseResult> {
   const { orderId, driverId, reason, notes, trigger, maxReleases, reasonAlAgotar } = opciones
 
+  const resultado = await soltarEnTransaccion()
+  // Plan 93: avisos de urgencia (y sugerencia) después del commit. Nunca tumba
+  // la liberación: el mandado ya se soltó.
+  despuesDeSoltar(resultado).catch((err) => console.error('[Traspaso] avisos tras soltar:', err))
+  return resultado
+
+  function soltarEnTransaccion(): Promise<ReleaseResult> {
   return withTransaction(async (client) => {
     const previo = await leerParaLiberar(client, orderId)
     if (!previo) return { ok: false, error: 'not_found' as const }
@@ -128,6 +141,20 @@ export async function releaseDelivery(opciones: {
         WHERE id = $1`,
       [fila.delivery_id, reason, notes ?? null, conEncargo && !agotado],
     )
+
+    // Plan 93: el código de recojo es del PEDIDO, no de quien lo pidió. Si el
+    // que suelta ya lo había generado, seguiría valiendo hasta 15 minutos: podría
+    // mostrarlo en el local y llevarse la comida de un mandado que ya no es suyo,
+    // y el recojo quedaría a nombre del siguiente. Se anula; el que lo tome pide
+    // otro. Lo ya verificado no se toca: ese recojo ya pasó.
+    if (fila.order_kind === 'MERCHANT') {
+      await client.query(
+        `UPDATE merchant_orders
+            SET pickup_code_hash = NULL, pickup_code_expires_at = NULL
+          WHERE order_id = $1 AND pickup_code_verified_at IS NULL`,
+        [orderId],
+      )
+    }
 
     // Su oferta ganadora no es una retirada normal: quedó a medias. Distinguirlo
     // es lo que permite contar abandonos sin mezclarlos con las retiradas del
@@ -185,6 +212,12 @@ export async function releaseDelivery(opciones: {
       ],
     )
 
+    // Plan 93: el traspaso se le sugiere primero al repartidor más cercano. La
+    // primera sugerencia se reserva acá mismo, en la transacción que suelta: así
+    // nunca hay un instante en que el mandado esté libre para todos antes de que
+    // exista la sugerencia que lo retiene. Sin nadie cerca y libre, queda urgente.
+    const reserva = await reservarSugerencia(client, orderId, fila.driver_id)
+
     await auditar(client, {
       orderId,
       clientId: fila.client_id,
@@ -202,10 +235,13 @@ export async function releaseDelivery(opciones: {
       order: rows[0],
       esRelevo: conEncargo,
       agotado: false,
+      urgente: 'urgente' in reserva,
+      reserva,
       driverId: fila.driver_id,
       clientId: fila.client_id,
     }
   })
+  }
 }
 
 /**

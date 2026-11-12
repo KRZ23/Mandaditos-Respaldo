@@ -1,6 +1,7 @@
 import { ApiService } from './api'
 import type {
   AdminOrder,
+  AdminCandidate,
   AdminUser,
   DriverIncidents,
   PendingDocument,
@@ -55,7 +56,19 @@ export class AdminService {
   // ── Mandados ──
 
   async orders(status?: string): Promise<AdminOrder[]> {
+    // Plan 93: 'URGENT' no es un estado, es el filtro de traspasos urgentes.
+    if (status === 'URGENT') return this.api.get('/admin/orders?urgent=1')
     return this.api.get(`/admin/orders${status ? `?status=${encodeURIComponent(status)}` : ''}`)
+  }
+
+  /** Plan 93: a quién se le puede asignar ahora, del más cercano al más lejano. */
+  async orderCandidates(orderId: string): Promise<AdminCandidate[]> {
+    return this.api.get(`/admin/orders/${orderId}/candidates`)
+  }
+
+  /** Plan 93: asignarlo a mano tras coordinar con el repartidor. */
+  async assignOrder(orderId: string, driverId: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/orders/${orderId}/assign`, { driverId, reason })
   }
 
   async cancelOrder(orderId: string, reason: string): Promise<void> {

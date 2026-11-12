@@ -28,6 +28,8 @@ export type OrderRow = DbOrder & {
   delivery_code_expires_at?: Date | string | null
   delivery_code_verified_at?: Date | string | null
   merchant_name?: string
+  /** Plan 93: el comercio no tiene cocina (`merchants.immediate_dispatch`). */
+  merchant_immediate_dispatch?: boolean | null
   /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
   merchant_status?: string | null
 }
@@ -143,12 +145,18 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     handoffAddress: esRelevo && puedeVerElPunto ? row.handoff_address ?? null : undefined,
     /** Veces que este mandado cambió de manos. La app avisa si son varias. */
     releasedCount: row.released_count ?? 0,
+    // Plan 93: traspaso que espera repartidor con urgencia. La lista lo pone
+    // primero y con la etiqueta URGENTE.
+    urgent: !!row.urgent_at,
+    urgentSince: row.urgent_at ? new Date(row.urgent_at).toISOString() : null,
     // ── Courier (ciclo 44) ──
     // El comercio no es PII: es un negocio con dirección pública. El repartidor
     // que decide si acepta un pedido de catálogo necesita saber a qué local va.
     orderKind: row.order_kind ?? 'ERRAND',
     merchantId: row.merchant_id ?? null,
     merchantName: row.merchant_name ?? null,
+    // Plan 93: pedido rápido. La app no muestra "preparando" para un comercio sin cocina.
+    quickOrder: row.merchant_immediate_dispatch ?? false,
     merchantStatus: row.merchant_status ?? null,
     courierDeliveryPending: row.courier_delivery_pending ?? false,
   }

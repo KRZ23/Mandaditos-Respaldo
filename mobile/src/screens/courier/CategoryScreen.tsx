@@ -13,6 +13,7 @@ import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Category'>
 type CategoryRouteProp = RouteProp<CourierStackParamList, 'Category'>
@@ -99,7 +100,7 @@ export const CategoryScreen = () => {
         <View style={styles.merchantMeta}>
           <Text style={styles.merchantDistance}>{item.distanceKm} km</Text>
           <Text style={styles.merchantDot}>•</Text>
-          <Text style={styles.merchantTime}>{item.prepMinutes} min</Text>
+          <Text style={styles.merchantTime}>{etiquetaPreparacion(item.prepMinutes)}</Text>
           {item.promoCount > 0 && (
             <>
               <Text style={styles.merchantDot}>•</Text>

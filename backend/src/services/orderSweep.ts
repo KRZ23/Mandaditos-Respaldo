@@ -1,3 +1,4 @@
+import { escalarSugerencias } from './sugerencias'
 import { query } from '../db'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { notifyUser, notifyUsers } from '../services/notifications'
@@ -13,8 +14,7 @@ import {
   MAX_ORDER_RELEASES,
   HANDOFF_TTL_MINUTES,
   MERCHANT_AUTO_CONFIRM_HOURS,
-  type CancelReason,
-} from '../config/orderLifetime'
+  type CancelReason, ORDER_URGENT_TTL_MINUTES } from '../config/orderLifetime'
 import { releaseDelivery, expireOrder } from './orderRelease'
 import { mapOrder } from './orderMapper'
 import type { DbOrder } from '../types/db'
@@ -64,6 +64,9 @@ export async function publicarPendientes(): Promise<number> {
         -- Ciclo 81: el de comercio se anuncia cuando se paga, no antes. Queda
         -- con announced_at NULL y esta misma pasada lo toma tras el pago.
         AND ${sqlVisibleParaFlota('orders')}
+        -- Plan 93: mientras está sugerido a alguien, no se anuncia a todos.
+        AND NOT EXISTS (SELECT 1 FROM order_suggestions s
+                         WHERE s.order_id = orders.id AND s.outcome = 'PENDING')
       RETURNING *`,
   )
   if (listos.length === 0) return 0
@@ -94,7 +97,7 @@ export async function publicarPendientes(): Promise<number> {
     if (aNotificar.length > 0) {
       notifyUsers(
         aNotificar,
-        'Nuevo mandado disponible',
+        orden.urgent_at ? 'Mandado urgente' : 'Nuevo mandado disponible',
         `${(orden.item_description ?? '').slice(0, 50)} — Tarifa S/ ${Number(orden.delivery_fee).toFixed(2)}`,
         { type: 'new_order', orderId: orden.id },
       ).catch(() => {})
@@ -118,15 +121,26 @@ export async function publicarPendientes(): Promise<number> {
  * eso es cosa de un incidente del local o del admin. El MERCHANT que nunca se
  * pagó lo cierra `barrerComerciosSinPagar` (ciclo 81).
  */
-async function expirarPendientes(): Promise<number> {
+export async function expirarPendientes(): Promise<number> {
   const vencidos = await query<{ id: string; client_id: string; ofertas: string }>(
     `SELECT o.id, o.client_id,
             (SELECT count(*) FROM order_bids b WHERE b.order_id = o.id)::text AS ofertas
        FROM orders o
       WHERE o.status = 'PENDING_ASSIGNMENT'
         AND o.order_kind = 'ERRAND'
-        AND o.published_at < now() - ($1 || ' minutes')::interval`,
-    [String(ORDER_PENDING_TTL_MINUTES)],
+        AND (
+          -- Un mandado normal: su plazo corre desde que se publicó. Mientras
+          -- está sugerido a alguien (plan 93) no vence: esa ventana es corta y
+          -- termina sola, en asignación o en urgente.
+          (o.urgent_at IS NULL
+             AND o.published_at < now() - ($1 || ' minutes')::interval
+             AND NOT EXISTS (SELECT 1 FROM order_suggestions s
+                              WHERE s.order_id = o.id AND s.outcome = 'PENDING'))
+          -- Plan 93: un urgente tiene su propio plazo, desde que quedó urgente,
+          -- para que el admin alcance a coordinar con un repartidor.
+          OR (o.urgent_at IS NOT NULL AND o.urgent_at < now() - ($2 || ' minutes')::interval)
+        )`,
+    [String(ORDER_PENDING_TTL_MINUTES), String(ORDER_URGENT_TTL_MINUTES)],
   )
 
   let cancelados = 0
@@ -494,7 +508,12 @@ export async function sweepOrders(): Promise<void> {
 
 export function startOrderSweep(): NodeJS.Timeout {
   const publicationTimer = setInterval(() => {
-    publicarPendientes().catch((err) => console.error('[Orders] publish error:', err))
+    // Plan 93: primero se vencen las sugerencias sin respuesta (pasa a la
+    // siguiente o queda urgente), después se publica lo que quedó libre.
+    escalarSugerencias()
+      .catch((err) => console.error('[Orders] suggestions error:', err))
+      .then(() => publicarPendientes())
+      .catch((err) => console.error('[Orders] publish error:', err))
   }, PUBLISH_INTERVAL_MS)
   publicationTimer.unref()
   const timer = setInterval(() => {

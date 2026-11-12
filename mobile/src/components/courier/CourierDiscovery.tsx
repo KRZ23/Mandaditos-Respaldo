@@ -5,7 +5,7 @@ import { MerchantPhoto } from '../MerchantPhoto'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { inCourierFocus } from '../../utils/courierFocus'
-import { formatCurrency } from '../../utils'
+import { formatCurrency, etiquetaPreparacion } from '../../utils'
 import type { CourierDiscovery as Discovery, DiscoveryProduct } from '../../services/merchantService'
 
 export const ProductRail = ({ title, subtitle, products, onProduct }: {
@@ -38,7 +38,7 @@ export const ProductRail = ({ title, subtitle, products, onProduct }: {
             <Text style={styles.shop} numberOfLines={1}>{p.merchantName}</Text>
           </View>
           <Text style={styles.description} numberOfLines={2}>{p.description}</Text>
-          <Text style={styles.meta}>Preparación: {p.prepMinutes} min · {p.distanceKm<1?`${Math.round(p.distanceKm*1000)} m`:`${p.distanceKm.toFixed(1)} km`}</Text>
+          <Text style={styles.meta}>Preparación: {etiquetaPreparacion(p.prepMinutes)} · {p.distanceKm<1?`${Math.round(p.distanceKm*1000)} m`:`${p.distanceKm.toFixed(1)} km`}</Text>
           <View style={styles.priceRow}>
             <View style={styles.prices}>
               {p.listPrice>p.price ? <Text style={styles.oldPrice}>{formatCurrency(p.listPrice)}</Text>:null}

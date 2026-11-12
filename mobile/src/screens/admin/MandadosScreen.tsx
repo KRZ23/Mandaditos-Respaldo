@@ -13,7 +13,8 @@ import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
-import type { AdminOrder } from '../../types/admin'
+import type { AdminOrder, AdminCandidate } from '../../types/admin'
+import { formatDistance } from '../../utils'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
@@ -29,6 +30,8 @@ import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 const FILTROS = [
   { valor: undefined, etiqueta: 'Todos' },
+  // Plan 93: los traspasos que nadie tomó. Son los que hay que asignar a mano.
+  { valor: 'URGENT', etiqueta: 'Urgentes' },
   { valor: 'PENDING_ASSIGNMENT', etiqueta: 'Esperando' },
   { valor: 'ASSIGNED', etiqueta: 'Asignados' },
   { valor: 'PICKED_UP', etiqueta: 'Recogidos' },
@@ -41,7 +44,10 @@ const MINUTOS_SOSPECHOSO = 45
 export const MandadosScreen = () => {
   const bottomSpace = useBottomSpace()
   const [filtro, setFiltro] = React.useState<string | undefined>(undefined)
-  const [accion, setAccion] = React.useState<{ tipo: 'cancel' | 'release'; order: AdminOrder } | null>(null)
+  const [accion, setAccion] = React.useState<{ tipo: 'cancel' | 'release' | 'assign'; order: AdminOrder } | null>(null)
+  /** Plan 93: a quién se le puede asignar el mandado elegido, por cercanía. */
+  const [candidatos, setCandidatos] = React.useState<AdminCandidate[]>([])
+  const [buscando, setBuscando] = React.useState<string | null>(null)
   const [enviando, setEnviando] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
@@ -69,12 +75,39 @@ export const MandadosScreen = () => {
     }, [revalidar]),
   )
 
-  const confirmar = async (reason: string) => {
+  /**
+   * Plan 93: abrir "Asignar". Primero se piden los candidatos —solo los que la
+   * asignación aceptaría—; sin nadie disponible no tiene sentido abrir la hoja.
+   */
+  const abrirAsignar = async (order: AdminOrder) => {
+    setError(null)
+    setBuscando(order.id)
+    try {
+      const lista = await adminService.orderCandidates(order.id)
+      if (lista.length === 0) {
+        notify.warning('Nadie disponible', 'No hay repartidores en línea y libres. Coordina con uno y pídele que se conecte.')
+        return
+      }
+      setCandidatos(lista)
+      setAccion({ tipo: 'assign', order })
+    } catch (err) {
+      notify.error('No pudimos cargar a los repartidores', errorMessage(err, 'Intenta de nuevo'))
+    } finally {
+      setBuscando(null)
+    }
+  }
+
+  const confirmar = async (reason: string, eleccion?: string) => {
     if (!accion) return
     setEnviando(true)
     setError(null)
     try {
-      if (accion.tipo === 'cancel') {
+      if (accion.tipo === 'assign') {
+        if (!eleccion) return
+        await adminService.assignOrder(accion.order.id, eleccion, reason)
+        const quien = candidatos.find((c) => c.driverId === eleccion)?.name ?? 'El repartidor'
+        notify.success('Mandado asignado', `${quien} ya lo tiene. Avisamos al cliente.`)
+      } else if (accion.tipo === 'cancel') {
         await adminService.cancelOrder(accion.order.id, reason)
         notify.success('Mandado cancelado', 'Avisamos al cliente y al repartidor.')
       } else {
@@ -93,9 +126,23 @@ export const MandadosScreen = () => {
   const renderOrder = ({ item }: { item: AdminOrder }) => {
     const viejo = item.minutos_de_vida > MINUTOS_SOSPECHOSO
     const tieneRepartidor = item.repartidor != null
+    const esperando = item.status === 'PENDING_ASSIGNMENT'
+    // Plan 93: traspaso que nadie tomó. Se resalta más que uno solo viejo.
+    const urgente = esperando && !!item.urgent_at
+    const minutosUrgente = urgente
+      ? Math.max(0, Math.round((Date.now() - Date.parse(item.urgent_at!)) / 60_000))
+      : 0
 
     return (
-      <View style={[styles.tarjeta, viejo && styles.tarjetaVieja]}>
+      <View style={[styles.tarjeta, viejo && styles.tarjetaVieja, urgente && styles.tarjetaUrgente]}>
+        {urgente && (
+          <View style={styles.franjaUrgente}>
+            <Ionicons name="flash" size={13} color={Colors.errorText} />
+            <Text style={styles.franjaUrgenteTexto}>
+              URGENTE · sin repartidor hace {minutosUrgente < 60 ? `${minutosUrgente} min` : `${Math.round(minutosUrgente / 60)} h`}
+            </Text>
+          </View>
+        )}
         <View style={styles.cabecera}>
           <Text style={styles.estado}>{item.status}</Text>
           <Text style={[styles.tiempo, viejo && styles.tiempoViejo]}>
@@ -133,6 +180,20 @@ export const MandadosScreen = () => {
         </View>
 
         <View style={styles.acciones}>
+          {/* Plan 93: asignar a mano, tras coordinar con el repartidor. */}
+          {esperando && (
+            <TouchableOpacity accessibilityRole="button"
+              accessibilityLabel="Asignar este mandado a un repartidor"
+              style={[styles.accion, urgente && styles.accionPrincipal]}
+              disabled={buscando === item.id}
+              onPress={() => abrirAsignar(item)}
+            >
+              <Ionicons name="person-add-outline" size={16} color={urgente ? Colors.white : Colors.textPrimary} />
+              <Text style={[styles.accionTexto, urgente && styles.accionTextoPrincipal]}>
+                {buscando === item.id ? 'Buscando…' : 'Asignar'}
+              </Text>
+            </TouchableOpacity>
+          )}
           {tieneRepartidor && (
             <TouchableOpacity accessibilityRole="button"
               style={styles.accion}
@@ -204,13 +265,32 @@ export const MandadosScreen = () => {
 
       <ReasonSheet
         visible={accion !== null}
-        title={accion?.tipo === 'cancel' ? '¿Cancelar este mandado?' : '¿Quitárselo al repartidor?'}
+        title={
+          accion?.tipo === 'cancel'
+            ? '¿Cancelar este mandado?'
+            : accion?.tipo === 'assign'
+              ? '¿A quién se lo asignas?'
+              : '¿Quitárselo al repartidor?'
+        }
         description={
           accion?.tipo === 'cancel'
             ? 'Se cancela y se borra. Avisamos al cliente y al repartidor, y queda registrado con tu nombre.'
-            : 'El mandado vuelve a la bolsa para que lo tome otro. El cliente lo conserva.'
+            : accion?.tipo === 'assign'
+              ? `Asígnalo solo después de hablar con el repartidor. Se le asigna por S/ ${Number(accion.order.delivery_fee).toFixed(2)}, la tarifa publicada, y le llega al instante.`
+              : 'El mandado vuelve a la bolsa para que lo tome otro. El cliente lo conserva.'
         }
-        confirmLabel={accion?.tipo === 'cancel' ? 'Cancelar mandado' : 'Reasignar'}
+        // Plan 93: los candidatos llegan del más cercano al más lejano.
+        choices={
+          accion?.tipo === 'assign'
+            ? candidatos.map((c) => ({
+                value: c.driverId,
+                label: c.name,
+                hint: `a ${formatDistance(c.distanceMeters)} del recojo${c.vehiclePlate ? ` · ${c.vehiclePlate}` : ''}`,
+              }))
+            : undefined
+        }
+        choiceLabel={accion?.tipo === 'assign' ? 'En línea y libres, del más cercano' : undefined}
+        confirmLabel={accion?.tipo === 'cancel' ? 'Cancelar mandado' : accion?.tipo === 'assign' ? 'Asignar' : 'Reasignar'}
         destructive={accion?.tipo === 'cancel'}
         busy={enviando}
         error={error}
@@ -237,6 +317,24 @@ const styles = StyleSheet.create({
   },
   // Un mandado que lleva demasiado vivo se marca: es el que hay que mirar.
   tarjetaVieja: { borderWidth: 1, borderColor: Colors.warningBorder },
+  // Plan 93: urgente pesa más que viejo.
+  tarjetaUrgente: { borderWidth: 1.5, borderColor: Colors.errorBorder },
+  franjaUrgente: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+    backgroundColor: Colors.errorBg,
+  },
+  franjaUrgenteTexto: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    fontWeight: '800',
+    color: Colors.errorText,
+  },
   cabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700', color: Colors.textSecondary },
   tiempo: { ...typography.small, color: Colors.textSecondary },
@@ -266,6 +364,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   accionRoja: { backgroundColor: Colors.errorBg },
+  accionPrincipal: { backgroundColor: Colors.primary },
+  accionTextoPrincipal: { color: Colors.white, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   accionTexto: { ...typography.small, color: Colors.textPrimary },
   accionTextoRojo: { color: Colors.errorText },
 })

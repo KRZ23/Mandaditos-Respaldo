@@ -8,7 +8,7 @@ import { useAuthStore } from '../store/authStore'
 import { useOrderStore } from '../store/orderStore'
 import { useBidStore } from '../store/bidStore'
 import { getTrackingSocket } from '../ws/trackingSocket'
-import type { BidAcceptedEvent } from '../ws/types'
+import type { BidAcceptedEvent, DeliveryAssignedEvent } from '../ws/types'
 import type { RootStackParamList } from '../types/navigation'
 
 export function useNotifications() {
@@ -88,6 +88,27 @@ export function useNotificationNavigator() {
             navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Home' } })
           } else {
             navigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'MyErrands' } })
+          }
+          break
+        // Plan 93: se lo asignó el admin (o aceptó una sugerencia): a la entrega.
+        case 'delivery_assigned':
+          if (role === 'DRIVER' && data.orderId) {
+            useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
+              if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
+            })
+          }
+          break
+        // Plan 93: sugerencia de traspaso. La hoja (`SugerenciaSheet`) pregunta
+        // por ella sola al volver la app a primer plano; acá solo se va al inicio.
+        case 'order_suggested':
+          if (role === 'DRIVER') {
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Home' } })
+          }
+          break
+        // Plan 93: un traspaso quedó sin repartidor. Al admin, a Mandados.
+        case 'order_urgent':
+          if (role === 'PLATFORM_ADMIN') {
+            navigation.navigate('AdminTabs', { screen: 'Main', params: { screen: 'Mandados' } })
           }
           break
         // Ciclo 79: alguien reportó a otra persona desde el chat.
@@ -177,9 +198,20 @@ export function useNotificationNavigator() {
         if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
       })
     }
+    // Plan 93: el admin se lo asignó, o aceptó una sugerencia. Mismo camino:
+    // adoptar el pedido y abrir la entrega.
+    const handleAssigned = (data: DeliveryAssignedEvent) => {
+      if (useAuthStore.getState().user?.role !== 'DRIVER') return
+      useBidStore.getState().clear(data.orderId)
+      useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
+        if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
+      })
+    }
     socket.on('bid:accepted', handleBidAccepted)
+    socket.on('delivery:assigned', handleAssigned)
     return () => {
       socket.off('bid:accepted', handleBidAccepted)
+      socket.off('delivery:assigned', handleAssigned)
     }
   }, [navigation])
 }

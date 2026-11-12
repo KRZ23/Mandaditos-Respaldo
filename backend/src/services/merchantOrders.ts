@@ -8,7 +8,7 @@ import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } fro
 import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder, bandaDeTarifa } from '../config/pricing'
 import { cargoConPasarela } from '../config/gatewayFee'
 import { recorrido } from '../routes/pricing'
-import { BUSINESS_TIMEZONE } from '../config/merchants'
+import { BUSINESS_TIMEZONE, QUICK_ORDER_AUTO_READY } from '../config/merchants'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
@@ -703,8 +703,11 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     merchant_name: string
     client_id: string
     lineas: string | null
+    sin_cocina: boolean
+    espera_destino: boolean
   }>(
     `SELECT o.merchant_id, m.name AS merchant_name, o.client_id,
+            m.immediate_dispatch AS sin_cocina, o.courier_delivery_pending AS espera_destino,
             (SELECT string_agg(i.quantity || 'x ' || i.name_snapshot, ', ' ORDER BY i.name_snapshot)
                FROM merchant_order_items i WHERE i.order_id = o.id) AS lineas
        FROM orders o
@@ -713,6 +716,23 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     [orderId],
   )
   if (!fila) return
+
+  // Plan 93 — pedido rápido. Un comercio sin cocina no prepara nada: el producto
+  // se baja del estante. Sin esto, el cliente de una farmacia esperaba a que
+  // alguien tocara "Listo" en el panel para recién poder poner su dirección: la
+  // espera en serie que el ciclo 63 quiso quitar y que el checkout sin destino
+  // (2026-11-11) devolvió. Solo aplica al pedido que todavía espera destino; el
+  // de antes, con destino, ya salía a la flota al crearse.
+  const rapido = QUICK_ORDER_AUTO_READY && fila.sin_cocina && fila.espera_destino
+  const listoAhora = rapido
+    ? await query<{ order_id: string }>(
+        `UPDATE merchant_orders
+            SET status = 'READY', ready_at = now(), ready_auto = true
+          WHERE order_id = $1 AND status = 'PREPARING'
+          RETURNING order_id`,
+        [orderId],
+      )
+    : []
 
   // Ciclo 82: si el local está emparejado con una sede de Comandas, la comanda
   // sale sola por sus impresoras. Va a una cola y no se espera: si Comandas
@@ -728,18 +748,30 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     createdAt: new Date().toISOString(),
   })
 
-  notifyUser(
-    fila.client_id,
-    'Pedido en preparación',
-    `${fila.merchant_name} recibió tu pedido. Te avisamos cuando esté listo.`,
-    { type: 'merchant_order_created', orderId },
-  ).catch(() => {})
+  if (listoAhora.length > 0) {
+    // Mismo aviso que cuando el local marca LISTO: el cliente pasa directo a
+    // confirmar la dirección y elegir repartidor.
+    avisarPedidoListo(fila.merchant_id, orderId, {
+      clienteId: fila.client_id,
+      orderStatus: 'PREPARING',
+      deliveryPending: true,
+      rapido: true,
+    })
+  } else {
+    notifyUser(
+      fila.client_id,
+      'Pedido en preparación',
+      `${fila.merchant_name} recibió tu pedido. Te avisamos cuando esté listo.`,
+      { type: 'merchant_order_created', orderId },
+    ).catch(() => {})
+  }
 
   avisarAlComercio(
     fila.merchant_id,
     fila.merchant_name,
     orderId,
     fila.lineas ?? 'tu pedido',
+    listoAhora.length > 0,
   ).catch(() => {})
 }
 
@@ -749,6 +781,8 @@ async function avisarAlComercio(
   merchantName: string,
   orderId: string,
   resumen: string,
+  /** Plan 93: ya está LISTO solo; el local solo tiene que embolsarlo. */
+  rapido = false,
 ): Promise<void> {
   const rows = await query<{ user_id: string }>(
     `SELECT user_id FROM merchant_users WHERE merchant_id = $1 AND is_on_call = true
@@ -760,8 +794,8 @@ async function avisarAlComercio(
   if (destinatarios.length > 0) {
     await notifyUsers(
       destinatarios,
-      'Nuevo pedido',
-      `${merchantName} · ${resumen}`,
+      rapido ? 'Pedido pagado: embólsalo' : 'Nuevo pedido',
+      rapido ? `${resumen}. El repartidor pasará a recogerlo.` : `${merchantName} · ${resumen}`,
       { type: 'merchant_new_order', orderId },
     )
   }
@@ -963,22 +997,35 @@ export async function marcarListo(
     return { ok: true, clienteId: orden[0].client_id, orderStatus: orden[0].status, deliveryPending: orden[0].courier_delivery_pending }
   }).then((r) => {
     if (!r.ok) return r
-    const { clienteId, orderStatus, deliveryPending } = r
-    getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
-      orderId,
-      merchantId,
-      status: 'READY',
-      timestamp: new Date().toISOString(),
-    })
-    getIo().to(`order:${orderId}`).emit('order:status', { orderId, status: orderStatus, courierReady: true, timestamp: new Date().toISOString() })
-    notifyUser(
-      clienteId,
-      'Tu pedido está listo',
-      deliveryPending ? 'Confirma la dirección de entrega en el mapa y elige repartidor.' : 'Elige un repartidor para que recoja tu pedido.',
-      { type: 'courier_ready', orderId, deliveryPending },
-    ).catch(() => {})
-    return { ok: true, clienteId }
+    avisarPedidoListo(merchantId, orderId, r)
+    return { ok: true, clienteId: r.clienteId }
   })
+}
+
+/**
+ * Los avisos de "pedido listo": al panel del local, a la room del pedido y al
+ * cliente por push. Los usa el botón LISTO del local y, desde el plan 93, el
+ * pedido rápido que se pone LISTO solo al pagarse.
+ */
+function avisarPedidoListo(
+  merchantId: string,
+  orderId: string,
+  datos: { clienteId: string; orderStatus: string; deliveryPending: boolean; rapido?: boolean },
+): void {
+  const { clienteId, orderStatus, deliveryPending, rapido } = datos
+  getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
+    orderId,
+    merchantId,
+    status: 'READY',
+    timestamp: new Date().toISOString(),
+  })
+  getIo().to(`order:${orderId}`).emit('order:status', { orderId, status: orderStatus, courierReady: true, timestamp: new Date().toISOString() })
+  notifyUser(
+    clienteId,
+    rapido ? 'Pago confirmado' : 'Tu pedido está listo',
+    deliveryPending ? 'Confirma la dirección de entrega en el mapa y elige repartidor.' : 'Elige un repartidor para que recoja tu pedido.',
+    { type: 'courier_ready', orderId, deliveryPending },
+  ).catch(() => {})
 }
 
 /**

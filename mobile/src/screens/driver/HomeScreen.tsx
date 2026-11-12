@@ -436,8 +436,11 @@ export const HomeScreen = () => {
     // que S/8 a la vuelta de la esquina—, y por eso la distancia se ve en cada
     // tarjeta: el orden propone, pero la decisión se toma con los dos números
     // delante.
+    // Plan 93: los urgentes (traspasos que nadie tomó) van antes que todo: hay
+    // un cliente esperando y, a veces, un encargo en la calle.
     return items.sort(
       (a, b) =>
+        Number(!!b.order.urgent) - Number(!!a.order.urgent) ||
         b.order.deliveryFee - a.order.deliveryFee ||
         (a.toPickup ?? Infinity) - (b.toPickup ?? Infinity),
     )

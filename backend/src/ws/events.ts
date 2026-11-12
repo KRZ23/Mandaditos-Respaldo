@@ -28,6 +28,12 @@ export interface ServerToClientEvents {
   'bid:new': (data: BidNewEvent) => void
   'bid:gone': (data: BidGoneEvent) => void
   'bid:accepted': (data: BidAcceptedEvent) => void
+  /** Plan 93: le asignaron un mandado sin oferta (el admin, o aceptó una sugerencia). */
+  'delivery:assigned': (data: DeliveryAssignedEvent) => void
+  /** Plan 93: el sistema le ofrece un traspaso cercano, solo a él y por una ventana corta. */
+  'order:suggested': (data: OrderSuggestedEvent) => void
+  /** Plan 93: la sugerencia ya no vale (venció, la tomó otro o se canceló). */
+  'order:suggestion-gone': (data: { orderId: string; reason: 'expired' | 'taken' }) => void
   'bid:rejected': (data: BidRejectedEvent) => void
   'driver:offline': (data: DriverOfflineEvent) => void
   'merchant:order:new': (data: MerchantOrderNewEvent) => void
@@ -221,6 +227,28 @@ export interface BidGoneEvent {
 }
 
 /** Te eligieron. La app del repartidor navega a la entrega. */
+/**
+ * Plan 93: asignación que no salió de una oferta elegida por el cliente. La app
+ * la trata igual que `bid:accepted`: adopta el pedido y abre la entrega.
+ */
+/**
+ * Plan 93: traspaso ofrecido por el sistema. `order` va como en la bolsa (sin
+ * datos personales); `expiresAt` es hasta cuándo puede aceptarlo.
+ */
+export interface OrderSuggestedEvent {
+  order: AvailableOrderEvent
+  suggestionId: string
+  expiresAt: string
+  distanceMeters: number | null
+}
+
+export interface DeliveryAssignedEvent {
+  orderId: string
+  deliveryId: string
+  amount: number
+  origin: 'ADMIN' | 'SUGGESTION'
+}
+
 export interface BidAcceptedEvent {
   orderId: string
   bidId: string

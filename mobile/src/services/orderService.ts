@@ -8,8 +8,7 @@ import type {
   Coordinates,
   OrderContact,
   PaymentMethod,
-  Custody,
-} from '../types'
+  Custody, OrderSuggestion } from '../types'
 
 export interface CreateOrderInput {
   itemDescription: string
@@ -239,6 +238,21 @@ class OrderService {
   /** Fase 8: pedido activo del repartidor (R1 — sobrevive al reinicio). */
   async getDriverActive(): Promise<Order | null> {
     return this.api.get<Order | null>('/orders/driver/active')
+  }
+
+  /** Plan 93: la sugerencia de traspaso viva para este repartidor, si tiene. */
+  async getMySuggestion(): Promise<OrderSuggestion | null> {
+    return this.api.get<OrderSuggestion | null>('/orders/suggestion/mine')
+  }
+
+  /** Plan 93: aceptar la sugerencia asigna el mandado directo, a la tarifa publicada. */
+  async acceptSuggestion(orderId: string): Promise<{ ok: true; orderId: string; deliveryId: string; deliveryFee: number }> {
+    return this.api.post(`/orders/${orderId}/suggestion/accept`, {})
+  }
+
+  /** Plan 93: decir que no. Se le ofrece al siguiente más cercano en el acto. */
+  async declineSuggestion(orderId: string): Promise<{ ok: true }> {
+    return this.api.post(`/orders/${orderId}/suggestion/decline`, {})
   }
 
   /** Ciclo 34: calificar al repartidor de un pedido confirmado. Una sola vez. */
