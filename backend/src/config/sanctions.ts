@@ -36,6 +36,22 @@
  */
 export const DRIVER_ABANDON_COOLDOWN_STEPS_MINUTES = [0, 15, 60, 240]
 
+/**
+ * ¿Se aplica el cooldown por abandonos? (`DRIVER_ABANDON_COOLDOWN_ENABLED`)
+ *
+ * Apagado por defecto: con una flota de unos pocos repartidores, quitarle a uno
+ * la posibilidad de ofertar durante horas es perder un tercio de la capacidad, y
+ * a esa escala se controla hablando con ellos y mirando los tiempos en el panel.
+ * Se enciende (`true`) cuando la flota sea lo bastante grande como para que el
+ * abuso de uno no se note, pero el de varios sí.
+ *
+ * Apagado NO cambia nada más: los abandonos se siguen registrando en
+ * `order_audit` con su peso y el panel los sigue mostrando, y el barrido sigue
+ * liberando los mandados muertos. Lo único que deja de hacerse es negarle la
+ * oferta a quien arrastra peso.
+ */
+export const DRIVER_ABANDON_COOLDOWN_ENABLED = process.env.DRIVER_ABANDON_COOLDOWN_ENABLED === 'true'
+
 /** Ventana en la que se cuentan los abandonos para el escalón. */
 export const DRIVER_ABANDON_WINDOW_HOURS = 24
 

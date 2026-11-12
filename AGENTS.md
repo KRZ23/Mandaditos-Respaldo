@@ -1234,6 +1234,16 @@ ser el efecto, y recalcularlo después daría otro número porque la ventana de 
 
 ---
 
+### Flota chica: el cooldown por abandonos se puede apagar (ciclo 92)
+
+Con pocos repartidores (hoy 4) la escalera de arriba le quita capacidad a quien más hace falta, y a
+esa escala se controla hablando con ellos y mirando los tiempos. **`DRIVER_ABANDON_COOLDOWN_ENABLED`**
+(`true` para encender; **apagada por defecto**). Apagada, `puedeOfertar` responde `ok` sin consultar
+nada. No cambia lo demás: los abandonos se siguen guardando en `order_audit` con su peso, el panel
+los sigue mostrando y el barrido sigue liberando los mandados muertos (la regla de pesos y de los
+12 minutos no se tocó). Se enciende cuando la flota sea lo bastante grande como para que el abuso de
+varios se note. Un repartidor sigue sin poder llevar más de un mandado a la vez.
+
 ### Turnos del repartidor (ciclos 60-61)
 
 El repartidor compra acceso a un turno —`MORNING`, `NIGHT` o `BOTH`— y **sin turno vigente no

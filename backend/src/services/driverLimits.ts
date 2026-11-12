@@ -2,6 +2,7 @@ import { query, queryOne } from '../db'
 import {
   ABANDON_PESOS,
   ABANDON_REASONS_QUE_CUENTAN,
+  DRIVER_ABANDON_COOLDOWN_ENABLED,
   DRIVER_ABANDON_WINDOW_HOURS,
   cooldownAbandonoMinutos,
 } from '../config/sanctions'
@@ -46,6 +47,10 @@ export interface ResultadoLimiteDriver {
  * que ya costó arreglar en el cooldown del cliente.
  */
 export async function puedeOfertar(driverId: string): Promise<ResultadoLimiteDriver> {
+  // Apagado por `DRIVER_ABANDON_COOLDOWN_ENABLED` (ver `config/sanctions.ts`):
+  // no se consulta ni se registra nada, el repartidor oferta como cualquiera.
+  if (!DRIVER_ABANDON_COOLDOWN_ENABLED) return { ok: true }
+
   const fila = await queryOne<{ peso: string; desde_ultimo_seg: string | null }>(
     // Los pesos van con `::int` explícito. Sin el cast, Postgres recibe el
     // parámetro sin tipo inferido —el CASE no se lo da— y `sum()` se encuentra
