@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -11,7 +11,10 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import type { Order, OrderStatus } from '../../types'
+import {courierStages} from '../../utils/courierStages'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { orderService } from '../../services'
+import { errorMessage } from '../../utils/errorMessage'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 type Tab = 'activos' | 'historial'
@@ -48,33 +51,10 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: 'Cancelado',
 }
 
-/**
- * El recorrido del ciclo 44, en el orden en que ocurre: se paga, la cocina
- * prepara, al marcar LISTO se publica a la flota, el cliente elige oferta y el
- * repartidor recoge y entrega.
- *
- * Cada paso se compara con la posición del estado actual, así no hay que
- * enumerar casos: lo anterior está hecho, lo de ahora es lo actual, lo que
- * viene está pendiente.
- */
-const TIMELINE: Array<{ label: string; statuses: OrderStatus[] }> = [
-  { label: 'Pedido confirmado', statuses: [] },
-  { label: 'En preparación', statuses: ['PREPARING'] },
-  { label: 'Buscando repartidor', statuses: ['PENDING_ASSIGNMENT'] },
-  { label: 'Repartidor va al comercio', statuses: ['ASSIGNED'] },
-  { label: 'En camino a tu dirección', statuses: ['PICKED_UP', 'IN_TRANSIT'] },
-  { label: 'Entregado', statuses: ['DELIVERED', 'COMPLETED_CONFIRMED'] },
-]
-
-function buildSteps(order: Order): Array<{ label: string; state: 'done' | 'current' | 'pending' }> {
-  const actual = TIMELINE.findIndex((paso) => paso.statuses.includes(order.status))
-  // Un estado desconocido (o CANCELLED) no marca ningún paso como actual.
-  const posicion = actual === -1 ? 0 : actual
-
-  return TIMELINE.map((paso, index) => ({
-    label: paso.label,
-    state: index < posicion ? 'done' : index === posicion ? 'current' : 'pending',
-  }))
+/** En la lista se resume la fase actual; el detalle separa cocina y reparto. */
+function buildSteps(order:Order){
+  const stages=courierStages(order)
+  return order.status==='PREPARING'?stages.kitchen:stages.delivery
 }
 
 function formatDate(dateStr: string): string {
@@ -99,6 +79,7 @@ export const CourierOrdersScreen = () => {
   const [error, setError] = useState<string | null>(null)
   const refreshOrdersStore = useCourierStore((s) => s.refreshOrders)
   const [refreshing, setRefreshing] = useState(false)
+  const [cancelandoId, setCancelandoId] = useState<string | null>(null)
 
   /**
    * Única vía de carga. `conIndicador` distingue el gesto de arrastre —que
@@ -126,6 +107,43 @@ export const CourierOrdersScreen = () => {
 
   const refrescar = useCallback(() => cargar(true), [cargar])
 
+  const cancelarPedido = useCallback((order: Order) => {
+    if (order.paymentStatus === 'paid') {
+      Alert.alert(
+        'Cancelación con el comercio',
+        'Este pedido ya está pagado. Por ahora, el comercio debe cancelar la preparación y gestionar la devolución. La app no permite anularlo directamente.',
+        [{ text: 'Entendido' }],
+      )
+      return
+    }
+    if (order.paymentStatus === 'awaiting_confirmation') {
+      Alert.alert(
+        'Pago en revisión',
+        'El comercio está revisando tu comprobante. Espera su respuesta para cancelar o confirmar el pago.',
+        [{ text: 'Entendido' }],
+      )
+      return
+    }
+    Alert.alert(
+      '¿Cancelar este pedido?',
+      'Se cancelará el pedido y no se te cobrará la comida.',
+      [
+        { text: 'Volver', style: 'cancel' },
+        {
+          text: 'Cancelar pedido',
+          style: 'destructive',
+          onPress: () => {
+            setCancelandoId(order.id)
+            orderService.updateStatus(order.id, { status: 'CANCELLED' })
+              .then(() => cargar())
+              .catch((err) => Alert.alert('No se pudo cancelar', errorMessage(err, 'Inténtalo nuevamente.')))
+              .finally(() => setCancelandoId(null))
+          },
+        },
+      ],
+    )
+  }, [cargar])
+
   // Al volver a la pantalla se relee de verdad. El estado lo cambia el
   // comercio desde afuera: la caché de 5 minutos del store dejaba el pedido
   // en "En preparación" aunque ya estuviera listo, y con él escondido el
@@ -139,14 +157,10 @@ export const CourierOrdersScreen = () => {
 
   useEffect(() => {
     const socket = getTrackingSocket()
-    const handler = (data: { orderId: string; status: string }) => {
-      setOrders(prev => prev.map(o =>
-        o.id === data.orderId ? { ...o, status: data.status as OrderStatus } : o
-      ))
-    }
+    const handler = () => { void cargar() }
     socket.on('order:status', handler)
     return () => { socket.off('order:status', handler) }
-  }, [])
+  }, [cargar])
 
   const activeOrders = useMemo(
     () => orders.filter((o) => ACTIVE_STATUSES.includes(o.status)),
@@ -212,13 +226,13 @@ export const CourierOrdersScreen = () => {
                   onPress={() =>
                     faltaPagar(order)
                       ? navigation.navigate('CourierPayment', { orderId: order.id })
-                      : navigation.navigate('CourierTracking', { orderId: order.id })
+                      : navigation.navigate(courierStages(order).canConfirmDestination ? 'CourierDelivery' : 'CourierTracking', { orderId: order.id })
                   }
                 >
                   <View style={styles.orderHeader}>
                     <View style={styles.orderInfo}>
-                      <Text style={styles.orderMerchant}>{order.merchantName || 'Comercio'}</Text>
-                      <Text style={styles.orderDetails}>
+                      <Text numberOfLines={1} style={styles.orderMerchant}>{order.merchantName || 'Comercio'}</Text>
+                      <Text numberOfLines={2} style={styles.orderDetails}>
                         Pedido #{order.id.slice(0, 8)} • {order.itemDescription || 'Pedido'}
                       </Text>
                     </View>
@@ -228,12 +242,12 @@ export const CourierOrdersScreen = () => {
                         size={12}
                         color={Colors.primary}
                       />
-                      <Text style={styles.statusText}>
+                      <Text numberOfLines={2} style={styles.statusText}>
                         {faltaPagar(order)
                           ? order.paymentStatus === 'awaiting_confirmation'
                             ? 'Local revisando tu pago'
                             : 'Falta pagar'
-                          : STATUS_LABELS[order.status] || order.status}
+                          : courierStages(order).canConfirmDestination ? 'Listo · confirma entrega' : STATUS_LABELS[order.status] || order.status}
                       </Text>
                     </View>
                   </View>
@@ -283,7 +297,7 @@ export const CourierOrdersScreen = () => {
                   {(
                     <TouchableOpacity accessibilityRole="button"
                       style={[styles.trackButton, clayShadow]}
-                      onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
+                      onPress={() => navigation.navigate(courierStages(order).canConfirmDestination || order.status==='PENDING_ASSIGNMENT' ? 'CourierDelivery' : 'CourierTracking', { orderId: order.id })}
                     >
                       <Ionicons
                         name={
@@ -297,7 +311,7 @@ export const CourierOrdersScreen = () => {
                         color={Colors.white}
                       />
                       <Text style={styles.trackButtonText}>
-                        {order.status === 'PENDING_ASSIGNMENT'
+                        {courierStages(order).canConfirmDestination ? 'Confirmar destino y ofrecer precio' : order.status === 'PENDING_ASSIGNMENT'
                           ? 'Elegir repartidor'
                           : ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(order.status)
                             ? 'Ver seguimiento'
@@ -306,6 +320,23 @@ export const CourierOrdersScreen = () => {
                     </TouchableOpacity>
                   )}
                   </>
+                  )}
+                  {order.status !== 'DELIVERED' && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Cancelar pedido de ${order.merchantName || 'comercio'}`}
+                      disabled={cancelandoId === order.id}
+                      style={styles.cancelButton}
+                      onPress={(event) => {
+                        event.stopPropagation()
+                        cancelarPedido(order)
+                      }}
+                    >
+                      <Ionicons name="close-circle-outline" size={17} color={Colors.error} />
+                      <Text style={styles.cancelButtonText}>
+                        {cancelandoId === order.id ? 'Cancelando…' : 'Cancelar pedido'}
+                      </Text>
+                    </TouchableOpacity>
                   )}
                 </TouchableOpacity>
               ))
@@ -327,7 +358,7 @@ export const CourierOrdersScreen = () => {
                     accessibilityRole="button"
                     activeOpacity={0.85}
                     style={[styles.historyCard, clayShadow]}
-                    onPress={() => navigation.navigate('CourierTracking', { orderId: order.id })}
+                    onPress={() => navigation.navigate(courierStages(order).canConfirmDestination || order.status==='PENDING_ASSIGNMENT' ? 'CourierDelivery' : 'CourierTracking', { orderId: order.id })}
                   >
                     <View style={styles.historyContent}>
                       <View style={styles.historyImage}>
@@ -425,15 +456,18 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderRadius: radius.xl,
     padding: spacing.lg,
+    marginBottom: spacing.lg,
   },
   orderHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: spacing.sm,
     marginBottom: spacing.lg,
   },
   orderInfo: {
     flex: 1,
+    minWidth: 0,
   },
   orderMerchant: {
     ...typography.bodyBold,
@@ -451,6 +485,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 4,
+    maxWidth: '48%',
   },
   statusText: {
     ...typography.small,
@@ -520,6 +555,22 @@ const styles = StyleSheet.create({
   trackButtonText: {
     ...typography.bodyBold,
     color: Colors.white,
+  },
+  cancelButton: {
+    minHeight: 44,
+    marginTop: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.error + '55',
+    backgroundColor: Colors.error + '08',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  cancelButtonText: {
+    ...typography.bodyBold,
+    color: Colors.error,
   },
   historyList: {
     gap: spacing.md,

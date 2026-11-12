@@ -150,5 +150,6 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     merchantId: row.merchant_id ?? null,
     merchantName: row.merchant_name ?? null,
     merchantStatus: row.merchant_status ?? null,
+    courierDeliveryPending: row.courier_delivery_pending ?? false,
   }
 }

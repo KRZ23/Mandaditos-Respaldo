@@ -83,6 +83,7 @@ export interface DbOrder {
   order_kind?: string;
   /** Comercio del pedido MERCHANT. NULL en ERRAND (CHECK `orders_comercio_coherente`). */
   merchant_id?: string | null;
+  courier_delivery_pending?: boolean;
   // ── Ciclo de vida del mandado (ciclo 38) ──
   /** Desde cuándo es visible para la flota. Nace en el futuro: ventana de gracia. */
   published_at?: Date;

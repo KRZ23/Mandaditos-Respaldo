@@ -62,5 +62,5 @@ export function despachoInmediatoPorRubro(kind: string): boolean {
  * Fragmento SQL para incrustar: `alias` es el de la tabla `orders`.
  */
 export function sqlVisibleParaFlota(alias: string): string {
-  return `(${alias}.order_kind IS DISTINCT FROM 'MERCHANT' OR ${alias}.payment_status = 'paid')`
+  return `(${alias}.order_kind IS DISTINCT FROM 'MERCHANT' OR (${alias}.payment_status = 'paid' AND NOT ${alias}.courier_delivery_pending))`
 }

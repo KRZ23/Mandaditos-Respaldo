@@ -1,3 +1,4 @@
+import { MIN_FEE } from '../config/pricing'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
@@ -14,6 +15,8 @@ import {
   generarCodigoRecojo,
   verificarCodigoRecojo,
 } from '../services/merchantOrders'
+
+import { confirmCourierDestination } from '../services/courierDestination'
 
 const router = Router()
 
@@ -42,9 +45,9 @@ const router = Router()
 // ============================================================
 
 const checkoutSchema = z.object({
-  deliveryAddress: z.string().trim().min(5).max(300),
-  deliveryLat: z.number().min(-90).max(90),
-  deliveryLng: z.number().min(-180).max(180),
+  deliveryAddress: z.string().trim().min(5).max(300).optional(),
+  deliveryLat: z.number().min(-90).max(90).optional(),
+  deliveryLng: z.number().min(-180).max(180).optional(),
   // Sin EFECTIVO: la comida se prepaga. Un comercio no recibe pedidos sin
   // pagar —ni en el tablero ni por aviso—, así que un pedido en efectivo se
   // quedaría muerto sin llegar nunca a la cocina. El reparto sí se paga en la
@@ -79,6 +82,23 @@ const checkoutSchema = z.object({
  * El comercio se valida dentro del checkout (activo, abierto, sin pausa), con
  * la misma lógica que el catálogo: esta ruta no duplica esa comprobación.
  */
+const destinationSchema = z.object({
+  deliveryFee: z.number().finite().min(MIN_FEE),
+  deliveryAddress: z.string().trim().min(5).max(300),
+  deliveryLat: z.number().finite().min(-90).max(90),
+  deliveryLng: z.number().finite().min(-180).max(180),
+})
+router.post('/orders/:id/courier-delivery', requireAuth, async (req: Request, res: Response) => {
+  const parsed = destinationSchema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({error:'Confirma una dirección válida en el mapa.'}); return }
+  try { res.json(await confirmCourierDestination(String(req.params.id),req.user!.userId,parsed.data)) }
+  catch(error) {
+    if(error instanceof CheckoutRechazado) { res.status(409).json({error:error.message,code:error.codigo}); return }
+    console.error('[Courier] destination:',error)
+    res.status(500).json({error:'No pudimos confirmar el destino.'})
+  }
+})
+
 router.post('/merchants/:id/checkout', requireAuth, async (req: Request, res: Response) => {
   const merchantId = typeof req.params.id === 'string' ? req.params.id : undefined
   if (!merchantId) {

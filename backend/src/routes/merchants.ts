@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { requireMerchantMember, requireMerchantOwner } from '../middleware/merchant'
+import { courierDiscovery } from '../services/courierDiscovery'
 import { SQL_COMERCIO_PEDIBLE, comprobarDisponibilidad } from '../services/merchantAvailability'
 import { estimarFeeDelivery } from '../services/merchantOrders'
 import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE } from '../config/merchants'
@@ -43,6 +44,17 @@ const catalogoQuery = z.object({
   lng: z.coerce.number().min(-180).max(180),
   kind: z.enum(['RESTAURANTE', 'BODEGA', 'LICORERIA', 'FARMACIA', 'OTRO']).optional(),
   q: z.string().trim().min(1).max(60).optional(),
+})
+
+router.get('/courier/discovery', requireAuth, async (req: Request, res: Response) => {
+  const parsed = catalogoQuery.safeParse(req.query)
+  if (!parsed.success) { res.status(400).json({ error: 'Faltan las coordenadas de entrega' }); return }
+  try {
+    res.json(await courierDiscovery(parsed.data.lat, parsed.data.lng))
+  } catch (error) {
+    console.error('[Courier] discovery:', error)
+    res.status(500).json({ error: 'No pudimos cargar los productos' })
+  }
 })
 
 router.get('/merchants', requireAuth, async (req: Request, res: Response) => {

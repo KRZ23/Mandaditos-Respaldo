@@ -154,7 +154,7 @@ export function useNotificationNavigator() {
           if (data.orderId) {
             navigation.navigate('CourierModule', {
               screen: 'Main',
-              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
+              params: { screen: data.deliveryPending ? 'CourierDelivery' : 'CourierTracking', params: { orderId: data.orderId } },
             })
           }
           break

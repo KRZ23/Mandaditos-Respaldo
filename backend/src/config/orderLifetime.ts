@@ -21,10 +21,15 @@ export const ORDER_PENDING_TTL_MINUTES = Number(process.env.ORDER_PENDING_TTL_MI
  * Cuánto aguanta un mandado asignado sin que el repartidor llegue al recojo,
  * estando él conectado.
  *
- * Paita se cruza en menos de doce minutos. Pasado ese rato sin marcar el
- * recojo, y con la app abierta reportando posición, no está yendo.
+ * Paita se cruza en menos de doce minutos. Si el driver llega al radio del
+ * recojo, recibe dos minutos extra para confirmar la llegada en pantalla.
  */
 export const ASSIGNED_STALE_MINUTES = Number(process.env.ASSIGNED_STALE_MINUTES ?? 12)
+
+/** Un margen corto para que el driver que ya llegó al radio marque el recojo. */
+export const ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES = 2
+/** Debe coincidir con el radio de llegada que muestra la app. */
+export const ASSIGNED_PICKUP_RADIUS_METERS = 150
 
 /**
  * 2026-11-09. Cuántos minutos ANTES de quitarle el mandado se avisa al

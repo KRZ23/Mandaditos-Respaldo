@@ -119,20 +119,23 @@ function describeSuggestion(
  * vuelve a ella cada vez que el servidor la cambia (también si la cambió otro
  * camino, como el botón de la sugerencia).
  */
-const FeeNegotiator = ({
+export const FeeNegotiator = ({
   fee,
   suggested,
   busy,
   onConfirm,
+  onDraftChange,
 }: {
   fee: number
   suggested: number | null
   busy: boolean
   onConfirm: (fee: number) => void
+  onDraftChange?: (fee:number) => void
 }) => {
   const [draft, setDraft] = useState(fee)
   useEffect(() => setDraft(fee), [fee])
 
+  const changeDraft = (value:number) => {setDraft(value);onDraftChange?.(value)}
   const changed = draft !== fee
   const atMin = draft <= MIN_FEE
   const delta = Math.round((draft - fee) * 100) / 100
@@ -144,7 +147,7 @@ const FeeNegotiator = ({
           accessibilityRole="button"
           accessibilityLabel={`Bajar ${formatCurrency(FEE_FINE_STEP)}`}
           style={[styles.roundStep, (busy || atMin) && styles.disabled]}
-          onPress={() => setDraft(ajustar(draft, -FEE_FINE_STEP))}
+          onPress={() => changeDraft(ajustar(draft, -FEE_FINE_STEP))}
           disabled={busy || atMin}
           hitSlop={6}
         >
@@ -162,7 +165,7 @@ const FeeNegotiator = ({
           accessibilityRole="button"
           accessibilityLabel={`Subir ${formatCurrency(FEE_FINE_STEP)}`}
           style={[styles.roundStep, busy && styles.disabled]}
-          onPress={() => setDraft(ajustar(draft, FEE_FINE_STEP))}
+          onPress={() => changeDraft(ajustar(draft, FEE_FINE_STEP))}
           disabled={busy}
           hitSlop={6}
         >
@@ -175,7 +178,7 @@ const FeeNegotiator = ({
             accessibilityRole="button"
             accessibilityLabel={`Usar la tarifa sugerida, ${formatCurrency(suggested)}`}
             style={[styles.chip, styles.chipSuggested, draft === suggested && styles.chipOn]}
-            onPress={() => setDraft(suggested)}
+            onPress={() => changeDraft(suggested)}
             disabled={busy}
           >
             <Ionicons name="trending-up" size={14} color={draft === suggested ? Colors.white : Colors.primaryText} />
@@ -196,7 +199,7 @@ const FeeNegotiator = ({
               accessibilityLabel={`Subir ${formatCurrency(step)} sobre tu oferta`}
               accessibilityState={{ selected: on, disabled: busy }}
               style={[styles.chip, styles.chipQuick, on && styles.chipOn, busy && styles.disabled]}
-              onPress={() => setDraft(ajustar(fee, step))}
+              onPress={() => changeDraft(ajustar(fee, step))}
               disabled={busy}
             >
               <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
@@ -212,7 +215,7 @@ const FeeNegotiator = ({
           <TouchableOpacity
             accessibilityRole="button"
             style={styles.undo}
-            onPress={() => setDraft(fee)}
+            onPress={() => changeDraft(fee)}
             disabled={busy}
           >
             <Text style={styles.undoText}>Deshacer</Text>

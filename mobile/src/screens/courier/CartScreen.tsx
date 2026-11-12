@@ -1,13 +1,16 @@
-import React from 'react'
+import React, { useCallback } from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useCartStore, cartItemKey } from '../../store/cartStore'
 import type { CartItem } from '../../store/cartStore'
+import { merchantService } from '../../services'
+import { MerchantPhoto } from '../../components/MerchantPhoto'
+import { SingleMerchantNotice } from '../../components/courier/SingleMerchantNotice'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
@@ -21,6 +24,21 @@ export const CartScreen = () => {
   const removeItem = useCartStore((s) => s.removeItem)
   const subtotal = useCartStore((s) => s.getSubtotal())
   const clearCart = useCartStore((s) => s.clearCart)
+  const merchantId = useCartStore((s) => s.merchantId)
+  const syncItemPhotos = useCartStore((s) => s.syncItemPhotos)
+
+  useFocusEffect(useCallback(() => {
+    if (!merchantId) return
+    let cancelled = false
+    merchantService.getMerchantMenu(merchantId).then(menu => {
+      if (cancelled) return
+      const products = [...menu.categories.flatMap(c => c.items), ...menu.uncategorized]
+      syncItemPhotos(merchantId, Object.fromEntries(products.map(p => [p.id, p.photoUrl])))
+    }).catch(() => {
+      // Si no hay red, se conservan el carrito y las fotos que ya tenía.
+    })
+    return () => { cancelled = true }
+  }, [merchantId, syncItemPhotos]))
 
   const renderItem = ({ item }: { item: CartItem }) => {
     // La clave —y no el `id`— identifica la línea: el mismo producto con otras
@@ -33,9 +51,7 @@ export const CartScreen = () => {
 
     return (
       <View style={[styles.cartItem, clayShadow]}>
-        <View style={styles.itemImage}>
-          <Ionicons name="fast-food-outline" size={24} color={Colors.textDisabled} />
-        </View>
+        <MerchantPhoto uri={item.photoUrl} style={styles.itemImage} iconName="fast-food-outline" iconSize={24}/>
         <View style={styles.itemInfo}>
           <Text style={styles.itemName}>{item.name}</Text>
           <Text style={styles.itemDescription} numberOfLines={2}>
@@ -66,7 +82,7 @@ export const CartScreen = () => {
       <View style={styles.emptyContainer}>
         <Ionicons name="cart-outline" size={64} color={Colors.textDisabled} />
         <Text style={styles.emptyTitle}>Tu carrito está vacío</Text>
-        <Text style={styles.emptySubtitle}>Agrega productos para continuar</Text>
+        <Text style={styles.emptySubtitle}>Agrega productos de un mismo comercio para continuar</Text>
         <TouchableOpacity accessibilityRole="button"
           style={[styles.shopButton, clayShadow]}
           onPress={() => navigation.goBack()}
@@ -85,10 +101,13 @@ export const CartScreen = () => {
         keyExtractor={cartItemKey}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
+          <View style={styles.cartHeader}>
+          <SingleMerchantNotice/>
           <TouchableOpacity accessibilityRole="button" style={styles.clearRow} onPress={clearCart} hitSlop={12}>
             <Ionicons name="close-circle-outline" size={16} color={Colors.textSecondary} />
             <Text style={styles.clearText}>Vaciar carrito</Text>
           </TouchableOpacity>
+          </View>
         }
       />
 
@@ -124,6 +143,7 @@ export const CartScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  cartHeader:{gap:12,marginBottom:12},
   container: {
     flex: 1,
     backgroundColor: Colors.background,

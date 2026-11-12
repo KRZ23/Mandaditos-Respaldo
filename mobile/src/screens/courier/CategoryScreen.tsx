@@ -1,3 +1,4 @@
+import { merchantImageUrl } from '../../utils/merchantImage'
 import React, { useState, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -88,7 +89,7 @@ export const CategoryScreen = () => {
     >
       <View style={styles.merchantImage}>
         {item.logoFileName ? (
-          <Image source={{ uri: item.logoFileName }} style={styles.logoImage} />
+          <Image source={{ uri: merchantImageUrl(item.logoFileName) }} style={styles.logoImage} />
         ) : (
           <Ionicons name="storefront-outline" size={32} color={Colors.textDisabled} />
         )}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
@@ -19,6 +19,7 @@ import { useCartStore } from '../../store/cartStore'
 import { notify } from '../../store/feedbackStore'
 import { merchantService } from '../../services'
 import type { MenuItem, MenuOptionGroup } from '../../services'
+import { ProductPromotionInfo } from '../../components/courier/ProductPromotionInfo'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
@@ -50,6 +51,8 @@ export const ProductScreen = () => {
   const [error, setError] = useState<string | null>(null)
 
   const [quantity, setQuantity] = useState(1)
+  const addingRef = useRef(false)
+  const [adding, setAdding] = useState(false)
   /** Opciones elegidas por grupo. Un grupo de una sola elección guarda un id. */
   const [selection, setSelection] = useState<Record<string, string[]>>({})
   const [note, setNote] = useState('')
@@ -168,8 +171,8 @@ export const ProductScreen = () => {
     )
   }, [data, selection])
 
-  const handleAddToCart = useCallback(() => {
-    if (!data) return
+  const handleAddToCart = useCallback(async () => {
+    if (!data || addingRef.current) return
 
     if (!data.merchantOpen) {
       notify.warning('El comercio está cerrado', data.closedReason)
@@ -188,22 +191,31 @@ export const ProductScreen = () => {
 
     // `price` es el unitario BASE: los deltas de opciones los suma el store al
     // calcular el subtotal. Mandar acá el precio ya sumado los cobraría dos veces.
-    addItem(
-      {
-        id: data.item.id,
-        name: data.item.name,
-        description: data.item.description,
-        price: data.item.price,
-        options: chosenOptions,
-        merchantId,
-        note: note.trim() || undefined,
-        menuVersion: data.menuVersion,
-      },
-      quantity,
-    )
+    addingRef.current = true
+    setAdding(true)
+    try {
+      const added = await addItem(
+        {
+          id: data.item.id,
+          name: data.item.name,
+          description: data.item.description,
+          photoUrl: data.item.photoUrl,
+          price: data.item.price,
+          options: chosenOptions,
+          merchantId,
+          note: note.trim() || undefined,
+          menuVersion: data.menuVersion,
+        },
+        quantity,
+      )
 
-    notify.success('Agregado al carrito', `${data.item.name} ×${quantity}`)
-    navigation.goBack()
+      if (!added) return
+      notify.success('Agregado al carrito', `${data.item.name} ×${quantity}`)
+      navigation.goBack()
+    } finally {
+      addingRef.current = false
+      setAdding(false)
+    }
   }, [data, invalidGroup, chosenOptions, addItem, merchantId, note, quantity, navigation])
 
   if (loading || error || !data) {
@@ -237,13 +249,15 @@ export const ProductScreen = () => {
             <Text style={styles.productPrice}>S/ {item.price.toFixed(2)}</Text>
             {hasDiscount && <Text style={styles.listPrice}>S/ {item.listPrice.toFixed(2)}</Text>}
           </View>
-          {item.promo && <Text style={styles.promoTag}>{item.promo.name}</Text>}
+
           {item.requiresAgeCheck && (
             <Text style={styles.ageWarning}>
               Producto restringido: te pedirán documento al recibirlo.
             </Text>
           )}
         </View>
+
+        <ProductPromotionInfo item={item}/>
 
         {!data.merchantOpen && (
           <View style={[styles.closedBanner, clayShadow]}>
@@ -322,9 +336,9 @@ export const ProductScreen = () => {
         </View>
 
         <TouchableOpacity accessibilityRole="button"
-          style={[styles.addButton, clayShadow, !data.merchantOpen && styles.addButtonDisabled]}
+          style={[styles.addButton, clayShadow, (!data.merchantOpen || adding) && styles.addButtonDisabled]}
           onPress={handleAddToCart}
-          disabled={!data.merchantOpen}
+          disabled={!data.merchantOpen || adding}
         >
           <Text style={styles.addButtonText}>Agregar S/ {lineTotal.toFixed(2)}</Text>
         </TouchableOpacity>

@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   TextInput,
   RefreshControl,
-  useWindowDimensions,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect, DrawerActions, CommonActions } from '@react-navigation/native'
@@ -17,7 +16,9 @@ import { CourierHomeSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
-import { useDragToScroll } from '../../hooks/useDragToScroll'
+import { CourierDiscovery, ProductRail } from '../../components/courier/CourierDiscovery'
+import { merchantService } from '../../services'
+import type { CourierDiscovery as Discovery, DiscoveryProduct } from '../../services/merchantService'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useCourierStore } from '../../store/courierStore'
@@ -25,20 +26,19 @@ import { useAuthStore } from '../../store/authStore'
 import { useCartStore } from '../../store/cartStore'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
-import { responsiveCardWidth } from '../../utils/responsive'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MerchantListItem } from '../../services'
+import { courierPriority, inCourierFocus } from '../../utils/courierFocus'
+import { SingleMerchantNotice } from '../../components/courier/SingleMerchantNotice'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
-const CARD_GAP = 12
-
 const CATEGORIES = [
   { id: 'restaurantes', name: 'Restaurantes', icon: 'restaurant-outline' as const, color: Colors.primary, bg: Colors.chipBg },
-  { id: 'tiendas', name: 'Tiendas', icon: 'storefront-outline' as const, color: Colors.info, bg: Colors.infoBg },
-  { id: 'farmacias', name: 'Farmacias', icon: 'medkit-outline' as const, color: Colors.success, bg: Colors.successBg },
   { id: 'licorerias', name: 'Licorerías', icon: 'wine-outline' as const, color: Colors.error, bg: Colors.errorBg },
+  { id: 'farmacias', name: 'Farmacias', icon: 'medkit-outline' as const, color: Colors.success, bg: Colors.successBg },
+  { id: 'tiendas', name: 'Bodegas', icon: 'storefront-outline' as const, color: Colors.info, bg: Colors.infoBg },
 ]
 
 const QUICK_FILTERS = [
@@ -51,10 +51,7 @@ const QUICK_FILTERS = [
 type FilterId = (typeof QUICK_FILTERS)[number]['id']
 
 const NOMBRE_POR_KIND: Record<string, string> = {
-  restaurantes: 'Restaurante',
-  tiendas: 'Tienda',
-  farmacias: 'Farmacia',
-  licorerias: 'Licorería',
+  RESTAURANTE: 'Restaurante', BODEGA: 'Tienda', FARMACIA: 'Farmacia', LICORERIA: 'Licorería', OTRO: 'Especialidades',
 }
 
 function formatearDistancia(km: number): string {
@@ -69,9 +66,6 @@ export const CourierHomeScreen = () => {
   const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
   const [query, setQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState<FilterId>('all')
-  const { scrollRef: promosScrollRef } = useDragToScroll()
-  const { scrollRef: featuredScrollRef } = useDragToScroll()
-  const { width: screenW } = useWindowDimensions()
   const insets = useSafeAreaInsets()
 
   const { location } = useDeviceLocation()
@@ -83,6 +77,18 @@ export const CourierHomeScreen = () => {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [discovery,setDiscovery] = useState<Discovery>({products:[],orderPromos:[]})
+  const [discoveryError,setDiscoveryError] = useState<string | null>(null)
+  const loadDiscovery = useCallback(async () => {
+    if(!location) return
+    try {
+      const data=await merchantService.getDiscovery(location.latitude,location.longitude)
+      setDiscovery(data)
+      setDiscoveryError(null)
+    } catch { setDiscoveryError('No pudimos cargar los productos. Toca para reintentar.') }
+  },[location?.latitude,location?.longitude])
+  const openProduct = useCallback((p: DiscoveryProduct)=>navigation.navigate('Product',{merchantId:p.merchantId,productId:p.id}),[navigation])
+
 
   const onRefresh = useCallback(async () => {
     if (!location) return
@@ -90,13 +96,14 @@ export const CourierHomeScreen = () => {
     try {
       const data = await refreshMerchants(location.latitude, location.longitude)
       setMerchants(data)
+      await loadDiscovery()
       setError(null)
     } catch (err: any) {
       setError(err?.message || 'Error al actualizar comercios')
     } finally {
       setRefreshing(false)
     }
-  }, [location, refreshMerchants])
+  }, [location, refreshMerchants, loadDiscovery])
 
   useEffect(() => {
     if (!location) return
@@ -132,10 +139,11 @@ export const CourierHomeScreen = () => {
   useFocusEffect(
     useCallback(() => {
       if (!location) return
+      void loadDiscovery()
       refreshMerchants(location.latitude, location.longitude)
         .then(setMerchants)
         .catch(() => {})
-    }, [location, refreshMerchants]),
+    }, [location, refreshMerchants, loadDiscovery]),
   )
 
   const isSearching = query.trim().length >= 2
@@ -143,7 +151,7 @@ export const CourierHomeScreen = () => {
   const searchResults = useMemo(() => {
     if (!isSearching) return []
     const texto = query.toLowerCase().trim()
-    return merchants.filter(
+    return merchants.filter(m=>inCourierFocus(m.kind)).filter(
       (m) =>
         m.name.toLowerCase().includes(texto) ||
         (NOMBRE_POR_KIND[m.kind] ?? m.kind).toLowerCase().includes(texto) ||
@@ -151,21 +159,15 @@ export const CourierHomeScreen = () => {
     )
   }, [merchants, query, isSearching])
 
-  /** Destacados: con promoción o mayor cercanía. */
-  const featured = useMemo(() => {
-    const conPromo = merchants.filter((m) => m.promoCount > 0)
-    return (conPromo.length > 0 ? conPromo : merchants).slice(0, 6)
-  }, [merchants])
-
-  /** Promociones reales con ofertas activas. */
-  const promotions = useMemo(
-    () => merchants.filter((m) => m.promoCount > 0).slice(0, 5),
-    [merchants],
-  )
+  const dishResults = useMemo(() => {
+    if(!isSearching) return []
+    const text=query.toLowerCase().trim()
+    return discovery.products.filter(p=>inCourierFocus(p.kind)).filter(p=>`${p.name} ${p.description??''} ${p.merchantName}`.toLowerCase().includes(text))
+  },[discovery.products,query,isSearching])
 
   /** Cerca de ti filtrado por el chip activo. */
   const filteredNearby = useMemo(() => {
-    let list = [...merchants]
+    let list = merchants.filter(m=>inCourierFocus(m.kind)).sort((a,b)=>courierPriority(a.kind)-courierPriority(b.kind))
     if (activeFilter === 'promo') {
       list = list.filter((m) => m.promoCount > 0)
     } else if (activeFilter === 'cerca') {
@@ -246,7 +248,7 @@ export const CourierHomeScreen = () => {
           <Ionicons name="search-outline" size={18} color={Colors.primary} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Buscar pollerías, cevicherías, tiendas..."
+            placeholder="Buscar platos, restaurantes o bebidas..."
             placeholderTextColor={Colors.textDisabled}
             value={query}
             onChangeText={setQuery}
@@ -283,9 +285,10 @@ export const CourierHomeScreen = () => {
             <Text style={styles.searchResultsTitle}>
               Resultados para "{query.trim()}"
             </Text>
-            {searchResults.length === 0 ? (
+            <ProductRail title="Productos" products={dishResults} onProduct={openProduct}/>
+            {searchResults.length === 0 && dishResults.length === 0 ? (
               <Text style={styles.emptyText}>
-                No encontramos comercios que coincidan con tu búsqueda.
+                No encontramos productos ni comercios que coincidan con tu búsqueda.
               </Text>
             ) : (
               <View style={styles.searchResultsList}>
@@ -376,6 +379,8 @@ export const CourierHomeScreen = () => {
               </View>
             </View>
 
+            <View style={styles.cartRule}><SingleMerchantNotice /></View>
+
             {/* Chips de filtro rápido */}
             <View style={styles.filtersWrapper}>
               <ScrollView
@@ -427,131 +432,11 @@ export const CourierHomeScreen = () => {
               }}
             />
 
-            {/* Promociones Hero */}
-            {promotions.length > 0 && (
-              <View style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <View style={styles.sectionTitleRow}>
-                    <Ionicons name="flame" size={18} color={Colors.primary} />
-                    <Text style={styles.sectionTitle}>Promociones de hoy</Text>
-                  </View>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={() => navigation.navigate('Promotions')}
-                  >
-                    <Text style={styles.seeAll}>Ver todas ({promotions.length})</Text>
-                  </TouchableOpacity>
-                </View>
-                <ScrollView
-                  ref={promosScrollRef}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.promosContainer}
-                >
-                  {promotions.map((promo) => (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      key={promo.id}
-                      style={[
-                        styles.promoCard,
-                        { width: responsiveCardWidth(screenW) },
-                        clayShadow,
-                      ]}
-                      onPress={() => navigation.navigate('Merchant', { id: promo.id })}
-                      activeOpacity={0.8}
-                    >
-                      <MerchantPhoto
-                        uri={promo.logoFileName}
-                        style={styles.promoImage}
-                        iconName="pricetags-outline"
-                        iconSize={36}
-                      />
-                      <View style={styles.promoOverlay} />
-                      <View style={styles.promoContent}>
-                        <View style={styles.promoBadge}>
-                          <Ionicons name="pricetag" size={10} color={Colors.white} />
-                          <Text style={styles.promoBadgeText}>
-                            {promo.promoCount} OFERTA{promo.promoCount > 1 ? 'S' : ''}
-                          </Text>
-                        </View>
-                        <Text style={styles.promoTitle} numberOfLines={1}>
-                          {promo.name}
-                        </Text>
-                        <View style={styles.promoFooterRow}>
-                          <Text style={styles.promoSub}>
-                            ⏱ ~{promo.prepMinutes} min • 📍 {formatearDistancia(promo.distanceKm)}
-                          </Text>
-                          <View style={styles.promoCtaBtn}>
-                            <Text style={styles.promoCtaText}>Ver carta</Text>
-                            <Ionicons name="chevron-forward" size={12} color={Colors.white} />
-                          </View>
-                        </View>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
-            {/* Comercios Destacados */}
-            {featured.length > 0 && (
-              <View style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <View style={styles.sectionTitleRow}>
-                    <Ionicons name="star" size={16} color={Colors.warning} />
-                    <Text style={styles.sectionTitle}>Destacados</Text>
-                  </View>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={() => navigation.navigate('Comercios')}
-                  >
-                    <Text style={styles.seeAll}>Ver todos</Text>
-                  </TouchableOpacity>
-                </View>
-                <ScrollView
-                  ref={featuredScrollRef}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.featuredContainer}
-                >
-                  {featured.map((merchant) => (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      key={merchant.id}
-                      style={[styles.featuredCard, clayShadow]}
-                      onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
-                      activeOpacity={0.8}
-                    >
-                      <View style={styles.featuredImageWrap}>
-                        <MerchantPhoto
-                          uri={merchant.logoFileName}
-                          style={styles.featuredImage}
-                          iconSize={28}
-                        />
-                        <View style={styles.featuredTimeBadge}>
-                          <Ionicons name="time-outline" size={10} color={Colors.textPrimary} />
-                          <Text style={styles.featuredTimeText}>{merchant.prepMinutes} min</Text>
-                        </View>
-                      </View>
-                      <View style={styles.featuredBody}>
-                        <Text style={styles.featuredName} numberOfLines={1}>
-                          {merchant.name}
-                        </Text>
-                        <Text style={styles.featuredKind} numberOfLines={1}>
-                          {NOMBRE_POR_KIND[merchant.kind] ?? merchant.kind}
-                        </Text>
-                        <View style={styles.featuredFooter}>
-                          <Ionicons name="navigate-outline" size={11} color={Colors.primary} />
-                          <Text style={styles.featuredDistance}>
-                            {formatearDistancia(merchant.distanceKm)}
-                          </Text>
-                        </View>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
+            {discoveryError ? <TouchableOpacity accessibilityRole="button" onPress={loadDiscovery} style={styles.discoveryRetry}>
+              <Text style={styles.nearbyMetaText}>{discoveryError}</Text>
+            </TouchableOpacity>:null}
+            <CourierDiscovery data={discovery} filter={activeFilter} onProduct={openProduct}
+              onMerchant={id=>navigation.navigate('Merchant',{id})}/>
 
             {/* Lista Principal de Comercios */}
             {filteredNearby.length > 0 && (
@@ -563,8 +448,8 @@ export const CourierHomeScreen = () => {
                       {activeFilter === 'promo'
                         ? 'Locales con promociones'
                         : activeFilter === 'rapido'
-                          ? 'Entregas más rápidas'
-                          : 'Cerca de ti'}
+                          ? 'Locales con menor preparación'
+                          : 'Restaurantes y locales cerca de ti'}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -639,6 +524,8 @@ export const CourierHomeScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  cartRule:{marginHorizontal:20,marginTop:16},
+  discoveryRetry: {padding:16,marginHorizontal:20,borderRadius:16,backgroundColor:Colors.chipBg},
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -885,10 +772,6 @@ const styles = StyleSheet.create({
     fontFamily: 'NunitoSans_700Bold',
     color: Colors.primaryText,
     fontSize: 12,
-  },
-  promosContainer: {
-    gap: CARD_GAP,
-    paddingBottom: spacing.sm,
   },
   promoCard: {
     height: 160,

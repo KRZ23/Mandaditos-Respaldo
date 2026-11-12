@@ -157,9 +157,27 @@ export const ActiveDeliveryScreen = () => {
     }, []),
   )
 
+  const salirPedidoLiberado = useCallback((reason?: string) => {
+    useOrderStore.getState().setActiveOrder(null)
+    notify.error(
+      'Te quitamos el mandado',
+      reason === 'DRIVER_INACTIVO'
+        ? 'No llegaste al recojo a tiempo y volvió a la lista. Cuenta como abandono.'
+        : 'Volvió a la lista de mandados.',
+    )
+    navigation.navigate('Home')
+  }, [navigation])
+
   const { reportLocation, reportStatus } = useTrackingSocket({
     orderId: order?.id,
     enabled: gpsActive,
+    // `order:released` llega por la sala del pedido. Escucharlo también con
+    // el hook evita depender solo del evento dirigido al socket del usuario:
+    // si el socket reconectó entre la asignación y el vencimiento, la sala se
+    // vuelve a suscribir al abrir esta pantalla.
+    onOrderReleased: useCallback((data) => {
+      if (data.orderId === order?.id) salirPedidoLiberado(data.reason)
+    }, [order?.id, salirPedidoLiberado]),
     // El cliente canceló y el servidor borró la orden: fuera de la entrega.
     onOrderDeleted: useCallback(() => {
       useOrderStore.getState().setActiveOrder(null)
@@ -167,25 +185,31 @@ export const ActiveDeliveryScreen = () => {
     }, [navigation]),
   })
 
-  // El barrido le quitó el mandado (no llegó al recojo a tiempo): ya no es
-  // suyo. Escucha `delivery:released` y no `order:taken`, que también le llega
-  // al repartidor que acaba de GANAR ese mandado. Sin esto la pantalla seguía mostrando una
-  // "Entrega activa" que en el servidor era de nadie.
+  // El aviso local llega a cero antes de que el barrido o un socket recuperado
+  // actualicen esta pantalla. Consulta la fuente de verdad cada 15 s desde ese
+  // momento; así también sale si el evento se perdió mientras el teléfono no
+  // tenía conexión.
+  useEffect(() => {
+    if (!order?.id || !order.releaseAt) return
+    const timer = setInterval(() => {
+      if (Date.parse(order.releaseAt!) > Date.now()) return
+      orderService.getDriverActive().then((active) => {
+        if (!active || active.id !== order.id) {
+          salirPedidoLiberado('DRIVER_INACTIVO')
+        } else if (active.releaseAt !== order.releaseAt) {
+          useOrderStore.getState().setActiveOrder(active)
+        }
+      }).catch(() => {})
+    }, 15_000)
+    return () => clearInterval(timer)
+  }, [order?.id, order?.releaseAt, salirPedidoLiberado])
+
+  // El evento de cancelación lo puede recibir por dos salas, así que se
+  // deduplica por pedido antes de mostrar el aviso del encargo en custodia.
   const orderIdActual = order?.id
   useEffect(() => {
     if (!orderIdActual) return
     const socket = getTrackingSocket()
-    const alPerderlo = (data: { orderId: string; reason: string }) => {
-      if (data.orderId !== orderIdActual) return
-      useOrderStore.getState().setActiveOrder(null)
-      notify.error(
-        'Te quitamos el mandado',
-        data.reason === 'DRIVER_INACTIVO'
-          ? 'No llegaste al recojo a tiempo y volvió a la lista. Cuenta como abandono.'
-          : 'Volvió a la lista de mandados.',
-      )
-      navigation.navigate('Home')
-    }
     // 2026-11-09: el cliente canceló. Con el repartidor ya en el recojo o con
     // el encargo encima, se le dice que puede quedárselo o desecharlo
     // (cláusula 5). Llega por la room del pedido y por la suya: una vez basta.
@@ -201,10 +225,8 @@ export const ActiveDeliveryScreen = () => {
       }
       // Sin encargo de por medio basta el aviso general de `useAppNotifications`.
     }
-    socket.on('delivery:released', alPerderlo)
     socket.on('order:cancelled', alCancelar)
     return () => {
-      socket.off('delivery:released', alPerderlo)
       socket.off('order:cancelled', alCancelar)
     }
   }, [orderIdActual, navigation])

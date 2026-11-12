@@ -1032,7 +1032,7 @@ lo del tramo en curso:
   **repartidor y cliente necesitan la build nueva a la vez**.
 - Si el barrido le quita el mandado (`order:taken` a su room), la pantalla se vacía y avisa. Antes
   quedaba una "Entrega activa" que en el servidor ya era de nadie.
-- Courier usa la misma pantalla; su mapa de seguimiento (`CourierTrackingScreen`) todavía no usa el hook.
+- Courier usa la misma pantalla del repartidor. Su seguimiento (`CourierTrackingScreen`) también reutiliza `useRutaDelMandado`: ruta al recojo primero y ruta a la entrega después.
 
 **Aviso antes de quitar el mandado.** El barrido le quita el mandado a quien no llega al recojo en
 `ASSIGNED_STALE_MINUTES` (12) o deja de reportar GPS, y antes lo hacía sin avisar a nadie. Ahora:
@@ -1244,6 +1244,32 @@ El ciclo 61 agregó el estado `PENDING`: se puede comprar el turno de noche mien
 el de día, y se activa solo cuando el actual vence. Lo asigna el admin desde el panel; la compra
 directa desde la app todavía no existe.
 
+### Courier: cocina primero; destino y negociación después (2026-11-11)
+
+El checkout móvil cobra solo los productos y **omite dirección de entrega**. El mismo pedido
+nace `PREPARING`, con `courier_delivery_pending = true` y destino NULL; recojo y descripción salen
+del negocio y del carrito. Migración: `91_courier_destino_despues_de_cocina.sql`.
+
+La cocina conserva sus estados reales: `PREPARING`, `READY`, `PICKED_UP`, `FAILED`, `CANCELLED`.
+Al marcar `READY`, se notifica al cliente por push y socket, pero no se publica a la flota mientras
+falte destino. En seguimiento se muestran cocina y reparto por separado: la preparación termina
+en «Listo para recoger». Una vez elegido el repartidor se reutiliza `DeliveryStepIndicator` con
+los pasos Asignado → En el punto → En camino → Entregado; `config/deliveryProgress.ts` comparte
+los pasos y su conversión desde el estado del pedido. `GET /orders/:id` incluye el estado real de
+cocina (`merchantStatus`), también cuando aún falta confirmar el destino.
+
+`CourierDeliveryScreen` reutiliza `CenterPinMap`, `AutocompleteInput`, `FeeNegotiator`, `BidRow`,
+`useOrderBids` y los mismos endpoints de ofertas de Mandaditos. El cliente confirma el destino y
+**ofrece su tarifa** (mínimo S/3; sugerencia referencial). `POST /orders/:id/courier-delivery`
+valida dueño, comida pagada, cocina lista y cobertura; actualiza el mismo pedido y su pago de
+reparto en una transacción y recién lo pasa a `PENDING_ASSIGNMENT`. El cargo de comida no cambia.
+Los repartidores aceptan el precio o contraofertan; el cliente elige o rechaza. Sin ofertas, puede
+ajustar su tarifa mediante `PUT /orders/:id/fee`. La entrega usa los estados y códigos ya existentes.
+
+Los pedidos anteriores conservan su destino y comportamiento; el despacho inmediato descrito
+abajo se mantiene para esa compatibilidad. Un checkout nuevo sin destino espera siempre `READY`,
+incluso si el comercio tiene `immediate_dispatch`. No se crea otro mandado ni se vuelve a cobrar.
+
 ### Pedido rápido: el comercio sin cocina no hace esperar (ciclo 63)
 
 En Courier el pedido nacía en `PREPARING` y solo salía a la flota cuando el comercio lo marcaba
@@ -1252,8 +1278,8 @@ licorería no preparan nada: baja el producto de la estantería y lo embolsa. Ah
 esperaba **dos tramos en serie** donde debía haber uno.
 
 `merchants.immediate_dispatch` decide, y se siembra por rubro al crear el comercio
-(`despachoInmediatoPorRubro`: todo lo que no sea `RESTAURANTE`). Con él en `true` el pedido nace
-publicado y la flota lo ve mientras el comercio embolsa.
+(`despachoInmediatoPorRubro`: todo lo que no sea `RESTAURANTE`). En pedidos anteriores que ya aportan destino, con él en `true` el pedido nace
+publicado y la flota lo ve al pagarse mientras el comercio embolsa.
 
 > La regla vive en TypeScript y viaja como un parámetro más del INSERT. Calcularla dentro del
 > `VALUES` con `$2 <> 'RESTAURANTE'` hacía que Postgres dedujera dos tipos para el mismo

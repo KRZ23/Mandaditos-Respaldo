@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
 import { recorrido } from './pricing'
+import { haversineM } from '../services/geofence'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import type { DbOrder } from '../types/db'
 import { mapOrder, type OrderRow } from '../services/orderMapper'
@@ -343,8 +344,9 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
           provider: string | null
           merchant_note: string | null
           recojo_verificado: boolean
+          merchant_status: string
         }>(
-          `SELECT mc.charged_amount, mc.method, mc.provider, mo.merchant_note,
+          `SELECT mc.charged_amount, mc.method, mc.provider, mo.merchant_note, mo.status AS merchant_status,
                   (mo.pickup_code_verified_at IS NOT NULL) AS recojo_verificado
              FROM merchant_orders mo
              LEFT JOIN merchant_charges mc ON mc.order_id = mo.order_id
@@ -362,6 +364,7 @@ router.get('/orders/:id', requireAuth, async (req: Request, res: Response) => {
           unitPrice: veMontos ? Number(i.unit_price_snapshot) : undefined,
           lineTotal: veMontos ? Number(i.line_total) : undefined,
         })),
+        merchantStatus: cobro?.merchant_status ?? null,
         merchantNote: cobro?.merchant_note ?? null,
         // El local ya ingresó el código de recojo y le entregó la comida.
         pickupCodeVerified: cobro?.recojo_verificado ?? false,
@@ -446,6 +449,20 @@ router.post('/orders', requireAuth, requireRole('CLIENT'), orderCreateLimiter, a
     ] as const
     if (puntos.some(([lat, lng]) => lat != null && lng != null && !dentroDeZonaServicio(lat, lng))) {
       res.status(422).json({ error: MENSAJE_FUERA_DE_ZONA, code: 'fuera_de_zona' })
+      return
+    }
+    if (
+      data.pickupLat != null && data.pickupLng != null &&
+      data.deliveryLat != null && data.deliveryLng != null &&
+      haversineM(
+        { lat: data.pickupLat, lng: data.pickupLng },
+        { lat: data.deliveryLat, lng: data.deliveryLng },
+      ) < 30
+    ) {
+      res.status(422).json({
+        error: 'El punto de recojo y el de entrega deben ser distintos. Mueve el pin de entrega.',
+        code: 'puntos_iguales',
+      })
       return
     }
 

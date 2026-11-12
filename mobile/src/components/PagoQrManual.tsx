@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, Image, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native'
+import { AppState, View, Text, Image, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { elegirImagen } from '../store/elegirImagenStore'
 import * as Clipboard from 'expo-clipboard'
@@ -11,6 +11,7 @@ import { API_BASE_URL } from '../config/api'
 import { notify } from '../store/feedbackStore'
 import { mensajeDeErrorDePago } from '../hooks/useMercadoPago'
 import { usePromoPlazo } from '../hooks/usePromoPlazo'
+import { getTrackingSocket } from '../ws/trackingSocket'
 import { PromoPlazoBanner } from './PromoPlazoBanner'
 
 /**
@@ -67,6 +68,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
   const [, setTic] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const montado = useRef(true)
+  const successOrder = useRef<string | null>(null)
 
   useEffect(() => {
     onPuedeCancelar?.(estado === 'pagar')
@@ -88,56 +90,89 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
     return r
   }, [orderId])
 
+  const confirmarPagado = useCallback(() => {
+    if (!montado.current || successOrder.current === orderId) return
+    successOrder.current = orderId
+    setEstado('pagado')
+    onSuccess?.(orderId)
+  }, [orderId, onSuccess])
+
   useEffect(() => {
     ;(async () => {
       try {
-        const [config, actual] = await Promise.all([
-          apiService.get<ConfigQr>(`/payments/config?orderId=${encodeURIComponent(orderId)}`),
-          leerEstado(),
-        ])
+        const actual = await leerEstado()
         if (!montado.current) return
+        // Un pedido ya pagado puede no admitir volver a pedir su QR.
+        if (actual.paymentStatus === 'paid') {
+          confirmarPagado()
+          return
+        }
+        const config = await apiService.get<ConfigQr>(`/payments/config?orderId=${encodeURIComponent(orderId)}`)
+        if (!montado.current || successOrder.current === orderId) return
         setCfg(config)
         sincronizarPromo(config.promoPayUntil, config.amount)
-        if (actual.paymentStatus === 'paid') {
-          setEstado('pagado')
-          onSuccess?.(orderId)
-        } else if (actual.paymentStatus === 'awaiting_confirmation') {
+        if (actual.paymentStatus === 'awaiting_confirmation') {
           setPlazo(actual.payment?.confirmDeadline ? new Date(actual.payment.confirmDeadline).getTime() : null)
           setEstado('esperando')
         } else {
           setEstado('pagar')
         }
       } catch (err) {
-        if (!montado.current) return
+        if (!montado.current || successOrder.current === orderId) return
         setError(mensajeDeErrorDePago(err, 'No se pudo cargar el QR del local.'))
         setEstado('pagar')
       }
     })()
-  }, [orderId, leerEstado, onSuccess, sincronizarPromo])
+  }, [orderId, leerEstado, confirmarPagado, sincronizarPromo])
 
-  // Esperando al local: se pregunta cada pocos segundos y se cuenta hacia atrás.
+  // La confirmación puede llegar con el QR visible, no solo después de
+  // subir una captura desde este montaje (otro dispositivo o reconexión).
   useEffect(() => {
-    if (estado !== 'esperando') return
-    const reloj = setInterval(() => setTic((t) => t + 1), 1000)
-    const sondeo = setInterval(async () => {
+    if (estado !== 'pagar' && estado !== 'esperando') return
+    let active = true
+    let checking = false
+    const comprobar = async () => {
+      if (!active || checking || successOrder.current === orderId) return
+      checking = true
       try {
         const r = await leerEstado()
-        if (!montado.current) return
-        if (r.paymentStatus === 'paid') {
-          setEstado('pagado')
-          onSuccess?.(orderId)
-        } else if (r.payment?.status === 'FAILED' || r.paymentStatus === 'payment_failed') {
-          setEstado('rechazado')
+        if (!active || !montado.current) return
+        if (r.paymentStatus === 'paid') confirmarPagado()
+        else if (r.payment?.status === 'FAILED' || r.paymentStatus === 'payment_failed') setEstado('rechazado')
+        else if (r.paymentStatus === 'awaiting_confirmation') {
+          setPlazo(r.payment?.confirmDeadline ? new Date(r.payment.confirmDeadline).getTime() : null)
+          setEstado('esperando')
         }
       } catch {
-        // Un sondeo que falla no dice nada del pago: se reintenta en el siguiente.
-      }
-    }, SONDEO_MS)
-    return () => {
-      clearInterval(reloj)
-      clearInterval(sondeo)
+        // Un fallo de red no cambia el resultado del pago.
+      } finally { checking = false }
     }
-  }, [estado, leerEstado, orderId, onSuccess])
+    const socket = getTrackingSocket()
+    const conectar = () => {
+      socket.emit('client:subscribe', { orderId })
+      void comprobar()
+    }
+    const actualizar = (event: { orderId: string }) => {
+      if (event.orderId === orderId) void comprobar()
+    }
+    socket.on('connect', conectar)
+    socket.on('order:status', actualizar)
+    if (socket.connected) conectar()
+    else void comprobar()
+    const foreground = AppState.addEventListener('change', state => {
+      if (state === 'active') void comprobar()
+    })
+    const sondeo = setInterval(comprobar, SONDEO_MS)
+    const reloj = estado === 'esperando' ? setInterval(() => setTic(t => t + 1), 1000) : null
+    return () => {
+      active = false
+      clearInterval(sondeo)
+      if (reloj) clearInterval(reloj)
+      foreground.remove()
+      socket.off('connect', conectar)
+      socket.off('order:status', actualizar)
+    }
+  }, [estado, leerEstado, orderId, confirmarPagado])
 
   const copiar = useCallback(async (texto: string, que: string) => {
     await Clipboard.setStringAsync(texto)
@@ -243,10 +278,13 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
           <Image source={{ uri: cfg.qrUrl }} style={styles.qr} resizeMode="contain" />
           {cfg.holder && <Text style={styles.titular}>{cfg.holder}</Text>}
           {cfg.phone && (
-            <TouchableOpacity accessibilityRole="button" style={styles.fila} onPress={() => copiar(cfg.phone!, 'Número')}>
-              <Text style={styles.dato}>{cfg.phone}</Text>
-              <Ionicons name="copy-outline" size={16} color={Colors.primary} />
-            </TouchableOpacity>
+            <View style={styles.destinatario}>
+              <Text style={styles.texto}>Número para Yape / Plin</Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Copiar número de pago: ${cfg.phone}`} style={styles.fila} onPress={() => copiar(cfg.phone!, 'Número')}>
+                <Text style={styles.dato}>{cfg.phone}</Text>
+                <Ionicons name="copy-outline" size={16} color={Colors.primary} />
+              </TouchableOpacity>
+            </View>
           )}
           <TouchableOpacity accessibilityRole="button" style={styles.fila} onPress={() => copiar(cfg.code, 'Código')}>
             <Text style={styles.texto}>En el mensaje del yapeo escribe: </Text>
@@ -300,6 +338,7 @@ const styles = StyleSheet.create({
   subtitulo: { ...typography.bodyBold, color: Colors.textPrimary, alignSelf: 'flex-start' },
   texto: { ...typography.caption, color: Colors.textSecondary, textAlign: 'center' },
   plazo: { ...typography.bodyBold, color: Colors.warningText },
+  destinatario: { alignItems: 'center', gap: 4 },
   qr: { width: 220, height: 220, borderRadius: radius.md },
   preview: { width: '100%', height: 220, borderRadius: radius.md, backgroundColor: Colors.background },
   titular: { ...typography.bodyBold, color: Colors.textPrimary },

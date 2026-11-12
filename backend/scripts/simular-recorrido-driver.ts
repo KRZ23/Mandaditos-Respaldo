@@ -41,11 +41,22 @@ async function main() {
     const expires = Date.now() + 60 * 60_000
     while (!stop && Date.now() < expires) {
       const { rows: [o] } = await pool.query(`SELECT o.status,o.pickup_lat,o.pickup_lng,o.delivery_lat,o.delivery_lng,
-        o.handoff_lat,o.handoff_lng,o.handoff_from_driver_id,d.status AS delivery_status,g.last_lat,g.last_lng
-        FROM orders o JOIN deliveries d ON d.order_id=o.id AND d.released_at IS NULL
-        LEFT JOIN driver_gps_track g ON g.driver_id=d.driver_id
-        WHERE o.id=$1 AND d.driver_id=$2`, [orderId, driverId])
-      if (!o || !['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(o.status)) {
+        o.handoff_lat,o.handoff_lng,o.handoff_from_driver_id,d.driver_id,d.status AS delivery_status,g.last_lat,g.last_lng
+        FROM orders o
+        LEFT JOIN deliveries d ON d.order_id=o.id AND d.released_at IS NULL AND d.driver_id=$2
+        LEFT JOIN driver_gps_track g ON g.driver_id=$2
+        WHERE o.id=$1`, [orderId, driverId])
+      if (!o) {
+        console.log('El pedido ya no existe. Simulación detenida.')
+        break
+      }
+      if (o.status === 'PENDING_ASSIGNMENT') {
+        if (phase !== 'ESPERA_ASIGNACION') console.log('Pedido buscando repartidor. Esperando que vuelvan a asignarlo a Carlos.')
+        phase = 'ESPERA_ASIGNACION'
+        await delay(3_000)
+        continue
+      }
+      if (!['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].includes(o.status) || o.driver_id !== driverId) {
         console.log('El mandado terminó o dejó de estar asignado. Simulación detenida.')
         break
       }

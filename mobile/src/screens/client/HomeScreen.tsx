@@ -40,6 +40,7 @@ import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
 import { useChatStore } from '../../store/chatStore'
 import { notify } from '../../store/feedbackStore'
+import { haversineMeters } from '../../services/maps'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { secondsLeft } from '../../config/bids'
 import { ActiveOrderBanner } from '../../components/ActiveOrderBanner'
@@ -373,6 +374,13 @@ export const HomeScreen = () => {
       setDelivery(draft.pickupAddress, draft.pickupCoords)
       setStep('delivery')
     } else if (draft.step === 'delivery') {
+      if (
+        draft.pickupCoords && draft.deliveryCoords &&
+        haversineMeters(draft.pickupCoords, draft.deliveryCoords) < 30
+      ) {
+        notify.warning('Elige otro punto', 'El recojo y la entrega no pueden ser el mismo lugar. Mueve el pin B antes de continuar.')
+        return
+      }
       setStep('details')
     }
   }, [setStep, setDelivery])

@@ -5,6 +5,8 @@ import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import {
   ORDER_PENDING_TTL_MINUTES,
   ASSIGNED_STALE_MINUTES,
+  ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES,
+  ASSIGNED_PICKUP_RADIUS_METERS,
   ASSIGNED_OFFLINE_GRACE_MINUTES,
   ASSIGNED_WARN_BEFORE_MINUTES,
   ASSIGNED_OFFLINE_WARN_MINUTES,
@@ -265,8 +267,26 @@ async function liberarAsignadosMuertos(): Promise<number> {
             (g.updated_at IS NULL OR g.updated_at < now() - ($2 || ' minutes')::interval)
             AND d.assigned_at < now() - ($2 || ' minutes')::interval
           )
+        )
+        -- Si el GPS fresco confirma que ya llegó al radio del recojo, dale
+        -- dos minutos para deslizar "Llegué". No se extiende si está sin GPS.
+        AND NOT (
+          g.updated_at > now() - ($2 || ' minutes')::interval
+          AND o.pickup_lat IS NOT NULL AND o.pickup_lng IS NOT NULL
+          AND g.last_lat IS NOT NULL AND g.last_lng IS NOT NULL
+          AND 6371000 * 2 * asin(sqrt(least(1,
+            power(sin(radians((o.pickup_lat::double precision - g.last_lat::double precision) / 2)), 2)
+            + cos(radians(g.last_lat::double precision)) * cos(radians(o.pickup_lat::double precision))
+              * power(sin(radians((o.pickup_lng::double precision - g.last_lng::double precision) / 2)), 2)
+          ))) <= $3::int
+          AND d.assigned_at >= now() - (($1::int + $4::int) || ' minutes')::interval
         )`,
-    [String(ASSIGNED_STALE_MINUTES), String(ASSIGNED_OFFLINE_GRACE_MINUTES)],
+    [
+      String(ASSIGNED_STALE_MINUTES),
+      String(ASSIGNED_OFFLINE_GRACE_MINUTES),
+      String(ASSIGNED_PICKUP_RADIUS_METERS),
+      String(ASSIGNED_PICKUP_CONFIRM_GRACE_MINUTES),
+    ],
   )
 
   let liberados = 0

@@ -21,6 +21,21 @@ export interface Merchant {
   available: { abierto: boolean; motivo: string }
 }
 
+export interface ProductPromotion {
+  id: string
+  name: string
+  kind: 'PORCENTAJE' | 'MONTO' | 'PRECIO_FIJO' | 'CANTIDAD'
+  value?: number | null
+  scope?: 'ITEM' | 'CATEGORIA' | 'PEDIDO'
+  startsAt?: string | null
+  endsAt?: string | null
+  weekdays?: number[] | null
+  maxRedemptions?: number | null
+  conditionsText: string
+  buyQty?: number
+  payQty?: number
+}
+
 export interface MenuItem {
   id: string
   categoryId: string | null
@@ -29,7 +44,7 @@ export interface MenuItem {
   photoUrl: string | null
   listPrice: number
   price: number
-  promo: { id: string; name: string; discount: number } | null
+  promo: ProductPromotion | null
   requiresAgeCheck: boolean
   hasOptions: boolean
 }
@@ -101,9 +116,9 @@ export interface CheckoutLineInput {
 }
 
 export interface CheckoutInput {
-  deliveryAddress: string
-  deliveryLat: number
-  deliveryLng: number
+  deliveryAddress?: string
+  deliveryLat?: number
+  deliveryLng?: number
   paymentMethod: MerchantPaymentMethod
   /** La versión de carta que vio el carrito. Si cambió: 409 `menu_changed`. */
   menuVersion: number
@@ -134,6 +149,18 @@ export interface CheckoutResult {
   totalAmount: number
 }
 
+export interface DiscoveryProduct {
+  id: string; merchantId: string; merchantName: string; kind: string
+  logoFileName: string | null; distanceKm: number; prepMinutes: number
+  name: string; description: string | null; photoUrl: string | null
+  listPrice: number; price: number; requiresAgeCheck: boolean
+  promo: ProductPromotion | null
+}
+export interface CourierDiscovery {
+  products: DiscoveryProduct[]
+  orderPromos: { id: string; merchantId: string; merchantName: string; name: string; conditionsText: string; minOrder: number | null; bannerUrl: string | null }[]
+}
+
 export class MerchantService {
   private api: ApiService
 
@@ -155,6 +182,10 @@ export class MerchantService {
       `/merchants?${params.toString()}`,
     )
     return res.merchants
+  }
+
+  async getDiscovery(lat: number, lng: number): Promise<CourierDiscovery> {
+    return this.api.get(`/courier/discovery?lat=${lat}&lng=${lng}`)
   }
 
   async getMerchant(id: string): Promise<Merchant> {
@@ -195,6 +226,10 @@ export class MerchantService {
    * `menu_changed`, `fuera_de_radio`, `opcion_invalida`… — quien llama los
    * distingue por el código, no por el texto.
    */
+  async confirmDeliveryDestination(orderId: string, input: {deliveryAddress:string;deliveryLat:number;deliveryLng:number;deliveryFee:number}): Promise<{ok:boolean;deliveryFee?:number}> {
+    return this.api.post(`/orders/${orderId}/courier-delivery`, input)
+  }
+
   async checkout(merchantId: string, input: CheckoutInput): Promise<CheckoutResult> {
     return this.api.post(`/merchants/${merchantId}/checkout`, input)
   }

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { confirmar } from './dialogoStore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
 /**
@@ -22,6 +23,7 @@ export interface CartItem {
   id: string
   name: string
   description: string
+  photoUrl?: string | null
   price: number
   quantity: number
   options: CartSelectedOption[]
@@ -40,10 +42,11 @@ interface CartState {
    */
   menuVersion: number | null
 
-  addItem: (item: Omit<CartItem, 'quantity'> & { menuVersion?: number }, quantity?: number) => void
+  addItem: (item: Omit<CartItem, 'quantity'> & { menuVersion?: number }, quantity?: number) => Promise<boolean>
   /** `key` viene de `cartItemKey(item)`, no del `id` del producto. */
   removeItem: (key: string) => void
   updateQuantity: (key: string, quantity: number) => void
+  syncItemPhotos: (merchantId: string, photos: Record<string, string | null>) => void
   clearCart: () => void
   getItemCount: () => number
   /** La comida: lo único que se paga dentro de la app. */
@@ -82,27 +85,38 @@ export const useCartStore = create<CartState>()(
       merchantId: null,
       menuVersion: null,
 
-      addItem: ({ menuVersion, ...incoming }, quantity = 1) => {
+      addItem: async ({ menuVersion, ...incoming }, quantity = 1) => {
         const qty = Math.max(1, Math.floor(quantity))
         const key = cartItemKey(incoming)
-        const { items, merchantId, menuVersion: current } = get()
-
-        // Si el carrito tiene items de otro comercio, limpiarlo.
-        if (merchantId && merchantId !== incoming.merchantId) {
+        // El consentimiento corresponde al contenido exacto que se reemplaza.
+        // Si cambia mientras el diálogo está abierto, se comprueba otra vez.
+        while (get().items.length && get().merchantId && get().merchantId !== incoming.merchantId) {
+          const snapshot = get()
+          const count = snapshot.items.reduce((total, item) => total + item.quantity, 0)
+          const accepted = await confirmar({
+            titulo: '¿Cambiar de comercio?',
+            mensaje: `Tu carrito tiene ${count} ${count === 1 ? 'producto de otro comercio' : 'productos de otro comercio'}. Si continúas, se quitarán y se agregará «${incoming.name}». Solo puedes comprar a un comercio por pedido.`,
+            aceptar: 'Cambiar de comercio',
+            cancelar: 'Conservar carrito',
+            destructivo: true,
+          })
+          if (!accepted) return false
+          if (get().items !== snapshot.items || get().merchantId !== snapshot.merchantId) continue
           set({
             items: [{ ...incoming, quantity: qty }],
             merchantId: incoming.merchantId,
             menuVersion: menuVersion ?? null,
           })
-          return
+          return true
         }
+        const { items, menuVersion: current } = get()
 
         const nextVersion = menuVersion ?? current
         const existing = items.find((i) => cartItemKey(i) === key)
         if (existing) {
           set({
             items: items.map((i) =>
-              cartItemKey(i) === key ? { ...i, quantity: i.quantity + qty } : i,
+              cartItemKey(i) === key ? { ...i, quantity: i.quantity + qty, photoUrl: incoming.photoUrl ?? i.photoUrl } : i,
             ),
             merchantId: incoming.merchantId,
             menuVersion: nextVersion,
@@ -114,6 +128,7 @@ export const useCartStore = create<CartState>()(
             menuVersion: nextVersion,
           })
         }
+        return true
       },
 
       removeItem: (key) =>
@@ -134,6 +149,19 @@ export const useCartStore = create<CartState>()(
         set((state) => ({
           items: state.items.map((i) => (cartItemKey(i) === key ? { ...i, quantity } : i)),
         }))
+      },
+
+      // Completa carritos guardados antes de incluir fotos, sin recalcular importes.
+      syncItemPhotos: (merchantId, photos) => {
+        const state = get()
+        if (state.merchantId !== merchantId) return
+        let changed = false
+        const items = state.items.map(item => {
+          if (!(item.id in photos) || item.photoUrl === photos[item.id]) return item
+          changed = true
+          return { ...item, photoUrl: photos[item.id] }
+        })
+        if (changed) set({ items })
       },
 
       clearCart: () => set({ items: [], merchantId: null, menuVersion: null }),

@@ -16,6 +16,7 @@ import { query } from '../db'
 export type PromoKind = 'PORCENTAJE' | 'MONTO' | 'PRECIO_FIJO' | 'CANTIDAD'
 
 export interface PromoVigente {
+  merchantId?: string
   id: string
   name: string
   kind: PromoKind
@@ -28,6 +29,8 @@ export interface PromoVigente {
   /** Cupo total; `null` = ilimitada. Se re-chequea en el cobro bajo lock. */
   maxRedemptions: number | null
   conditionsText: string
+  startsAt?: string | null
+  weekdays?: number[] | null
   endsAt: string | null
   bannerUrl: string | null
 }
@@ -43,12 +46,12 @@ export interface PromoVigente {
  * de la transacción y con `pg_advisory_xact_lock` sobre la promoción, o dos
  * checkouts simultáneos se llevan el mismo último.
  */
-export async function promosVigentes(merchantId: string): Promise<PromoVigente[]> {
+export async function promosVigentes(merchantId: string | string[]): Promise<PromoVigente[]> {
   const filas = await query<any>(
-    `SELECT p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty, p.scope,
-            p.target_id, p.min_order, p.max_redemptions, p.conditions_text, p.ends_at, p.banner_url
+    `SELECT p.merchant_id, p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty, p.scope,
+            p.target_id, p.min_order, p.max_redemptions, p.conditions_text, p.starts_at, p.weekdays, p.ends_at, p.banner_url
        FROM menu_promotions p
-      WHERE p.merchant_id = $1
+      WHERE p.merchant_id = ANY($1::uuid[])
         AND p.is_active = true
         AND (p.starts_at IS NULL OR p.starts_at <= now())
         AND (p.ends_at   IS NULL OR p.ends_at   >  now())
@@ -63,10 +66,11 @@ export async function promosVigentes(merchantId: string): Promise<PromoVigente[]
           )
         )
       ORDER BY p.name`,
-    [merchantId, process.env.BUSINESS_TIMEZONE ?? 'America/Lima'],
+    [Array.isArray(merchantId) ? merchantId : [merchantId], process.env.BUSINESS_TIMEZONE ?? 'America/Lima'],
   )
 
   return filas.map((f) => ({
+    merchantId: f.merchant_id,
     id: f.id,
     name: f.name,
     kind: f.kind,
@@ -78,6 +82,8 @@ export async function promosVigentes(merchantId: string): Promise<PromoVigente[]
     minOrder: f.min_order === null ? null : Number(f.min_order),
     maxRedemptions: f.max_redemptions === null ? null : Number(f.max_redemptions),
     conditionsText: f.conditions_text,
+    startsAt: f.starts_at,
+    weekdays: f.weekdays,
     endsAt: f.ends_at,
     bannerUrl: f.banner_url,
   }))
@@ -92,6 +98,11 @@ export interface PrecioAplicado {
     id: string
     name: string
     kind: PromoKind
+    value?: number | null
+    scope?: 'ITEM' | 'CATEGORIA' | 'PEDIDO'
+    startsAt?: string | null
+    weekdays?: number[] | null
+    maxRedemptions?: number | null
     conditionsText: string
     endsAt: string | null
     /** Solo en CANTIDAD: "lleva 3, paga 2". El descuento depende de cuántas lleve. */
@@ -166,6 +177,11 @@ export function aplicarPromo(
       id: mejor.id,
       name: mejor.name,
       kind: mejor.kind,
+      value: mejor.value,
+      scope: mejor.scope,
+      startsAt: mejor.startsAt ?? null,
+      weekdays: mejor.weekdays ?? null,
+      maxRedemptions: mejor.maxRedemptions,
       conditionsText: mejor.conditionsText,
       endsAt: mejor.endsAt,
       ...(mejor.kind === 'CANTIDAD'

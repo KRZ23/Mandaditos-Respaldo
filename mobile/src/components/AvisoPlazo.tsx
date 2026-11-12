@@ -87,6 +87,20 @@ export const AvisoPlazoRepartidor = ({
 
   const cerca = posicion && recojo ? haversineMeters(posicion, recojo) < CERCA_M : false
   const quietoSeg = quietoDesde ? (ahora - quietoDesde) / 1000 : 0
+
+  // Al entrar al radio del recojo, el plazo deja de apurar: falta confirmar
+  // la llegada en pantalla. El servidor concede el mismo margen de 2 min.
+  if (cerca && gpsActivo) {
+    return (
+      <View style={styles.tranquilo} accessibilityRole="text">
+        <Ionicons name="location" size={16} color={Colors.success} />
+        <Text style={styles.tranquiloTexto}>
+          Estás cerca del recojo. Cuando estés en la puerta, desliza “Llegué”.
+        </Text>
+      </View>
+    )
+  }
+
   const motivo: 'gps' | 'tiempo' | 'quieto' | null = !gpsActivo
     ? 'gps'
     : (hastaAviso != null && hastaAviso <= 0) || restante <= 0

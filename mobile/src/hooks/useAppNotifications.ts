@@ -44,7 +44,9 @@ export function useAppNotifications() {
     // pantalla de seguimiento ya muestra por pasos.
     const handleOrderStatus = (data: OrderStatusEvent) => {
       if (useAuthStore.getState().user?.role !== 'CLIENT') return
-      if (data.status === 'ASSIGNED') {
+      if (data.courierReady) {
+        notify.success('Tu pedido está listo', 'Confirma la entrega en el mapa, ofrece tu precio y elige repartidor.')
+      } else if (data.status === 'ASSIGNED') {
         notify.info('Repartidor asignado', 'Tu mandado ya tiene repartidor')
       } else if (data.status === 'IN_TRANSIT') {
         notify.info('Repartidor en camino', 'Tu mandado va hacia la entrega')

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { Colors } from '../theme/colors'
+import { CourierDeliveryScreen } from '../screens/courier/CourierDeliveryScreen'
 import { CourierHomeScreen } from '../screens/courier/CourierHomeScreen'
 import { ComerciosScreen } from '../screens/courier/ComerciosScreen'
 import { CourierOrdersScreen } from '../screens/courier/CourierOrdersScreen'
@@ -71,6 +72,7 @@ export const CourierStack = () => {
         component={CartScreen}
         options={{ headerShown: true, title: 'Carrito', headerTintColor: Colors.primary }}
       />
+      <Stack.Screen name="CourierDelivery" component={CourierDeliveryScreen} />
       <Stack.Screen
         name="Checkout"
         component={CheckoutScreen}

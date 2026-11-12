@@ -41,6 +41,7 @@ export type CourierStackParamList = {
   Merchant: { id: string }
   Product: { merchantId: string; productId: string }
   Cart: undefined
+  CourierDelivery: { orderId: string }
   Checkout: undefined
   /**
    * `pagado` distingue el pedido cobrado del que llegó acá con el cobro

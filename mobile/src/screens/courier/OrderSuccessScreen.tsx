@@ -49,7 +49,7 @@ export const OrderSuccessScreen = ({ route }: Props) => {
         </Text>
         <Text style={styles.description}>
           {pagado
-            ? 'Te avisamos cuando esté listo para que elijas repartidor entre las ofertas que lleguen. La tarifa del reparto se paga en la puerta, al recibir.'
+            ? 'Te avisamos cuando esté listo. Entonces confirmas tu dirección en el mapa y eliges repartidor entre las ofertas que lleguen. La tarifa del reparto se paga en la puerta, al recibir.'
             : 'Puedes pagarlo ahora o desde "Mis pedidos". Si no lo pagas en unos 35 minutos se cancela solo, sin ningún cobro.'}
         </Text>
 

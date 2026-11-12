@@ -102,6 +102,7 @@ export interface DriverLocationEvent {
 }
 
 export interface OrderStatusEvent {
+  courierReady?: boolean
   orderId: string
   status: string
   timestamp: string

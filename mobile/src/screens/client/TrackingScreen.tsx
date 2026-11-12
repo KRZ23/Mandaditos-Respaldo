@@ -34,6 +34,7 @@ import { notifyError } from '../../utils/errorMessage'
 import { Colors, legible } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow, clayPrimaryShadow } from '../../theme/claymorphism'
 import { formatCurrency } from '../../utils'
+import { haversineMeters } from '../../services/maps'
 import { categoryLabel, deliveryModeLabel, ERRAND_CATEGORIES } from '../../config/errandDetails'
 import type { Order, OrderStatus } from '../../types'
 import type { ClientTabParamList } from '../../types/navigation'
@@ -252,6 +253,15 @@ export const TrackingScreen = () => {
     order.status === 'PICKED_UP' ||
     order.status === 'IN_TRANSIT' ||
     order.status === 'DELIVERED'
+  const mismaReferenciaDeMapa =
+    !!order.pickupAddress?.trim() &&
+    order.pickupAddress.trim().toLocaleLowerCase() === order.deliveryAddress?.trim().toLocaleLowerCase() &&
+    order.pickupLat != null && order.pickupLng != null &&
+    order.deliveryLat != null && order.deliveryLng != null &&
+    haversineMeters(
+      { latitude: order.pickupLat, longitude: order.pickupLng },
+      { latitude: order.deliveryLat, longitude: order.deliveryLng },
+    ) > 50
   const estado = ESTADO[order.status]
   // Ciclo 38: cancelar sigue siendo posible después del recojo, pero deja de
   // ser gratis. `encargoYaRecogido` es lo que cambia el texto de la
@@ -497,15 +507,26 @@ export const TrackingScreen = () => {
           <View style={[styles.rutaPunto, { backgroundColor: Colors.mapStore }]}>
             <Text style={styles.rutaLetra}>A</Text>
           </View>
-          <Text style={styles.rutaTexto} numberOfLines={2}>{order.pickupAddress}</Text>
+          <View style={styles.rutaDatos}>
+            <Text style={styles.rutaEtiqueta}>PUNTO DE RECOJO · A</Text>
+            <Text style={styles.rutaTexto} numberOfLines={2}>{order.pickupAddress}</Text>
+          </View>
         </View>
         <View style={styles.rutaLinea} />
         <View style={styles.rutaFila}>
           <View style={[styles.rutaPunto, { backgroundColor: Colors.textPrimary }]}>
             <Text style={styles.rutaLetra}>B</Text>
           </View>
-          <Text style={styles.rutaTexto} numberOfLines={2}>{order.deliveryAddress}</Text>
+          <View style={styles.rutaDatos}>
+            <Text style={styles.rutaEtiqueta}>PUNTO DE ENTREGA · B</Text>
+            <Text style={styles.rutaTexto} numberOfLines={2}>{order.deliveryAddress}</Text>
+          </View>
         </View>
+        {mismaReferenciaDeMapa && (
+          <Text style={styles.mismaReferencia}>
+            El mapa encontró el mismo nombre de referencia para ambos puntos; A y B están marcados en lugares distintos.
+          </Text>
+        )}
         <View style={styles.infoDivisor} />
         <View style={styles.infoRow}>
           <Ionicons name="cash-outline" size={16} color={Colors.textSecondary} />
@@ -881,7 +902,20 @@ const styles = StyleSheet.create({
     fontFamily: 'NunitoSans_800ExtraBold',
     color: Colors.white,
   },
+  rutaDatos: { flex: 1, minWidth: 0, gap: 2 },
+  rutaEtiqueta: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_700Bold',
+    letterSpacing: 0.35,
+  },
   rutaTexto: { ...typography.caption, color: Colors.textPrimary, flex: 1 },
+  mismaReferencia: {
+    ...typography.small,
+    color: Colors.textSecondary,
+    marginLeft: 32,
+    marginTop: -4,
+  },
   rutaLinea: {
     width: 2,
     height: 12,

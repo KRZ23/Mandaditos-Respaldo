@@ -150,6 +150,7 @@ export interface Order {
    * de estar listo, así que el repartidor necesita distinguirlo.
    */
   merchantStatus?: string | null
+  courierDeliveryPending?: boolean
 }
 
 /**

@@ -56,9 +56,9 @@ export interface LineaCheckoutInput {
 
 export interface CheckoutInput {
   merchantId: string
-  deliveryAddress: string
-  deliveryLat: number
-  deliveryLng: number
+  deliveryAddress?: string
+  deliveryLat?: number
+  deliveryLng?: number
   paymentMethod: string
   /** La versión que vio el carrito. Si el menú cambió, 409 con el diff. */
   menuVersion: number
@@ -308,31 +308,28 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       )
     }
 
-    // El radio lo pone EL COMERCIO, y se revalida con el punto de entrega real.
-    const radioKm = Number(m.delivery_radius_km)
-    const dist = 6371 * Math.acos(
-      Math.min(1, Math.max(-1,
-        Math.cos((input.deliveryLat * Math.PI) / 180) * Math.cos((Number(m.lat) * Math.PI) / 180) *
-          Math.cos((Number(m.lng) * Math.PI) / 180 - (input.deliveryLng * Math.PI) / 180) +
-        Math.sin((input.deliveryLat * Math.PI) / 180) * Math.sin((Number(m.lat) * Math.PI) / 180),
-      )),
-    )
-    if (dist > radioKm) {
-      throw new CheckoutRechazado('fuera_de_radio', 'La dirección de entrega está fuera del radio de este comercio.', {
-        distanceKm: redondear(dist),
-        maxKm: radioKm,
-      })
+    const pendingDestination = input.deliveryAddress === undefined && input.deliveryLat === undefined && input.deliveryLng === undefined
+    if (!pendingDestination && (input.deliveryAddress === undefined || input.deliveryLat === undefined || input.deliveryLng === undefined)) {
+      throw new CheckoutRechazado('destino_incompleto', 'Confirma todos los datos de entrega.')
     }
-
-    // Ciclo 70: la tarifa sale de la distancia comercio -> entrega, con el
-    // recargo horario que corresponda. Antes era el promedio de la zona, que
-    // cobraba lo mismo por tres cuadras que por medio pueblo.
-    const entrega = { lat: Number(input.deliveryLat), lng: Number(input.deliveryLng) }
-    const fee = await estimarFeeDelivery(
-      { lat: Number(m.lat), lng: Number(m.lng), delivery_radius_km: radioKm },
-      entrega,
-    )
-    const tramo = recorrido({ lat: Number(m.lat), lng: Number(m.lng) }, entrega)
+    let fee = MIN_FEE
+    let tramo: { km: number | null; min: number | null } = { km: null, min: null }
+    // Compatibilidad con pedidos de versiones anteriores, que ya elegían destino.
+    if (!pendingDestination) {
+      const radioKm = Number(m.delivery_radius_km)
+      const entrega = { lat: input.deliveryLat!, lng: input.deliveryLng! }
+      tramo = recorrido({ lat: Number(m.lat), lng: Number(m.lng) }, entrega)
+      const dist = 6371 * Math.acos(Math.min(1, Math.max(-1,
+        Math.cos(entrega.lat*Math.PI/180)*Math.cos(Number(m.lat)*Math.PI/180)*Math.cos((Number(m.lng)-entrega.lng)*Math.PI/180)
+        +Math.sin(entrega.lat*Math.PI/180)*Math.sin(Number(m.lat)*Math.PI/180))))
+      if (dist > radioKm) {
+        throw new CheckoutRechazado('fuera_de_radio', 'La dirección de entrega está fuera del radio de este comercio.', {
+          distanceKm: redondear(dist),
+          maxKm: radioKm,
+        })
+      }
+      fee = await estimarFeeDelivery({ lat: Number(m.lat), lng: Number(m.lng), delivery_radius_km: radioKm }, entrega)
+    }
 
     const agora = await client.query<{ hora: string }>(
       `SELECT to_char(now() AT TIME ZONE $1, 'HH24:MI:SS') AS hora`,
@@ -539,14 +536,14 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     //
     // `merchant_orders` nace en PREPARING igual en los dos casos: el comercio
     // confirma que tiene el producto y lo embolsa; lo que cambia es cuándo.
-    const estadoInicial = m.immediate_dispatch ? 'PENDING_ASSIGNMENT' : 'PREPARING'
+    const estadoInicial = !pendingDestination && m.immediate_dispatch ? 'PENDING_ASSIGNMENT' : 'PREPARING'
 
     await client.query(
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status,
          item_description, pickup_address, pickup_lat, pickup_lng,
          delivery_address, delivery_lat, delivery_lng,
-         delivery_fee, payment_method, payment_status, route_km, route_min, published_at, menu_list_id)
-       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now(), $16)`,
+         delivery_fee, payment_method, payment_status, route_km, route_min, published_at, menu_list_id, courier_delivery_pending)
+       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now(), $16, $17)`,
       [
         orderId,
         clientId,
@@ -555,15 +552,16 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         m.address,
         Number(m.lat),
         Number(m.lng),
-        input.deliveryAddress,
-        input.deliveryLat,
-        input.deliveryLng,
+        input.deliveryAddress ?? null,
+        input.deliveryLat ?? null,
+        input.deliveryLng ?? null,
         fee,
         input.paymentMethod,
         estadoInicial,
         tramo.km,
         tramo.min,
         await cartaDelPedido(client, m.id, ids),
+        pendingDestination,
       ],
     )
 
@@ -899,8 +897,11 @@ export async function marcarListo(
   orderId: string,
   reportedBy: string,
 ): Promise<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }> {
-  return withTransaction<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }>(
-    async (client) => {
+  return withTransaction<
+    { ok: false; error: 'no_encontrado' | 'mal_estado' } |
+    { ok: true; clienteId: string; orderStatus: string; deliveryPending: boolean }
+  >(async (client) => {
+    await client.query('SELECT id FROM orders WHERE id=$1 FOR UPDATE', [orderId])
     const { rows } = await client.query<{ status: string }>(
       `SELECT mo.status FROM merchant_orders mo
         WHERE mo.order_id = $1 AND mo.merchant_id = $2 FOR UPDATE`,
@@ -933,13 +934,13 @@ export async function marcarListo(
     //
     // El CASE lee el valor viejo de `status`: solo el que venía de PREPARING
     // sale a la bolsa. A los demás no se les toca el estado.
-    const { rows: orden } = await client.query<{ client_id: string }>(
+    const { rows: orden } = await client.query<{ client_id: string; status: string; courier_delivery_pending: boolean }>(
       `UPDATE orders
-          SET status = CASE WHEN status = 'PREPARING' THEN 'PENDING_ASSIGNMENT' ELSE status END,
-              published_at = CASE WHEN status = 'PREPARING' THEN now() ELSE published_at END,
+          SET status = CASE WHEN status = 'PREPARING' AND NOT courier_delivery_pending THEN 'PENDING_ASSIGNMENT' ELSE status END,
+              published_at = CASE WHEN status = 'PREPARING' AND NOT courier_delivery_pending THEN now() ELSE published_at END,
               announced_at = CASE WHEN status = 'PREPARING' THEN NULL ELSE announced_at END
         WHERE id = $1 AND status IN ('PREPARING', 'PENDING_ASSIGNMENT', 'ASSIGNED')
-        RETURNING client_id`,
+        RETURNING client_id, status, courier_delivery_pending`,
       [orderId],
     )
     if (orden.length === 0) {
@@ -948,23 +949,24 @@ export async function marcarListo(
       throw new CheckoutRechazado('mal_estado', 'El pedido ya no admite marcarse listo.')
     }
 
-    return { ok: true, clienteId: orden[0].client_id }
+    return { ok: true, clienteId: orden[0].client_id, orderStatus: orden[0].status, deliveryPending: orden[0].courier_delivery_pending }
   }).then((r) => {
     if (!r.ok) return r
-    const { clienteId } = r as unknown as { clienteId: string }
+    const { clienteId, orderStatus, deliveryPending } = r
     getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
       orderId,
       merchantId,
       status: 'READY',
       timestamp: new Date().toISOString(),
     })
+    getIo().to(`order:${orderId}`).emit('order:status', { orderId, status: orderStatus, courierReady: true, timestamp: new Date().toISOString() })
     notifyUser(
       clienteId,
       'Tu pedido está listo',
-      'Busca un repartidor para que recoja tu comida',
-      { type: 'courier_ready', orderId },
+      deliveryPending ? 'Confirma la dirección de entrega en el mapa y elige repartidor.' : 'Elige un repartidor para que recoja tu pedido.',
+      { type: 'courier_ready', orderId, deliveryPending },
     ).catch(() => {})
-    return r as { ok: true; clienteId: string }
+    return { ok: true, clienteId }
   })
 }
 

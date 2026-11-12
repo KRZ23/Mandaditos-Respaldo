@@ -48,6 +48,7 @@ export const CANAL_PUSH = 'mandaditos'
 const CANAL_ANTERIOR = 'default'
 
 export interface PushNotificationData {
+  deliveryPending?: boolean
   type:
     | 'new_order'
     | 'status_change'

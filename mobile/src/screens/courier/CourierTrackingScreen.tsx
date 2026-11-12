@@ -10,6 +10,8 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import { orderService } from '../../services'
 import { getTrackingSocket } from '../../ws/trackingSocket'
+import { DeliveryStepIndicator } from '../../components/DeliveryStepIndicator'
+import { useRutaDelMandado } from '../../hooks/useRutaDelMandado'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { ContactCard } from '../../components/ContactCard'
 import { ORDER_STATUS_LABELS } from '../../components/OrderStatusBadge'
@@ -20,42 +22,10 @@ import { useOrderStore } from '../../store/orderStore'
 import { formatCurrency } from '../../utils'
 import type { Order, OrderStatus } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
+import {courierStages} from '../../utils/courierStages'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 type CourierTrackingRouteProp = RouteProp<CourierStackParamList, 'CourierTracking'>
-
-const TIMELINE: Array<{ label: string; statuses: OrderStatus[] }> = [
-  { label: 'Pedido confirmado', statuses: [] },
-  { label: 'En preparación', statuses: ['PREPARING'] },
-  { label: 'Buscando repartidor', statuses: ['PENDING_ASSIGNMENT'] },
-  { label: 'Repartidor va al comercio', statuses: ['ASSIGNED'] },
-  { label: 'En camino a tu dirección', statuses: ['PICKED_UP', 'IN_TRANSIT'] },
-  { label: 'Entregado', statuses: ['DELIVERED', 'COMPLETED_CONFIRMED'] },
-]
-
-/**
- * Los pasos que corresponden a este pedido.
- *
- * Un pedido rápido (ciclo 63) nace publicado: nunca pasa por "En preparación",
- * y dejar ese paso en la lista prometía una espera que no existe. Se reconoce
- * porque el pedido ya salió a la flota mientras el comercio sigue embolsando,
- * o porque nunca estuvo en preparación.
- */
-function pasosDe(order: Order): typeof TIMELINE {
-  const nuncaPreparo =
-    order.merchantStatus === 'PREPARING' && order.status !== 'PREPARING'
-  return nuncaPreparo ? TIMELINE.filter((p) => !p.statuses.includes('PREPARING')) : TIMELINE
-}
-
-function buildSteps(order: Order): Array<{ label: string; state: 'done' | 'current' | 'pending' }> {
-  const TIMELINE = pasosDe(order)
-  const actual = TIMELINE.findIndex((paso) => paso.statuses.includes(order.status))
-  const posicion = actual === -1 ? 0 : actual
-  return TIMELINE.map((paso, index) => ({
-    label: paso.label,
-    state: index < posicion ? 'done' : index === posicion ? 'current' : 'pending',
-  }))
-}
 
 const MAP_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
@@ -82,7 +52,8 @@ export const CourierTrackingScreen = () => {
   // Mismo seguimiento que un mandado: la última posición conocida del
   // repartidor al abrir (antes el mapa quedaba vacío hasta que se moviera),
   // las nuevas por socket y si la conexión está viva.
-  const { driverLocation, connectionStatus, lastUpdateAgo } = useClientTracking(order)
+  const { driverLocation, connectionStatus, lastUpdateAgo, route: driverTrail } = useClientTracking(order)
+  const { mapProps: rutaProps } = useRutaDelMandado(order, driverLocation)
 
   const fetchOrder = useCallback(async () => {
     try {
@@ -124,18 +95,21 @@ export const CourierTrackingScreen = () => {
       }
     }
 
+    const reconnect = () => { socket.emit('client:subscribe', {orderId}); void fetchOrder() }
     socket.on('order:status', onOrderStatus)
+    socket.on('connect', reconnect)
     socket.emit('client:subscribe', { orderId })
 
     return () => {
       socket.off('order:status', onOrderStatus)
+      socket.off('connect', reconnect)
     }
   }, [orderId, fetchOrder])
 
   // El pedido sale a la bolsa recién cuando el comercio lo marca listo: hasta
   // ahí no hay a quién elegir. `useOrderBids` escucha por el mismo socket al
   // que esta pantalla ya se suscribió con `client:subscribe`.
-  const buscandoRepartidor = order?.status === 'PENDING_ASSIGNMENT'
+  const buscandoRepartidor = order?.status === 'PENDING_ASSIGNMENT' && !order.courierDeliveryPending
   const { bids, choose } = useOrderBids(orderId, buscandoRepartidor)
   // La hoja global sobra acá: esta pantalla ya las muestra en grande.
   useSilenciarOfertas(orderId, buscandoRepartidor)
@@ -164,7 +138,7 @@ export const CourierTrackingScreen = () => {
     )
   }
 
-  const steps = buildSteps(order)
+  const stages = courierStages(order)
   const showMap = MAP_STATUSES.includes(order.status)
   const showContact = CONTACT_STATUSES.includes(order.status)
   const entregado = order.status === 'DELIVERED'
@@ -205,16 +179,9 @@ export const CourierTrackingScreen = () => {
         {showMap && (
           <View style={[styles.mapCard, clayShadow]}>
             <DeliveryMap
-              storeCoords={
-                order.pickupLat && order.pickupLng
-                  ? { latitude: order.pickupLat, longitude: order.pickupLng }
-                  : null
-              }
-              deliveryCoords={
-                order.deliveryLat && order.deliveryLng
-                  ? { latitude: order.deliveryLat, longitude: order.deliveryLng }
-                  : null
-              }
+              {...rutaProps}
+              trail={driverTrail}
+              trailStyle={{ color: Colors.textDisabled, width: 2, dashed: true }}
               currentLocation={driverLocation}
               style={styles.map}
             />
@@ -239,10 +206,10 @@ export const CourierTrackingScreen = () => {
               </View>
             )}
             <View style={styles.legend}>
-              <View style={[styles.legendDot, { backgroundColor: Colors.mapStore }]} />
-              <Text style={styles.legendText}>Comercio</Text>
-              <View style={[styles.legendDot, { backgroundColor: Colors.mapDelivery, marginLeft: 10 }]} />
-              <Text style={styles.legendText}>Entrega</Text>
+              <View style={[styles.legendDot, { backgroundColor: rutaProps.storeCoords ? Colors.mapStore : Colors.mapDelivery }]} />
+              <Text style={styles.legendText}>{rutaProps.storeCoords ? 'Recojo' : 'Entrega'}</Text>
+              <View style={[styles.legendDot, { backgroundColor: Colors.primary, marginLeft: 10 }]} />
+              <Text style={styles.legendText}>Repartidor</Text>
             </View>
           </View>
         )}
@@ -256,10 +223,18 @@ export const CourierTrackingScreen = () => {
             </View>
             <View style={styles.statusBadge}>
               <Ionicons name="bicycle-outline" size={12} color={Colors.primary} />
-              <Text style={styles.statusText}>{ORDER_STATUS_LABELS[order.status] ?? order.status}</Text>
+              <Text style={styles.statusText}>{stages.canConfirmDestination ? 'Listo · confirma el destino' : ORDER_STATUS_LABELS[order.status] ?? order.status}</Text>
             </View>
           </View>
         </View>
+
+        {stages.canConfirmDestination && <View style={[styles.card,clayShadow]}>
+          <Text style={styles.sectionTitle}>Tu pedido ya está listo</Text>
+          <Text style={styles.bidsHint}>Confirma dónde lo entregamos, ofrece tu precio y elige entre las propuestas de los repartidores. El recojo ya está fijado en el negocio.</Text>
+          <TouchableOpacity accessibilityRole="button" style={[styles.confirmButton,{marginHorizontal:0,marginBottom:0,marginTop:16}]} onPress={()=>navigation.navigate('CourierDelivery',{orderId})}>
+            <Text style={styles.confirmText}>Confirmar entrega y negociar reparto</Text>
+          </TouchableOpacity>
+        </View>}
 
         {/* Elegir repartidor: la acción principal en cuanto el pedido está
             listo. Va acá arriba y no escondida en una hoja porque es lo único
@@ -272,6 +247,9 @@ export const CourierTrackingScreen = () => {
                 : 'Buscando repartidor'}
             </Text>
 
+            <TouchableOpacity accessibilityRole="button" style={[styles.confirmButton,{marginHorizontal:0,marginTop:12}]} onPress={()=>navigation.navigate('CourierDelivery',{orderId})}>
+              <Text style={styles.confirmText}>Ver mapa y negociar tarifa</Text>
+            </TouchableOpacity>
             {bids.length > 0 ? (
               <>
                 <Text style={styles.bidsHint}>
@@ -319,9 +297,12 @@ export const CourierTrackingScreen = () => {
 
         {/* Timeline */}
         {!cancelado && (
-        <View style={[styles.card, clayShadow]}>
-          <Text style={styles.sectionTitle}>Estado del pedido</Text>
-          <View style={styles.timeline}>
+        <View>
+        {[{title:'Preparación en el negocio',steps:stages.kitchen},{title:'Entrega con repartidor',steps:stages.delivery.slice(0,2)}].map(({title,steps})=><View key={title} style={[styles.card, clayShadow]}>
+          <Text style={styles.sectionTitle}>{title}</Text>
+          {title==='Entrega con repartidor' && stages.deliveryStatus ? (
+            <DeliveryStepIndicator currentStatus={stages.deliveryStatus}/>
+          ) : <View style={styles.timeline}>
             {steps.map((step, index) => (
               <View key={step.label} style={styles.stepContainer}>
                 <View
@@ -351,7 +332,8 @@ export const CourierTrackingScreen = () => {
                 </Text>
               </View>
             ))}
-          </View>
+          </View>}
+        </View>)}
         </View>
         )}
 
@@ -411,16 +393,16 @@ export const CourierTrackingScreen = () => {
           <View style={styles.amountRow}>
             <View style={styles.amountInfo}>
               <Text style={styles.amountLabel}>Tarifa del repartidor</Text>
-              <Text style={styles.amountHint}>{cancelado ? 'No se cobra' : 'Se paga al recibir'}</Text>
+              <Text style={styles.amountHint}>{cancelado ? 'No se cobra' : order.courierDeliveryPending ? 'La negociarás al confirmar el destino' : 'Se paga al recibir'}</Text>
             </View>
-            <Text style={styles.amountValue}>{formatCurrency(order.deliveryFee)}</Text>
+            <Text style={styles.amountValue}>{order.courierDeliveryPending ? 'Por elegir' : formatCurrency(order.deliveryFee)}</Text>
           </View>
 
           <View style={styles.divider} />
 
           <View style={styles.detailRow}>
             <Ionicons name="location-outline" size={16} color={Colors.textSecondary} />
-            <Text style={styles.detailText}>{order.deliveryAddress}</Text>
+            <Text style={styles.detailText}>{order.courierDeliveryPending ? 'Confirmarás la dirección en el mapa cuando el pedido esté listo.' : order.deliveryAddress}</Text>
           </View>
           {order.merchantNote ? (
             <View style={styles.detailRow}>
