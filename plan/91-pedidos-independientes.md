@@ -12,7 +12,7 @@ de Courier no tocan los mandados.
 
 | | Vivos a la vez | Por qué |
 |---|---|---|
-| **Mandados** | **1** (ya es así) | No hay pago de por medio: crear no compromete nada y cada mandado hace sonar a toda la flota. Con 7 repartidores, dos del mismo cliente compiten entre sí. La app (un borrador, una espera) está hecha para uno |
+| **Mandados** | ~~1~~ → **5** (2026-11-12) | Antes era 1: crear no compromete nada y cada mandado hace sonar a toda la flota. Desde el 2026-11-12 un cliente puede tener hasta 5 (`MAX_ACTIVE_ORDERS_PER_CLIENT`): el abuso lo frenan el tope por hora y el de cancelaciones. En la app, "Pedir otro mandado" en la espera deja ese buscando por detrás, y el aviso "N mandados en curso" abre la hoja para volver a cada uno (`MandadosEnCurso.tsx`, `retomarEspera`) |
 | **Courier** | **Sin tope** | Lo sin pagar no llega al local ni a la flota (`sqlVisibleParaFlota`, tablero filtrado por pagado) y vence solo a los 35 min (`barrerComerciosSinPagar`). Pedir a dos comercios a la vez es uso normal |
 
 Se descartó por ahora "un solo pedido sin pagar a la vez": su única razón era que un pedido sin pagar

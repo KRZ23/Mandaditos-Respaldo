@@ -36,8 +36,10 @@ import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
 import { isValidPeruPhone } from '../../config/errandDetails'
 import { dentroDeZonaServicio, MENSAJE_FUERA_DE_ZONA } from '../../config/geo'
-import { useErrandDraftStore } from '../../store/errandDraftStore'
-import { useOrderStore, selectTrackableOrder } from '../../store/orderStore'
+import { useErrandDraftStore, MAX_MANDADOS_VIVOS } from '../../store/errandDraftStore'
+import { useOrderStore, selectTrackableOrder, selectMandadosEnCurso, isTrackable } from '../../store/orderStore'
+import { useShallow } from 'zustand/react/shallow'
+import { MandadosEnCursoBanner, MandadosEnCursoSheet } from '../../components/MandadosEnCurso'
 import { useChatStore } from '../../store/chatStore'
 import { notify } from '../../store/feedbackStore'
 import { haversineMeters } from '../../services/maps'
@@ -224,8 +226,16 @@ export const HomeScreen = () => {
   const unreadForTrackable = useChatStore((s) =>
     trackableOrder ? (s.unreadByOrder[trackableOrder.id] ?? 0) : 0,
   )
+  // 2026-11-12: un cliente puede tener varios mandados vivos (hasta
+  // `MAX_MANDADOS_VIVOS`). Sin el que se está mirando en la espera.
+  const mandadosEnCurso = useOrderStore(useShallow(selectMandadosEnCurso))
+  const unreadByOrder = useChatStore((s) => s.unreadByOrder)
+  const [verMandados, setVerMandados] = useState(false)
 
   const isSearching = step === 'searching'
+  // El tope lo cuenta el servidor sin `DELIVERED` (ya llegó, falta confirmar).
+  const vivosParaTope = mandadosEnCurso.filter((o) => o.status !== 'DELIVERED').length
+  const puedePedirOtro = vivosParaTope < MAX_MANDADOS_VIVOS
   // `extras` y `price` son hojas hijas de `details`: el mapa se comporta igual
   const isDetails = step === 'details' || step === 'extras' || step === 'price'
   const isPicking = !isDetails && !isSearching
@@ -454,6 +464,33 @@ export const HomeScreen = () => {
       moveCameraTo(aqui)
     }
   }, [setPickup, moveCameraTo])
+
+  /**
+   * 2026-11-12: armar otro mandado sin cancelar este. El que espera sigue
+   * buscando repartidor en el servidor; sus ofertas llegan igual por la hoja
+   * global (`OfertaEntranteSheet`), y se vuelve a su espera desde el aviso de
+   * "mandados en curso".
+   */
+  const handlePedirOtro = useCallback(() => {
+    leaveSearching()
+    notify.info('Tu mandado sigue buscando repartidor', 'Te avisamos cuando lleguen ofertas. Ya puedes armar otro.')
+  }, [leaveSearching])
+
+  /** Elegir un mandado de la lista: el que busca vuelve a su espera; el resto, a su seguimiento. */
+  const abrirMandado = useCallback(
+    (order: Order) => {
+      setVerMandados(false)
+      if (order.status === 'PENDING_ASSIGNMENT') {
+        useErrandDraftStore.getState().retomarEspera(order)
+        if (order.pickupLat != null && order.pickupLng != null) {
+          moveCameraTo({ latitude: Number(order.pickupLat), longitude: Number(order.pickupLng) })
+        }
+        return
+      }
+      navigation.navigate('Tracking', { orderId: order.id })
+    },
+    [moveCameraTo, navigation],
+  )
 
   /**
    * Ya hay repartidor: sale de la espera y abre el seguimiento.
@@ -1081,8 +1118,10 @@ export const HomeScreen = () => {
           </View>
         ) : null}
 
-        {/* La vuelta al seguimiento, ahora que no es una pestaña. */}
-        {trackableOrder && !isSearching && (
+        {/* La vuelta al seguimiento, ahora que no es una pestaña. Con un solo
+            mandado y ya con repartidor, directo a su seguimiento; con varios
+            (o uno que todavía busca), a la hoja para elegir (2026-11-12). */}
+        {!isSearching && mandadosEnCurso.length === 1 && trackableOrder && isTrackable(mandadosEnCurso[0]) ? (
           <View style={styles.activeBanner}>
             <ActiveOrderBanner
               order={trackableOrder}
@@ -1090,7 +1129,15 @@ export const HomeScreen = () => {
               onPress={() => navigation.navigate('Tracking', { orderId: trackableOrder.id })}
             />
           </View>
-        )}
+        ) : !isSearching && mandadosEnCurso.length > 0 ? (
+          <View style={styles.activeBanner}>
+            <MandadosEnCursoBanner
+              mandados={mandadosEnCurso}
+              unreadCount={mandadosEnCurso.reduce((n, o) => n + (unreadByOrder[o.id] ?? 0), 0)}
+              onPress={() => setVerMandados(true)}
+            />
+          </View>
+        ) : null}
       </Animated.View>
 
       {/* 2026-11-09: las ofertas entran por arriba, sobre el mapa; la hoja de
@@ -1201,6 +1248,7 @@ export const HomeScreen = () => {
                 onDismissChooseError={() => setChooseError(null)}
                 autoAceptar={autoAceptar}
                 onToggleAutoAceptar={cambiarAutoAceptar}
+                onPedirOtro={puedePedirOtro ? handlePedirOtro : undefined}
               />
             </Reanimated.ScrollView>
           ) : step === 'price' ? (
@@ -1280,6 +1328,14 @@ export const HomeScreen = () => {
         </View>
       )}
 
+      {/* 2026-11-12: con varios mandados vivos, a cuál se vuelve. */}
+      <MandadosEnCursoSheet
+        visible={verMandados}
+        mandados={mandadosEnCurso}
+        unreadByOrder={unreadByOrder}
+        onClose={() => setVerMandados(false)}
+        onPick={abrirMandado}
+      />
     </View>
   )
 }

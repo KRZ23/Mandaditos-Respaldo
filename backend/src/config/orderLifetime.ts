@@ -106,13 +106,16 @@ export const HANDOFF_TTL_MINUTES = Number(process.env.HANDOFF_TTL_MINUTES ?? 60)
 // a un repartidor concreto bloqueado por `driver_busy`. Nada de esto existía.
 
 /**
- * Mandados vivos a la vez por cliente.
+ * Mandados vivos a la vez por cliente (sin contar Courier, que no ocupa hueco).
  *
- * Uno solo. Mata el spam en paralelo de raíz y no molesta a nadie: en un
- * piloto de siete repartidores nadie necesita dos mandados simultáneos.
+ * Cinco (decisión del 2026-11-12). Empezó en uno para matar el spam en paralelo,
+ * pero un cliente que manda a recoger un documento, unas llaves y una compra en
+ * la misma tarde no está abusando: está usando el servicio. El abuso lo siguen
+ * frenando el tope de creación por hora (`ORDER_CREATE_PER_HOUR`) y el freno por
+ * cancelaciones en ráfaga; este número solo pone un techo razonable.
  */
 export const MAX_ACTIVE_ORDERS_PER_CLIENT = Number(
-  process.env.MAX_ACTIVE_ORDERS_PER_CLIENT ?? 1,
+  process.env.MAX_ACTIVE_ORDERS_PER_CLIENT ?? 5,
 )
 
 /**

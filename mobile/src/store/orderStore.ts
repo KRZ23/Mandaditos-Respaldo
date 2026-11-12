@@ -101,6 +101,20 @@ export const selectVisibleOrders = (state: OrderState) =>
 export const selectErrandOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status !== 'CANCELLED' && o.orderKind !== 'MERCHANT')
 
+/** Estados de un mandado que el cliente todavía tiene entre manos. */
+const EN_CURSO_CLIENTE: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
+
+/**
+ * 2026-11-12: los mandados vivos del cliente, que pueden ser varios (hasta
+ * `MAX_MANDADOS_VIVOS`). Sin Courier, que se sigue desde su módulo. Incluye
+ * `DELIVERED` porque falta confirmarlo, aunque ya no ocupe hueco para el tope.
+ *
+ * Arma un array nuevo: se usa con `useShallow`, que compara elemento por
+ * elemento, para no re-renderizar en cada cambio del store.
+ */
+export const selectMandadosEnCurso = (state: OrderState): Order[] =>
+  state.orders.filter((o) => o.orderKind !== 'MERCHANT' && EN_CURSO_CLIENTE.includes(o.status))
+
 /** Estados en los que ya hay un repartidor trabajando el pedido. */
 const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 

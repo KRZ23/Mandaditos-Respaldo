@@ -2,7 +2,7 @@ import type { BandaDeTarifa } from '../services'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import type { Coordinates, PaymentMethod } from '../types'
+import type { Coordinates, Order, PaymentMethod } from '../types'
 import {
   DEFAULT_DELIVERY_MODE,
   DEFAULT_RECIPIENT_TYPE,
@@ -19,6 +19,14 @@ import {
  * Va como paso y no como modal porque la hoja ya cambia de contenido según el
  * paso; un `Modal` encima del bottom sheet pelea con sus gestos en Android.
  */
+/**
+ * Mandados vivos a la vez por cliente (2026-11-12). Espejo de
+ * `MAX_ACTIVE_ORDERS_PER_CLIENT` del backend, que es quien manda: si cambia allá
+ * sin cambiar acá, el servidor responde `too_many_active` y la app lo avisa.
+ * Los pedidos de Courier no cuentan.
+ */
+export const MAX_MANDADOS_VIVOS = 5
+
 export type ErrandStep = 'pickup' | 'delivery' | 'details' | 'extras' | 'price' | 'searching'
 
 interface ErrandDraftState {
@@ -64,6 +72,12 @@ interface ErrandDraftState {
    *  sobreviva al cierre de la app en vez de reiniciarse en cero. */
   searchingStartedAt: number | null
 
+  /**
+   * 2026-11-12: vuelve a la espera de un mandado que ya existe (el cliente puede
+   * tener varios). Carga sus direcciones y su tarifa para dibujar la ruta, y el
+   * cronómetro arranca desde que se creó, no desde ahora.
+   */
+  retomarEspera: (order: Order) => void
   setStep: (step: ErrandStep) => void
   setPickup: (address: string, coords: Coordinates | null) => void
   setDelivery: (address: string, coords: Coordinates | null) => void
@@ -199,6 +213,26 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
       setRecipientName: (recipientName) => set({ recipientName }),
       setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
       setRecipientPays: (recipientPays) => set({ recipientPays }),
+      retomarEspera: (order) =>
+        set({
+          ...EMPTY_DRAFT,
+          step: 'searching',
+          searchingOrderId: order.id,
+          searchingStartedAt: Date.parse(order.createdAt) || Date.now(),
+          pickupAddress: order.pickupAddress ?? '',
+          pickupCoords:
+            order.pickupLat != null && order.pickupLng != null
+              ? { latitude: Number(order.pickupLat), longitude: Number(order.pickupLng) }
+              : null,
+          deliveryAddress: order.deliveryAddress ?? '',
+          deliveryCoords:
+            order.deliveryLat != null && order.deliveryLng != null
+              ? { latitude: Number(order.deliveryLat), longitude: Number(order.deliveryLng) }
+              : null,
+          description: order.itemDescription ?? '',
+          fee: Number(order.deliveryFee),
+          feeTocado: true,
+        }),
       startSearching: (orderId) =>
         set({ step: 'searching', searchingOrderId: orderId, searchingStartedAt: Date.now() }),
       reset: () => set(EMPTY_DRAFT),

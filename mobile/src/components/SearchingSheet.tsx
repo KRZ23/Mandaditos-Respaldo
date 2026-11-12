@@ -49,6 +49,12 @@ interface SearchingSheetProps {
    */
   autoAceptar?: boolean
   onToggleAutoAceptar?: (valor: boolean) => void
+  /**
+   * 2026-11-12: un cliente puede tener varios mandados vivos (hasta
+   * `MAX_MANDADOS_VIVOS`). Este sigue buscando repartidor por detrás y el mapa
+   * vuelve al primer paso para armar otro. Sin la prop, no se ofrece.
+   */
+  onPedirOtro?: () => void
 }
 
 function formatElapsed(totalSeconds: number): string {
@@ -260,6 +266,7 @@ export const SearchingSheet = ({
   chooseError,
   onDismissChooseError,
   autoAceptar = false,
+  onPedirOtro,
   onToggleAutoAceptar,
 }: SearchingSheetProps) => {
   // El mensaje sale de datos reales —cuánta gente hay cerca y a qué precio se
@@ -346,6 +353,19 @@ export const SearchingSheet = ({
         </View>
       ) : (
         <FeeNegotiator fee={fee} suggested={advice.raiseTo} busy={busy} onConfirm={onRaiseFee} />
+      )}
+
+      {onPedirOtro && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityHint="Este mandado sigue buscando repartidor mientras armas otro"
+          style={styles.otroButton}
+          onPress={onPedirOtro}
+          disabled={busy}
+        >
+          <Ionicons name="add-circle-outline" size={18} color={Colors.primaryText} />
+          <Text style={styles.otroText}>Pedir otro mandado</Text>
+        </TouchableOpacity>
       )}
 
       <TouchableOpacity accessibilityRole="button" style={styles.cancelButton} onPress={onCancel} disabled={busy}>
@@ -571,6 +591,19 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textSecondary,
     textAlign: 'center',
+  },
+  otroButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    backgroundColor: Colors.primary + '14',
+  },
+  otroText: {
+    ...typography.bodyBold,
+    color: Colors.primaryText,
   },
   cancelButton: {
     flexDirection: 'row',

@@ -940,7 +940,7 @@ siguiente repartidor ve el punto **difuminado** (`blurCoordinate`, ~275 m) hasta
 encargo cambia de manos con un código de 6 dígitos, igual que la entrega al cliente.
 
 **Frenos de abuso.** `POST /orders` no comprobaba nada: ni cuántos mandados vivos tenía el cliente,
-ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un mandado activo por cliente, una
+ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un tope de mandados activos por cliente (desde el 2026-11-12, **5**, sin contar Courier: `MAX_ACTIVE_ORDERS_PER_CLIENT`), una
 ventana de gracia antes de publicar —cancelar dentro no le cuesta nada a nadie—, un freno por
 cancelaciones leído de `order_audit` y `orderCreateLimiter`. El freno equivalente para el repartidor
 que abandona llegó dos ciclos después (ciclo 43).
@@ -2034,7 +2034,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Opciones del local en la app** (C5 del plan 84): pedir las opciones con `?merchantId=` para no mostrar las agotadas en ese local | Mismo plan, parte C5. Un cambio de una línea en `merchantService.getMenuItemOptions` | En la próxima build que se haga por cualquier motivo | Sí, pero va sola |
 | **Grupos de opciones propios en Comandas** ("elige 2 cremas", "+ queso") y que Comandas sea su dueño con la integración activa | Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`, partes 1 y 2 | Cuando se quiera que el mozo también las tenga, o al vincular un local con opciones | No |
 | **Carta ↔ carta con Comandas** (solo grupos con varias cartas): el emparejamiento producto ↔ producto ya está en producción (asistente del panel, PLU, nombre, precio y agotado desde Comandas; migración 81). Falta ligar cada carta de Mandaditos a su carta de Comandas para que Comandas decida también qué productos lleva cada una y qué sede la vende. Hoy, con varias cartas, eso se edita en el panel de Mandaditos | Misma spec 26, parte 3 | Con el primer cliente que use Comandas y tenga más de una carta | No |
-| **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido: mandados 1 vivo, Courier sin tope | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |
+| **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido (2026-11-12): **hasta 5 mandados vivos**, Courier sin tope. Ya hecho: separación en el aviso del mapa, el Seguimiento, `status_change` y el drawer; varios mandados en la app ("Pedir otro mandado" en la espera, aviso y hoja "Tus mandados en curso"). Falta: `order_cancelled` sin `orderKind`, "Ver tu mandado" en `too_many_active`, `orderKind` en el aviso de asignación del plan 93 | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |
 | **Pruebas del backend en su propia base**: hoy `npm test` comparte base y cola con el backend local y falla si este está corriendo | Crear la base con `scripts/replay_schema.sh` y apuntar `npm test` a ella | Cuando moleste o al montar CI | No |
 
 ## Pendientes para producción
