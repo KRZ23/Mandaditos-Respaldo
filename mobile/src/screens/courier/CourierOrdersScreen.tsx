@@ -10,16 +10,13 @@ import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
-import { confirmar, avisar } from '../../store/dialogoStore'
-import { notify } from '../../store/feedbackStore'
+import { CancelarCourierButton } from '../../components/courier/CancelarCourierButton'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import type { Order, OrderStatus } from '../../types'
 import { courierStages, posicionDe, PASOS_COCINA } from '../../utils/courierStages'
 import { DeliveryStepIndicator, PasosHorizontales } from '../../components/DeliveryStepIndicator'
 import { DELIVERY_STEPS } from '../../config/deliveryProgress'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
-import { orderService } from '../../services'
-import { errorMessage } from '../../utils/errorMessage'
 import { formatCurrency } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
@@ -140,7 +137,6 @@ export const CourierOrdersScreen = () => {
   const [error, setError] = useState<string | null>(null)
   const refreshOrdersStore = useCourierStore((s) => s.refreshOrders)
   const [refreshing, setRefreshing] = useState(false)
-  const [cancelandoId, setCancelandoId] = useState<string | null>(null)
 
   /**
    * Única vía de carga. `conIndicador` distingue el gesto de arrastre —que
@@ -167,39 +163,6 @@ export const CourierOrdersScreen = () => {
   )
 
   const refrescar = useCallback(() => cargar(true), [cargar])
-
-  // Diálogos propios, no `Alert.alert` (ciclo 81): una caja del sistema en
-  // medio de la interfaz es justo lo que se pidió quitar.
-  const cancelarPedido = useCallback(
-    async (order: Order) => {
-      if (order.paymentStatus === 'awaiting_confirmation') {
-        await avisar(
-          'Pago en revisión',
-          'El comercio está revisando tu comprobante. Espera su respuesta para cancelar o confirmar el pago.',
-        )
-        return
-      }
-      const ok = await confirmar({
-        titulo: '¿Cancelar este pedido?',
-        mensaje: 'Todavía no lo pagaste, así que no se te cobra nada.',
-        aceptar: 'Cancelar pedido',
-        cancelar: 'Volver',
-        destructivo: true,
-      })
-      if (!ok) return
-      setCancelandoId(order.id)
-      try {
-        await orderService.updateStatus(order.id, { status: 'CANCELLED' })
-        notify.info('Pedido cancelado', 'No se te cobró nada.')
-        await cargar()
-      } catch (err) {
-        notify.error('No se pudo cancelar', errorMessage(err, 'Inténtalo nuevamente.'))
-      } finally {
-        setCancelandoId(null)
-      }
-    },
-    [cargar],
-  )
 
   // Al volver a la pantalla se relee de verdad. El estado lo cambia el
   // comercio desde afuera: la caché de 5 minutos del store dejaba el pedido
@@ -297,20 +260,7 @@ export const CourierOrdersScreen = () => {
           <Text style={styles.botonTexto}>{accion.texto}</Text>
         </TouchableOpacity>
 
-        {/* Solo se ofrece lo que se puede hacer: un pedido pagado lo cancela el
-            comercio (con reembolso), no el cliente. */}
-        {faltaPagar(order) ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={`Cancelar pedido de ${order.merchantName || 'comercio'}`}
-            disabled={cancelandoId === order.id}
-            hitSlop={8}
-            style={styles.cancelar}
-            onPress={() => { void cancelarPedido(order) }}
-          >
-            <Text style={styles.cancelarTexto}>{cancelandoId === order.id ? 'Cancelando…' : 'Cancelar pedido'}</Text>
-          </TouchableOpacity>
-        ) : null}
+        <CancelarCourierButton order={order} onCancelled={() => { void cargar() }} />
       </TouchableOpacity>
     )
   }
@@ -547,8 +497,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   botonTexto: { ...typography.bodyBold, color: Colors.white },
-  cancelar: { alignSelf: 'center', marginTop: 12, minHeight: 32, justifyContent: 'center' },
-  cancelarTexto: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.errorText },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -62,6 +62,7 @@ import { TERMS_VERSION } from '../config/legal'
 import { sinBloqueoConCliente } from '../services/blocks'
 import { sqlVisibleParaFlota } from '../config/merchants'
 import { cancelarComercioSinPagar } from '../services/cobroComercio'
+import { cancelarCourierPagado } from '../services/cancelarCourier'
 import { dentroDeZonaServicio, MENSAJE_FUERA_DE_ZONA } from '../config/zonaServicio'
 
 const router = Router()
@@ -116,6 +117,10 @@ const CANCEL_MOTIVO_TEXTO: Record<(typeof CANCEL_MOTIVOS_CLIENTE)[number], strin
   PROBLEMA_CON_REPARTIDOR: 'Problema con el repartidor',
   OTRO: 'Otro motivo',
 }
+// La cancelación voluntaria de Courier usa decisiones personales del cliente.
+const CANCEL_MOTIVOS_COURIER: readonly (typeof CANCEL_MOTIVOS_CLIENTE)[number][] = [
+  'YA_NO_LO_NECESITO', 'ERROR_EN_DATOS', 'LO_RESOLVI_DE_OTRA_FORMA', 'OTRO',
+]
 
 const ORDER_COLUMNS = `o.*, d.status as delivery_status, d.driver_id,
         (d.assigned_at AT TIME ZONE 'UTC') as delivery_assigned_at,
@@ -821,7 +826,18 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       }
     }
 
-    await query('UPDATE orders SET status = $1 WHERE id = $2', [orderStatus, req.params.id])
+    // El cliente puede cancelar mientras se comprueba el GPS/código. No
+    // reabrir una cancelación ni entregar una orden cuya asignación terminó.
+    const avanzado = await queryOne(
+      `UPDATE orders SET status = $1 WHERE id = $2 AND status = $3
+        AND EXISTS (SELECT 1 FROM deliveries d WHERE d.order_id = orders.id
+                     AND d.driver_id = $4 AND d.released_at IS NULL) RETURNING id`,
+      [orderStatus, req.params.id, assigned.status, req.user!.userId],
+    )
+    if (!avanzado) {
+      res.status(409).json({ error: 'El pedido cambió o fue cancelado. Actualiza su estado.', code: 'pedido_cambio' })
+      return
+    }
     // Un `IN_TRANSIT` repetido (la cola offline reenvía) no puede borrar que ya
     // llegó a la entrega: el cliente perdería el código recién habilitado.
     const repiteEnCamino = status === 'IN_TRANSIT' && assigned.delivery_status === 'ARRIVED_TO_DROPOFF'
@@ -1060,7 +1076,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // como estado del pedido. El cliente además solo decide dos cosas —dar la
     // entrega por buena o cancelar—; el resto del recorrido lo mueve el
     // repartidor por `delivery-status`.
-    const { status, lateCancelAck, cancelMotivo, cancelNotas, soloSiBuscando } = z
+    const { status, lateCancelAck, cancelMotivo, cancelNotas, soloSiBuscando, noRefundAck, cancelConfirm } = z
       .object({
         status: z.enum(CLIENT_SETTABLE_STATUSES as [OrderStatus, ...OrderStatus[]]),
         // Ciclo 77: el cliente confirmó el aviso de la cláusula 5. Solo se exige
@@ -1071,6 +1087,8 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
         cancelMotivo: z.enum(CANCEL_MOTIVOS_CLIENTE).optional(),
         cancelNotas: z.string().trim().max(500).optional(),
         soloSiBuscando: z.literal(true).optional(),
+        noRefundAck: z.literal(true).optional(),
+        cancelConfirm: z.string().trim().toUpperCase().max(12).optional(),
       })
       .parse(req.body)
 
@@ -1097,10 +1115,18 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       return
     }
 
+    if (status === 'CANCELLED' && order.order_kind === 'MERCHANT' && cancelMotivo && !CANCEL_MOTIVOS_COURIER.includes(cancelMotivo)) {
+      res.status(400).json({
+        error: 'Elige uno de los motivos personales disponibles para cancelar este pedido.',
+        code: 'courier_cancel_reason_invalid',
+      })
+      return
+    }
+
     // Ciclo 81: un pedido de comercio SIN PAGAR sí lo cancela el cliente. La
     // cocina no lo vio (el tablero filtra por pagado), la flota tampoco, y no
     // hay dinero que devolver: es el "ya no lo quiero" de la pantalla de pago.
-    // El pagado sigue sin poder cancelarse desde la app (ver abajo).
+    // El pagado exige la confirmación sin reembolso de más abajo.
     // Con comprobante en revisión (QR manual) no: el cliente dice haber pagado,
     // y lo resuelve el comercio confirmando o rechazando.
     if (status === 'CANCELLED' && order.order_kind === 'MERCHANT' && order.payment_status === 'awaiting_confirmation') {
@@ -1114,6 +1140,29 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       const cancelado = await cancelarComercioSinPagar(String(req.params.id), 'CLIENTE_DESISTIO', req.user!.userId)
       if (!cancelado) {
         res.status(409).json({ error: 'Este pedido ya no se puede cancelar.', code: 'merchant_not_cancellable' })
+        return
+      }
+      res.json({ success: true })
+      return
+    }
+
+    if (status === 'CANCELLED' && order.order_kind === 'MERCHANT' && order.payment_status === 'paid') {
+      if (!noRefundAck || cancelConfirm !== 'CANCELAR' || !cancelMotivo) {
+        res.status(409).json({
+          error: 'Elige un motivo, escribe CANCELAR y acepta que el dinero pagado por la comida no será reembolsado.',
+          code: 'courier_cancel_confirmation_required',
+        })
+        return
+      }
+      if (cancelMotivo === 'OTRO' && (cancelNotas?.length ?? 0) < 10) {
+        res.status(400).json({ error: 'Explica el motivo con al menos 10 caracteres.', code: 'cancel_details_required' })
+        return
+      }
+      const textoMotivo = cancelMotivo === 'OTRO' ? 'Otro motivo personal' : CANCEL_MOTIVO_TEXTO[cancelMotivo]
+      const notas = `${textoMotivo}${cancelNotas ? ` — ${cancelNotas}` : ''}`
+      const cancelado = await cancelarCourierPagado(String(req.params.id), req.user!.userId, notas)
+      if (!cancelado) {
+        res.status(409).json({ error: 'El pedido cambió o ya fue entregado. Actualiza su estado.', code: 'merchant_not_cancellable' })
         return
       }
       res.json({ success: true })
@@ -1134,8 +1183,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     // hacerlo también después del recojo, cosa que un repartidor no puede —lo
     // suyo es soltarlo—. Mismo estado de partida, permisos distintos.
     //
-    // Ciclo 44: un pedido de comercio ya pagó y está en cocina. El cliente no
-    // lo cancela desde la app: lo cancela el local (incidente) o el admin.
+    // Los Courier pagados se resuelven arriba con confirmación sin reembolso.
     if (status === 'CANCELLED' && order.order_kind === 'MERCHANT') {
       res.status(409).json({
         error: 'Un pedido de comercio no se cancela desde la app. Contacta al local.',

@@ -28,6 +28,7 @@ import { abrirDestino } from '../../navigation/courierNav'
 import { SosBoton } from '../../components/Sos'
 import { ChoqueDeManos } from '../../components/ChoqueDeManos'
 import { pilaDesdeInicio } from '../../navigation/courierNav'
+import { CancelarCourierButton } from '../../components/courier/CancelarCourierButton'
 
 type CourierTrackingRouteProp = RouteProp<CourierStackParamList, 'CourierTracking'>
 
@@ -152,10 +153,11 @@ export const CourierTrackingScreen = () => {
   const completado = order.status === 'COMPLETED_CONFIRMED'
   const cancelado = order.status === 'CANCELLED'
   const pago = medioDePago(order)
+  const sinReembolso = cancelado && ['CLIENTE_DESISTIO', 'CLIENTE_DESISTIO_CON_ENCARGO'].includes(order.cancelReasonCode ?? '')
   // Qué pasó con la plata de la comida, dicho para el cliente.
   const estadoComida = cancelado
     ? order.paymentStatus === 'paid'
-      ? 'Pagada · se te devuelve'
+      ? sinReembolso ? 'Pagada · sin reembolso' : 'Pagada · se te devuelve'
       : order.paymentStatus === 'awaiting_confirmation'
         ? 'El local no confirmó tu pago'
         : 'No se cobró'
@@ -458,6 +460,7 @@ export const CourierTrackingScreen = () => {
           </View>
         )}
 
+        <CancelarCourierButton order={order} onCancelled={() => { void fetchOrder() }} />
         <View style={{ height: spacing.xxl }} />
       </ScrollView>
 
@@ -486,7 +489,10 @@ function estadoAhora(order: Order, listo: boolean, cancelado: boolean) {
   const rojo = { color: Colors.error, fondo: Colors.errorSurface, texto: Colors.errorText }
   const de = (t: typeof naranja, icono: Icono, titulo: string, detalle: string) => ({ ...t, icono, titulo, detalle })
 
-  if (cancelado) return de(rojo, 'close-circle', 'Pedido cancelado', 'Si pagaste la comida, se te devuelve.')
+  if (cancelado) return de(rojo, 'close-circle', 'Pedido cancelado',
+    order.paymentStatus === 'paid' && ['CLIENTE_DESISTIO', 'CLIENTE_DESISTIO_CON_ENCARGO'].includes(order.cancelReasonCode ?? '')
+      ? 'Cancelaste el pedido y aceptaste que el dinero pagado por la comida no será reembolsado.'
+      : 'Si pagaste la comida, se te devuelve.')
   if (order.status === 'COMPLETED_CONFIRMED') return de(verde, 'happy', '¡Que lo disfrutes!', 'Pedido entregado y confirmado.')
   if (order.status === 'DELIVERED') return de(verde, 'checkmark-done', 'Entregado', 'Confirma que lo recibiste.')
   if (order.paymentStatus !== 'paid')

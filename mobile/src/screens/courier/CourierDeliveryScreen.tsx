@@ -44,6 +44,7 @@ import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { Coordinates, Order } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
 import { volverAlSeguimiento } from '../../navigation/courierNav'
+import { CancelarCourierButton } from '../../components/courier/CancelarCourierButton'
 
 const NO_ROUTE: Coordinates[] = []
 /** La espera: mínimo (título a la vista, deja ver las ofertas) y contenido. */
@@ -576,6 +577,7 @@ export function CourierDeliveryScreen() {
             {!bidsVisibles.length ? (
               <FeeNegotiator fee={Number(order.deliveryFee)} suggested={suggestion?.suggested ?? null} busy={busy} onConfirm={updateFee} />
             ) : null}
+            <CancelarCourierButton order={order} onCancelled={() => { void fetchOrder() }} />
           </BottomSheetScrollView>
         </BottomSheet>
           </>

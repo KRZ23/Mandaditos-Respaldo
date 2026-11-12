@@ -66,7 +66,9 @@ function useActiveRoute(state: any, fallback?: string): string | undefined {
   const nested = drawerRoute?.state
   if (!nested) return fallback
   const index = nested.index ?? 0
-  return nested.routeNames?.[index] ?? nested.routes?.[index]?.name ?? fallback
+  // `index` apunta a las rutas abiertas, no al catálogo `routeNames`:
+  // en el stack de Courier ambos órdenes cambian de forma independiente.
+  return nested.routes?.[index]?.name ?? fallback
 }
 
 /** Tipado contra `UserRole`: si se agrega un rol, el compilador exige su etiqueta. */

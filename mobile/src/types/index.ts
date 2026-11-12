@@ -125,6 +125,8 @@ export interface Order {
   foodAmount?: number
   foodPaymentMethod?: string | null
   foodPaymentProvider?: string | null
+  /** Distingue el desistimiento sin reembolso de un incidente del comercio. */
+  cancelReasonCode?: string | null
   // ── Relevo (ciclo 38) ──
   /**
    * El encargo YA fue recogido y está en manos del repartidor anterior.

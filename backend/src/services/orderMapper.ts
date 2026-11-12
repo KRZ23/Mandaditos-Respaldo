@@ -105,6 +105,7 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     actualProductCost: row.actual_product_cost != null ? Number(row.actual_product_cost) : null,
     deliveryFee: Number(row.delivery_fee),
     paymentStatus: row.payment_status,
+    cancelReasonCode: row.cancel_reason_code ?? null,
     paymentMethod: row.payment_method,
     // Ciclo 28: la ruta autenticada, no el nombre del archivo — y solo para
     // quien puede verla. Antes salía el valor crudo de la columna para

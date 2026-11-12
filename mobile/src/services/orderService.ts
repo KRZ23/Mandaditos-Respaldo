@@ -42,6 +42,9 @@ export interface UpdateOrderStatusInput {
   cancelMotivo?: CancelMotivo
   cancelNotas?: string
   soloSiBuscando?: true
+  /** Courier pagado: aceptó la pérdida del dinero y escribió CANCELAR. */
+  noRefundAck?: true
+  cancelConfirm?: string
 }
 
 /** Mismos valores que `CANCEL_MOTIVOS_CLIENTE` del backend. */

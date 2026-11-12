@@ -20,8 +20,8 @@ import { cartaDelLocal, cartaDelPedido } from './catalogo'
 // ============================================================
 // El pedido MERCHANT nace PREPARING y en cocina. Aceptar no existe —
 // si el comercio se afilió es para atender, y un pedido pagado no se rechaza.
-// Lo que sí existe es la válvula: el incidente, auditado, que es el único
-// camino a CANCELLED junto con el admin.
+// El local puede reportar un incidente auditado. El cliente también puede
+// desistir sin reembolso con la confirmación de `cancelarCourierPagado`.
 //
 // El servidor calcula SIEMPRE los precios. El móvil manda `{itemId, cantidad,
 // opciones[]}` y nunca importes; un carrito que manda precios es un carrito
