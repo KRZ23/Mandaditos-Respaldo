@@ -1,3 +1,4 @@
+import { GATEWAY_FEE_ENABLED, GATEWAY_FEE_RATE, GATEWAY_FEE_FIXED } from '../config/gatewayFee'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
@@ -175,6 +176,14 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       // Ciclo 81: con QR_MANUAL el checkout solo ofrece Yape/Plin al QR del
       // local; la tarjeta no existe en ese modo.
       paymentMode: m.payment_mode,
+      // Ciclo 92: cómo se calcula la tarifa de servicio (la comisión de la
+      // pasarela) que el checkout suma a la comida. `null` en QR manual: no hay
+      // pasarela. La app muestra el desglose con esta MISMA fórmula; quien cobra
+      // es el servidor, y el monto final de la compra (`foodTotal`) sale de él.
+      serviceFee:
+        m.payment_mode === 'QR_MANUAL' || !GATEWAY_FEE_ENABLED
+          ? null
+          : { rate: GATEWAY_FEE_RATE, fixed: GATEWAY_FEE_FIXED },
       deliveryRadiusKm: Number(m.delivery_radius_km),
       // El carrito lo guarda y el checkout lo compara: si cambió y afecta a algo
       // suyo, se responde 409 con el diff en vez de cobrar y avisar después.

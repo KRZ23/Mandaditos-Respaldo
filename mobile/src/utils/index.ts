@@ -51,3 +51,20 @@ export function formatDuration(seconds: number): string {
   const rest = minutes % 60
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`
 }
+
+/**
+ * Tarifa de servicio de un pedido de comercio (ciclo 92): la comisión de la
+ * pasarela, que se suma a la comida para que al comercio le llegue su precio
+ * completo. Misma fórmula que `config/gatewayFee.ts` del backend:
+ * `total = (comida + fijo) / (1 − tasa)`. Es solo para MOSTRAR el desglose; el
+ * importe que se cobra lo calcula el servidor.
+ */
+export function tarifaDeServicio(
+  comida: number,
+  cfg: { rate: number; fixed: number } | null | undefined,
+): { total: number; fee: number } {
+  const neto = Math.round(comida * 100) / 100
+  if (!cfg || !(neto > 0)) return { total: neto, fee: 0 }
+  const total = Math.round(((neto + cfg.fixed) / (1 - cfg.rate)) * 100) / 100
+  return { total, fee: Math.round((total - neto) * 100) / 100 }
+}

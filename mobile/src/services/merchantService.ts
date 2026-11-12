@@ -16,6 +16,11 @@ export interface Merchant {
   immediateDispatch?: boolean
   /** Ciclo 81: MERCADOPAGO (tarjeta o Yape automático) o QR_MANUAL (Yape al QR del local). */
   paymentMode?: 'MERCADOPAGO' | 'QR_MANUAL'
+  /**
+   * Ciclo 92: la comisión de la pasarela, que el checkout suma a la comida para
+   * que al comercio le llegue su precio completo. `null` en QR manual.
+   */
+  serviceFee?: { rate: number; fixed: number } | null
   deliveryRadiusKm: number
   menuVersion: number
   available: { abierto: boolean; motivo: string }

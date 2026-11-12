@@ -9,6 +9,14 @@
 // `fault` es quién falló; `borne_by`, quién absorbe el costo. En Split 1:1 el
 // dinero siempre vuelve desde la cuenta del comercio, así que cuando la culpa no
 // es suya, `borne_by = PLATFORM` registra que Mandaditos le debe esa suma.
+//
+// Ciclo 92 — Mercado Pago NO devuelve su comisión al reembolsar. El cliente
+// pagó comida + tarifa de servicio (`gateway_fee`), que cubre esa comisión:
+//   - culpa del CLIENTE: se le devuelve la comida pero no la tarifa, porque esa
+//     plata ya se la quedó la pasarela. Lo absorbe él y el comercio no pierde.
+//   - culpa del COMERCIO: se devuelve todo y la comisión perdida es suya.
+//   - culpa del repartidor o de la plataforma: se devuelve todo y lo cubre
+//     Mandaditos, como antes.
 
 import { writeFile, mkdir } from 'fs/promises'
 import { query, queryOne } from '../db'
@@ -22,7 +30,7 @@ import {
   resolveRefundproofPath,
 } from '../config/uploads'
 
-export type Culpa = 'MERCHANT' | 'DRIVER' | 'PLATFORM'
+export type Culpa = 'MERCHANT' | 'DRIVER' | 'PLATFORM' | 'CLIENT'
 
 export interface FilaReembolso {
   id: string
@@ -32,7 +40,7 @@ export interface FilaReembolso {
   reason: string
   notes: string
   fault: Culpa
-  borne_by: 'MERCHANT' | 'PLATFORM'
+  borne_by: 'MERCHANT' | 'PLATFORM' | 'CLIENT'
   method: string
   status: 'PENDING' | 'SENT' | 'DONE' | 'FAILED'
   provider_ref: string | null
@@ -62,12 +70,13 @@ export async function reembolsarComida(p: {
   // Yape y sube el comprobante (`registrarComprobanteDevolucion`).
   const cobro = await queryOne<{
     charged_amount: string
+    gateway_fee: string
     method: string
     reembolsado: string
     client_id: string
     provider: 'MERCADOPAGO' | 'QR_MANUAL'
   }>(
-    `SELECT mc.charged_amount, mc.method, o.client_id, mc.provider,
+    `SELECT mc.charged_amount, mc.gateway_fee, mc.method, o.client_id, mc.provider,
             COALESCE((SELECT sum(r.amount) FROM refunds r
                        WHERE r.order_id = mc.order_id AND r.status <> 'FAILED'), 0) AS reembolsado
        FROM merchant_charges mc
@@ -78,7 +87,10 @@ export async function reembolsarComida(p: {
   )
   if (!cobro) return { ok: false, motivo: 'sin_cobro' }
 
-  const disponible = Number(cobro.charged_amount) - Number(cobro.reembolsado)
+  // La tarifa de servicio no se devuelve cuando la culpa es del cliente.
+  const noDevolvible = p.fault === 'CLIENT' ? Number(cobro.gateway_fee) : 0
+  const disponible =
+    Math.round((Number(cobro.charged_amount) - noDevolvible - Number(cobro.reembolsado)) * 100) / 100
   const monto = p.kind === 'TOTAL' ? disponible : Number(p.amount)
   if (!(monto > 0) || monto > disponible + 0.005) {
     return { ok: false, motivo: disponible <= 0 ? 'ya_reembolsado' : 'monto_invalido' }
@@ -98,7 +110,7 @@ export async function reembolsarComida(p: {
       p.reason.slice(0, 40),
       p.notes,
       p.fault,
-      p.fault === 'MERCHANT' ? 'MERCHANT' : 'PLATFORM',
+      p.fault === 'MERCHANT' ? 'MERCHANT' : p.fault === 'CLIENT' ? 'CLIENT' : 'PLATFORM',
       cobro.method,
       p.requestedBy ?? cobro.client_id,
     ],
@@ -226,12 +238,14 @@ async function ejecutar(fila: FilaReembolso, ejecutadoPor: string | null): Promi
     if (!cred) throw new Error('El comercio no tiene su cuenta de Mercado Pago conectada')
 
     // Un TOTAL va sin monto: devuelve lo que quede del pago aunque antes se haya
-    // hecho un parcial. Un PARCIAL lleva su monto exacto.
+    // hecho un parcial. Un PARCIAL lleva su monto exacto, y también un TOTAL por
+    // culpa del cliente: su tarifa de servicio se queda y sin monto Mercado Pago
+    // la devolvería junto con lo demás.
     const r = await crearReembolso(
       cred.accessToken,
       datos.provider_ref,
       `refund-${fila.id}`,
-      fila.kind === 'TOTAL' ? undefined : Number(fila.amount),
+      fila.kind === 'TOTAL' && fila.fault !== 'CLIENT' ? undefined : Number(fila.amount),
     )
     const estado = r.status === 'approved' ? 'DONE' : 'SENT'
     const actualizada = await queryOne<FilaReembolso>(

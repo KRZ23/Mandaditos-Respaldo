@@ -443,6 +443,43 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     assert.equal((await estado(total)).cobro, 'REFUNDED')
   })
 
+  test('ciclo 92: quien falló absorbe la tarifa de servicio al reembolsar', async () => {
+    const { generateToken } = await import('../src/middleware/auth')
+    const admin = await db.queryOne<any>(`SELECT id, token_version FROM users WHERE role = 'PLATFORM_ADMIN' AND account_status = 'ACTIVE' LIMIT 1`)
+    if (!admin) return
+    const tokAdmin = generateToken({ userId: admin.id, email: 'a', role: 'PLATFORM_ADMIN', tokenVersion: admin.token_version })
+
+    // Comida S/20 + tarifa de servicio S/2 = S/22 cobrados.
+    const conTarifa = async () => {
+      const id = await nuevoPedido(20)
+      await db.query(`UPDATE merchant_charges SET gateway_fee = 2, charged_amount = 22 WHERE order_id = $1`, [id])
+      await post('/payments/checkout', tokCliente, { orderId: id, method: 'YAPE', yapeToken: 'yape-ok' })
+      return id
+    }
+
+    // Culpa del cliente: se devuelve la comida; la tarifa ya se la quedó la pasarela.
+    const cliente = await conTarifa()
+    let r = await post(`/admin/orders/${cliente}/refunds`, tokAdmin, { kind: 'TOTAL', fault: 'CLIENT', reason: 'El cliente pidió por error y desistió' })
+    assert.equal(r.status, 201)
+    let fila = await db.queryOne<any>(`SELECT amount, borne_by, fault FROM refunds WHERE order_id = $1`, [cliente])
+    assert.equal(Number(fila.amount), 20)
+    assert.equal(fila.borne_by, 'CLIENT')
+    assert.equal(sim.reembolsos.at(-1)?.amount, 20, 'va con monto explícito: sin él MP devolvería los S/22')
+
+    // Culpa del comercio: se devuelve todo y la comisión perdida es suya.
+    const comercio = await conTarifa()
+    r = await post(`/admin/orders/${comercio}/refunds`, tokAdmin, { kind: 'TOTAL', fault: 'MERCHANT', reason: 'El local no tenía el producto' })
+    assert.equal(r.status, 201)
+    fila = await db.queryOne<any>(`SELECT amount, borne_by FROM refunds WHERE order_id = $1`, [comercio])
+    assert.equal(Number(fila.amount), 22)
+    assert.equal(fila.borne_by, 'MERCHANT')
+
+    // Culpa del cliente, parcial: tampoco puede pasar de lo devolvible (S/20).
+    const parcial = await conTarifa()
+    r = await post(`/admin/orders/${parcial}/refunds`, tokAdmin, { kind: 'PARCIAL', amount: 21, motive: 'OTRO', fault: 'CLIENT', reason: 'Más que la comida sin la tarifa' })
+    assert.equal(r.status, 409)
+  })
+
   test('renovación automática y revocación verificada contra Mercado Pago', async () => {
     const { credencialesDeCobro, verificarCuentasPorAviso } = await import('../src/services/merchantPaymentAccounts')
     await db.query(`UPDATE merchant_payment_accounts SET expires_at = now() + interval '1 hour' WHERE merchant_id = $1`, [MERCHANT])

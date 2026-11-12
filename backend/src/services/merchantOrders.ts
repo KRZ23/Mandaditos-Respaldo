@@ -6,6 +6,7 @@ import { comprobarDisponibilidad } from './merchantAvailability'
 import { aplicarPromo, vendibleAhora, type PromoVigente, type PrecioAplicado } from './menuPricing'
 import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } from '../config/deliveryCode'
 import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder, bandaDeTarifa } from '../config/pricing'
+import { cargoConPasarela } from '../config/gatewayFee'
 import { recorrido } from '../routes/pricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { randomUUID } from 'crypto'
@@ -520,7 +521,6 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     )
     const totalProducto = redondear(subtotal - descuentoAplicado)
 
-    const total = redondear(totalProducto + fee)
     const orderId = randomUUID()
 
     // `payment_status` nace en 'pending', no en 'paid': el cobro ocurre DESPUÉS,
@@ -635,16 +635,24 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // `provider_ref` porque todavía no existe ningún pago; lo rellena la
     // confirmación del pago de Mercado Pago (respuesta, webhook o conciliación).
     const comisionComida = redondear(totalProducto * Number(m.commission_rate))
+    // Ciclo 92: Mercado Pago descuenta su comisión de la cuenta del comercio, así
+    // que al cliente se le cobra la comida MÁS esa comisión y al comercio le llega
+    // su precio completo. El QR manual no pasa por pasarela: no lleva tarifa.
+    // `charged_amount` es lo que paga el cliente (todo lo que lo lee —el cobro, el
+    // reembolso, la conciliación— sigue funcionando) y la cuenta cuadra con
+    // items_subtotal − discount_amount + gateway_fee = charged_amount.
+    const cargo = cargoConPasarela(totalProducto, m.payment_mode !== 'QR_MANUAL')
     await client.query(
       `INSERT INTO merchant_charges
-         (order_id, items_subtotal, discount_amount, charged_amount,
+         (order_id, items_subtotal, discount_amount, gateway_fee, charged_amount,
           commission, paid_to_merchant, method, provider, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING')`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING')`,
       [
         orderId,
         subtotal,
         descuentoAplicado,
-        totalProducto,
+        cargo.fee,
+        cargo.total,
         comisionComida,
         redondear(totalProducto - comisionComida),
         input.paymentMethod,
@@ -672,8 +680,11 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       itemsTotal: subtotal,
       promoDiscount: descuentoAplicado,
       deliveryFee: fee,
-      foodTotal: totalProducto,
-      totalAmount: total,
+      /** Lo que se cobra ahora: la comida más la tarifa de servicio (ciclo 92). */
+      foodTotal: cargo.total,
+      /** La parte de `foodTotal` que cubre la comisión de la pasarela. */
+      serviceFee: cargo.fee,
+      totalAmount: redondear(cargo.total + fee),
     }
   })
 }

@@ -93,7 +93,7 @@ router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
         reason: motivo,
         // Ciclo 81: de quién fue la culpa, si el pedido era de comercio y estaba
         // pagado. Decide quién absorbe el reembolso (`refunds.borne_by`).
-        fault: z.enum(['MERCHANT', 'DRIVER', 'PLATFORM']).default('PLATFORM'),
+        fault: z.enum(['MERCHANT', 'DRIVER', 'PLATFORM', 'CLIENT']).default('PLATFORM'),
       })
       .parse(req.body)
     const orderId = String(req.params.id)
@@ -848,7 +848,7 @@ router.post('/admin/orders/:id/refunds', async (req: Request, res: Response) => 
         amount: z.number().positive().max(100_000).optional(),
         // Un parcial por motivo (índice único de `refunds`).
         motive: z.enum(['FALTANTE', 'PRODUCTO_EQUIVOCADO', 'CALIDAD', 'OTRO']).default('OTRO'),
-        fault: z.enum(['MERCHANT', 'DRIVER', 'PLATFORM']),
+        fault: z.enum(['MERCHANT', 'DRIVER', 'PLATFORM', 'CLIENT']),
         reason: motivo,
       })
       .refine((d) => d.kind === 'TOTAL' || d.amount !== undefined, {

@@ -17,6 +17,7 @@ import { getIo } from '../ws/io'
 import { notifyUser } from './notifications'
 import { PROMO_PAY_GRACE_MINUTES } from '../config/orderLifetime'
 import { redondear, MINIMO_COBRABLE } from './merchantOrders'
+import { cargoConPasarela } from '../config/gatewayFee'
 
 /**
  * Hasta cuándo sigue reservada la promo: el plazo, o el inicio del pago más la
@@ -99,10 +100,11 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
       merchant_name: string | null
       commission_rate: string
       mc_status: string | null
+      mc_provider: string
       proof_uploaded_at: Date | null
     }>(
       `SELECT o.client_id, m.name AS merchant_name, m.commission_rate,
-              mc.status AS mc_status, mc.proof_uploaded_at
+              mc.status AS mc_status, mc.provider AS mc_provider, mc.proof_uploaded_at
          FROM orders o
          JOIN merchants m ON m.id = o.merchant_id
          JOIN merchant_charges mc ON mc.order_id = o.id
@@ -142,10 +144,11 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
       items_subtotal: string
       discount_amount: string
       charged_amount: string
+      gateway_fee: string
       commission: string
       paid_to_merchant: string
     }>(
-      `SELECT items_subtotal, discount_amount, charged_amount, commission, paid_to_merchant
+      `SELECT items_subtotal, discount_amount, charged_amount, gateway_fee, commission, paid_to_merchant
          FROM merchant_charges WHERE order_id = $1`,
       [orderId],
     )
@@ -163,6 +166,7 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
         items_subtotal: Number(cargo.items_subtotal),
         discount_amount: Number(cargo.discount_amount),
         charged_amount: Number(cargo.charged_amount),
+        gateway_fee: Number(cargo.gateway_fee),
         commission: Number(cargo.commission),
         paid_to_merchant: Number(cargo.paid_to_merchant),
       },
@@ -208,13 +212,15 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
     descuento = redondear(Math.min(descuento, Math.max(0, subtotal - MINIMO_COBRABLE)))
     const cobrado = redondear(subtotal - descuento)
     const comision = redondear(cobrado * Number(p.commission_rate))
+    // Ciclo 92: lo que paga el cliente es la comida más la tarifa de servicio.
+    const conPasarela = cargoConPasarela(cobrado, p.mc_provider !== 'QR_MANUAL')
 
     await client.query(
       `UPDATE merchant_charges
           SET items_subtotal = $2, discount_amount = $3, charged_amount = $4,
-              commission = $5, paid_to_merchant = $6
+              gateway_fee = $7, commission = $5, paid_to_merchant = $6
         WHERE order_id = $1 AND status <> 'PAID'`,
-      [orderId, subtotal, descuento, cobrado, comision, redondear(cobrado - comision)],
+      [orderId, subtotal, descuento, conPasarela.total, comision, redondear(cobrado - comision), conPasarela.fee],
     )
     await client.query(
       `DELETE FROM promo_redemptions WHERE order_id = $1 AND promotion_id = ANY($2)`,
@@ -225,7 +231,7 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
       [orderId, JSON.stringify(antes)],
     )
 
-    return { orderId, clientId: p.client_id, merchantName: p.merchant_name, amount: cobrado }
+    return { orderId, clientId: p.client_id, merchantName: p.merchant_name, amount: conPasarela.total }
   })
 }
 
@@ -271,9 +277,10 @@ export async function restaurarPromo(orderId: string, montoPagado: number): Prom
     await client.query(
       `UPDATE merchant_charges
           SET items_subtotal = $2, discount_amount = $3, charged_amount = $4,
-              commission = $5, paid_to_merchant = $6
+              commission = $5, paid_to_merchant = $6, gateway_fee = $7
         WHERE order_id = $1 AND status <> 'PAID'`,
-      [orderId, c.items_subtotal, c.discount_amount, c.charged_amount, c.commission, c.paid_to_merchant],
+      // `gateway_fee` no existía en las fotos anteriores al ciclo 92: 0.
+      [orderId, c.items_subtotal, c.discount_amount, c.charged_amount, c.commission, c.paid_to_merchant, c.gateway_fee ?? 0],
     )
     for (const promoId of antes.promosQuitadas as string[]) {
       await client.query(

@@ -89,6 +89,25 @@ async function confirmarCobroDeComida(orderId: string, paymentId: string, metodo
   await anunciarPedidoPagado(orderId)
 }
 
+/**
+ * Anota lo que Mercado Pago descontó DE VERDAD (ciclo 92). `gateway_fee` es lo
+ * que se estimó y se le cobró al cliente; esto es lo real, para comprobar que
+ * cubre y recalibrarla si la tarifa de la cuenta cambia. Nunca tumba el cobro.
+ */
+async function guardarComisionReal(orderId: string, pago: MpPayment): Promise<void> {
+  const fee = (pago.fee_details ?? [])
+    .filter((f) => f.fee_payer === 'collector')
+    .reduce((a, f) => a + Number(f.amount), 0)
+  const neto = pago.transaction_details?.net_received_amount
+  if (!(fee > 0) && neto == null) return
+  await query(
+    `UPDATE merchant_charges
+        SET mp_fee = COALESCE($2, mp_fee), mp_net_received = COALESCE($3, mp_net_received)
+      WHERE order_id = $1`,
+    [orderId, fee > 0 ? Math.round(fee * 100) / 100 : null, neto ?? null],
+  ).catch((err) => console.error('[cobro] no se pudo anotar la comisión real:', err))
+}
+
 /** El intento se cayó. La fila queda para reintentar con otro medio. */
 async function marcarComidaFallida(orderId: string) {
   await query(
@@ -137,6 +156,7 @@ export async function aplicarPago(
       }
     }
     await confirmarCobroDeComida(orderId, String(pago.id), metodoDelPago(pago))
+    await guardarComisionReal(orderId, pago)
     return 'paid'
   }
 

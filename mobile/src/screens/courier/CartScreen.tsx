@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useState } from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
@@ -12,6 +12,7 @@ import { merchantService } from '../../services'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { SingleMerchantNotice } from '../../components/courier/SingleMerchantNotice'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { tarifaDeServicio } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
 
@@ -26,10 +27,16 @@ export const CartScreen = () => {
   const clearCart = useCartStore((s) => s.clearCart)
   const merchantId = useCartStore((s) => s.merchantId)
   const syncItemPhotos = useCartStore((s) => s.syncItemPhotos)
+  /** Ciclo 92: la comisión de la pasarela se ve desde el carrito, no recién al pagar. */
+  const [serviceFeeCfg, setServiceFeeCfg] = useState<{ rate: number; fixed: number } | null>(null)
+  const cargo = tarifaDeServicio(subtotal, serviceFeeCfg)
 
   useFocusEffect(useCallback(() => {
     if (!merchantId) return
     let cancelled = false
+    merchantService.getMerchant(merchantId).then((m) => {
+      if (!cancelled) setServiceFeeCfg(m.paymentMode === 'QR_MANUAL' ? null : (m.serviceFee ?? null))
+    }).catch(() => {})
     merchantService.getMerchantMenu(merchantId).then(menu => {
       if (cancelled) return
       const products = [...menu.categories.flatMap(c => c.items), ...menu.uncategorized]
@@ -116,10 +123,16 @@ export const CartScreen = () => {
           <Text style={styles.summaryLabel}>Comida</Text>
           <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
         </View>
+        {cargo.fee > 0 && (
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Tarifa de servicio</Text>
+            <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
+          </View>
+        )}
         <View style={styles.divider} />
         <View style={styles.summaryRow}>
           <Text style={styles.totalLabel}>Pagas ahora</Text>
-          <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
+          <Text style={styles.totalValue}>S/ {cargo.total.toFixed(2)}</Text>
         </View>
         {/* El pago va partido en dos: la comida se prepaga y el reparto se paga
             en la puerta. El importe lo calcula el servidor por comercio, así que

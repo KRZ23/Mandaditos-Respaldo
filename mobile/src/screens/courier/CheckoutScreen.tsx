@@ -24,6 +24,7 @@ import { notify } from '../../store/feedbackStore'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 import { PagoQrManual } from '../../components/PagoQrManual'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { tarifaDeServicio } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -88,6 +89,8 @@ export const CheckoutScreen = () => {
 
   /** Ciclo 81: con QR_MANUAL solo hay Yape/Plin al QR del local, sin tarjeta. */
   const [cobroManual, setCobroManual] = useState(false)
+  /** Ciclo 92: la comisión de la pasarela que se suma a la comida; `null` en QR manual. */
+  const [serviceFeeCfg, setServiceFeeCfg] = useState<{ rate: number; fixed: number } | null>(null)
 
   useEffect(() => {
     if (!merchantId) return
@@ -97,12 +100,14 @@ export const CheckoutScreen = () => {
       .then((m) => {
         if (!vivo) return
         setCobroManual(m.paymentMode === 'QR_MANUAL')
+        setServiceFeeCfg(m.serviceFee ?? null)
       })
       .catch(() => {})
     return () => { vivo = false }
   }, [merchantId])
 
   const clearCart = useCartStore((s) => s.clearCart)
+  const cargo = tarifaDeServicio(subtotal, cobroManual ? null : serviceFeeCfg)
 
   const [note, setNote] = useState('')
   const [method, setMethod] = useState<MerchantPaymentMethod>('TARJETA')
@@ -322,10 +327,16 @@ export const CheckoutScreen = () => {
             <Text style={styles.summaryLabel}>Comida</Text>
             <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
           </View>
+          {cargo.fee > 0 && (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Tarifa de servicio</Text>
+              <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
+            </View>
+          )}
           <View style={styles.divider} />
           <View style={styles.summaryRow}>
             <Text style={styles.totalLabel}>Pagas ahora</Text>
-            <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
+            <Text style={styles.totalValue}>S/ {cargo.total.toFixed(2)}</Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
@@ -353,7 +364,7 @@ export const CheckoutScreen = () => {
             <Ionicons name="lock-closed" size={20} color={Colors.white} />
           )}
           <Text style={styles.payButtonText}>
-            {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${subtotal.toFixed(2)}`}
+            {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${cargo.total.toFixed(2)}`}
           </Text>
         </TouchableOpacity>
       </View>
