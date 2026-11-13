@@ -46,6 +46,17 @@
     }
   },
   "submit": {
-    "production": {}
+    "prueba": {
+      "android": {
+        "track": "production",
+        "releaseStatus": "draft"
+      }
+    },
+    "production": {
+      "android": {
+        "track": "production",
+        "releaseStatus": "completed"
+      }
+    }
   }
 }
