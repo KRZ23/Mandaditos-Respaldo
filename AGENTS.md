@@ -645,7 +645,7 @@ sistema no lo necesita); el de cámara lo dibuja el sistema y, si se niega, la h
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | /drivers/:id/profile | JWT | Perfil público: nombre, matrícula, rating, entregas, comentarios — **sin email/teléfono** (PII, ciclo 28); el autor de cada comentario sale como primer nombre + inicial |
+| GET | /drivers/:id/profile | JWT | Perfil público: nombre, matrícula, rating, entregas, comentarios — **sin email/teléfono** (PII, ciclo 28); el autor de cada comentario sale como primer nombre + inicial. **2026-11-12:** además `photoFileName`, `memberSince` y `ratingBreakdown` (reseñas de 5 a 1 estrella) para el rediseño de `DriverProfileScreen` |
 | GET | /drivers/me/stats | JWT (DRIVER) | Stats del perfil propio (entregas, rating, días activos) + `vehiclePlate` |
 
 ### GPS

@@ -25,8 +25,16 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
       deliveries: string
       rating_avg: string | null
       review_count: string
+      photo_file_name: string | null
+      created_at: Date
+      por_estrellas: Record<string, number> | null
     }>(
-      `SELECT u.id, u.first_name, u.last_name, u.vehicle_plate,
+      // 2026-11-12: foto (la sirve GET /users/:id/photo, con sesión), desde
+      // cuándo reparte y cuántas reviews de cada estrella, para el rediseño.
+      `SELECT u.id, u.first_name, u.last_name, u.vehicle_plate, u.photo_file_name, u.created_at,
+              (SELECT jsonb_object_agg(rating, n) FROM (
+                 SELECT r.rating, count(*)::int AS n FROM driver_reviews r
+                  WHERE r.driver_id = u.id GROUP BY r.rating) x) AS por_estrellas,
               (SELECT count(*) FROM deliveries d
                 JOIN orders o ON o.id = d.order_id
                 WHERE d.driver_id = u.id AND o.status = 'COMPLETED_CONFIRMED' AND d.released_at IS NULL) AS deliveries,
@@ -66,6 +74,10 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
       firstName: driver.first_name,
       lastName: driver.last_name,
       vehiclePlate: driver.vehicle_plate,
+      photoFileName: driver.photo_file_name,
+      memberSince: driver.created_at,
+      // [5★, 4★, 3★, 2★, 1★]
+      ratingBreakdown: [5, 4, 3, 2, 1].map((n) => driver.por_estrellas?.[String(n)] ?? 0),
       deliveriesCount: Number(driver.deliveries),
       ratingAvg: driver.rating_avg != null ? Number(driver.rating_avg) : null,
       reviewCount: Number(driver.review_count),

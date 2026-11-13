@@ -6,6 +6,12 @@ export interface DriverProfile {
   firstName: string
   lastName: string
   vehiclePlate: string | null
+  /** 2026-11-12. Se pinta con `UserAvatar`; `null` = iniciales. */
+  photoFileName?: string | null
+  /** Fecha de alta de la cuenta. */
+  memberSince?: string
+  /** Cuántas reviews de 5, 4, 3, 2 y 1 estrella, en ese orden. */
+  ratingBreakdown?: number[]
   deliveriesCount: number
   /** 0..5, una sola cifra. `null` cuando el repartidor aún no tiene reviews. */
   ratingAvg: number | null
