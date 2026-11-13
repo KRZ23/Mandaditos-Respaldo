@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import * as Device from 'expo-device'
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -87,11 +88,26 @@ const DASH = [ROUTE.length + 20, ROUTE.length + 20]
 // La referencia usa un solo feGaussianBlur para el resplandor. En un teléfono,
 // desenfocar en cada frame un trazo que con el zoom ocupa media pantalla es lo
 // más caro de toda la escena; tres trazos anchos y tenues dan el mismo halo.
-const GLOW_LAYERS = [
-  { width: 46, opacity: 0.07 },
-  { width: 34, opacity: 0.09 },
-  { width: 22, opacity: 0.12 },
-]
+//
+// 2026-11-13: en Android, uno solo. Ahí react-native-svg redibuja la escena
+// entera en cada cuadro del zoom, y tres trazos anchos con dasharray animado
+// eran buena parte del costo. iOS conserva los tres.
+const ES_ANDROID = Platform.OS === 'android'
+const GLOW_LAYERS = ES_ANDROID
+  ? [{ width: 30, opacity: 0.14 }]
+  : [
+      { width: 46, opacity: 0.07 },
+      { width: 34, opacity: 0.09 },
+      { width: 22, opacity: 0.12 },
+    ]
+
+/**
+ * Teléfonos con poca memoria: el splash pasa a la versión liviana (logo y
+ * frase con un fundido), la misma de "reducir movimiento". Por debajo de 3 GB
+ * el arranque de la app y la animación pelean por la CPU y la escena se traba.
+ */
+const MEMORIA_LIVIANA = 3 * 1024 ** 3
+const GAMA_BAJA = ES_ANDROID && Device.totalMemory != null && Device.totalMemory < MEMORIA_LIVIANA
 
 // ---------- Piezas animadas ----------
 
@@ -246,7 +262,11 @@ const World = memo(({ t }: { t: T }) => {
       ))}
       <Path d={ROUTE_D} fill="none" stroke={C.edge} strokeWidth={68} strokeLinecap="round" strokeLinejoin="round" />
       <Path d={ROUTE_D} fill="none" stroke={C.white} strokeWidth={60} strokeLinecap="round" strokeLinejoin="round" />
-      <Path d={ROUTE_D} fill="none" stroke={C.dash} strokeWidth={2.2} strokeDasharray={[12, 12]} />
+      {/* La línea punteada del centro: en Android es de lo más caro de redibujar
+          con el zoom, y a esa velocidad casi no se ve. */}
+      {!ES_ANDROID && (
+        <Path d={ROUTE_D} fill="none" stroke={C.dash} strokeWidth={2.2} strokeDasharray={[12, 12]} />
+      )}
     </AnimatedG>
   )
 })
@@ -316,7 +336,7 @@ interface Props {
 const SplashContent = ({ ready, onShown, onFinish }: Props) => {
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const reduceMotion = useReducedMotion()
+  const reduceMotion = useReducedMotion() || GAMA_BAJA
 
   // Se fijan al montar: si la pantalla rota a mitad de los 5 s, el splash no
   // vuelve a calcular la ruta ni los tiempos.
