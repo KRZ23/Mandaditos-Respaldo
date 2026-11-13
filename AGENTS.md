@@ -1,5 +1,25 @@
 # Mandaditos — Contexto del Proyecto
 
+## Regla: cómo se publica un cambio de la app (2026-11-13)
+
+**Si el cambio es solo de JavaScript** (pantallas, lógica, textos, estilos): **no** se hace build. Se
+publica por aire, desde `mobile/`:
+
+```bash
+npm run update:production -- "qué cambia"
+```
+
+(`npm run update:preview -- "…"` para las builds de prueba.) Llega a los teléfonos en minutos, sin
+pasar por Play.
+
+**Build nueva (EAS) solo si el cambio es nativo**: un módulo nativo nuevo, permisos, plugins de
+`app.json`, ícono o splash nativo, subir el SDK de Expo. En ese caso **antes** se sube `expo.version`
+en `app.json` (es la `runtimeVersion`: si no se sube, la actualización por aire llegaría a builds sin
+ese código nativo y la app se rompería). Después de publicarla en Play, `APP_ANDROID_LATEST_BUILD`
+en Railway pasa a su versionCode para que las versiones viejas vean el aviso.
+
+Detalle en "Actualizaciones por aire (expo-updates)" más abajo.
+
 ## Modelo de negocio (ciclo 19)
 
 **El repartidor recoge y traslada; no compra nada.** Encargos, recados o compras
