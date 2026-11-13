@@ -130,7 +130,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: Colors.warningBg,
+    // Fondo sólido: `warningBg` es translúcido y con sombra se veía gris.
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.warningBorder,
     marginHorizontal: 16,
     marginTop: 12,
     padding: 14,

@@ -1003,7 +1003,10 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingVertical: 16,
     borderRadius: radius.lg,
-    backgroundColor: Colors.successBg,
+    // Fondo sólido: `successBg` es translúcido y con sombra se veía gris.
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.successBorder,
     ...clayShadow,
   },
   completedSection: {
