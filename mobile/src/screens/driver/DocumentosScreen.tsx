@@ -8,8 +8,9 @@ import { useAuthStore } from '../../store/authStore'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { AppHeader } from '../../components/AppHeader'
-import { Colors, legible } from '../../theme/colors'
-import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { Colors, legible, tint } from '../../theme/colors'
+import { Skeleton, Bone, BoneCircle } from '../../components/skeleton'
+import { typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
 /**
@@ -58,6 +59,8 @@ export const DriverDocumentosScreen = () => {
   const [docs, setDocs] = React.useState<Doc[]>([])
   const [estado, setEstado] = React.useState<string>('ACTIVE')
   const [cargando, setCargando] = React.useState(false)
+  // El skeleton sale solo hasta la primera respuesta: al volver se pinta lo que había.
+  const [cargado, setCargado] = React.useState(false)
   const [subiendo, setSubiendo] = React.useState<string | null>(null)
   // La fecha se pide aparte porque el picker de imágenes no puede recogerla, y
   // sin ella el servidor rechaza la licencia y el SOAT.
@@ -75,6 +78,7 @@ export const DriverDocumentosScreen = () => {
       notifyError(err, 'No se pudieron cargar tus documentos')
     } finally {
       setCargando(false)
+      setCargado(true)
     }
   }, [])
 
@@ -130,73 +134,110 @@ export const DriverDocumentosScreen = () => {
   }
 
   const porTipo = (kind: string) => docs.find((d) => d.kind === kind)
+  const aprobados = TIPOS.filter((t) => {
+    const d = porTipo(t.kind)
+    return d?.status === 'APPROVED' && !d.vencido
+  }).length
+  const completo = aprobados === TIPOS.length
+  const fechaLegible = (iso: string) =>
+    new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (
     <View style={styles.pantalla}>
       {/* Se llega con un push desde Perfil y se monta en el stack raíz, fuera
           del drawer: corresponde volver, no abrir menú. */}
       <AppHeader title="Mis documentos" leading="back" />
-      <ScrollView style={styles.container} contentContainerStyle={[styles.contenido, { paddingBottom: bottomSpace.scroll }]}>
+      {!cargado ? (
+        <DocumentosSkeleton />
+      ) : (
+      <ScrollView contentContainerStyle={[styles.contenido, { paddingBottom: bottomSpace.scroll }]}>
+        {/* Avance: cuántos faltan para poder repartir. */}
+        <View style={[styles.card, clayShadow]}>
+          <View style={styles.avanceFila}>
+            <View style={[styles.avanceIcono, { backgroundColor: completo ? Colors.success : Colors.warning }]}>
+              <Ionicons name={completo ? 'checkmark' : 'document-text'} size={22} color={Colors.white} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.avanceTitulo}>
+                {completo ? 'Todo en regla' : `${aprobados} de ${TIPOS.length} aprobados`}
+              </Text>
+              <Text style={styles.sub}>
+                {completo
+                  ? 'Tus papeles están aprobados y vigentes.'
+                  : estado === 'PENDING_REVIEW'
+                    ? 'No puedes tomar mandados hasta tenerlos todos aprobados y vigentes.'
+                    : 'Te avisamos en cuanto revisemos cada uno.'}
+              </Text>
+            </View>
+          </View>
+          <View
+            style={styles.riel}
+            accessibilityRole="progressbar"
+            accessibilityValue={{ min: 0, max: TIPOS.length, now: aprobados }}
+          >
+            <View
+              style={[
+                styles.relleno,
+                { width: `${(aprobados / TIPOS.length) * 100}%`, backgroundColor: completo ? Colors.success : Colors.warning },
+              ]}
+            />
+          </View>
+        </View>
 
-      {estado === 'PENDING_REVIEW' && (
-        <View style={styles.aviso}>
-          <Ionicons name="alert-circle" size={20} color={Colors.warning} />
-          <Text style={styles.avisoTexto}>
-            No puedes tomar mandados hasta que todos tus documentos estén aprobados y vigentes.
+        <View style={[styles.card, styles.lista, clayShadow]}>
+          {TIPOS.map((t, i) => {
+            const doc = porTipo(t.kind)
+            const estaSubiendo = subiendo === t.kind
+            // Rechazado manda sobre vencido: lo que tiene que hacer es volver a subirlo.
+            const color = !doc ? Colors.textDisabled : doc.vencido || doc.status === 'REJECTED' ? Colors.error : ESTADO_COLOR[doc.status]
+            const linea = !doc
+              ? 'Falta subirlo'
+              : doc.status === 'REJECTED'
+                ? 'Rechazado · súbelo de nuevo'
+                : doc.vencido
+                ? `Vencido${doc.expires_at ? ` el ${fechaLegible(doc.expires_at)}` : ''}`
+                : `${ESTADO_TEXTO[doc.status]}${doc.expires_at ? ` · vence el ${fechaLegible(doc.expires_at)}` : ''}`
+            const listo = doc?.status === 'APPROVED' && !doc.vencido
+            return (
+              <View key={t.kind}>
+                {i > 0 ? <View style={styles.divisor} /> : null}
+                <View style={styles.fila}>
+                  <View style={[styles.tile, { backgroundColor: tint(doc ? color : Colors.textSecondary, 0.14) }]}>
+                    <Ionicons name={t.icono} size={19} color={doc ? legible(color) : Colors.textSecondary} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={styles.tipoNombre}>{t.label}</Text>
+                    <Text style={[styles.estado, { color: doc ? legible(color) : Colors.textSecondary }]}>{linea}</Text>
+                    {doc?.status === 'REJECTED' && doc.reject_reason ? (
+                      <Text style={styles.rechazo}>{doc.reject_reason}</Text>
+                    ) : null}
+                  </View>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`${doc ? 'Cambiar' : 'Subir'} ${t.label}`}
+                    style={[styles.boton, listo && styles.botonSuave]}
+                    onPress={() => elegirArchivo(t.kind, t.vence)}
+                    disabled={estaSubiendo}
+                  >
+                    {estaSubiendo ? (
+                      <ActivityIndicator size="small" color={listo ? Colors.primaryText : Colors.white} />
+                    ) : (
+                      <Text style={[styles.botonTexto, listo && styles.botonTextoSuave]}>{doc ? 'Cambiar' : 'Subir'}</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )
+          })}
+        </View>
+
+        <View style={styles.nota}>
+          <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} />
+          <Text style={styles.notaTexto}>
+            La ley (D.S. 006-2025-MTC) exige licencia y SOAT vigentes, y la inscripción en el registro de
+            repartidores del MTC. Los revisamos a mano.
           </Text>
         </View>
-      )}
-
-      <Text style={styles.explicacion}>
-        La ley exige licencia y SOAT vigentes, y la inscripción en el registro de repartidores del
-        MTC, para repartir. Los revisamos a mano; te avisamos en cuanto estén listos.
-      </Text>
-
-      {cargando && docs.length === 0 && <ActivityIndicator color={Colors.primary} />}
-
-      {TIPOS.map((t) => {
-        const doc = porTipo(t.kind)
-        const estaSubiendo = subiendo === t.kind
-
-        return (
-          <View key={t.kind} style={styles.tarjeta}>
-            <View style={styles.cabecera}>
-              <Ionicons name={t.icono} size={20} color={Colors.textSecondary} />
-              <Text style={styles.tipoNombre}>{t.label}</Text>
-              {doc && (
-                <Text style={[styles.estado, { color: legible(ESTADO_COLOR[doc.status]) }]}>
-                  {doc.vencido ? 'Vencido' : ESTADO_TEXTO[doc.status]}
-                </Text>
-              )}
-            </View>
-
-            {doc?.expires_at && (
-              <Text style={[styles.vence, doc.vencido && styles.venceMal]}>
-                Vence el {doc.expires_at.slice(0, 10)}
-              </Text>
-            )}
-
-            {doc?.reject_reason && <Text style={styles.rechazo}>{doc.reject_reason}</Text>}
-
-            <TouchableOpacity accessibilityRole="button"
-              style={[styles.boton, doc?.status === 'APPROVED' && !doc.vencido && styles.botonSecundario]}
-              onPress={() => elegirArchivo(t.kind, t.vence)}
-              disabled={estaSubiendo}
-            >
-              {estaSubiendo ? (
-                <ActivityIndicator size="small" color={Colors.textPrimary} />
-              ) : (
-                <>
-                  <Ionicons name="cloud-upload-outline" size={16} color={Colors.textPrimary} />
-                  <Text style={styles.botonTexto}>
-                    {doc ? 'Subir uno nuevo' : 'Subir documento'}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        )
-      })}
 
       <Modal visible={pidiendoFecha !== null} transparent animationType="fade">
         <KeyboardAvoidingView style={styles.modalFondo}
@@ -226,7 +267,7 @@ export const DriverDocumentosScreen = () => {
                 onPress={() => setPidiendoFecha(null)}
                 disabled={subiendo !== null}
               >
-                <Text style={styles.botonTexto}>Cancelar</Text>
+                <Text style={styles.modalCancelarTexto}>Cancelar</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button"
                 style={styles.modalConfirmar}
@@ -244,44 +285,71 @@ export const DriverDocumentosScreen = () => {
         </KeyboardAvoidingView>
       </Modal>
       </ScrollView>
+      )}
     </View>
   )
 }
 
+/** Copia la tarjeta de avance y la lista. */
+const DocumentosSkeleton = () => (
+  <Skeleton label="Cargando documentos" style={styles.contenido}>
+    <View style={styles.card}>
+      <View style={styles.avanceFila}>
+        <BoneCircle size={44} />
+        <View style={[styles.flex, { gap: 6 }]}>
+          <Bone width="50%" height={16} />
+          <Bone width="80%" height={12} />
+        </View>
+      </View>
+      <Bone height={8} style={{ marginTop: 14 }} />
+    </View>
+    <View style={styles.card}>
+      {TIPOS.map((t, i) => (
+        <View key={t.kind} style={[styles.fila, { marginTop: i ? 16 : 0 }]}>
+          <Bone width={38} height={38} radius={12} />
+          <View style={[styles.flex, { gap: 6 }]}>
+            <Bone width="55%" height={12} />
+            <Bone width="35%" height={10} />
+          </View>
+          <Bone width={74} height={34} radius={radius.full} />
+        </View>
+      ))}
+    </View>
+  </Skeleton>
+)
+
 const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
-  container: { flex: 1, backgroundColor: Colors.background },
-  contenido: { paddingHorizontal: 20, gap: 12 },
-  aviso: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'flex-start',
-    backgroundColor: Colors.warningBg,
-    borderWidth: 1,
-    borderColor: Colors.warningBorder,
-    borderRadius: radius.md,
-    padding: 12,
-  },
-  avisoTexto: { ...typography.small, color: Colors.textPrimary, flex: 1 },
-  explicacion: { ...typography.small, color: Colors.textSecondary },
-  tarjeta: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: 14, gap: 8, ...clayShadow },
-  cabecera: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  tipoNombre: { ...typography.bodyBold, color: Colors.textPrimary, flex: 1 },
-  estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
-  vence: { ...typography.small, color: Colors.textSecondary },
-  venceMal: { color: Colors.errorText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
-  rechazo: { ...typography.small, color: Colors.errorText },
+  flex: { flex: 1 },
+  contenido: { padding: spacing.md, gap: 12 },
+  card: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md },
+  lista: { paddingVertical: spacing.sm },
+  avanceFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avanceIcono: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  avanceTitulo: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', fontSize: 17, color: Colors.textPrimary },
+  sub: { ...typography.caption, color: Colors.textSecondary, marginTop: 2 },
+  riel: { height: 8, borderRadius: 4, backgroundColor: Colors.background, overflow: 'hidden', marginTop: 14 },
+  relleno: { height: '100%', borderRadius: 4 },
+  divisor: { height: 1, backgroundColor: Colors.border, marginLeft: 38 + 12 },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  tile: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tipoNombre: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.textPrimary },
+  estado: { ...typography.small, fontFamily: 'NunitoSans_700Bold', marginTop: 1 },
+  rechazo: { ...typography.small, color: Colors.errorText, marginTop: 2 },
   boton: {
-    flexDirection: 'row',
+    minHeight: 36,
+    minWidth: 74,
+    paddingHorizontal: 14,
+    borderRadius: radius.full,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    backgroundColor: Colors.background,
   },
-  botonSecundario: { opacity: 0.6 },
-  botonTexto: { ...typography.small, color: Colors.textPrimary },
+  botonSuave: { backgroundColor: Colors.chipBg },
+  botonTexto: { ...typography.caption, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.white },
+  botonTextoSuave: { color: Colors.primaryText },
+  nota: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 4 },
+  notaTexto: { ...typography.small, color: Colors.textSecondary, flex: 1 },
   modalFondo: {
     flex: 1,
     backgroundColor: Colors.overlay,
@@ -291,8 +359,8 @@ const styles = StyleSheet.create({
   },
   modalCaja: {
     width: '100%',
-    backgroundColor: Colors.background,
-    borderRadius: radius.lg,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.xl,
     padding: 20,
     gap: 12,
   },
@@ -301,7 +369,9 @@ const styles = StyleSheet.create({
   modalInput: {
     ...typography.body,
     color: Colors.textPrimary,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.borderWarm,
     borderRadius: radius.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -313,7 +383,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     borderRadius: radius.md,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.background,
   },
   modalConfirmar: {
     flex: 1,
@@ -323,4 +393,5 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   modalConfirmarTexto: { ...typography.bodyBold, color: Colors.white },
+  modalCancelarTexto: { ...typography.bodyBold, color: Colors.textPrimary },
 })
