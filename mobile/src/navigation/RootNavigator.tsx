@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react'
+import { AvisoVersion } from '../components/AvisoVersion'
 import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { NavigationTheme } from '../theme/colors'
@@ -135,6 +136,8 @@ export const RootNavigator = () => {
           pantalla, que es el punto — una oferta dura dos minutos y no se puede
           esperar a que el usuario vuelva al seguimiento. */}
       <OfertaEntranteSheet />
+      {/* 2026-11-13: avisa si hay una build más nueva en la tienda, o bloquea si la instalada ya no sirve. */}
+      <AvisoVersion />
       {/* Plan 93: el traspaso que el sistema le ofrece al repartidor más cercano.
           Dura un minuto: tiene que saltar sobre cualquier pantalla. */}
       <SugerenciaSheet />

@@ -1803,6 +1803,20 @@ no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al bac
   y la huella no coincidiría entre la build y la actualización.
 - La app busca la actualización al abrir y la aplica en el siguiente arranque.
 
+### Aviso de versión nueva (2026-11-13)
+
+`GET /app/version` (sin sesión) devuelve, por plataforma, `latestBuild`, `minBuild` y `storeUrl`, de
+`APP_ANDROID_LATEST_BUILD`, `APP_ANDROID_MIN_BUILD`, `APP_ANDROID_STORE_URL` (y las `APP_IOS_*`). La app
+(`components/AvisoVersion.tsx`) compara su número de build (`expo-application`, el versionCode que EAS
+sube solo) al abrir y al volver a primer plano, como mucho cada 6 h:
+
+- por debajo de `minBuild`: pantalla que no se cierra hasta actualizar;
+- por debajo de `latestBuild`: hoja con "Actualizar" / "Ahora no" (no vuelve a salir para esa build).
+
+**Después de publicar una build en Play, subir `APP_ANDROID_LATEST_BUILD` a su versionCode.** Subir
+`MIN` solo cuando un cambio del backend rompe a las builds viejas. En `0` (o sin variable) no se avisa
+nada. Sin Firebase: el backend ya tiene los números y así no entra otro SDK nativo.
+
 ## Frontend — Servicios
 
 **Todos los servicios comparten una sola `ApiService`, creada en `services/index.ts`.** Se instancian
