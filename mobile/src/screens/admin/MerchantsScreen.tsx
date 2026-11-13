@@ -16,8 +16,8 @@ import { FilterChips } from '../../components/admin/FilterChips'
 import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
 import type { Coordinates } from '../../types'
 import type { DriverInvitation } from '../../types/admin'
-import { Colors, legible } from '../../theme/colors'
-import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { Colors, legible, tint } from '../../theme/colors'
+import { typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import {
   MERCHANT_STATUS_LABELS,
   MERCHANT_KIND_LABELS,
@@ -242,144 +242,158 @@ export const MerchantsScreen = () => {
   )
 
   const renderMerchant = ({ item }: { item: AdminMerchant }) => (
-    <TouchableOpacity accessibilityRole="button" style={styles.card} onPress={() => abrirDetalle(item)} activeOpacity={0.7}>
-      <View style={styles.cardHeader}>
-        <View style={styles.cardTitleRow}>
-          <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>
-          <View style={[styles.statusBadge, { backgroundColor: COLOR_ESTADO[item.status] + '20' }]}>
-            <Text style={[styles.statusText, { color: legible(COLOR_ESTADO[item.status]) }]}>
-              {MERCHANT_STATUS_LABELS[item.status]}
-            </Text>
-          </View>
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={`${item.name}, ${MERCHANT_KIND_LABELS[item.kind]}, ${MERCHANT_STATUS_LABELS[item.status]}`}
+      style={[ui.card, clayShadow]}
+      onPress={() => abrirDetalle(item)}
+      activeOpacity={0.8}
+    >
+      <View style={ui.fila}>
+        <View style={[ui.rubro, { backgroundColor: tint(COLOR_ESTADO[item.status], 0.14) }]}>
+          <Ionicons name={ICONO_RUBRO[item.kind]} size={20} color={legible(COLOR_ESTADO[item.status])} />
         </View>
-        <Text style={styles.cardKind}>{MERCHANT_KIND_LABELS[item.kind]}</Text>
+        <View style={ui.flex}>
+          <Text style={ui.nombre} numberOfLines={1}>{item.name}</Text>
+          <Text style={ui.sub} numberOfLines={1}>
+            {MERCHANT_KIND_LABELS[item.kind]} · {item.address}
+          </Text>
+        </View>
+        <EstadoChip status={item.status} />
       </View>
-
-      <View style={styles.cardBody}>
-        <Text style={styles.cardAddress} numberOfLines={1}>
-          <Ionicons name="location-outline" size={12} color={Colors.textSecondary} /> {item.address}
-        </Text>
-        <View style={styles.cardStats}>
-          <View style={styles.stat}>
-            <Text style={styles.statValue}>{item.docs_aprobados}</Text>
-            <Text style={styles.statLabel}>Docs OK</Text>
-          </View>
-          <View style={styles.stat}>
-            <Text style={[styles.statValue, item.docs_pendientes > 0 && { color: Colors.warningText }]}>
-              {item.docs_pendientes}
-            </Text>
-            <Text style={styles.statLabel}>Pendientes</Text>
-          </View>
-          <View style={styles.stat}>
-            <Text style={styles.statValue}>{item.usuarios_asociados}</Text>
-            <Text style={styles.statLabel}>Usuarios</Text>
-          </View>
-        </View>
+      <View style={ui.chips}>
+        <Chip icono="checkmark-circle" texto={`${item.docs_aprobados} ${item.docs_aprobados === 1 ? 'documento' : 'documentos'}`} />
+        {item.docs_pendientes > 0 ? (
+          <Chip aviso icono="time" texto={`${item.docs_pendientes} por revisar`} />
+        ) : null}
+        {item.docs_rechazados > 0 ? (
+          <Chip error icono="close-circle" texto={`${item.docs_rechazados} rechazado${item.docs_rechazados === 1 ? '' : 's'}`} />
+        ) : null}
+        <Chip icono="people" texto={`${item.usuarios_asociados} ${item.usuarios_asociados === 1 ? 'usuario' : 'usuarios'}`} />
       </View>
     </TouchableOpacity>
   )
 
   const renderDetalle = () => {
     if (!detalle) return null
+    const documentos = detalle.documents ?? []
+    const usuarios = detalle.users ?? []
     return (
-      <Modal visible animationType="slide" presentationStyle="pageSheet">
+      <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDetalle(null)}>
         <View style={[styles.detalleContainer, { paddingTop: sheetTop }]}>
-          <View style={styles.detalleHeader}>
-            <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={styles.closeButton}>
-              <Ionicons name="close" size={24} color={Colors.textPrimary} />
+          <View style={ui.cabecera}>
+            <TouchableOpacity accessibilityLabel="Cerrar" accessibilityRole="button" onPress={() => setDetalle(null)} style={ui.cerrar}>
+              <Ionicons name="close" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
-            <Text style={styles.detalleTitle} numberOfLines={1}>{detalle.name}</Text>
-            <View style={[styles.statusBadge, { backgroundColor: COLOR_ESTADO[detalle.status] + '20' }]}>
-              <Text style={[styles.statusText, { color: legible(COLOR_ESTADO[detalle.status]) }]}>
-                {MERCHANT_STATUS_LABELS[detalle.status]}
-              </Text>
-            </View>
+            <Text style={ui.cabeceraTitulo} numberOfLines={1}>Comercio</Text>
           </View>
 
-          <ScrollView
-            style={styles.detalleScroll}
-            contentContainerStyle={{ paddingBottom: bottomSpace.scroll }}
-          >
-            {/* Info básica */}
-            <View style={styles.detalleSection}>
-              <Text style={styles.detalleSectionTitle}>Información</Text>
-              <Text style={styles.detalleLabel}>Tipo: {MERCHANT_KIND_LABELS[detalle.kind]}</Text>
-              <Text style={styles.detalleLabel}>Dirección: {detalle.address}</Text>
-              {detalle.phone && <Text style={styles.detalleLabel}>Teléfono: {detalle.phone}</Text>}
-              <Text style={styles.detalleLabel}>Radio: {detalle.delivery_radius_km} km</Text>
-              <Text style={styles.detalleLabel}>Prep. default: {detalle.default_prep_minutes} min</Text>
+          <ScrollView contentContainerStyle={[ui.detalle, { paddingBottom: bottomSpace.scroll }]} showsVerticalScrollIndicator={false}>
+            {/* Quién es */}
+            <View style={[ui.card, ui.hero, clayShadow]}>
+              <View style={[ui.rubroGrande, { backgroundColor: tint(COLOR_ESTADO[detalle.status], 0.14) }]}>
+                <Ionicons name={ICONO_RUBRO[detalle.kind]} size={30} color={legible(COLOR_ESTADO[detalle.status])} />
+              </View>
+              <Text style={ui.heroNombre} numberOfLines={2}>{detalle.name}</Text>
+              <Text style={ui.sub}>{MERCHANT_KIND_LABELS[detalle.kind]}</Text>
+              <View style={{ marginTop: 10 }}>
+                <EstadoChip status={detalle.status} />
+              </View>
+            </View>
+
+            {/* Datos */}
+            <Text style={ui.seccion}>Datos</Text>
+            <View style={[ui.card, ui.lista, clayShadow]}>
+              <Dato icono="location" etiqueta="Dirección" valor={detalle.address} />
+              {detalle.phone ? <Dato icono="call" etiqueta="Teléfono" valor={detalle.phone} /> : null}
+              <Dato icono="bicycle" etiqueta="Radio de reparto" valor={`${detalle.delivery_radius_km} km`} />
+              <Dato icono="timer" etiqueta="Preparación por defecto" valor={`${detalle.default_prep_minutes} min`} ultimo />
             </View>
 
             {/* Documentos */}
-            <View style={styles.detalleSection}>
-              <Text style={styles.detalleSectionTitle}>Documentos</Text>
-              {detalle.documents && detalle.documents.length > 0 ? (
-                detalle.documents.map((doc) => (
-                  <View key={doc.id} style={styles.docItem}>
-                    <View style={styles.docInfo}>
-                      <Text style={styles.docKind}>{MERCHANT_DOC_KIND_LABELS[doc.kind]}</Text>
-                      <Text style={styles.docFile}>{doc.file_name}</Text>
-                      {doc.expires_at && (
-                        <Text style={styles.docExpiry}>Vence: {new Date(doc.expires_at).toLocaleDateString('es-PE')}</Text>
-                      )}
+            <Text style={ui.seccion}>Documentos</Text>
+            <View style={[ui.card, ui.lista, clayShadow]}>
+              {documentos.length === 0 ? (
+                <Text style={ui.vacio}>Todavía no subió documentos.</Text>
+              ) : (
+                documentos.map((doc, i) => (
+                  <View key={doc.id} style={[ui.filaLista, i < documentos.length - 1 && ui.conDivisor]}>
+                    <View style={[ui.tile, { backgroundColor: tint(COLOR_DOC_ESTADO[doc.status], 0.14) }]}>
+                      <Ionicons name="document-text" size={18} color={legible(COLOR_DOC_ESTADO[doc.status])} />
                     </View>
-                    <View style={[styles.docStatus, { backgroundColor: COLOR_DOC_ESTADO[doc.status] + '20' }]}>
-                      <Text style={[styles.docStatusText, { color: legible(COLOR_DOC_ESTADO[doc.status]) }]}>
-                        {MERCHANT_DOC_STATUS_LABELS[doc.status]}
+                    <View style={ui.flex}>
+                      <Text style={ui.filaTitulo}>{MERCHANT_DOC_KIND_LABELS[doc.kind]}</Text>
+                      <Text style={ui.sub} numberOfLines={1}>
+                        {doc.expires_at
+                          ? `Vence el ${new Date(doc.expires_at).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                          : 'Sin vencimiento'}
                       </Text>
+                      {doc.status === 'REJECTED' && doc.reject_reason ? (
+                        <Text style={ui.rechazo}>{doc.reject_reason}</Text>
+                      ) : null}
                     </View>
+                    <Chip
+                      texto={MERCHANT_DOC_STATUS_LABELS[doc.status]}
+                      aviso={doc.status === 'PENDING'}
+                      exito={doc.status === 'APPROVED'}
+                      error={doc.status === 'REJECTED'}
+                    />
                   </View>
                 ))
-              ) : (
-                <Text style={styles.emptyText}>Sin documentos</Text>
               )}
             </View>
 
             {/* Usuarios */}
-            <View style={styles.detalleSection}>
-              <Text style={styles.detalleSectionTitle}>Usuarios</Text>
-              {detalle.users && detalle.users.length > 0 ? (
-                detalle.users.map((user) => (
-                  <View key={user.id} style={styles.userItem}>
-                    <Text style={styles.userName}>{user.firstName} {user.lastName}</Text>
-                    <Text style={styles.userRole}>{user.role}</Text>
+            <Text style={ui.seccion}>Quién lo administra</Text>
+            <View style={[ui.card, ui.lista, clayShadow]}>
+              {usuarios.length === 0 ? (
+                <Text style={ui.vacio}>Sin usuarios asignados.</Text>
+              ) : (
+                usuarios.map((u, i) => (
+                  <View key={u.userId ?? u.id ?? `${u.email}-${i}`} style={[ui.filaLista, i < usuarios.length - 1 && ui.conDivisor]}>
+                    <View style={ui.inicial}>
+                      <Text style={ui.inicialTexto}>
+                        {(u.firstName?.charAt(0) ?? '').toUpperCase()}{(u.lastName?.charAt(0) ?? '').toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={ui.flex}>
+                      <Text style={ui.filaTitulo} numberOfLines={1}>{u.firstName} {u.lastName}</Text>
+                      <Text style={ui.sub} numberOfLines={1}>{u.email}</Text>
+                    </View>
+                    <Chip texto={u.role === 'OWNER' ? 'Dueño' : 'Personal'} />
                   </View>
                 ))
-              ) : (
-                <Text style={styles.emptyText}>Sin usuarios asignados</Text>
               )}
             </View>
 
-            {/* Acciones */}
-            <View style={styles.accionesContainer}>
-              {detalle.status === 'PENDING_REVIEW' && (
-                <TouchableOpacity accessibilityRole="button"
-                  style={[styles.accionBoton, { backgroundColor: Colors.success }]}
-                  onPress={() => setAccion({ tipo: 'approve', merchant: detalle })}
-                >
-                  <Ionicons name="checkmark-circle" size={20} color={Colors.white} />
-                  <Text style={styles.accionBotonText}>Aprobar</Text>
-                </TouchableOpacity>
-              )}
-              {detalle.status === 'ACTIVE' && (
-                <TouchableOpacity accessibilityRole="button"
-                  style={[styles.accionBoton, { backgroundColor: Colors.error }]}
-                  onPress={() => setAccion({ tipo: 'suspend', merchant: detalle })}
-                >
-                  <Ionicons name="ban" size={20} color={Colors.white} />
-                  <Text style={styles.accionBotonText}>Suspender</Text>
-                </TouchableOpacity>
-              )}
-              {detalle.status === 'SUSPENDED' && (
-                <TouchableOpacity accessibilityRole="button"
-                  style={[styles.accionBoton, { backgroundColor: Colors.success }]}
-                  onPress={() => setAccion({ tipo: 'restore', merchant: detalle })}
-                >
-                  <Ionicons name="refresh" size={20} color={Colors.white} />
-                  <Text style={styles.accionBotonText}>Reactivar</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+            {/* Acción según el estado */}
+            {detalle.status === 'PENDING_REVIEW' && (
+              <TouchableOpacity accessibilityRole="button"
+                style={[ui.accion, { backgroundColor: Colors.success }]}
+                onPress={() => setAccion({ tipo: 'approve', merchant: detalle })}
+              >
+                <Ionicons name="checkmark-circle" size={20} color={Colors.white} />
+                <Text style={ui.accionTexto}>Aprobar comercio</Text>
+              </TouchableOpacity>
+            )}
+            {detalle.status === 'ACTIVE' && (
+              <TouchableOpacity accessibilityRole="button"
+                style={[ui.accion, ui.accionSuave]}
+                onPress={() => setAccion({ tipo: 'suspend', merchant: detalle })}
+              >
+                <Ionicons name="ban" size={18} color={Colors.errorText} />
+                <Text style={[ui.accionTexto, { color: Colors.errorText }]}>Suspender comercio</Text>
+              </TouchableOpacity>
+            )}
+            {detalle.status === 'SUSPENDED' && (
+              <TouchableOpacity accessibilityRole="button"
+                style={[ui.accion, { backgroundColor: Colors.success }]}
+                onPress={() => setAccion({ tipo: 'restore', merchant: detalle })}
+              >
+                <Ionicons name="refresh" size={20} color={Colors.white} />
+                <Text style={ui.accionTexto}>Reactivar comercio</Text>
+              </TouchableOpacity>
+            )}
           </ScrollView>
         </View>
       </Modal>
@@ -952,4 +966,116 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: Colors.textPrimary,
   },
+})
+
+type Icono = keyof typeof Ionicons.glyphMap
+
+const ICONO_RUBRO: Record<AdminMerchant['kind'], Icono> = {
+  RESTAURANTE: 'restaurant',
+  BODEGA: 'storefront',
+  LICORERIA: 'wine',
+  FARMACIA: 'medkit',
+  OTRO: 'bag-handle',
+}
+
+/** Insignia en píldora: un View con el texto adentro (un Text con fondo se ve como bloque en Android). */
+const Chip = ({
+  texto,
+  icono,
+  aviso,
+  exito,
+  error,
+}: {
+  texto: string
+  icono?: Icono
+  aviso?: boolean
+  exito?: boolean
+  error?: boolean
+}) => {
+  const color = error ? Colors.error : aviso ? Colors.warning : exito ? Colors.success : null
+  return (
+    <View style={[ui.chip, color ? { backgroundColor: tint(color, 0.14) } : null]}>
+      {icono ? <Ionicons name={icono} size={12} color={color ? legible(color) : Colors.textSecondary} /> : null}
+      <Text style={[ui.chipTexto, color ? { color: legible(color) } : null]}>{texto}</Text>
+    </View>
+  )
+}
+
+const EstadoChip = ({ status }: { status: AdminMerchant['status'] }) => (
+  <Chip
+    texto={MERCHANT_STATUS_LABELS[status]}
+    exito={status === 'ACTIVE'}
+    aviso={status === 'PENDING_REVIEW'}
+    error={status === 'SUSPENDED'}
+  />
+)
+
+const Dato = ({ icono, etiqueta, valor, ultimo }: { icono: Icono; etiqueta: string; valor: string; ultimo?: boolean }) => (
+  <View style={[ui.filaLista, !ultimo && ui.conDivisor]}>
+    <View style={ui.tile}>
+      <Ionicons name={icono} size={18} color={Colors.textSecondary} />
+    </View>
+    <View style={ui.flex}>
+      <Text style={ui.sub}>{etiqueta}</Text>
+      <Text style={ui.filaTitulo}>{valor}</Text>
+    </View>
+  </View>
+)
+
+// Rediseño 2026-11-12: lista y detalle con el lenguaje de las pantallas nuevas.
+const ui = StyleSheet.create({
+  flex: { flex: 1 },
+  card: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rubro: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  nombre: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary },
+  sub: { ...typography.small, color: Colors.textSecondary, marginTop: 1 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: radius.full,
+    backgroundColor: Colors.background,
+  },
+  chipTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', lineHeight: 16, color: Colors.textSecondary },
+  cabecera: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
+  cerrar: { width: 44, height: 44, borderRadius: 22, backgroundColor: Colors.chipBg, alignItems: 'center', justifyContent: 'center' },
+  cabeceraTitulo: { ...typography.title, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary, flex: 1 },
+  detalle: { padding: spacing.md, gap: 0 },
+  hero: { alignItems: 'center', paddingVertical: spacing.lg },
+  rubroGrande: { width: 72, height: 72, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  heroNombre: { ...typography.headline, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary, textAlign: 'center' },
+  seccion: {
+    ...typography.small,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+    marginLeft: 4,
+  },
+  lista: { paddingVertical: 4 },
+  filaLista: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  conDivisor: { borderBottomWidth: 1, borderBottomColor: Colors.border },
+  tile: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background },
+  filaTitulo: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.textPrimary },
+  rechazo: { ...typography.small, color: Colors.errorText, marginTop: 2 },
+  vacio: { ...typography.caption, color: Colors.textSecondary, paddingVertical: 12 },
+  inicial: { width: 38, height: 38, borderRadius: 19, backgroundColor: Colors.chipBg, alignItems: 'center', justifyContent: 'center' },
+  inicialTexto: { ...typography.caption, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.primaryText },
+  accion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 52,
+    borderRadius: radius.lg,
+    marginTop: spacing.lg,
+  },
+  accionSuave: { backgroundColor: Colors.errorSurface, borderWidth: 1, borderColor: Colors.errorBorder },
+  accionTexto: { ...typography.bodyBold, color: Colors.white },
 })

@@ -1213,7 +1213,12 @@ export const HomeScreen = () => {
           enableDynamicSizing={false}
           keyboardBehavior="interactive"
           keyboardBlurBehavior="restore"
-          android_keyboardInputMode="adjustResize"
+          // `adjustPan`, no `adjustResize` (2026-11-12): con `adjustResize` la
+          // hoja supone que Android achica la ventana y no se mueve, pero la app
+          // dibuja de borde a borde y Android ya no la achica: el teclado tapaba
+          // la dirección escrita a mano. Con `adjustPan` la hoja sube ella
+          // misma lo que mide el teclado.
+          android_keyboardInputMode="adjustPan"
           onChange={handleSheetChange}
           backgroundStyle={styles.sheetBackground}
           handleComponent={isPicking ? () => null : undefined}
