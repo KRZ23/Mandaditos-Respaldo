@@ -13,7 +13,7 @@ import { useCourierStore } from '../../store/courierStore'
 import { CancelarCourierButton } from '../../components/courier/CancelarCourierButton'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import type { Order, OrderStatus } from '../../types'
-import { courierStages, posicionDe, PASOS_COCINA } from '../../utils/courierStages'
+import { courierStages, posicionDe, PASOS_COCINA, PASOS_COCINA_RAPIDO } from '../../utils/courierStages'
 import { DeliveryStepIndicator, PasosHorizontales } from '../../components/DeliveryStepIndicator'
 import { DELIVERY_STEPS } from '../../config/deliveryProgress'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
@@ -105,7 +105,7 @@ const Progreso = ({ order }: { order: Order }) => {
   if (faltaPagar(order)) return null
   const stages = courierStages(order)
   if (order.status === 'PREPARING' && !stages.canConfirmDestination) {
-    return <PasosHorizontales plano compacto pasos={PASOS_COCINA} activo={posicionDe(stages.kitchen)} style={styles.progreso} />
+    return <PasosHorizontales plano compacto pasos={order.quickOrder ? PASOS_COCINA_RAPIDO : PASOS_COCINA} activo={posicionDe(stages.kitchen)} style={styles.progreso} />
   }
   if (stages.deliveryStatus) {
     return <DeliveryStepIndicator plano compacto currentStatus={stages.deliveryStatus} style={styles.progreso} />

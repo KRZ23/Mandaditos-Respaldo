@@ -22,7 +22,7 @@ import { useOrderStore } from '../../store/orderStore'
 import { formatCurrency } from '../../utils'
 import type { Order, OrderStatus } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
-import { courierStages, posicionDe, PASOS_COCINA, PASOS_ANTES_DEL_REPARTO } from '../../utils/courierStages'
+import { courierStages, posicionDe, PASOS_COCINA, PASOS_COCINA_RAPIDO, PASOS_ANTES_DEL_REPARTO } from '../../utils/courierStages'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { abrirDestino } from '../../navigation/courierNav'
 import { SosBoton } from '../../components/Sos'
@@ -346,7 +346,7 @@ export const CourierTrackingScreen = () => {
             <Text style={styles.sectionTitle}>Progreso</Text>
             <Text style={styles.grupo}>En el negocio</Text>
             {/* Los dos tramos en fila, igual que en la lista de pedidos. */}
-            <PasosHorizontales plano pasos={PASOS_COCINA} activo={posicionDe(stages.kitchen)} />
+            <PasosHorizontales plano pasos={order.quickOrder ? PASOS_COCINA_RAPIDO : PASOS_COCINA} activo={posicionDe(stages.kitchen)} />
             <View style={styles.divider} />
             <Text style={styles.grupo}>Reparto</Text>
             {stages.deliveryStatus ? (

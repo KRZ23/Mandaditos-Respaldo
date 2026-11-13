@@ -9,6 +9,15 @@ export const PASOS_COCINA: PasoHorizontal[] = [
   { label: 'Preparando', icon: 'restaurant' },
   { label: 'Listo', icon: 'bag-check' },
 ]
+/**
+ * Plan 93 — pedido rápido: sin paso de preparación. Tiene que tener los mismos
+ * pasos que `courierStages(...).kitchen` para ese pedido; con `PASOS_COCINA`
+ * la posición 1 ("Listo para recoger") caía sobre el ícono "Preparando".
+ */
+export const PASOS_COCINA_RAPIDO: PasoHorizontal[] = [
+  { label: 'Pago', icon: 'card' },
+  { label: 'Listo', icon: 'bag-check' },
+]
 /** Lo que pasa antes de tener repartidor, ya con la comida lista. */
 export const PASOS_ANTES_DEL_REPARTO: PasoHorizontal[] = [
   { label: 'Confirmar destino', icon: 'location' },

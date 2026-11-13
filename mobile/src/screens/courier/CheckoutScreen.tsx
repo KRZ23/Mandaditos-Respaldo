@@ -91,6 +91,8 @@ export const CheckoutScreen = () => {
   const [cobroManual, setCobroManual] = useState(false)
   /** Ciclo 92: la comisión de la pasarela que se suma a la comida; `null` en QR manual. */
   const [serviceFeeCfg, setServiceFeeCfg] = useState<{ rate: number; fixed: number } | null>(null)
+  /** Plan 93: comercio sin cocina (farmacia, bodega…). Queda listo al pagarse. */
+  const [rapido, setRapido] = useState(false)
 
   useEffect(() => {
     if (!merchantId) return
@@ -101,6 +103,7 @@ export const CheckoutScreen = () => {
         if (!vivo) return
         setCobroManual(m.paymentMode === 'QR_MANUAL')
         setServiceFeeCfg(m.serviceFee ?? null)
+        setRapido(!!m.immediateDispatch)
       })
       .catch(() => {})
     return () => { vivo = false }
@@ -278,7 +281,11 @@ export const CheckoutScreen = () => {
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={[styles.section, clayShadow]}>
           <Text style={styles.sectionTitle}>Primero, tu pedido al comercio</Text>
-          <Text style={styles.summaryFootnote}>Paga los productos y espera la preparación. Cuando estén listos, te avisaremos para confirmar la dirección en el mapa y elegir repartidor.</Text>
+          <Text style={styles.summaryFootnote}>
+            {rapido
+              ? 'Paga los productos y listo: no hay que esperar preparación. Apenas se confirme el pago, eliges la dirección en el mapa y al repartidor.'
+              : 'Paga los productos y espera la preparación. Cuando estén listos, te avisaremos para confirmar la dirección en el mapa y elegir repartidor.'}
+          </Text>
         </View>
 
         <View style={[styles.section, clayShadow]}>
@@ -313,7 +320,7 @@ export const CheckoutScreen = () => {
           </View>
           {cargo.fee > 0 && (
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Tarifa de servicio</Text>
+              <Text style={styles.summaryLabel}>Comisión por pasarela</Text>
               <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
             </View>
           )}
@@ -325,11 +332,13 @@ export const CheckoutScreen = () => {
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
             <Text style={styles.summaryValue}>
-              Se elige cuando esté listo
+              {rapido ? 'Se elige después del pago' : 'Se elige cuando esté listo'}
             </Text>
           </View>
           <Text style={styles.summaryFootnote}>
-            El negocio prepara el pedido después del pago. Cuando esté listo, confirmas la dirección y eliges al repartidor. El reparto se paga aparte, al recibir; la oferta que aceptes será su precio final.
+            {rapido
+              ? 'El negocio no prepara nada: tu pedido queda listo al pagarse. Confirmas la dirección y eliges al repartidor. El reparto se paga aparte, al recibir; la oferta que aceptes será su precio final.'
+              : 'El negocio prepara el pedido después del pago. Cuando esté listo, confirmas la dirección y eliges al repartidor. El reparto se paga aparte, al recibir; la oferta que aceptes será su precio final.'}
           </Text>
         </View>
 

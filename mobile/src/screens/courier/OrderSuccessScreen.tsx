@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
@@ -21,6 +21,7 @@ import type { CourierStackParamList } from '../../types/navigation'
 import { useSonidoDePago } from '../../hooks/useSonidoDePago'
 import { BottomWaves, useAlturaOlas } from '../auth/login/BottomWaves'
 import { pilaDesdeInicio } from '../../navigation/courierNav'
+import { orderService } from '../../services'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -43,6 +44,20 @@ interface Paso {
 const PASOS_PAGADO: Paso[] = [
   { icono: 'restaurant', titulo: 'El local prepara tu pedido', detalle: 'Ya está en cocina.' },
   { icono: 'notifications', titulo: 'Te avisamos cuando esté listo', detalle: 'Llega una notificación.' },
+  {
+    icono: 'bicycle',
+    titulo: 'Eliges dirección y repartidor',
+    detalle: 'Confirmas en el mapa y aceptas una oferta.',
+  },
+]
+
+/**
+ * Plan 93 — pedido rápido: un comercio sin cocina (farmacia, bodega…) no
+ * prepara nada y el pedido queda listo al pagarse. Prometer "ya está en
+ * cocina" y "te avisamos cuando esté listo" sería inventar una espera.
+ */
+const PASOS_PAGADO_RAPIDO: Paso[] = [
+  { icono: 'bag-check', titulo: 'Tu pedido ya está listo', detalle: 'El local no tiene que prepararlo.' },
   {
     icono: 'bicycle',
     titulo: 'Eliges dirección y repartidor',
@@ -76,8 +91,21 @@ export const OrderSuccessScreen = ({ route }: Props) => {
   // sonido se cortaba a la mitad—.
   useSonidoDePago(pagado)
 
+  // Las tres pantallas que llegan acá no saben si el comercio tiene cocina: se
+  // le pregunta al pedido. Si falla, quedan los pasos de siempre.
+  const [rapido, setRapido] = useState(false)
+  useEffect(() => {
+    if (!pagado) return
+    let vivo = true
+    orderService
+      .getById(orderId)
+      .then((o) => { if (vivo) setRapido(!!o.quickOrder) })
+      .catch(() => {})
+    return () => { vivo = false }
+  }, [orderId, pagado])
+
   const tono = pagado ? Colors.success : Colors.warning
-  const pasos = pagado ? PASOS_PAGADO : PASOS_SIN_PAGAR
+  const pasos = !pagado ? PASOS_SIN_PAGAR : rapido ? PASOS_PAGADO_RAPIDO : PASOS_PAGADO
 
   // Sello: entra con un rebote y deja un halo que respira.
   const sello = useSharedValue(0)

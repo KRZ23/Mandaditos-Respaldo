@@ -125,7 +125,7 @@ export const CartScreen = () => {
         </View>
         {cargo.fee > 0 && (
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Tarifa de servicio</Text>
+            <Text style={styles.summaryLabel}>Comisión por pasarela</Text>
             <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
           </View>
         )}
