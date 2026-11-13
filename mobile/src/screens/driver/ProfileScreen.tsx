@@ -52,6 +52,9 @@ export const ProfileScreen = () => {
   // Ciclo 34: las tarjetas mostraban "--" fijo — no había fetch ni endpoint.
   const [stats, setStats] = useState<{ deliveriesCount: number; ratingAvg: number | null; activeDays: number } | null>(null)
   const [plate, setPlate] = useState(user?.vehiclePlate ?? '')
+  // La placa que tiene el servidor: con ella se decide si mostrar "Guardar".
+  // `user.vehiclePlate` no siempre viene en la sesión.
+  const [placaGuardada, setPlacaGuardada] = useState(user?.vehiclePlate ?? '')
   const [savingPlate, setSavingPlate] = useState(false)
 
   // Entregas y calificación cambian con cada viaje: se releen al entrar, no
@@ -65,6 +68,7 @@ export const ProfileScreen = () => {
         if (!cancelled) {
           setStats(s)
           setPlate(s.vehiclePlate ?? '')
+          setPlacaGuardada(s.vehiclePlate ?? '')
         }
       })
       .catch((err) => {
@@ -83,6 +87,7 @@ export const ProfileScreen = () => {
     try {
       const updated = await authService.updateProfile({ vehiclePlate: plate.trim() })
       updateUser({ vehiclePlate: updated.vehiclePlate })
+      setPlacaGuardada(updated.vehiclePlate ?? '')
       notify.success('Placa guardada')
     } catch (err) {
       notifyError(err, 'No se pudo guardar la placa')
@@ -101,7 +106,7 @@ export const ProfileScreen = () => {
     if (ok) logout()
   }
 
-  const placaCambio = plate.trim() !== (user.vehiclePlate ?? '')
+  const placaCambio = plate.trim() !== placaGuardada
   const pendiente = user.accountStatus === 'PENDING_REVIEW'
 
   return (

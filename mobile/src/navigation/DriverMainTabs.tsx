@@ -21,12 +21,20 @@ const Tab = createMaterialTopTabNavigator<DriverScreensParamList>()
  * solo con el menú lateral. Las cinco pantallas tienen la cabecera con la
  * hamburguesa —también "Entrega" sin pedido activo, que antes no la tenía y
  * dejaba al repartidor encerrado—, así que nadie queda sin salida.
+ *
+ * 2026-11-12: el deslizar vuelve, pero solo donde no estorba: Ganancias,
+ * Historial, Turnos y Perfil. Inicio (tarjetas que se tocan y arrastran) y
+ * Entrega (mapa y el riel de deslizar para avanzar) siguen sin él: ahí un gesto
+ * lateral es casi siempre otra cosa. Se puede llegar deslizando a Entrega
+ * desde Ganancias, y se sale con la hamburguesa, como antes.
  */
+const SIN_SWIPE = { swipeEnabled: false }
+
 export const DriverMainTabs = () => (
   <View style={pagerStyles.container}>
-    <Tab.Navigator tabBar={hiddenTabBar} pagerStyle={pagerStyles.pager} screenOptions={{ swipeEnabled: false }}>
-      <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="ActiveDelivery" component={ActiveDeliveryScreen} />
+    <Tab.Navigator tabBar={hiddenTabBar} pagerStyle={pagerStyles.pager} screenOptions={{ swipeEnabled: true }}>
+      <Tab.Screen name="Home" component={HomeScreen} options={SIN_SWIPE} />
+      <Tab.Screen name="ActiveDelivery" component={ActiveDeliveryScreen} options={SIN_SWIPE} />
       <Tab.Screen name="Earnings" component={EarningsScreen} />
       <Tab.Screen name="History" component={HistoryScreen} />
       <Tab.Screen name="ShiftSubscription" component={ShiftSubscriptionScreen} />
