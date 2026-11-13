@@ -1739,10 +1739,14 @@ Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
   abajo. Todo final de scroll y todo pie fijo usa `useBottomSpace()` (`scroll`, `scrollWithFab`,
   `footer`). **Nunca un `paddingBottom` o `bottom` de final de pantalla con un número a mano.**
 - **`SafeAreaView` de `react-native`, no:** solo existe en iOS. En Android no hace nada.
-- **Teclado:** `KeyboardAvoidingView` con `behavior={Platform.OS === 'ios' ? 'padding' : undefined}`.
-  En Android el sistema achica la ventana (`adjustResize`, también dentro de los `Modal`): sumar
-  `padding` desplaza dos veces. Lo pegado al borde deja de sumar el inset con el teclado abierto
-  (`useKeyboardVisible`).
+- **Teclado (corregido 2026-11-12):** `KeyboardAvoidingView` con
+  `behavior={Platform.OS === 'ios' ? 'padding' : undefined}` **más**
+  `paddingBottom: useTecladoAndroid()` en su `style`. La app dibuja de borde a borde y Android ya **no**
+  achica la ventana al abrir el teclado (el `adjustResize` del manifiesto no tiene efecto, ni en
+  pantallas ni dentro de un `Modal`): sin el hook, el campo queda debajo del teclado. `HojaModal` ya lo
+  trae. Si el campo vive en un `ScrollView`, sumar `useCampoVisible()` (desplaza hasta el campo
+  enfocado). Las hojas de `@gorhom/bottom-sheet` usan su propio `keyboardBehavior`: no llevan el hook.
+  Lo pegado al borde deja de sumar el inset con el teclado abierto (`useKeyboardVisible`).
 - **`Modal` con `presentationStyle="pageSheet"`:** el margen superior es `usePageSheetTop()`. En iOS
   la hoja ya nace bajo la barra de estado; en Android ocupa toda la pantalla.
 - **Todo estilo de texto lleva su `fontFamily` NunitoSans** del peso que pide. Sin ella sale la

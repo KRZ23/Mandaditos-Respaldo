@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React from 'react'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -61,6 +62,8 @@ const COLOR_DOC_ESTADO: Record<AdminMerchantDocument['status'], string> = {
  * y gestionar cada uno: aprobar, suspender, reactivar, y revisar documentos.
  */
 export const MerchantsScreen = () => {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const bottomSpace = useBottomSpace()
   const sheetTop = usePageSheetTop()
   const insets = useSafeAreaInsets()
@@ -443,8 +446,7 @@ export const MerchantsScreen = () => {
       {/* Modal de creación */}
       {showCreate && (
         <Modal visible animationType="slide" presentationStyle="pageSheet">
-          <KeyboardAvoidingView
-            style={{ flex: 1 }}
+          <KeyboardAvoidingView style={[{ flex: 1 }, { paddingBottom: teclado }]}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
             <View style={[styles.createContainer, { paddingTop: sheetTop }]}>

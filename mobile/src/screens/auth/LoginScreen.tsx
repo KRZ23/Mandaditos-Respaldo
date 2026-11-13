@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useCampoVisible, useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import {
   AccessibilityInfo,
   KeyboardAvoidingView,
@@ -59,6 +60,9 @@ const LOADING_SPEED = 2.2
 type FieldError = { email: boolean; password: boolean }
 
 export const LoginScreen = () => {
+  // Android de borde a borde: el teclado no achica la ventana (ver el hook).
+  const teclado = useTecladoAndroid()
+  const campo = useCampoVisible()
   const { navigate } = useNavigation<NativeStackNavigationProp<AuthStackParamList>>()
   const login = useAuthStore((s) => s.login)
   const { width, height } = useWindowDimensions()
@@ -181,8 +185,11 @@ export const LoginScreen = () => {
             speed={speed}
           />
         </View>
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={[styles.flex, { paddingBottom: teclado }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView
+            ref={campo.ref}
+            onScroll={campo.onScroll}
+            scrollEventThrottle={16}
             contentContainerStyle={[styles.tabletScroll, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -201,8 +208,11 @@ export const LoginScreen = () => {
 
   return (
     <View style={[styles.root, width > PHONE_MAX && styles.wideRoot]}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[styles.flex, { paddingBottom: teclado }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          ref={campo.ref}
+          onScroll={campo.onScroll}
+          scrollEventThrottle={16}
           contentContainerStyle={styles.phoneScroll}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"

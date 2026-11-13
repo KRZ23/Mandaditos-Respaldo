@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '../theme/colors'
+import { useTecladoAndroid } from '../hooks/useTecladoAndroid'
 
 interface HojaModalProps {
   visible: boolean
@@ -35,6 +36,7 @@ const SALE_MS = 220
  */
 export const HojaModal = ({ visible, onRequestClose, statusBarTranslucent, children }: HojaModalProps) => {
   const { height } = useWindowDimensions()
+  const teclado = useTecladoAndroid()
   const [montado, setMontado] = useState(visible)
   const fondo = useSharedValue(0)
   const y = useSharedValue(height)
@@ -74,7 +76,8 @@ export const HojaModal = ({ visible, onRequestClose, statusBarTranslucent, child
       onRequestClose={onRequestClose}
       statusBarTranslucent={statusBarTranslucent}
     >
-      <View style={styles.flex}>
+      {/* El teclado: en Android, dentro de un Modal, nadie más lo compensa. */}
+      <View style={[styles.flex, { paddingBottom: teclado }]}>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.fondo, fondoStyle]} />
         <Animated.View style={[styles.flex, hojaStyle]}>{children}</Animated.View>
       </View>

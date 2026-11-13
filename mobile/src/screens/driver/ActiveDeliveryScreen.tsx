@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React, { useCallback, useEffect, useState } from 'react'
 import {
   View,
@@ -142,6 +143,8 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, keyof typeof Ionicons.glyphMap
 }
 
 export const ActiveDeliveryScreen = () => {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const bottomSpace = useBottomSpace()
   const insets = useSafeAreaInsets()
   const { activeOrder, isLoading, updateDeliveryStatus } = useOrderStore()
@@ -1043,7 +1046,7 @@ export const ActiveDeliveryScreen = () => {
           setHandoffCodeError(null)
         }}
       >
-        <KeyboardAvoidingView style={styles.codeModalBackdrop}
+        <KeyboardAvoidingView style={[styles.codeModalBackdrop, { paddingBottom: teclado }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.codeModalCard}>
             <Text style={styles.codeModalTitle}>Código del repartidor</Text>

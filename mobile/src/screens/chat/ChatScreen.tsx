@@ -7,6 +7,7 @@
 //   Sin clave pública    → hint "Chat no disponible todavía" (precondición E2EE)
 //   Bloqueo (ciclo 79)   → sin campo de texto + banner; desbloquea solo quien bloqueó
 
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   View,
@@ -62,6 +63,8 @@ function isSameDay(a: Date, b: Date): boolean {
 }
 
 export const ChatScreen = () => {
+  // Android de borde a borde: el teclado no achica la ventana (ver el hook).
+  const teclado = useTecladoAndroid()
   const route = useRoute<ChatRouteProp>()
   const navigation = useNavigation<ChatNavProp>()
   const { orderId, counterpartName: nameParam } = route.params
@@ -280,10 +283,10 @@ export const ChatScreen = () => {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      // Android de borde a borde: `adjustResize` ya no achica la ventana, así
+      // que el teclado se compensa con `useTecladoAndroid` (2026-11-12).
+      style={[styles.container, { paddingBottom: teclado }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      // En Android el manifest ya declara `adjustResize`; sumar `padding` acá
-      // desplazaría el contenido dos veces.
       keyboardVerticalOffset={headerHeight}
     >
       {banners}

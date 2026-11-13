@@ -1,4 +1,5 @@
 import React, { forwardRef, type ReactNode } from 'react'
+import { useCampoVisible, useTecladoAndroid } from '../../../hooks/useTecladoAndroid'
 import {
   KeyboardAvoidingView,
   Platform,
@@ -46,12 +47,21 @@ export const AuthSheetLayout = forwardRef<ScrollView, Props>(
     const s = cw / 402
     const olasH = useAlturaOlas(cw)
     const { scroll } = useBottomSpace()
+    // Android de borde a borde: el teclado no achica la ventana (ver el hook).
+    const teclado = useTecladoAndroid()
+    const campo = useCampoVisible()
 
     return (
       <View style={[styles.root, width > PHONE_MAX && styles.wideRoot]}>
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={[styles.flex, { paddingBottom: teclado }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView
-            ref={ref}
+            ref={(n) => {
+              campo.ref.current = n
+              if (typeof ref === 'function') ref(n)
+              else if (ref) ref.current = n
+            }}
+            onScroll={campo.onScroll}
+            scrollEventThrottle={16}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"

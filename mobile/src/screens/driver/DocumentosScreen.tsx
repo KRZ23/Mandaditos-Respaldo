@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React from 'react'
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -54,6 +55,8 @@ const ESTADO_COLOR: Record<Doc['status'], string> = {
 }
 
 export const DriverDocumentosScreen = () => {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const bottomSpace = useBottomSpace()
   const token = useAuthStore((s) => s.token)
   const [docs, setDocs] = React.useState<Doc[]>([])
@@ -240,7 +243,7 @@ export const DriverDocumentosScreen = () => {
         </View>
 
       <Modal visible={pidiendoFecha !== null} transparent animationType="fade">
-        <KeyboardAvoidingView style={styles.modalFondo}
+        <KeyboardAvoidingView style={[styles.modalFondo, { paddingBottom: teclado }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCaja}>
             <Text style={styles.modalTitulo}>¿Cuándo vence?</Text>

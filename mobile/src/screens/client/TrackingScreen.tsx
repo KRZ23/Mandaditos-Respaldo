@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React, { useCallback, useEffect, useState, useRef } from 'react'
 import {
   View,
@@ -88,6 +89,8 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 }
 
 export const TrackingScreen = () => {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const insets = useSafeAreaInsets()
   const bottomSpace = useBottomSpace()
   const { width: anchoPantalla } = useWindowDimensions()
@@ -664,7 +667,7 @@ export const TrackingScreen = () => {
         transparent
         onRequestClose={cerrarCalificacion}
       >
-        <KeyboardAvoidingView style={styles.modalOverlay}
+        <KeyboardAvoidingView style={[styles.modalOverlay, { paddingBottom: teclado }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Calificar al repartidor</Text>

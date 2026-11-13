@@ -1,4 +1,5 @@
 import { RutaPuntos } from '../../components/RutaPuntos'
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -64,6 +65,8 @@ const WAIT_IDX_CONTENT = 1
  * Publicado, la misma pantalla lista las ofertas para elegir repartidor.
  */
 export function CourierDeliveryScreen() {
+  // Android de borde a borde: el teclado no achica la ventana (ver el hook).
+  const teclado = useTecladoAndroid()
   const navigation = useNavigation<NativeStackNavigationProp<CourierStackParamList>>()
   const { orderId } = useRoute<RouteProp<CourierStackParamList, 'CourierDelivery'>>().params
   const insets = useSafeAreaInsets()
@@ -421,7 +424,7 @@ export function CourierDeliveryScreen() {
             el mapa se encogería y el pin B saltaría a otro punto. */}
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'position' : undefined}
-          style={styles.panelDock}
+          style={[styles.panelDock, { paddingBottom: teclado }]}
           pointerEvents="box-none"
         >
         <Animated.View

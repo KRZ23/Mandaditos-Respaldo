@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React from 'react'
 import {
   View,
@@ -46,6 +47,8 @@ const VACIO = { firstName: '', lastName: '', email: '', phone: '', vehiclePlate:
 const MIN_MOTIVO = 10
 
 export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props) => {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const sheetTop = usePageSheetTop()
   const bottomSpace = useBottomSpace()
   const [form, setForm] = React.useState(VACIO)
@@ -142,7 +145,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props)
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={cerrar}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[{ flex: 1 }, { paddingBottom: teclado }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.container, { paddingTop: sheetTop }]}>
           <View style={styles.header}>
             <TouchableOpacity accessibilityRole="button" onPress={cerrar} style={styles.cerrar} accessibilityLabel="Cerrar">
