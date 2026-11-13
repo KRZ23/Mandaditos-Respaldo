@@ -1,5 +1,11 @@
 import { APP, EMPRESA, SOPORTE, envolverPagina } from './legalLayout'
-import { DIAS_DE_CHAT, DIAS_DE_RASTRO_GPS, TERMS_VERSION } from '../config/legal'
+import {
+  DIAS_COPIA_ARCHIVOS_ELIMINADOS,
+  DIAS_COPIA_BASE,
+  DIAS_DE_CHAT,
+  DIAS_DE_RASTRO_GPS,
+  TERMS_VERSION,
+} from '../config/legal'
 
 // ============================================================
 // Política de privacidad (ciclo 67)
@@ -123,6 +129,7 @@ const CONTENIDO = `
       la ubicación en vivo del repartidor. Nada más.</li>
   <li><strong>Proveedores que hacen funcionar el servicio:</strong> el
       procesador de pagos, el proveedor de alojamiento de la base de datos, el
+      proveedor donde se guardan las copias de seguridad (cifradas), el
       servicio de notificaciones y el de correo. Tratan los datos por encargo
       nuestro y para nada más.</li>
   <li><strong>Google</strong>, solo si eliges “Continuar con Google”: Google
@@ -146,12 +153,20 @@ const CONTENIDO = `
   </tr>
   <tr>
     <td>Datos de tu cuenta</td>
-    <td>Mientras la cuenta exista. Al borrarla desaparecen.</td>
+    <td>Mientras la cuenta exista. Al borrarla desaparecen del servicio; las
+        copias de seguridad se explican más abajo.</td>
   </tr>
   <tr>
     <td>Pedidos, cobros y reembolsos</td>
     <td>El plazo que exige la normativa contable y tributaria. Tras borrar la
         cuenta quedan sin tu nombre.</td>
+  </tr>
+  <tr>
+    <td>Copias de seguridad</td>
+    <td>Son copias cifradas, guardadas fuera del servidor. Un dato que borras
+        puede seguir en la copia de la base de datos hasta ${DIAS_COPIA_BASE}
+        días. Una foto o un documento que se borra sale de la copia de
+        archivos a los ${DIAS_COPIA_ARCHIVOS_ELIMINADOS} días.</td>
   </tr>
   <tr>
     <td>Reclamos del Libro de Reclamaciones</td>
@@ -170,7 +185,8 @@ const CONTENIDO = `
 <h2>Seguridad</h2>
 <p>Las contraseñas se guardan cifradas con bcrypt y nunca en claro. El chat va
    cifrado de punta a punta. Las fotos y los documentos no se sirven desde una
-   carpeta pública: cada descarga exige sesión. Todo el tráfico entre la app y
+   carpeta pública: cada descarga exige sesión. Las copias de seguridad se
+   cifran antes de salir del servidor. Todo el tráfico entre la app y
    el servidor viaja por HTTPS.</p>
 
 <h2>Menores</h2>
