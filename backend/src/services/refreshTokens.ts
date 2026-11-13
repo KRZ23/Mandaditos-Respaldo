@@ -57,11 +57,13 @@ export async function createRefreshToken(userId: string): Promise<string> {
  * seguía sirviendo hasta 30 días. No dice si el token existía: quien llama no
  * tiene por qué saberlo, y la respuesta es la misma en los dos casos.
  */
-export async function revokeRefreshToken(raw: string): Promise<void> {
-  await query(
-    'UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL',
+/** Revoca el refresh y devuelve de quién era (`null` si no existía o ya estaba revocado). */
+export async function revokeRefreshToken(raw: string): Promise<string | null> {
+  const fila = await queryOne<{ user_id: string }>(
+    'UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL RETURNING user_id',
     [sha256(raw)],
   )
+  return fila?.user_id ?? null
 }
 
 export async function consumeRefreshToken(raw: string): Promise<RefreshSession | null> {
