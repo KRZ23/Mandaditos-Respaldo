@@ -1,226 +1,261 @@
 /**
- * Ciclo 60: Pantalla de suscripción de turnos (driver).
+ * Turno del repartidor (ciclo 60; rediseño 2026-11-12).
  *
- * Muestra el estado actual de la suscripción y los turnos disponibles.
- * La compra está DESACTIVADA — se maneja externamente.
+ * Qué turno tiene, hasta cuándo, el que sigue si compró otro, y los que hay.
+ * La compra todavía la hace el admin desde el panel, así que acá no hay botón
+ * de comprar: solo cómo pedirlo.
  */
 
-import React from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native'
+import React, { useEffect, useState } from 'react'
+import { View, Text, StyleSheet, ScrollView } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import { useNavigation, useFocusEffect } from '@react-navigation/native'
+import { useFocusEffect } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
-import { AppHeader } from '../../components/AppHeader'
-import { ScreenState } from '../../components/ScreenState'
-import { Colors, tint, legible } from '../../theme/colors'
-import { clay, typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 import type { ShiftType } from '../../store/shiftStore'
-import type { MaterialTopTabNavigationProp } from '@react-navigation/material-top-tabs'
-import type { DriverScreensParamList } from '../../types/navigation'
+import { AppHeader } from '../../components/AppHeader'
+import { Skeleton, Bone, BoneCircle } from '../../components/skeleton'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { Colors, tint, legible } from '../../theme/colors'
+import { typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 
-type Nav = MaterialTopTabNavigationProp<DriverScreensParamList, 'ShiftSubscription'>
+type Icono = keyof typeof Ionicons.glyphMap
 
-const SHIFT_CONFIG: Record<ShiftType, { label: string; hours: string; price: number; icon: string; color: string }> = {
-  MORNING: { label: 'Diurno', hours: '06:00 – 18:00', price: 20, icon: 'sunny-outline', color: Colors.warning },
-  NIGHT: { label: 'Nocturno', hours: '18:00 – 06:00', price: 20, icon: 'moon-outline', color: Colors.info },
-  BOTH: { label: 'Ambos', hours: '06:00 – 06:00', price: 30, icon: 'time-outline', color: Colors.success },
+const TURNOS: Record<ShiftType, { label: string; horas: string; precio: number; icono: Icono; color: string }> = {
+  MORNING: { label: 'Diurno', horas: '06:00 – 18:00', precio: 20, icono: 'sunny', color: Colors.warning },
+  NIGHT: { label: 'Nocturno', horas: '18:00 – 06:00', precio: 20, icono: 'moon', color: Colors.info },
+  BOTH: { label: 'Día completo', horas: 'Las 24 horas', precio: 30, icono: 'time', color: Colors.success },
+}
+const ORDEN: ShiftType[] = ['MORNING', 'NIGHT', 'BOTH']
+
+/** "vie. 14 nov., 7:47 p. m." */
+const cuando = (iso: string) =>
+  new Date(iso).toLocaleString('es-PE', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** "1 d 23 h", "5 h 12 min", "8 min". */
+function falta(ms: number): string {
+  if (ms <= 0) return 'vencido'
+  const min = Math.floor(ms / 60000)
+  const d = Math.floor(min / 1440)
+  const h = Math.floor((min % 1440) / 60)
+  const m = min % 60
+  if (d > 0) return `${d} d ${h} h`
+  if (h > 0) return `${h} h ${m} min`
+  return `${m} min`
 }
 
 export const ShiftSubscriptionScreen = () => {
   const bottomSpace = useBottomSpace()
-  const navigation = useNavigation<Nav>()
-  const { activeSubscription, pendingSubscription, currentShift, isLoading, fetchActive } = useShiftStore()
+  const { activeSubscription, pendingSubscription, currentShift, config, isLoading, fetchActive, fetchConfig } = useShiftStore()
+  // Solo la primera carga muestra el skeleton: al volver a entrar se pinta lo
+  // que había y se refresca por detrás.
+  const [cargado, setCargado] = useState(false)
 
-  // Al entrar se relee: el estado lo mueven otros desde afuera y llegar con
-  // datos de la visita anterior es engañoso.
   useFocusEffect(
     React.useCallback(() => {
-      fetchActive()
-    }, [fetchActive]),
+      fetchConfig()
+      fetchActive().finally(() => setCargado(true))
+    }, [fetchActive, fetchConfig]),
   )
 
-  // La cabecera va también mientras carga: si no, la pantalla arranca sin
-  // título y sin hamburguesa.
-  if (isLoading) {
+  // El reloj de "vence en" avanza solo.
+  const [ahora, setAhora] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), 30000)
+    return () => clearInterval(t)
+  }, [])
+
+  const precio = (t: ShiftType) => config.find((c) => c.type === t)?.price ?? TURNOS[t].precio
+
+  if (!cargado && isLoading) {
     return (
       <View style={styles.pantalla}>
-        <AppHeader title="Mi Turno" />
-        <ScreenState loading />
+        <AppHeader title="Mi turno" />
+        <TurnoSkeleton />
       </View>
     )
   }
 
-  const isActive = activeSubscription?.coversCurrentShift ?? false
+  const activo = activeSubscription?.coversCurrentShift ? activeSubscription : null
+  const turno = activeSubscription ? TURNOS[activeSubscription.shiftType] : null
+  const inicio = activeSubscription ? new Date(activeSubscription.startsAt).getTime() : 0
+  const fin = activeSubscription ? new Date(activeSubscription.endsAt).getTime() : 0
+  const avance = fin > inicio ? Math.min(1, Math.max(0, (ahora - inicio) / (fin - inicio))) : 0
+  const color = activo ? Colors.success : Colors.warning
 
   return (
     <View style={styles.pantalla}>
-      <AppHeader title="Mi Turno" />
-      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: bottomSpace.scroll }]}>
-
-      {/* Estado actual */}
-      <View style={[styles.statusCard, isActive ? styles.statusActive : styles.statusInactive]}>
-        <Ionicons
-          name={isActive ? 'checkmark-circle-outline' : 'alert-circle-outline'}
-          size={48}
-          color={isActive ? Colors.success : Colors.warning}
-        />
-        <Text style={[styles.statusTitle, { color: isActive ? Colors.success : Colors.warning }]}>
-          {isActive ? 'Turno Activo' : 'Sin Turno Activo'}
-        </Text>
-        {activeSubscription ? (
-          <Text style={styles.statusDetail}>
-            Turno {SHIFT_CONFIG[activeSubscription.shiftType].label} – vence{' '}
-            {new Date(activeSubscription.endsAt).toLocaleString('es-PE')}
-          </Text>
-        ) : (
-          <Text style={styles.statusDetail}>No tienes una suscripción de turno activa</Text>
-        )}
-      </View>
-
-      {/* Turno pendiente (próximo a activarse) */}
-      {pendingSubscription && (
-        <View style={styles.pendingCard}>
-          <View style={styles.pendingHeader}>
-            <Ionicons name="hourglass-outline" size={24} color={Colors.warning} />
-            <Text style={styles.pendingTitle}>Turno Programado</Text>
-          </View>
-          <Text style={styles.pendingDetail}>
-            Turno {SHIFT_CONFIG[pendingSubscription.shiftType].label} — se activa{' '}
-            {new Date(pendingSubscription.startsAt).toLocaleString('es-PE')}
-          </Text>
-          <Text style={styles.pendingDetail}>
-            Vence {new Date(pendingSubscription.endsAt).toLocaleString('es-PE')}
-          </Text>
-        </View>
-      )}
-
-      {/* Turnos disponibles */}
-      <Text style={styles.sectionTitle}>Turnos Disponibles</Text>
-
-      {(Object.entries(SHIFT_CONFIG) as [ShiftType, typeof SHIFT_CONFIG[ShiftType]][]).map(([type, cfg]) => {
-        const isCurrent = type === currentShift || type === 'BOTH'
-        const isSubscribed = activeSubscription?.shiftType === type || activeSubscription?.shiftType === 'BOTH'
-        return (
-          <View key={type} style={styles.shiftCard}>
-            <View style={styles.shiftHeader}>
-              <Ionicons name={cfg.icon as any} size={24} color={cfg.color} />
-              <View style={styles.shiftInfo}>
-                <Text style={[styles.shiftLabel, { color: legible(cfg.color) }]}>{cfg.label}</Text>
-                <Text style={styles.shiftHours}>{cfg.hours}</Text>
-              </View>
-              <Text style={styles.shiftPrice}>S/{cfg.price}</Text>
+      <AppHeader title="Mi turno" />
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpace.scroll }]} showsVerticalScrollIndicator={false}>
+        {/* Estado: lo único que importa al abrir la pantalla es si puede salir a repartir. */}
+        <View style={[styles.card, clayShadow]}>
+          <View style={styles.estadoFila}>
+            <View style={[styles.estadoIcono, { backgroundColor: color }]}>
+              <Ionicons name={activo ? 'checkmark' : 'alert'} size={24} color={Colors.white} />
             </View>
-            {isCurrent && (
-              <View style={[styles.currentBadge, { backgroundColor: tint(cfg.color, 0x15 / 255, Colors.background) }]}>
-                <Text style={[styles.currentBadgeText, { color: legible(cfg.color) }]}> turno actual</Text>
-              </View>
-            )}
-            {isSubscribed && (
-              <View style={styles.subscribedBadge}>
-                <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
-                <Text style={styles.subscribedText}>Suscrito</Text>
-              </View>
-            )}
+            <View style={styles.flex}>
+              <Text style={styles.estadoTitulo}>
+                {activo ? 'Puedes repartir' : activeSubscription ? 'Tu turno no cubre esta hora' : 'Sin turno activo'}
+              </Text>
+              <Text style={styles.sub}>
+                {turno && activeSubscription
+                  ? `Turno ${turno.label.toLowerCase()} · ${turno.horas.toLowerCase()}`
+                  : 'Sin turno no puedes ponerte en línea.'}
+              </Text>
+            </View>
           </View>
-        )
-      })}
 
-      {/* Nota de compra externa */}
-      <View style={styles.noteCard}>
-        <Ionicons name="information-circle-outline" size={20} color={Colors.textSecondary} />
-        <Text style={styles.noteText}>
-          Para activar o renovar tu turno, contacta al administrador. La compra directa desde la app
-          estará disponible próximamente.
-        </Text>
-      </View>
+          {activeSubscription ? (
+            <>
+              <View style={styles.vence}>
+                <View style={styles.flex}>
+                  <Text style={styles.etiqueta}>Vence en</Text>
+                  <Text style={styles.venceValor}>{falta(fin - ahora)}</Text>
+                </View>
+                <View style={styles.venceDerecha}>
+                  <Text style={styles.etiqueta}>Hasta el</Text>
+                  <Text style={styles.venceFecha}>{cuando(activeSubscription.endsAt)}</Text>
+                </View>
+              </View>
+              <View
+                style={styles.riel}
+                accessibilityRole="progressbar"
+                accessibilityValue={{ min: 0, max: 100, now: Math.round(avance * 100) }}
+              >
+                <View style={[styles.relleno, { width: `${avance * 100}%`, backgroundColor: color }]} />
+              </View>
+              <Text style={styles.nota}>Empezó el {cuando(activeSubscription.startsAt)}</Text>
+            </>
+          ) : null}
+        </View>
 
-      {/* Botón deshabilitado */}
-      <TouchableOpacity accessibilityRole="button" style={styles.buyButtonDisabled} disabled>
-        <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} />
-        <Text style={styles.buyButtonTextDisabled}>Compra externa</Text>
-      </TouchableOpacity>
+        {/* El que compró para después del actual. */}
+        {pendingSubscription ? (
+          <View style={[styles.card, styles.siguiente, clayShadow]}>
+            <View style={[styles.turnoIcono, { backgroundColor: tint(Colors.warning, 0.14) }]}>
+              <Ionicons name="hourglass" size={18} color={Colors.warningText} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.turnoNombre}>Siguiente: turno {TURNOS[pendingSubscription.shiftType].label.toLowerCase()}</Text>
+              <Text style={styles.sub}>
+                Del {cuando(pendingSubscription.startsAt)} al {cuando(pendingSubscription.endsAt)}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={[styles.card, clayShadow]}>
+          <Text style={styles.seccion}>Turnos</Text>
+          {ORDEN.map((t, i) => {
+            const cfg = TURNOS[t]
+            const esAhora = t === currentShift
+            const esTuyo = activeSubscription?.shiftType === t
+            return (
+              <View key={t}>
+                {i > 0 ? <View style={styles.divisor} /> : null}
+                <View style={styles.turnoFila}>
+                  <View style={[styles.turnoIcono, { backgroundColor: tint(cfg.color, 0.14) }]}>
+                    <Ionicons name={cfg.icono} size={18} color={legible(cfg.color)} />
+                  </View>
+                  <View style={styles.flex}>
+                    <View style={styles.turnoTituloFila}>
+                      <Text style={styles.turnoNombre}>{cfg.label}</Text>
+                      {esTuyo ? (
+                        <View style={[styles.chip, { backgroundColor: tint(Colors.success, 0.14) }]}>
+                          <Text style={[styles.chipTexto, { color: Colors.successText }]}>Tu turno</Text>
+                        </View>
+                      ) : esAhora ? (
+                        <View style={[styles.chip, { backgroundColor: Colors.chipBg }]}>
+                          <Text style={[styles.chipTexto, { color: Colors.primaryText }]}>Ahora</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.sub}>{cfg.horas}</Text>
+                  </View>
+                  <Text style={styles.precio}>S/ {precio(t)}</Text>
+                </View>
+              </View>
+            )
+          })}
+        </View>
+
+        <View style={[styles.card, styles.ayuda, clayShadow]}>
+          <Ionicons name="chatbubbles" size={20} color={Colors.primary} />
+          <View style={styles.flex}>
+            <Text style={styles.turnoNombre}>¿Quieres activar o renovar?</Text>
+            <Text style={styles.sub}>
+              Por ahora el turno lo activa el equipo de Mandaditos. Escríbenos y te lo dejamos listo; la compra desde la
+              app llega pronto.
+            </Text>
+          </View>
+        </View>
       </ScrollView>
     </View>
   )
 }
 
+/** Copia la tarjeta de estado y la lista de turnos. */
+const TurnoSkeleton = () => (
+  <Skeleton label="Cargando tu turno" style={styles.scroll}>
+    <View style={styles.card}>
+      <View style={styles.estadoFila}>
+        <BoneCircle size={48} />
+        <View style={[styles.flex, { gap: 6 }]}>
+          <Bone width="60%" height={16} />
+          <Bone width="45%" height={12} />
+        </View>
+      </View>
+      <Bone height={40} style={{ marginTop: 16 }} />
+      <Bone height={8} style={{ marginTop: 12 }} />
+    </View>
+    <View style={styles.card}>
+      <Bone width={80} height={14} />
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={[styles.turnoFila, { marginTop: 14 }]}>
+          <BoneCircle size={36} />
+          <View style={[styles.flex, { gap: 6 }]}>
+            <Bone width="40%" height={12} />
+            <Bone width="30%" height={10} />
+          </View>
+          <Bone width={44} height={14} />
+        </View>
+      ))}
+    </View>
+  </Skeleton>
+)
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: 16 },
   pantalla: { flex: 1, backgroundColor: Colors.background },
-  statusCard: {
-    alignItems: 'center',
-    padding: 24,
-    borderRadius: radius.xl,
-    marginBottom: 24,
-    ...clayShadow,
-  },
-  statusActive: { backgroundColor: tint(Colors.success, 0x10 / 255, Colors.background) },
-  statusInactive: { backgroundColor: tint(Colors.warning, 0x10 / 255, Colors.background) },
-  statusTitle: { ...typography.title, marginTop: 12 },
-  statusDetail: { ...typography.caption, marginTop: 4, textAlign: 'center' },
-  // Turno pendiente
-  pendingCard: {
-    backgroundColor: tint(Colors.warning, 0x10 / 255, Colors.background),
-    borderRadius: radius.lg,
-    padding: 16,
-    marginBottom: 16,
-    ...clayShadow,
-  },
-  pendingHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  pendingTitle: { ...typography.bodyBold, color: Colors.warningText },
-  pendingDetail: { ...typography.caption, marginBottom: 2 },
-  sectionTitle: { ...typography.title, marginBottom: 12 },
-  shiftCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: radius.lg,
-    padding: 16,
-    marginBottom: 12,
-    ...clayShadow,
-  },
-  shiftHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  shiftInfo: { flex: 1 },
-  shiftLabel: { ...typography.bodyBold },
-  shiftHours: { ...typography.caption },
-  shiftPrice: { ...typography.title, color: Colors.primaryText },
-  currentBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-    marginTop: 8,
-  },
-  currentBadgeText: { ...typography.small, fontFamily: 'NunitoSans_700Bold', fontWeight: '600' },
-  subscribedBadge: {
+  flex: { flex: 1 },
+  scroll: { padding: spacing.md, gap: 12 },
+  card: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md },
+  estadoFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  estadoIcono: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  estadoTitulo: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', fontSize: 17, color: Colors.textPrimary },
+  sub: { ...typography.caption, color: Colors.textSecondary, marginTop: 2 },
+  vence: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 8,
+    alignItems: 'flex-end',
+    marginTop: 16,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: Colors.background,
   },
-  subscribedText: { ...typography.small, color: Colors.successText },
-  noteCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: Colors.surface,
-    padding: 14,
-    borderRadius: radius.lg,
-    marginTop: 8,
-    marginBottom: 16,
-    ...clayShadow,
-  },
-  noteText: { ...typography.caption, flex: 1 },
-  buyButtonDisabled: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: 14,
-    borderRadius: radius.lg,
-  },
-  buyButtonTextDisabled: { ...typography.bodyBold, color: Colors.textSecondary },
+  venceDerecha: { alignItems: 'flex-end' },
+  etiqueta: { ...typography.small, color: Colors.textSecondary },
+  venceValor: { ...typography.metric, fontSize: 24, lineHeight: 30, color: Colors.textPrimary },
+  venceFecha: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.textPrimary },
+  riel: { height: 8, borderRadius: 4, backgroundColor: Colors.background, overflow: 'hidden', marginTop: 12 },
+  relleno: { height: '100%', borderRadius: 4 },
+  nota: { ...typography.small, color: Colors.textSecondary, marginTop: 8 },
+  siguiente: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  seccion: { ...typography.bodyBold, color: Colors.textPrimary, marginBottom: 12 },
+  divisor: { height: 1, backgroundColor: Colors.border, marginVertical: 12 },
+  turnoFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  turnoIcono: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  turnoTituloFila: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  turnoNombre: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.textPrimary },
+  chip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.full },
+  chipTexto: { ...typography.small, fontFamily: 'NunitoSans_800ExtraBold', fontSize: 11 },
+  precio: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary },
+  ayuda: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
 })
