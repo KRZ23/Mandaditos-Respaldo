@@ -151,6 +151,8 @@ export interface CompletedDelivery {
   description: string
   date: string
   earnings: number
+  orderKind?: 'ERRAND' | 'MERCHANT'
+  merchantName?: string | null
 }
 
 class OrderService {

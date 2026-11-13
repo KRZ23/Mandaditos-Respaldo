@@ -216,11 +216,13 @@ router.get('/orders/available', requireAuth, requireRole('DRIVER'), async (req: 
 
 router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async (req: Request, res: Response) => {
   try {
-    const rows = await query<{ id: string; item_description: string; delivered_at: string | null; created_at: string; driver_earnings: number | null }>(
-      `SELECT o.id, o.item_description, d.delivered_at, o.created_at, p.driver_earnings
+    const rows = await query<{ id: string; item_description: string; delivered_at: string | null; created_at: string; driver_earnings: number | null; order_kind: string | null; merchant_name: string | null }>(
+      `SELECT o.id, o.item_description, d.delivered_at, o.created_at, p.driver_earnings,
+              o.order_kind, m.name AS merchant_name
        FROM deliveries d
        JOIN orders o ON o.id = d.order_id
        LEFT JOIN payments p ON p.order_id = o.id
+       LEFT JOIN merchants m ON m.id = o.merchant_id
        WHERE d.driver_id = $1 AND o.status = 'COMPLETED_CONFIRMED'
          AND d.released_at IS NULL
        ORDER BY d.delivered_at DESC NULLS LAST`,
@@ -231,6 +233,9 @@ router.get('/orders/driver/earnings', requireAuth, requireRole('DRIVER'), async 
       description: r.item_description,
       date: r.delivered_at ?? r.created_at,
       earnings: Number(r.driver_earnings ?? 0),
+      // 2026-11-12: para la lista de la pantalla de ganancias.
+      orderKind: r.order_kind ?? 'ERRAND',
+      merchantName: r.merchant_name,
     })))
   } catch (err) {
     console.error('[Orders] driver earnings error:', err)
