@@ -38,6 +38,8 @@ export interface ResultadoLimite {
   esperaMinutos?: number
   /** Mandados vivos. Solo con `too_many_active`. */
   activos?: number
+  /** Plan 91: el mandado vivo más reciente, para que la app ofrezca "Ver tu mandado". */
+  orderId?: string
 }
 
 /**
@@ -47,18 +49,20 @@ export interface ResultadoLimite {
  * `orders`— y si arrastra un castigo por cancelar demasiado.
  */
 export async function puedeCrearMandado(clientId: string): Promise<ResultadoLimite> {
-  const activos = await queryOne<{ n: string }>(
+  const activos = await queryOne<{ n: string; ultimo: string | null }>(
     // Solo mandados. La comida de Courier no ocupa el hueco: tiene sus propios
     // frenos (se paga antes de que la flota la vea y vence sola a los 35 min
     // sin pagar), y un pollo en el horno no tiene por qué impedir mandar a
     // recoger un documento.
-    `SELECT count(*)::text AS n FROM orders
+    `SELECT count(*)::text AS n,
+            (array_agg(id ORDER BY created_at DESC))[1] AS ultimo
+       FROM orders
       WHERE client_id = $1 AND order_kind = 'ERRAND' AND status = ANY($2)`,
     [clientId, ESTADOS_VIVOS_PARA_EL_CLIENTE],
   )
   const vivos = Number(activos?.n ?? 0)
   if (vivos >= MAX_ACTIVE_ORDERS_PER_CLIENT) {
-    return { ok: false, motivo: 'too_many_active', activos: vivos }
+    return { ok: false, motivo: 'too_many_active', activos: vivos, orderId: activos?.ultimo ?? undefined }
   }
 
   // Cancelaciones que cuentan, de las últimas 24 h (lo más largo que mira

@@ -1,5 +1,25 @@
 # Mandaditos — Contexto del Proyecto
 
+## Regla: cómo se publica un cambio de la app (2026-11-13)
+
+**Si el cambio es solo de JavaScript** (pantallas, lógica, textos, estilos): **no** se hace build. Se
+publica por aire, desde `mobile/`:
+
+```bash
+npm run update:production -- "qué cambia"
+```
+
+(`npm run update:preview -- "…"` para las builds de prueba.) Llega a los teléfonos en minutos, sin
+pasar por Play.
+
+**Build nueva (EAS) solo si el cambio es nativo**: un módulo nativo nuevo, permisos, plugins de
+`app.json`, ícono o splash nativo, subir el SDK de Expo. En ese caso **antes** se sube `expo.version`
+en `app.json` (es la `runtimeVersion`: si no se sube, la actualización por aire llegaría a builds sin
+ese código nativo y la app se rompería). Después de publicarla en Play, `APP_ANDROID_LATEST_BUILD`
+en Railway pasa a su versionCode para que las versiones viejas vean el aviso.
+
+Detalle en "Actualizaciones por aire (expo-updates)" más abajo.
+
 ## Modelo de negocio (ciclo 19)
 
 **El repartidor recoge y traslada; no compra nada.** Encargos, recados o compras
@@ -1369,7 +1389,12 @@ No hay multiplicador por demanda, a propósito: un *surge* es opaco y en un merc
 Paita se dispararía por ruido. Un factor fijo y publicado se puede anticipar.
 
 Los parámetros (`FEE_BASE`, `FEE_PER_KM`, `FLOOR_*`, `HIGH_FACTOR`, `ROAD_FACTOR`, los factores
-horarios) son variables de entorno: recalibrar no necesita publicar la app. El razonamiento de
+horarios) son variables de entorno: recalibrar no necesita publicar la app.
+
+**Desde el 2026-11-12 el costo por km sale de sus partes**: `PRECIO_GALON` (20.30) / `KM_POR_GALON`
+(110) + `MANTENIMIENTO_POR_KM` (0.15), por `FACTOR_TRAMO_MUERTO` (1.5), más `TIEMPO_POR_KM` (0.50) da el
+piso por km; el sugerido es eso por `MARGEN_SUGERIDO` (1.25). Si sube la gasolina basta con cambiar
+`PRECIO_GALON` en Railway. `FLOOR_PER_KM` / `FEE_PER_KM` en el entorno siguen mandando si están puestos. El razonamiento de
 cada uno y las fuentes están en [`plan/70-precio-por-distancia.md`](plan/70-precio-por-distancia.md).
 
 ### Foto de perfil (ciclo 64)
@@ -1783,6 +1808,35 @@ Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
 
 ---
 
+### Actualizaciones por aire (expo-updates, 2026-11-13)
+
+Desde la build que trae `expo-updates`, los cambios **solo de JavaScript** (pantallas, lógica,
+textos) llegan sin pasar por Play: `cd mobile && npm run update:production -- "qué cambia"` (o
+`update:preview`). Los scripts ponen las mismas `EXPO_PUBLIC_*` que el perfil de build: `eas update`
+no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al backend de la LAN.
+
+- Canales: cada perfil de `eas.json` tiene el suyo (`development`, `preview`, `production`).
+- `runtimeVersion` es `appVersion` (`expo.version` de `app.json`). **Todo cambio nativo** —un módulo
+  nativo nuevo, permisos, plugins, ícono, splash nativo, subir el SDK— **exige subir `version`** y
+  una build nueva. Si no, la actualización llega a builds que no tienen ese código nativo y la app se
+  rompe. No se usa `fingerprint` porque `app.config.js` cambia `usesCleartextTraffic` según el perfil
+  y la huella no coincidiría entre la build y la actualización.
+- La app busca la actualización al abrir y la aplica en el siguiente arranque.
+
+### Aviso de versión nueva (2026-11-13)
+
+`GET /app/version` (sin sesión) devuelve, por plataforma, `latestBuild`, `minBuild` y `storeUrl`, de
+`APP_ANDROID_LATEST_BUILD`, `APP_ANDROID_MIN_BUILD`, `APP_ANDROID_STORE_URL` (y las `APP_IOS_*`). La app
+(`components/AvisoVersion.tsx`) compara su número de build (`expo-application`, el versionCode que EAS
+sube solo) al abrir y al volver a primer plano, como mucho cada 6 h:
+
+- por debajo de `minBuild`: pantalla que no se cierra hasta actualizar;
+- por debajo de `latestBuild`: hoja con "Actualizar" / "Ahora no" (no vuelve a salir para esa build).
+
+**Después de publicar una build en Play, subir `APP_ANDROID_LATEST_BUILD` a su versionCode.** Subir
+`MIN` solo cuando un cambio del backend rompe a las builds viejas. En `0` (o sin variable) no se avisa
+nada. Sin Firebase: el backend ya tiene los números y así no entra otro SDK nativo.
+
 ## Frontend — Servicios
 
 **Todos los servicios comparten una sola `ApiService`, creada en `services/index.ts`.** Se instancian
@@ -2056,7 +2110,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Opciones del local en la app** (C5 del plan 84): pedir las opciones con `?merchantId=` para no mostrar las agotadas en ese local | Mismo plan, parte C5. Un cambio de una línea en `merchantService.getMenuItemOptions` | En la próxima build que se haga por cualquier motivo | Sí, pero va sola |
 | **Grupos de opciones propios en Comandas** ("elige 2 cremas", "+ queso") y que Comandas sea su dueño con la integración activa | Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`, partes 1 y 2 | Cuando se quiera que el mozo también las tenga, o al vincular un local con opciones | No |
 | **Carta ↔ carta con Comandas** (solo grupos con varias cartas): el emparejamiento producto ↔ producto ya está en producción (asistente del panel, PLU, nombre, precio y agotado desde Comandas; migración 81). Falta ligar cada carta de Mandaditos a su carta de Comandas para que Comandas decida también qué productos lleva cada una y qué sede la vende. Hoy, con varias cartas, eso se edita en el panel de Mandaditos | Misma spec 26, parte 3 | Con el primer cliente que use Comandas y tenga más de una carta | No |
-| **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido (2026-11-12): **hasta 5 mandados vivos**, Courier sin tope. Ya hecho: separación en el aviso del mapa, el Seguimiento, `status_change` y el drawer; varios mandados en la app ("Pedir otro mandado" en la espera, aviso y hoja "Tus mandados en curso"). Falta: `order_cancelled` sin `orderKind`, "Ver tu mandado" en `too_many_active`, `orderKind` en el aviso de asignación del plan 93 | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |
+| **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido (2026-11-12): **hasta 5 mandados vivos**, Courier sin tope. Ya hecho: separación en el aviso del mapa, el Seguimiento, `status_change` y el drawer; varios mandados en la app ("Pedir otro mandado" en la espera, aviso y hoja "Tus mandados en curso"). **Completado 2026-11-13:** `orderKind` en todas las pushes `order_cancelled` y en las de asignación del plan 93 (la de Courier abre "Mis pedidos" de Courier), y `too_many_active` devuelve el `orderId` y la app abre "Tus mandados en curso" | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |
 | **Pruebas del backend en su propia base**: hoy `npm test` comparte base y cola con el backend local y falla si este está corriendo | Crear la base con `scripts/replay_schema.sh` y apuntar `npm test` a ella | Cuando moleste o al montar CI | No |
 
 ## Pendientes para producción
@@ -2084,7 +2138,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Cuenta negocio de Mercado Pago + aplicación Marketplace**: crearla, activar PKCE, registrar Redirect URL y webhook (tópicos Pagos y `mp-connect`), y poner en Railway `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_REDIRECT_URI`, `MP_WEBHOOK_SECRET`, `APP_URL`, `MERCHANT_PANEL_URL` y `PAYMENT_TOKEN_KEY`. Sin esto **ningún comercio aparece en Courier** | **Alta** — bloquea Courier |
 | **Aplicar `76_mercadopago_split.sql`, `77_cobro_courier_cierre.sql` y `78_cobro_qr_manual.sql` en producción** antes de desplegar el backend del ciclo 81: el catálogo consulta `merchant_payment_accounts` y el barrido usa el motivo `SIN_PAGO` | **Alta** — al desplegar |
 | ~~Aplicar `84_auditoria_comercios.sql` en producción~~ | ✅ No hace falta (comprobado 2026-10-29): producción ya tenía `MERCHANT` en `admin_audit_target_type_check`, agregado a mano. La 84 existe para que una base reconstruida desde los archivos no vuelva a tener el 500; en producción no hace nada |
-| **Configurar "Continuar con Google"** (plan 90 §8): proyecto y pantalla de consentimiento publicada a Producción, client IDs Web + Android, las tres SHA-1 (debug, EAS, Play App Signing); `GOOGLE_CLIENT_IDS` en Railway y `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` en los perfiles de `eas.json`. Sin eso el backend responde 503 y la app no muestra el botón | **Alta** — antes de la build |
+| **"Continuar con Google"** (plan 90 §8) — **2026-11-13:** clientes Web (`…c1ka0jk2…`) y Android con la SHA-1 de la firma de Play (`…cnvov8kt…`) creados en `mandaditos-pe`; `GOOGLE_CLIENT_IDS` puesto en Railway y `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` en `eas.json` y en los scripts de `update:*`. **Falta:** publicar a Producción la pantalla de consentimiento, y un cliente Android por cada SHA-1 extra si se quiere probar fuera de Play (EAS upload key para `preview`, debug para el emulador) | **Alta** — antes de probarlo |
 | **Respaldar `PAYMENT_TOKEN_KEY`**: perderla deja ilegibles los tokens y obliga a cada comercio a reconectarse | **Alta** |
 | ~~Webhook de Culqi sin idempotencia~~ | ✅ Hecho (ciclo 47): cada evento se guarda antes de procesarse y los repetidos se descartan |
 | ~~Cambio de tarifa después de un cobro~~ | ✅ Hecho (ciclo 47): 409 `precio_congelado`; el precio se fija al emitir el cargo |

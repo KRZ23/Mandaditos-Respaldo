@@ -9,6 +9,7 @@ import bcrypt from 'bcrypt'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
+import { ACTIVE_ORDER_STATUSES } from '../services/bids'
 import {
   generateToken,
   requireAuth,
@@ -1062,7 +1063,24 @@ router.post('/auth/refresh', refreshLimiter, async (req: Request, res: Response)
 router.post('/auth/logout', refreshLimiter, async (req: Request, res: Response) => {
   try {
     const refreshToken = refreshDeLaPeticion(req)
-    await revokeRefreshToken(refreshToken)
+    const userId = await revokeRefreshToken(refreshToken)
+    // 2026-11-12: el repartidor que cierra sesión deja de estar en línea en el
+    // acto. Antes seguía "disponible" hasta que el barrido lo sacaba a los 5
+    // min sin GPS: recibía avisos de mandados y contaba como libre para el
+    // pedido rápido. Con una entrega en curso no se toca: el barrido de
+    // inactividad ya decide qué hacer con ella.
+    if (userId) {
+      await query(
+        `UPDATE driver_gps_track g SET is_online = false, updated_at = now()
+          WHERE g.driver_id = $1 AND g.is_online
+            AND NOT EXISTS (
+              SELECT 1 FROM deliveries d JOIN orders o ON o.id = d.order_id
+               WHERE d.driver_id = g.driver_id
+                 AND ((d.released_at IS NULL AND o.status = ANY($2)) OR d.custody_state = 'PENDING_HANDOFF')
+            )`,
+        [userId, ACTIVE_ORDER_STATUSES],
+      )
+    }
     borrarCookieRefresh(res)
     res.status(204).end()
   } catch (err) {

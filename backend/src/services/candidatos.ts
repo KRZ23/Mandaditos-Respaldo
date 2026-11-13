@@ -1,4 +1,4 @@
-import { query } from '../db'
+import { query, queryOne } from '../db'
 import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import { ACTIVE_ORDER_STATUSES } from './bids'
 
@@ -71,4 +71,31 @@ export async function candidatosParaPedido(
   ).then((filas) =>
     radioKm == null ? filas : filas.filter((f) => f.distancia_m <= radioKm * 1000),
   )
+}
+
+/**
+ * 2026-11-12: ¿hay al menos un repartidor activo y libre ahora mismo? Sin
+ * distancia: en línea con GPS fresco, cuenta activa, sin entrega en curso ni
+ * encargo en custodia. Lo usa el checkout del pedido rápido para no cobrar
+ * (y después reembolsar) un pedido que nadie va a poder llevar.
+ */
+export async function hayRepartidorLibre(clientId: string): Promise<boolean> {
+  const fila = await queryOne<{ hay: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+         FROM driver_gps_track g
+         JOIN users u ON u.id = g.driver_id
+        WHERE g.is_online = true
+          AND g.updated_at > now() - ($1 || ' minutes')::interval
+          AND u.role = 'DRIVER' AND u.account_status = 'ACTIVE' AND u.deleted_at IS NULL
+          AND u.id <> $2
+          AND NOT EXISTS (
+            SELECT 1 FROM deliveries d JOIN orders od ON od.id = d.order_id
+             WHERE d.driver_id = u.id
+               AND ((d.released_at IS NULL AND od.status = ANY($3)) OR d.custody_state = 'PENDING_HANDOFF')
+          )
+     ) AS hay`,
+    [String(DRIVER_STALE_MINUTES), clientId, ACTIVE_ORDER_STATUSES],
+  )
+  return !!fila?.hay
 }

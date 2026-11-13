@@ -199,9 +199,11 @@ describe('Courier: cancelación del dueño sin reembolso', { skip: !local && 'So
           assert.equal((await leer(id)).status, 'CANCELLED')
           assert.ok([403, 409].includes(entregado.status), JSON.stringify(await entregado.json()))
         } else {
+          // 2026-11-12: con el código validado, entregar cierra el pedido entero
+          // y cancelar ya no se permite (entrega_recibida).
           assert.equal(cancelado.status, 409)
           assert.equal(entregado.status, 200)
-          assert.equal((await leer(id)).status, 'DELIVERED')
+          assert.equal((await leer(id)).status, 'COMPLETED_CONFIRMED')
         }
       }
     } finally {

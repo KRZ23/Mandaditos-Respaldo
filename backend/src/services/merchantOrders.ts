@@ -8,7 +8,8 @@ import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } fro
 import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder, bandaDeTarifa } from '../config/pricing'
 import { cargoConPasarela } from '../config/gatewayFee'
 import { recorrido } from '../routes/pricing'
-import { BUSINESS_TIMEZONE, QUICK_ORDER_AUTO_READY } from '../config/merchants'
+import { BUSINESS_TIMEZONE, QUICK_ORDER_AUTO_READY, QUICK_ORDER_REQUIRE_DRIVER } from '../config/merchants'
+import { hayRepartidorLibre } from './candidatos'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
@@ -285,6 +286,18 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       throw new CheckoutRechazado('no_disponible', 'El comercio ya no acepta pedidos.', {
         motivo: 'cerrado',
       })
+    }
+
+    // 2026-11-12: pedido rápido (licorería, farmacia…). Se paga antes de
+    // elegir repartidor, así que sin ninguno activo y libre el cliente pagaría
+    // algo que nadie va a llevar —sobre todo de madrugada— y terminaría en
+    // reembolso. Se corta antes de cobrar. Los restaurantes no: cocinan
+    // mientras tanto y para cuando está listo suele haber alguien.
+    if (m.immediate_dispatch && QUICK_ORDER_REQUIRE_DRIVER && !(await hayRepartidorLibre(clientId))) {
+      throw new CheckoutRechazado(
+        'sin_repartidores',
+        'Ahora no hay repartidores disponibles. Intenta en unos minutos: no se te cobró nada.',
+      )
     }
 
     // Ciclo 81: el comercio que cobra con su propio QR de Yape no acepta
@@ -822,6 +835,8 @@ export interface FilaTablero {
   order_status: string
   repartidor_nombre: string | null
   repartidor_placa: string | null
+  /** Plan 93: pedido rápido, quedó LISTO solo al pagarse (no hubo cocina). */
+  ready_auto: boolean
 }
 
 /**
@@ -834,7 +849,7 @@ export interface FilaTablero {
  */
 export async function tableroMerchant(merchantId: string): Promise<FilaTablero[]> {
   return query<FilaTablero>(
-    `SELECT mo.order_id, mo.status, mo.prep_minutes, mo.ready_eta_at, mo.ready_at,
+    `SELECT mo.order_id, mo.status, mo.prep_minutes, mo.ready_eta_at, mo.ready_at, mo.ready_auto,
             mo.picked_up_at, mo.merchant_note, mo.pickup_code_hash,
             mo.pickup_code_expires_at, mo.pickup_code_verified_at, mo.created_at,
             (SELECT string_agg(i.quantity || 'x ' || i.name_snapshot, ', ' ORDER BY i.name_snapshot)

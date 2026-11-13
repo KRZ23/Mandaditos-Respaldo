@@ -17,6 +17,7 @@ import profilePhotoRoutes from './routes/profilePhoto'
 import accountDeletionRoutes from './routes/accountDeletion'
 import marcaRoutes from './routes/marca'
 import pricingRoutes from './routes/pricing'
+import appVersionRoutes from './routes/appVersion'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import chatSafetyRoutes from './routes/chatSafety'
@@ -141,6 +142,8 @@ app.use(accountDeletionRoutes)
 app.use(marcaRoutes)
 // Ciclo 70: precio sugerido por distancia y hora.
 app.use(pricingRoutes)
+// 2026-11-13: sin sesión. La app pregunta si hay una versión nueva antes de entrar.
+app.use(appVersionRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(chatSafetyRoutes)

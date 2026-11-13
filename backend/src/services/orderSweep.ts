@@ -460,7 +460,7 @@ async function cerrarCustodiasVencidas(): Promise<number> {
       fila.client_id,
       'Tu mandado se canceló',
       'Ningún repartidor pudo recoger tu encargo del anterior. Escríbele por el chat para recuperarlo.',
-      { type: 'order_cancelled', orderId: fila.id },
+      { type: 'order_cancelled', orderId: fila.id, orderKind: 'ERRAND' },
     ).catch(() => {})
 
     await anunciarQueMurio(fila.id, 'RELEVO_FALLIDO')
@@ -500,7 +500,7 @@ async function avisarAlClienteDeLaLiberacion(
         resultado.clientId,
         'Tu mandado se canceló',
         'Probamos con varios repartidores y ninguno pudo completarlo. Puedes volver a pedirlo.',
-        { type: 'order_cancelled', orderId: orden.id },
+        { type: 'order_cancelled', orderId: orden.id, orderKind: orden.order_kind ?? 'ERRAND' },
       ).catch(() => {})
     }
     await anunciarQueMurio(orden.id, reason)

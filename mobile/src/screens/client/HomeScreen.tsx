@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { useSplashStore } from '../../store/splashStore'
 import { formatDistance, formatDuration } from '../../utils'
 import {
   View,
@@ -162,6 +163,7 @@ export const HomeScreen = () => {
   const insets = useSafeAreaInsets()
   const { location, refresh } = useDeviceLocation()
   const cameraRef = useRef<CameraRef>(null)
+  const splashVisible = useSplashStore((st) => st.visible)
   const sheetRef = useRef<BottomSheet>(null)
   const seededRef = useRef(false)
   const [sheetHeight, setSheetHeight] = useState(260)
@@ -746,7 +748,15 @@ export const HomeScreen = () => {
       recipientName: draft.recipientName.trim() || undefined,
     })
 
-    if (!orderId) return
+    if (!orderId) {
+      // Plan 91: ya tiene el tope de mandados vivos. El aviso ya salió; acá se
+      // le abre la lista para que vaya a cualquiera de ellos.
+      if (useOrderStore.getState().ultimoRechazoAlCrear === 'too_many_active') {
+        await useOrderStore.getState().fetchOrders()
+        setVerMandados(true)
+      }
+      return
+    }
     // Un mandado no se cobra en la app: el método elegido queda registrado en el
     // pedido y el cobro se acuerda con el repartidor. La pasarela es cosa del
     // módulo Courier, donde lo que se paga es la compra en el comercio.
@@ -1009,32 +1019,36 @@ export const HomeScreen = () => {
       style={styles.container}
       onLayout={(e) => setContainerHeight(e.nativeEvent.layout.height)}
     >
-      <CenterPinMap
-        style={StyleSheet.absoluteFill}
-        // Si ya había un borrador en curso, el mapa abre sobre ese punto y no
-        // sobre la ubicación del dispositivo.
-        initialCenter={activeCoords ?? location}
-        pinColor={copy.color}
-        showPin={isPicking}
-        onCenterSettled={handleCenterSettled}
-        bottomInset={mapInset}
-        topInset={topOverlayHeight}
-        pinTarget={isPicking ? activeCoords : null}
-        focusPoint={isSearching ? pickupCoords : null}
-        markers={markers}
-        pulse={isSearching}
-        nearbyPoints={isSearching ? nearbyPoints : []}
-        // Mapa quieto mientras espera: el overlay de las ondas está centrado,
-        // así que moverlo las despegaría del punto de recojo.
-        gesturesEnabled={!isSearching}
-        // Buscando repartidor no se traza nada: el recorrido se dibuja cuando
-        // alguien lo toma (seguimiento).
-        route={isSearching ? NO_ROUTE : route}
-        fitPoints={fitPoints}
-        onRegionIsChanging={() => setIsMapMoving(true)}
-        onRegionDidChange={() => setIsMapMoving(false)}
-        cameraRef={cameraRef}
-      />
+{/* 2026-11-13: el mapa se monta cuando el splash se va. MapLibre arrancando
+          debajo de la animación le quitaba fluidez en Android. */}
+      {!splashVisible ? (
+        <CenterPinMap
+          style={StyleSheet.absoluteFill}
+          // Si ya había un borrador en curso, el mapa abre sobre ese punto y no
+          // sobre la ubicación del dispositivo.
+          initialCenter={activeCoords ?? location}
+          pinColor={copy.color}
+          showPin={isPicking}
+          onCenterSettled={handleCenterSettled}
+          bottomInset={mapInset}
+          topInset={topOverlayHeight}
+          pinTarget={isPicking ? activeCoords : null}
+          focusPoint={isSearching ? pickupCoords : null}
+          markers={markers}
+          pulse={isSearching}
+          nearbyPoints={isSearching ? nearbyPoints : []}
+          // Mapa quieto mientras espera: el overlay de las ondas está centrado,
+          // así que moverlo las despegaría del punto de recojo.
+          gesturesEnabled={!isSearching}
+          // Buscando repartidor no se traza nada: el recorrido se dibuja cuando
+          // alguien lo toma (seguimiento).
+          route={isSearching ? NO_ROUTE : route}
+          fitPoints={fitPoints}
+          onRegionIsChanging={() => setIsMapMoving(true)}
+          onRegionDidChange={() => setIsMapMoving(false)}
+          cameraRef={cameraRef}
+        />
+      ) : null}
 
       {/* El mapa va a pantalla completa, así que esta tarjeta flota sobre la
           barra de estado: el inset real evita que quede debajo del notch. */}
@@ -1213,7 +1227,12 @@ export const HomeScreen = () => {
           enableDynamicSizing={false}
           keyboardBehavior="interactive"
           keyboardBlurBehavior="restore"
-          android_keyboardInputMode="adjustResize"
+          // `adjustPan`, no `adjustResize` (2026-11-12): con `adjustResize` la
+          // hoja supone que Android achica la ventana y no se mueve, pero la app
+          // dibuja de borde a borde y Android ya no la achica: el teclado tapaba
+          // la dirección escrita a mano. Con `adjustPan` la hoja sube ella
+          // misma lo que mide el teclado.
+          android_keyboardInputMode="adjustPan"
           onChange={handleSheetChange}
           backgroundStyle={styles.sheetBackground}
           handleComponent={isPicking ? () => null : undefined}

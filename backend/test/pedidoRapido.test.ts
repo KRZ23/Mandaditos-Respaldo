@@ -1,3 +1,6 @@
+// Estas pruebas no dependen de que haya repartidores en línea en la base local.
+process.env.QUICK_ORDER_REQUIRE_DRIVER ??= 'false'
+
 // ============================================================
 // Plan 93, fase 1: pedido rápido en comercios sin cocina
 // ============================================================

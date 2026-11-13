@@ -305,6 +305,9 @@ router.get('/merchant/:merchantId/orders', async (req: Request, res: Response) =
         prepMinutes: f.prep_minutes,
         readyEtaAt: f.ready_eta_at,
         readyAt: f.ready_at,
+        // 2026-11-12: pedido rápido. El panel no le pide "marcar listo": solo
+        // embolsar y esperar al repartidor.
+        readyAuto: f.ready_auto,
         pickedUpAt: f.picked_up_at,
         merchantNote: f.merchant_note,
         // El hash no sale: es inútil para el panel y no se puede revertir.

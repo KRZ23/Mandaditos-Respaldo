@@ -58,6 +58,12 @@ export function despachoInmediatoPorRubro(kind: string): boolean {
 export const QUICK_ORDER_AUTO_READY = process.env.QUICK_ORDER_AUTO_READY !== 'false'
 
 /**
+ * 2026-11-12: el checkout de un comercio sin cocina exige al menos un
+ * repartidor activo y libre (409 `sin_repartidores`). `false` lo apaga.
+ */
+export const QUICK_ORDER_REQUIRE_DRIVER = process.env.QUICK_ORDER_REQUIRE_DRIVER !== 'false'
+
+/**
  * Los minutos de preparación que ve el cliente en el catálogo (plan 93). Un
  * comercio sin cocina con el pedido rápido activo no prepara: 0, y la app lo
  * muestra como "Sin espera". El valor guardado no se toca (el panel lo sigue

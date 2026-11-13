@@ -92,6 +92,9 @@ export function useNotificationNavigator() {
           // lista; el cliente a sus mandados, que ya no lo incluyen.
           if (role === 'DRIVER') {
             navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Home' } })
+          } else if (data.orderKind === 'MERCHANT') {
+            // Plan 91: un pedido de comida se ve en "Mis pedidos" de Courier.
+            navigation.navigate('CourierModule', { screen: 'Main', params: { screen: 'CourierOrders' } })
           } else {
             navigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'MyErrands' } })
           }
