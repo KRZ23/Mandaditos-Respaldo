@@ -3,7 +3,7 @@ import { usePostAuthStore } from './postAuthStore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { User } from '../types'
 import { authService } from '../services'
-import type { AuthResponse, RegisterInput, RegisterResponse, ModoDeUso } from '../services/authService'
+import type { AuthResponse, RegisterInput, RegisterResponse, ModoDeUso, GoogleProfileInput } from '../services/authService'
 import { apiService } from '../services'
 import { notificationService } from '../services/notifications'
 import { publishPublicKey } from '../services/keyService'
@@ -81,7 +81,7 @@ interface AuthState {
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
   /** Plan 90: idToken de Google. `termsVersion` solo si viene del registro con la casilla. */
-  loginWithGoogle: (idToken: string, termsVersion?: string) => Promise<void>
+  loginWithGoogle: (idToken: string, termsVersion?: string, profile?: GoogleProfileInput) => Promise<void>
   /** Plan 90: la cuenta ya existía; su contraseña la vincula con Google. */
   linkGoogle: (idToken: string, password: string) => Promise<void>
   /** Ciclo 76: no abre sesión; manda un código al correo. */
@@ -144,8 +144,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  loginWithGoogle: async (idToken, termsVersion) => {
-    await abrirSesion(await authService.loginWithGoogle(idToken, termsVersion))
+  loginWithGoogle: async (idToken, termsVersion, profile) => {
+    await abrirSesion(await authService.loginWithGoogle(idToken, termsVersion, profile))
   },
 
   linkGoogle: async (idToken, password) => {

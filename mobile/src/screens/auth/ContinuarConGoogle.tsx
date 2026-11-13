@@ -2,6 +2,8 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, View, Text, StyleSheet } from 'react-native'
 import { AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
 import { useAuthStore } from '../../store/authStore'
+import { isValidPeruPhone } from '../../utils'
+import { DNI_RE, enmascararFecha, leerFechaNacimiento, limpiarDni } from '../../utils/identidad'
 import { googleDisponible, pedirIdTokenGoogle, GoogleSignInFallo } from '../../services/googleSignIn'
 import { Colors } from '../../theme/colors'
 import { typography, radius, spacing } from '../../theme/claymorphism'
@@ -26,7 +28,7 @@ interface Props {
  */
 export const ContinuarConGoogle = (props: Props) => (googleDisponible() ? <Bloque {...props} /> : null)
 
-type ErrorApi = { status?: number; code?: string; message?: string; datos?: { email?: string; vinculable?: boolean } }
+type ErrorApi = { status?: number; code?: string; message?: string; email?: string; vinculable?: boolean; datos?: { email?: string; vinculable?: boolean } }
 
 function textoDeError(err: unknown, porDefecto: string): string {
   const e = (err ?? {}) as ErrorApi
@@ -49,6 +51,10 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
   /** La cuenta ya existía: falta su contraseña para vincularla. */
   const [vinculo, setVinculo] = useState<{ email: string; idToken: string } | null>(null)
   const [password, setPassword] = useState('')
+  const [registroGoogle, setRegistroGoogle] = useState<string | null>(null)
+  const [dni, setDni] = useState('')
+  const [fecha, setFecha] = useState('')
+  const [celular, setCelular] = useState('')
 
   const continuar = async () => {
     setError('')
@@ -65,6 +71,10 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
         // Si salió bien, esta pantalla se desmonta: el navegador ya muestra la app.
       } catch (err) {
         const e = (err ?? {}) as ErrorApi
+        if (e.status === 409 && e.code === 'google_profile_required') {
+          setRegistroGoogle(idToken)
+          return
+        }
         if (e.status === 409 && e.datos?.vinculable && e.datos.email) {
           setVinculo({ email: e.datos.email, idToken })
           return
@@ -76,6 +86,42 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
     } finally {
       setCargando(false)
     }
+  }
+
+  const completarRegistro = async () => {
+    if (!registroGoogle) return
+    setError('')
+    if (!DNI_RE.test(dni)) return setError('El DNI tiene 8 dígitos.')
+    const nacimiento = leerFechaNacimiento(fecha)
+    if (nacimiento.estado === 'incompleta') return setError('Ingresa tu fecha de nacimiento (día, mes y año).')
+    if (nacimiento.estado === 'error') return setError(nacimiento.mensaje)
+    if (!isValidPeruPhone(celular)) return setError('Ingresa un celular peruano válido (9 dígitos, empieza con 9).')
+
+    setCargando(true)
+    try {
+      await loginWithGoogle(registroGoogle, termsVersion, { dni, birthDate: nacimiento.iso, phone: celular })
+    } catch (err) {
+      const e = (err ?? {}) as ErrorApi
+      if (e.code === 'invalid_google_token') {
+        setRegistroGoogle(null)
+        setDni('')
+        setFecha('')
+        setCelular('')
+        setError('La verificación de Google venció. Vuelve a tocar “Continuar con Google”.')
+      } else {
+        setError(textoDeError(err, 'No pudimos crear tu cuenta. Inténtalo de nuevo.'))
+      }
+    } finally {
+      setCargando(false)
+    }
+  }
+
+  const cancelarRegistro = () => {
+    setRegistroGoogle(null)
+    setDni('')
+    setFecha('')
+    setCelular('')
+    setError('')
   }
 
   const vincular = async () => {
@@ -139,6 +185,39 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
           <AuthButton label="Vincular y entrar" onPress={vincular} loading={cargando} />
           <AuthLink label="¿Olvidaste tu contraseña?" onPress={onOlvide} />
           <AuthLink label="Cancelar" onPress={cancelar} />
+        </View>
+      ) : registroGoogle ? (
+        <View style={styles.tarjeta}>
+          <Text style={styles.titulo}>Completa tus datos</Text>
+          <Text style={styles.texto}>Google no comparte esta información. La necesitamos para crear tu cuenta.</Text>
+          <AuthField
+            label="DNI"
+            value={dni}
+            onChangeText={(v) => { setDni(limpiarDni(v)); setError('') }}
+            placeholder="8 dígitos"
+            keyboardType="number-pad"
+            maxLength={8}
+          />
+          <AuthField
+            label="Fecha de nacimiento"
+            value={fecha}
+            onChangeText={(v) => { setFecha(enmascararFecha(v)); setError('') }}
+            placeholder="DD/MM/AAAA"
+            hint="Debes tener 18 años o más."
+            keyboardType="number-pad"
+            maxLength={10}
+          />
+          <AuthField
+            label="Celular"
+            value={celular}
+            onChangeText={(v) => { setCelular(v.replace(/\D/g, '').slice(0, 9)); setError('') }}
+            placeholder="9 dígitos"
+            keyboardType="phone-pad"
+            maxLength={9}
+          />
+          {error ? <FormMessage kind="error">{error}</FormMessage> : null}
+          <AuthButton label="Crear cuenta" onPress={completarRegistro} loading={cargando} />
+          <AuthLink label="Cancelar" onPress={cancelarRegistro} />
         </View>
       ) : (
         <>
