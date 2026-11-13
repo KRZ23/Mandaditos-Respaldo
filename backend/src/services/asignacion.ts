@@ -222,6 +222,7 @@ export async function avisarAsignacion(
   notifyUser(result.driverId, titulo, cuerpo, {
     type: origen === 'BID' ? 'bid_accepted' : 'delivery_assigned',
     orderId,
+    orderKind: order?.order_kind ?? 'ERRAND',
   }).catch(() => {})
 
   // El cliente no eligió esta vez: hay que contárselo.
@@ -230,7 +231,7 @@ export async function avisarAsignacion(
       result.clientId,
       'Tu mandado ya tiene repartidor',
       'Encontramos a otro repartidor para continuar tu mandado.',
-      { type: 'status_change', orderId },
+      { type: 'status_change', orderId, orderKind: order?.order_kind ?? 'ERRAND' },
     ).catch(() => {})
   }
 

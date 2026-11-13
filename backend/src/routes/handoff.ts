@@ -118,7 +118,7 @@ router.post(
           actual.client_id,
           'Tu mandado se canceló',
           'Probamos con varios repartidores y ninguno pudo completarlo.',
-          { type: 'order_cancelled', orderId: orderId },
+          { type: 'order_cancelled', orderId: orderId, orderKind: resultado.order?.order_kind ?? 'ERRAND' },
         ).catch(() => {})
         getIo()
           .to(`order:${orderId}`)

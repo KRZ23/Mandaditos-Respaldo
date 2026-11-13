@@ -746,7 +746,15 @@ export const HomeScreen = () => {
       recipientName: draft.recipientName.trim() || undefined,
     })
 
-    if (!orderId) return
+    if (!orderId) {
+      // Plan 91: ya tiene el tope de mandados vivos. El aviso ya salió; acá se
+      // le abre la lista para que vaya a cualquiera de ellos.
+      if (useOrderStore.getState().ultimoRechazoAlCrear === 'too_many_active') {
+        await useOrderStore.getState().fetchOrders()
+        setVerMandados(true)
+      }
+      return
+    }
     // Un mandado no se cobra en la app: el método elegido queda registrado en el
     // pedido y el cobro se acuerda con el repartidor. La pasarela es cosa del
     // módulo Courier, donde lo que se paga es la compra en el comercio.

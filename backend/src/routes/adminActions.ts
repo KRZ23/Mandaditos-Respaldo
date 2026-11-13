@@ -199,8 +199,8 @@ router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
       .parse(req.body)
     const orderId = String(req.params.id)
 
-    const orden = await queryOne<{ client_id: string; driver_id: string | null; pagado: boolean }>(
-      `SELECT o.client_id, d.driver_id,
+    const orden = await queryOne<{ client_id: string; driver_id: string | null; pagado: boolean; order_kind: string | null }>(
+      `SELECT o.client_id, d.driver_id, o.order_kind,
               (o.order_kind = 'MERCHANT' AND o.payment_status = 'paid') AS pagado
          FROM orders o
          LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
@@ -234,14 +234,14 @@ router.post('/admin/orders/:id/cancel', async (req: Request, res: Response) => {
       orden.client_id,
       'Tu mandado fue cancelado',
       'Lo canceló el equipo de la plataforma. Escríbenos si necesitas saber más.',
-      { type: 'order_cancelled', orderId },
+      { type: 'order_cancelled', orderId, orderKind: orden.order_kind ?? 'ERRAND' },
     ).catch(() => {})
     if (orden.driver_id) {
       notifyUser(
         orden.driver_id,
         'Mandado cancelado',
         'El equipo canceló un mandado que tenías asignado.',
-        { type: 'order_cancelled', orderId },
+        { type: 'order_cancelled', orderId, orderKind: orden.order_kind ?? 'ERRAND' },
       ).catch(() => {})
     }
 

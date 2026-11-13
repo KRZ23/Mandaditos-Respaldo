@@ -59,7 +59,7 @@ export async function cancelarCourierPagado(orderId: string, clientId: string, n
     void notifyUser(driver_id, 'El cliente canceló el pedido', conEncargo
       ? 'No continúes con la entrega. Puedes quedarte con el pedido o desecharlo.'
       : 'El pedido que tenías asignado fue cancelado. Ya puedes recibir otro.',
-    { type: 'order_cancelled', orderId }).catch(() => {})
+    { type: 'order_cancelled', orderId, orderKind: 'MERCHANT' }).catch(() => {})
   }
   io.to(DRIVERS_ROOM).emit('order:deleted', { orderId })
   // El comercio recibe el dinero: debe saber que no tiene que seguir preparando.
@@ -70,6 +70,6 @@ export async function cancelarCourierPagado(orderId: string, clientId: string, n
   ).catch(() => [] as { user_id: string }[])
   void notifyUsers(responsables.map(r => r.user_id), 'El cliente canceló el pedido',
     'No continúes con la preparación. El cliente confirmó la cancelación sin reembolso.',
-    { type: 'order_cancelled', orderId }).catch(() => {})
+    { type: 'order_cancelled', orderId, orderKind: 'MERCHANT' }).catch(() => {})
   return true
 }

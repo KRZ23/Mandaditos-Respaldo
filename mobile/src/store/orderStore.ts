@@ -46,6 +46,8 @@ interface OrderState {
   preloadOrders: () => Promise<void>
   fetchAvailableOrders: () => Promise<void>
   setActiveOrder: (order: Order | null) => void
+  /** Plan 91: código del último rechazo de `createOrder` (`too_many_active`, `cooldown`…). */
+  ultimoRechazoAlCrear: string | null
   createOrder: (data: CreateOrderInput) => Promise<string | null>
   /** Ganó una oferta: trae el pedido entero y lo deja como entrega activa. */
   adoptWonOrder: (orderId: string) => Promise<boolean>
@@ -150,6 +152,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
   activeOrder: null,
   isLoading: false,
+  ultimoRechazoAlCrear: null,
   ordersFetchedAt: null,
 
   fetchOrders: async () => {
@@ -194,6 +197,7 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   },
 
   createOrder: async (data) => {
+    set({ ultimoRechazoAlCrear: null })
     set({ isLoading: true })
     try {
       const order = await orderService.create({
@@ -231,7 +235,9 @@ export const useOrderStore = create<OrderState>((set, get) => ({
       // crear el pedido" fijo, sin decir por qué. El motivo lo tiene el
       // servidor —un teléfono inválido, una tarifa por debajo del mínimo— y
       // desde el ciclo 28 llega hasta acá intacto.
-      set({ isLoading: false })
+      // Plan 91: el código del rechazo queda a mano para que el mapa ofrezca
+      // "Ver tus mandados" con `too_many_active`.
+      set({ isLoading: false, ultimoRechazoAlCrear: (err as { code?: string })?.code ?? null })
       notifyError(err, 'No se pudo crear el mandado')
       return null
     }

@@ -613,6 +613,8 @@ router.post('/orders', requireAuth, requireRole('CLIENT'), orderCreateLimiter, a
         error: mensajeDeBloqueo(limite),
         code: limite.motivo,
         retryAfterMinutes: limite.esperaMinutos,
+        // Plan 91: con `too_many_active`, cuál mandado ocupa el lugar.
+        orderId: limite.orderId,
       })
       return
     }
@@ -1341,7 +1343,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
             : order.item_description
               ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
               : 'El mandado que tenías asignado fue cancelado.',
-          { type: 'order_cancelled', orderId: req.params.id }
+          { type: 'order_cancelled', orderId: req.params.id, orderKind: order.order_kind ?? 'ERRAND' }
         ).catch(() => {})
       }
       if (!cancelledByClient) {
@@ -1351,7 +1353,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
           order.item_description
             ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
             : 'Tu mandado fue cancelado.',
-          { type: 'order_cancelled', orderId: req.params.id }
+          { type: 'order_cancelled', orderId: req.params.id, orderKind: order.order_kind ?? 'ERRAND' }
         ).catch(() => {})
       }
       // Avisa en vivo a clientes/repartidor conectados a la room del pedido, y
