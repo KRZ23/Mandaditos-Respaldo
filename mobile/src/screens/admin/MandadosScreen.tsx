@@ -13,7 +13,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { RowListSkeleton } from '../../components/skeleton'
 import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
-import { Colors } from '../../theme/colors'
+import { Colors, tint } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { AdminOrder, AdminCandidate } from '../../types/admin'
 import { formatDistance } from '../../utils'
@@ -45,6 +45,17 @@ const MINUTOS_SOSPECHOSO = 45
 
 /** Cada cuánto se refresca la lista mientras está a la vista. */
 const REFRESCO_MS = 15000
+
+/**
+ * Insignia de dato. Un `View` con el texto adentro: el `Text` con fondo y
+ * bordes redondeados se pintaba en Android con el alto de línea entero y
+ * quedaba como un bloque pegado a los botones (2026-11-12).
+ */
+const Chip = ({ texto, aviso = false }: { texto: string; aviso?: boolean }) => (
+  <View style={[styles.chip, aviso && styles.chipAviso]}>
+    <Text style={[styles.chipTexto, aviso && styles.chipTextoAviso]}>{texto}</Text>
+  </View>
+)
 
 export const MandadosScreen = () => {
   const bottomSpace = useBottomSpace()
@@ -189,15 +200,13 @@ export const MandadosScreen = () => {
         </View>
 
         <View style={styles.chips}>
-          <Text style={styles.chip}>S/ {Number(item.delivery_fee).toFixed(2)}</Text>
-          {item.ofertas > 0 && <Text style={styles.chip}>{item.ofertas} ofertas</Text>}
+          <Chip texto={`S/ ${Number(item.delivery_fee).toFixed(2)}`} />
+          {item.ofertas > 0 && <Chip texto={`${item.ofertas} ${item.ofertas === 1 ? 'oferta' : 'ofertas'}`} />}
           {item.released_count > 0 && (
-            <Text style={[styles.chip, styles.chipAviso]}>{item.released_count} reasignaciones</Text>
+            <Chip aviso texto={`${item.released_count} ${item.released_count === 1 ? 'reasignación' : 'reasignaciones'}`} />
           )}
-          {item.es_relevo && <Text style={[styles.chip, styles.chipAviso]}>relevo</Text>}
-          {item.custody_state === 'PENDING_HANDOFF' && (
-            <Text style={[styles.chip, styles.chipAviso]}>encargo en la calle</Text>
-          )}
+          {item.es_relevo && <Chip aviso texto="relevo" />}
+          {item.custody_state === 'PENDING_HANDOFF' && <Chip aviso texto="encargo en la calle" />}
         </View>
 
         <View style={styles.acciones}>
@@ -365,14 +374,14 @@ const styles = StyleSheet.create({
   meta: { ...typography.small, color: Colors.textSecondary, marginRight: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
-    ...typography.small,
-    color: Colors.textSecondary,
-    backgroundColor: Colors.background,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: radius.full,
+    backgroundColor: Colors.background,
   },
-  chipAviso: { color: Colors.warningText },
+  chipAviso: { backgroundColor: tint(Colors.warning, 0.14) },
+  chipTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', lineHeight: 16, color: Colors.textSecondary },
+  chipTextoAviso: { color: Colors.warningText },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
     flex: 1,
