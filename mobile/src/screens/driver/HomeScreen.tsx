@@ -1,5 +1,6 @@
 import React from 'react'
-import { AppState, View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
+import { AppState, View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, useWindowDimensions } from 'react-native'
+import { BottomWaves, useAlturaOlas } from '../auth/login/BottomWaves'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
@@ -127,6 +128,8 @@ const REGLAS_DE_OFERTA = new Set(['abandon_cooldown', 'driver_offline', 'driver_
 export const HomeScreen = () => {
   // El botón de ganancias va al pie: con tres botones quedaba bajo la barra del sistema.
   const bottomSpace = useBottomSpace()
+  const { width } = useWindowDimensions()
+  const altoOlas = useAlturaOlas(width)
   const { user } = useAuthStore()
   // useShallow: selectAvailableOrders devuelve un array nuevo en cada llamada
   // (usa .filter()), y sin comparación shallow Zustand lo ve siempre distinto
@@ -138,6 +141,7 @@ export const HomeScreen = () => {
   // Hasta que vuelve la primera lectura no se sabe si hay mandados: la lista
   // vacía de antes decía "Esperando pedidos..." mientras todavía cargaba.
   const [primeraCarga, setPrimeraCarga] = React.useState(true)
+  const sinPedidos = !primeraCarga && availableOrders.length === 0
 
   const refrescar = React.useCallback(async () => {
     setRefreshing(true)
@@ -536,8 +540,12 @@ export const HomeScreen = () => {
         }
       />
 
+      {/* 2026-11-12: con la lista vacía, las olas del menú cierran la pantalla
+          detrás de "Mis Ganancias" (como "Cerrar sesión" en el menú). */}
+      {sinPedidos ? <BottomWaves width={width} opacity={0.6} /> : null}
       <TouchableOpacity accessibilityRole="button"
-        style={[styles.earningsButton, { marginBottom: bottomSpace.footer }]}
+        // Con las olas, el botón queda apoyado sobre el agua y no tapado por ella.
+        style={[styles.earningsButton, { marginBottom: sinPedidos ? altoOlas - 14 : bottomSpace.footer }]}
         onPress={() => navigation.navigate('Earnings')}
       >
         <Ionicons name="wallet-outline" size={20} color={Colors.textPrimary} />

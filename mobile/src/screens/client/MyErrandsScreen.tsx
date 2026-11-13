@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react'
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native'
+import { BottomWaves } from '../auth/login/BottomWaves'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
@@ -24,6 +25,7 @@ export const MyErrandsScreen = () => {
   const navigation = useNavigation<any>()
   // El FAB de Courier flota sobre el final de la lista.
   const bottomSpace = useBottomSpace()
+  const { width } = useWindowDimensions()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
   const allOrders = useOrderStore(useShallow(selectErrandOrders))
@@ -213,6 +215,9 @@ export const MyErrandsScreen = () => {
           }
         />
       )}
+
+      {/* 2026-11-12: sin mandados, las olas del menú cierran la pantalla. */}
+      {orders.length === 0 && !isLoading ? <BottomWaves width={width} opacity={0.6} /> : null}
 
       <OrderActionsSheet
         order={actionsOrder}

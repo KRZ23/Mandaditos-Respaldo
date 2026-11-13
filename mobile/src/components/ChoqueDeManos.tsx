@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { BottomWaves } from '../screens/auth/login/BottomWaves'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import Animated, {
   Easing,
@@ -72,6 +73,7 @@ export const ChoqueDeManos = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible])
 
+  const { width: ancho } = useWindowDimensions()
   const fondoStyle = useAnimatedStyle(() => ({ opacity: fondo.value }))
   // Al chocar, un rebote: las manos se aprietan y vuelven.
   const rebote = useAnimatedStyle(() => ({
@@ -103,6 +105,8 @@ export const ChoqueDeManos = ({
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={terminar}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.fondo, fondoStyle]}>
+        {/* 2026-11-12: las olas del menú cierran la celebración. */}
+        <BottomWaves width={ancho} />
         <Pressable
           style={styles.centro}
           onPress={terminar}

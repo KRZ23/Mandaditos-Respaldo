@@ -10,7 +10,9 @@ import {
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native'
+import { BottomWaves } from '../auth/login/BottomWaves'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { useNavigation, useRoute, useFocusEffect, CommonActions, type RouteProp } from '@react-navigation/native'
@@ -88,6 +90,7 @@ const CONNECTION_MESSAGES: Record<string, { label: string; color: string; icon: 
 export const TrackingScreen = () => {
   const insets = useSafeAreaInsets()
   const bottomSpace = useBottomSpace()
+  const { width: anchoPantalla } = useWindowDimensions()
   const { activeOrder, confirmDelivery, isLoading, orders, updateOrderStatus } = useOrderStore()
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const navRoute = useRoute<TrackingRouteProp>()
@@ -382,7 +385,7 @@ export const TrackingScreen = () => {
       {navBar}
     <ScrollView
       style={styles.flex}
-      contentContainerStyle={{ paddingBottom: bottomSpace.scrollWithFab, paddingTop: spacing.sm }}
+      contentContainerStyle={{ paddingBottom: isCompleted ? 0 : bottomSpace.scrollWithFab, paddingTop: spacing.sm }}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
@@ -717,6 +720,8 @@ export const TrackingScreen = () => {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      {/* 2026-11-12: el mandado terminado cierra con las olas del menú. */}
+      {isCompleted ? <BottomWaves inline width={anchoPantalla} style={{ marginTop: spacing.xl }} /> : null}
     </ScrollView>
     <ChoqueDeManos
       visible={celebrando}

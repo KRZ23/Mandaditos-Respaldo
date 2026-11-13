@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, useWindowDimensions } from 'react-native'
+import { BottomWaves } from '../auth/login/BottomWaves'
 import { Ionicons } from '@expo/vector-icons'
 import { useRoute, useFocusEffect, useNavigation, type RouteProp } from '@react-navigation/native'
 import { ScreenState } from '../../components/ScreenState'
@@ -46,6 +47,7 @@ const CONTACT_STATUSES: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT']
 
 export const CourierTrackingScreen = () => {
   const bottomSpace = useBottomSpace()
+  const { width: anchoPantalla } = useWindowDimensions()
   const route = useRoute<CourierTrackingRouteProp>()
   const { orderId } = route.params
   const [order, setOrder] = useState<Order | null>(null)
@@ -219,7 +221,7 @@ export const CourierTrackingScreen = () => {
       <ScrollView
         style={styles.scroll}
         // Aire arriba: sin mapa, la primera tarjeta quedaba pegada a la barra.
-        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: bottomSpace.scroll }}
+        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: completado ? 0 : bottomSpace.scroll }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
@@ -474,6 +476,8 @@ export const CourierTrackingScreen = () => {
 
         <CancelarCourierButton order={order} onCancelled={() => { void fetchOrder() }} />
         <View style={{ height: spacing.xxl }} />
+        {/* 2026-11-12: el pedido terminado cierra con las olas del menú. */}
+        {completado ? <BottomWaves inline width={anchoPantalla} style={{ marginTop: spacing.xl }} /> : null}
       </ScrollView>
 
       <CalificarRepartidorModal

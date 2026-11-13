@@ -5,8 +5,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
-  Linking,
-} from 'react-native'
+  Linking, useWindowDimensions } from 'react-native'
 import { CommonActions, useNavigation } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
@@ -16,6 +15,8 @@ import { useOrderStore } from '../../store/orderStore'
 import { formatCurrency } from '../../utils'
 import { AppHeader } from '../../components/AppHeader'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { BottomWaves } from '../auth/login/BottomWaves'
+import { spacing } from '../../theme/claymorphism'
 import { UserAvatar } from '../../components/UserAvatar'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
@@ -70,6 +71,7 @@ export const ProfileScreen = () => {
   const [terminosVisibles, setTerminosVisibles] = useState(false)
   const [paginaRecientes, setPaginaRecientes] = useState(1)
   const bottomSpace = useBottomSpace()
+  const { width } = useWindowDimensions()
 
   // Historial solo con pedidos completados: los cancelados se borran de la base
   // y nunca aparecen acá.
@@ -109,7 +111,7 @@ export const ProfileScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Perfil" />
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpace.scrollWithFab }]}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 0 }]}>
         {/* ── Quién eres ── */}
         <View style={styles.card}>
           <View style={styles.identidad}>
@@ -319,6 +321,9 @@ export const ProfileScreen = () => {
         <Text style={styles.version}>
           Mandaditos {VERSION ? `v${VERSION}` : ''} · Paita, Piura
         </Text>
+        {/* Las olas del menú cierran el perfil (2026-11-12). En el flujo, no
+            fijas: aparecen al llegar al final y no tapan nada al desplazarse. */}
+        <BottomWaves inline width={width} style={{ marginHorizontal: -(spacing.md + 4), marginTop: spacing.xl }} />
       </ScrollView>
 
       <TermsModal visible={terminosVisibles} onClose={() => setTerminosVisibles(false)} />

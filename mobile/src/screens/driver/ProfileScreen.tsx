@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet, ActivityIndicator, Linking } from 'react-native'
+import { View, Text, TouchableOpacity, ScrollView, TextInput, StyleSheet, ActivityIndicator, Linking, useWindowDimensions } from 'react-native'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { API_BASE_URL } from '../../services'
 import { NavAppSheet } from '../../components/NavAppSheet'
@@ -25,6 +25,7 @@ import { IconTile, TelefonoEditable, perfilStyles } from '../../components/perfi
 import { confirmar } from '../../store/dialogoStore'
 import type { RootStackParamList } from '../../types/navigation'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { BottomWaves } from '../auth/login/BottomWaves'
 
 type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'>
 
@@ -35,6 +36,7 @@ type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverTabs'
  */
 export const ProfileScreen = () => {
   const bottomSpace = useBottomSpace()
+  const { width } = useWindowDimensions()
   const { user, updateUser, logout } = useAuthStore()
   const navigation = useNavigation<ProfileNavProp>()
   const { ocupado: subiendoFoto, elegirOrigen } = useProfilePhoto()
@@ -105,7 +107,7 @@ export const ProfileScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Perfil" />
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpace.scroll }]}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 0 }]}>
         {/* ── Quién eres ── */}
         <View style={styles.card}>
           <View style={styles.identidad}>
@@ -301,6 +303,9 @@ export const ProfileScreen = () => {
           )}
           <Text style={styles.borrarTexto}>Eliminar mi cuenta</Text>
         </TouchableOpacity>
+        {/* Las olas del menú cierran el perfil (2026-11-12). En el flujo, no
+            fijas: aparecen al llegar al final y no tapan nada al desplazarse. */}
+        <BottomWaves inline width={width} style={{ marginHorizontal: -(spacing.md + 4), marginTop: spacing.xl }} />
       </ScrollView>
 
       <NavAppSheet

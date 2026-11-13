@@ -1,5 +1,5 @@
 import React from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { SvgXml } from 'react-native-svg'
 import { useBottomSpace } from '../../../hooks/useBottomSpace'
 import { WAVES_BASE_COLOR, WAVES_PHONE_XML } from './mapXml'
@@ -24,14 +24,30 @@ export function useAlturaOlas(ancho: number): number {
   return alturaOlas(ancho) + (Platform.OS === 'android' ? inset : 0)
 }
 
-export const BottomWaves = ({ width, opacity = 1 }: { width: number; opacity?: number }) => {
+/**
+ * `inline` (2026-11-12): en vez de quedar fija al pie de la pantalla, va en el
+ * flujo, como último elemento de un scroll. Así cierra el contenido al llegar
+ * al final y no tapa nada mientras se desplaza. El scroll no debe sumar su
+ * propio margen de abajo: el relleno de Android ya lo pone la ola.
+ */
+export const BottomWaves = ({
+  width,
+  opacity = 1,
+  inline = false,
+  style,
+}: {
+  width: number
+  opacity?: number
+  inline?: boolean
+  style?: StyleProp<ViewStyle>
+}) => {
   const { inset } = useBottomSpace()
   const alto = alturaOlas(width)
   const relleno = Platform.OS === 'android' ? inset : 0
   if (width <= 0) return null
   return (
     <View
-      style={[styles.capa, { height: alto + relleno, opacity }]}
+      style={[inline ? { width } : styles.capa, { height: alto + relleno, opacity }, style]}
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
