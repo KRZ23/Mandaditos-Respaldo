@@ -93,10 +93,15 @@ export function isTrackingSocketConnected(): boolean {
 }
 
 export function disconnectTrackingSocket(): void {
-  if (socket) {
-    socket.disconnect()
-    socket = null
-  }
+  // Se desconecta pero NO se descarta (2026-11-13). Los oyentes globales
+  // (`useNotifications`, `useAppNotifications`, el chat, las ofertas
+  // entrantes) se registran una sola vez, al montar la app, sobre esta
+  // instancia. Con `socket = null` el siguiente login creaba otra y esos
+  // oyentes quedaban colgados de la muerta: tras cerrar sesión y volver a
+  // entrar, al repartidor no le llegaba "te eligieron" y no pasaba a la
+  // entrega. El token se lee en cada conexión, así que la misma instancia
+  // sirve para la cuenta que entra (`updateSocketToken` la reconecta).
+  socket?.disconnect()
   // Se limpia acá y no al reconectar: esto lo llama el cierre de sesión, y las
   // rooms del usuario que se fue no son del que entra. El servidor las
   // rechazaría igual —comprueba que el pedido sea suyo—, pero pedirlas sería
