@@ -217,7 +217,7 @@ export const MyErrandsScreen = () => {
       )}
 
       {/* 2026-11-12: sin mandados, las olas del menú cierran la pantalla. */}
-      {orders.length === 0 && !isLoading ? <BottomWaves width={width} opacity={0.6} /> : null}
+      {orders.length === 0 && !isLoading ? <BottomWaves width={width} /> : null}
 
       <OrderActionsSheet
         order={actionsOrder}

@@ -124,7 +124,7 @@ export const AppDrawerContent = ({ navigation, state, items, onLogout, modulo }:
   return (
     <View style={styles.container} onLayout={(e) => setDrawerW(Math.round(e.nativeEvent.layout.width))}>
       {/* Las olas, al pie y detrás de todo, de borde a borde: el mismo cierre que el login. */}
-      <BottomWaves width={drawerW} opacity={0.5} />
+      <BottomWaves width={drawerW} />
 
       {user && (
         <View style={[styles.identity, { paddingTop: insets.top + spacing.md }]}>

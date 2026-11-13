@@ -47,17 +47,20 @@ export const BottomWaves = ({
   if (width <= 0) return null
   return (
     <View
-      style={[inline ? { width } : styles.capa, { height: alto + relleno, opacity }, style]}
+      style={[inline ? { width, overflow: 'hidden' } : styles.capa, { height: alto + relleno, opacity }, style]}
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
     >
-      <SvgXml xml={WAVES_PHONE_XML} width={width} height={alto} preserveAspectRatio="none" />
+      {/* 1 px de más a cada lado: el borde del SVG sale con antialiasing y, entre
+          dos pantallas del pager, dejaba una línea clara en la unión. */}
+      <SvgXml xml={WAVES_PHONE_XML} width={width + 2} height={alto} preserveAspectRatio="none" style={styles.sinBorde} />
       {relleno > 0 && <View style={{ height: relleno, backgroundColor: WAVES_BASE_COLOR }} />}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  capa: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  capa: { position: 'absolute', left: 0, right: 0, bottom: 0, overflow: 'hidden' },
+  sinBorde: { marginLeft: -1 },
 })

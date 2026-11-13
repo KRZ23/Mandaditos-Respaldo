@@ -542,7 +542,7 @@ export const HomeScreen = () => {
 
       {/* 2026-11-12: con la lista vacía, las olas del menú cierran la pantalla
           detrás de "Mis Ganancias" (como "Cerrar sesión" en el menú). */}
-      {sinPedidos ? <BottomWaves width={width} opacity={0.6} /> : null}
+      {sinPedidos ? <BottomWaves width={width} /> : null}
       <TouchableOpacity accessibilityRole="button"
         // Con las olas, el botón queda apoyado sobre el agua y no tapado por ella.
         style={[styles.earningsButton, { marginBottom: sinPedidos ? altoOlas - 14 : bottomSpace.footer }]}

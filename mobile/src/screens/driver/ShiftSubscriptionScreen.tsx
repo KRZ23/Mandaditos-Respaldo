@@ -7,14 +7,14 @@
  */
 
 import React, { useEffect, useState } from 'react'
-import { View, Text, StyleSheet, ScrollView } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, useWindowDimensions } from 'react-native'
+import { BottomWaves } from '../auth/login/BottomWaves'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { useShiftStore } from '../../store/shiftStore'
 import type { ShiftType } from '../../store/shiftStore'
 import { AppHeader } from '../../components/AppHeader'
 import { Skeleton, Bone, BoneCircle } from '../../components/skeleton'
-import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { Colors, tint, legible } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
 
@@ -44,7 +44,7 @@ function falta(ms: number): string {
 }
 
 export const ShiftSubscriptionScreen = () => {
-  const bottomSpace = useBottomSpace()
+  const { width } = useWindowDimensions()
   const { activeSubscription, pendingSubscription, currentShift, config, isLoading, fetchActive, fetchConfig } = useShiftStore()
   // Solo la primera carga muestra el skeleton: al volver a entrar se pinta lo
   // que había y se refresca por detrás.
@@ -85,7 +85,7 @@ export const ShiftSubscriptionScreen = () => {
   return (
     <View style={styles.pantalla}>
       <AppHeader title="Mi turno" />
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpace.scroll }]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, styles.scrollConOlas]} showsVerticalScrollIndicator={false}>
         {/* Estado: lo único que importa al abrir la pantalla es si puede salir a repartir. */}
         <View style={[styles.card, clayShadow]}>
           <View style={styles.estadoFila}>
@@ -188,6 +188,9 @@ export const ShiftSubscriptionScreen = () => {
             </Text>
           </View>
         </View>
+        {/* Las olas del menú cierran la pantalla (2026-11-12). `marginTop: auto`
+            las lleva al pie cuando el contenido es corto. */}
+        <BottomWaves inline width={width} style={styles.olas} />
       </ScrollView>
     </View>
   )
@@ -227,6 +230,8 @@ const styles = StyleSheet.create({
   pantalla: { flex: 1, backgroundColor: Colors.background },
   flex: { flex: 1 },
   scroll: { padding: spacing.md, gap: 12 },
+  scrollConOlas: { flexGrow: 1, paddingBottom: 0 },
+  olas: { marginTop: 'auto', marginHorizontal: -spacing.md },
   card: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md },
   estadoFila: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   estadoIcono: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
