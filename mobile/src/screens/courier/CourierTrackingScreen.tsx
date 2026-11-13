@@ -59,12 +59,20 @@ export const CourierTrackingScreen = () => {
   // 2026-11-12: el cliente ya no confirma. Cuando la entrega se cierra (la
   // terminó el repartidor o se cerró sola) mientras mira el seguimiento, le
   // llega el choque de manos y después calificar, como antes al confirmar.
-  const estadoPrevio = useRef(order?.status)
+  // Se compara el MISMO pedido: el seguimiento puede pasar a mostrar otro (uno
+  // viejo ya completado cuando el que se seguía vuelve a buscar repartidor), y
+  // sin el id eso se leía como "se acaba de completar" y celebraba el que no era.
+  const estadoPrevio = useRef<{ id?: string; status?: string }>({ id: order?.id, status: order?.status })
   useEffect(() => {
     const antes = estadoPrevio.current
-    estadoPrevio.current = order?.status
-    if (antes && antes !== 'COMPLETED_CONFIRMED' && order?.status === 'COMPLETED_CONFIRMED') setCelebrando(true)
-  }, [order?.status])
+    estadoPrevio.current = { id: order?.id, status: order?.status }
+    if (
+      antes.id === order?.id &&
+      antes.status &&
+      antes.status !== 'COMPLETED_CONFIRMED' &&
+      order?.status === 'COMPLETED_CONFIRMED'
+    ) setCelebrando(true)
+  }, [order?.id, order?.status])
   const salirTrasCalificar = useRef(false)
   const [confirmando, setConfirmando] = useState(false)
   const navigation = useNavigation<any>()
