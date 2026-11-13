@@ -27,11 +27,25 @@ describe('login con Google', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }
   /** El idToken simulado es `ok:<nombre>`; cualquier otra cosa es inválida. */
   const token = (n: string) => `ok:${n}:${'x'.repeat(20)}`
 
+  // Las cuentas nuevas por Google ahora completan los mismos datos de
+  // identidad que el registro con correo. Los tokens repetidos conservan el
+  // mismo DNI, igual que una persona conserva su perfil.
+  const perfiles = new Map<string, { dni: string; birthDate: string; phone: string }>()
+  let siguienteDni = 70_000_000
+  const perfil = (idToken: string) => {
+    let valor = perfiles.get(idToken)
+    if (!valor) {
+      valor = { dni: String(siguienteDni++), birthDate: '1990-01-01', phone: '999111222' }
+      perfiles.set(idToken, valor)
+    }
+    return valor
+  }
+
   const google = (idToken: string, extra: Record<string, unknown> = {}) =>
     fetch(`${base}/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken, ...extra }),
+      body: JSON.stringify({ idToken, profile: perfil(idToken), ...extra }),
     })
 
   const login = (email: string, password: string) =>
@@ -105,13 +119,16 @@ describe('login con Google', { skip: !BASE_LOCAL && 'DATABASE_URL no es local' }
     assert.equal(s.user.termsVersion, '2026-09-25')
     assert.ok(s.token && s.refreshToken)
 
-    const u = await db.queryOne<{ password_hash: string | null; google_sub: string; email_verified_at: string | null; first_name: string }>(
-      'SELECT password_hash, google_sub, email_verified_at, first_name FROM users WHERE id = $1', [s.user.id],
+    const u = await db.queryOne<{ password_hash: string | null; google_sub: string; email_verified_at: string | null; first_name: string; dni: string; birth_date: string; phone: string }>(
+      'SELECT password_hash, google_sub, email_verified_at, first_name, dni, birth_date::text, phone FROM users WHERE id = $1', [s.user.id],
     )
     assert.equal(u!.password_hash, null)
     assert.equal(u!.google_sub, sub('nueva'))
     assert.ok(u!.email_verified_at)
     assert.equal(u!.first_name, 'Gabi')
+    assert.equal(u!.dni, perfil(token('nueva')).dni)
+    assert.equal(u!.birth_date, '1990-01-01')
+    assert.equal(u!.phone, '999111222')
 
     // Otra vez la misma cuenta de Google: la misma fila, no una nueva.
     const r2 = await google(token('nueva'))

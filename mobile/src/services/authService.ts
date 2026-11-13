@@ -42,6 +42,12 @@ export interface LoginInput {
 /** Los modos entre los que una persona puede moverse sola. */
 export type ModoDeUso = 'CLIENT' | 'DRIVER' | 'MERCHANT'
 
+export interface GoogleProfileInput {
+  dni: string
+  birthDate: string
+  phone: string
+}
+
 class AuthService {
   private api: ApiService
 
@@ -78,8 +84,12 @@ class AuthService {
    * Plan 90: entrar (o crear la cuenta) con el idToken de Google. Responde lo
    * mismo que el login, más `isNewUser`.
    */
-  async loginWithGoogle(idToken: string, termsVersion?: string): Promise<AuthResponse & { isNewUser: boolean }> {
-    return this.api.post('/auth/google', { idToken, termsVersion })
+  async loginWithGoogle(
+    idToken: string,
+    termsVersion?: string,
+    profile?: GoogleProfileInput,
+  ): Promise<AuthResponse & { isNewUser: boolean }> {
+    return this.api.post('/auth/google', { idToken, termsVersion, profile })
   }
 
   /** Plan 90: vincular Google a una cuenta que ya existe, con su contraseña. */

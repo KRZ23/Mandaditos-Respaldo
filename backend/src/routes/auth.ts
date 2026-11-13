@@ -568,6 +568,15 @@ const googleSchema = z.object({
   idToken: z.string().min(20).max(8192),
   /** La versión de términos que vio, si vino del registro con la casilla marcada. */
   termsVersion: z.string().min(1).max(40).optional(),
+  /** Se exigen solo al crear una cuenta; iniciar sesión con una existente no los pide. */
+  profile: z.object({
+    dni: z.string().trim().regex(DNI_RE, 'El DNI tiene 8 dígitos'),
+    birthDate: z.string().trim().superRefine((value, ctx) => {
+      const motivo = motivoFechaNacimiento(value)
+      if (motivo) ctx.addIssue({ code: z.ZodIssueCode.custom, message: MENSAJE_FECHA[motivo] })
+    }),
+    phone: z.string().trim().regex(/^9\d{8}$/, 'Ingresa un celular peruano válido (9 dígitos, empieza con 9)'),
+  }).optional(),
 })
 
 const ERROR_GOOGLE = { error: 'No se pudo entrar con Google. Inténtalo de nuevo.', code: 'invalid_google_token' }
@@ -698,19 +707,37 @@ router.post('/auth/google', googleLimiter, async (req: Request, res: Response) =
         )
         user = await porSub()
       } else {
+        if (!data.profile) {
+          res.status(409).json({
+            error: 'Completa tu DNI, fecha de nacimiento y celular para crear tu cuenta.',
+            code: 'google_profile_required',
+          })
+          return
+        }
+
+        if (!(await dniDisponible(data.profile.dni, null))) {
+          res.status(409).json(DNI_EN_USO)
+          return
+        }
+
         try {
           await queryOne(
-            `INSERT INTO users (email, password_hash, google_sub, first_name, last_name, phone, role,
+            `INSERT INTO users (email, password_hash, google_sub, first_name, last_name, phone, role, dni, birth_date,
                                 account_status, email_verification_required, email_verified_at,
                                 terms_accepted_at, terms_version)
-             VALUES ($1, NULL, $2, $3, $4, NULL, 'CLIENT', $5, false, now(),
-                     CASE WHEN $6::text IS NULL THEN NULL ELSE now() END, $6)
+             VALUES ($1, NULL, $2, $3, $4, $5, 'CLIENT', $6, $7::date, $8, false, now(),
+                     CASE WHEN $9::text IS NULL THEN NULL ELSE now() END, $9)
              RETURNING id`,
-            [g.email, g.sub, g.firstName || g.email.split('@')[0], g.lastName,
-             estadoInicial('CLIENT'), data.termsVersion ?? null],
+            [g.email, g.sub, g.firstName || g.email.split('@')[0], g.lastName, data.profile.phone,
+             data.profile.dni, data.profile.birthDate, estadoInicial('CLIENT'), data.termsVersion ?? null],
           )
           isNewUser = true
         } catch (err) {
+          if ((err as { code?: string; constraint?: string }).code === '23505' &&
+              (err as { constraint?: string }).constraint === 'users_dni_unico') {
+            res.status(409).json(DNI_EN_USO)
+            return
+          }
           // Dos toques seguidos: el otro ya la creó. Se usa esa.
           if ((err as { code?: string }).code !== '23505') throw err
         }
@@ -728,7 +755,7 @@ router.post('/auth/google', googleLimiter, async (req: Request, res: Response) =
     responderSesion(req, res, { ...(await payloadDeSesion(user)), isNewUser })
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.errors[0].message })
+      res.status(400).json({ error: err.errors[0].message, code: 'invalid_google_profile' })
       return
     }
     console.error('[Auth] google error:', err)
