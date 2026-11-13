@@ -40,6 +40,7 @@ import {
 } from '../config/nearby'
 import { findNearbyDrivers } from '../services/nearby'
 import { enforceGeofence } from '../services/geofence'
+import { completarEntrega } from '../services/cierreEntrega'
 import {
   DELIVERY_CODE_TTL_MINUTES,
   generateDeliveryCode,
@@ -830,6 +831,19 @@ router.put('/orders/:id/delivery-status', requireAuth, requireRole('DRIVER'), as
       }
     }
 
+    // 2026-11-12: con el código validado, terminar la entrega es también darla
+    // por recibida —el código es la confirmación del cliente—. Ya no queda en
+    // DELIVERED esperando un segundo botón. Ver `services/cierreEntrega.ts`.
+    if (status === 'DELIVERED') {
+      const cierre = await completarEntrega(String(req.params.id), 'DRIVER', req.user!.userId)
+      if (!cierre) {
+        res.status(409).json({ error: 'El pedido cambió o fue cancelado. Actualiza su estado.', code: 'pedido_cambio' })
+        return
+      }
+      res.json({ success: true, status: 'COMPLETED_CONFIRMED' })
+      return
+    }
+
     // El cliente puede cancelar mientras se comprueba el GPS/código. No
     // reabrir una cancelación ni entregar una orden cuya asignación terminó.
     const avanzado = await queryOne(
@@ -1063,6 +1077,8 @@ router.post('/orders/:id/delivery-code/verify', requireAuth, requireRole('DRIVER
     }
 
     await query('UPDATE orders SET delivery_code_verified_at = now() WHERE id = $1', [req.params.id])
+    // 2026-11-12: el cliente ve en el acto que su código fue correcto.
+    getIo().to(`order:${req.params.id}`).emit('order:delivery-code-verified', { orderId: String(req.params.id) })
     res.json({ success: true })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -1096,11 +1112,12 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       })
       .parse(req.body)
 
-    const order = await queryOne<DbOrder & { driver_id?: string }>(
+    const order = await queryOne<DbOrder & { driver_id?: string; codigo_validado?: boolean }>(
       // `item_description` la usa el texto de la notificación de cancelación.
       // No estaba en el SELECT, así que llegaba `undefined` y el aviso caía
       // siempre al texto genérico.
-      `SELECT o.client_id, o.status, o.item_description, o.order_kind, o.payment_status, d.driver_id
+      `SELECT o.client_id, o.status, o.item_description, o.order_kind, o.payment_status, d.driver_id,
+              (o.delivery_code_verified_at IS NOT NULL) AS codigo_validado
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        WHERE o.id = $1`,
@@ -1112,6 +1129,12 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
     }
     if (order.client_id !== req.user!.userId) {
       res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    // 2026-11-12: con el código de entrega validado el cliente ya recibió el
+    // encargo. Cancelar ahí sería quedárselo sin pagar la tarifa.
+    if (status === 'CANCELLED' && order.codigo_validado) {
+      res.status(409).json({ error: 'Ya recibiste tu encargo: el repartidor validó tu código. No se puede cancelar.', code: 'entrega_recibida' })
       return
     }
     if (soloSiBuscando && (status !== 'CANCELLED' || order.status !== 'PENDING_ASSIGNMENT')) {

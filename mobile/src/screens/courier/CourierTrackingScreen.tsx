@@ -53,6 +53,16 @@ export const CourierTrackingScreen = () => {
   const [error, setError] = useState<string | null>(null)
   const [calificando, setCalificando] = useState(false)
   const [celebrando, setCelebrando] = useState(false)
+
+  // 2026-11-12: el cliente ya no confirma. Cuando la entrega se cierra (la
+  // terminó el repartidor o se cerró sola) mientras mira el seguimiento, le
+  // llega el choque de manos y después calificar, como antes al confirmar.
+  const estadoPrevio = useRef(order?.status)
+  useEffect(() => {
+    const antes = estadoPrevio.current
+    estadoPrevio.current = order?.status
+    if (antes && antes !== 'COMPLETED_CONFIRMED' && order?.status === 'COMPLETED_CONFIRMED') setCelebrando(true)
+  }, [order?.status])
   const salirTrasCalificar = useRef(false)
   const [confirmando, setConfirmando] = useState(false)
   const navigation = useNavigation<any>()
@@ -97,7 +107,7 @@ export const CourierTrackingScreen = () => {
     const socket = getTrackingSocket()
     if (!socket.connected) socket.connect()
 
-    const onOrderStatus = (data: { orderId: string; status: string }) => {
+    const onOrderStatus = (data: { orderId: string }) => {
       if (data.orderId === orderId) {
         fetchOrder()
       }
@@ -105,11 +115,13 @@ export const CourierTrackingScreen = () => {
 
     const reconnect = () => { socket.emit('client:subscribe', {orderId}); void fetchOrder() }
     socket.on('order:status', onOrderStatus)
+    socket.on('order:delivery-code-verified', onOrderStatus)
     socket.on('connect', reconnect)
     socket.emit('client:subscribe', { orderId })
 
     return () => {
       socket.off('order:status', onOrderStatus)
+      socket.off('order:delivery-code-verified', onOrderStatus)
       socket.off('connect', reconnect)
     }
   }, [orderId, fetchOrder])

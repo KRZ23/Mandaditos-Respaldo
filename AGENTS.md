@@ -1031,6 +1031,14 @@ lo del tramo en curso:
   no entrega solo: después hay que deslizar "Terminar mandado". La restricción es de la app, no del
   servidor, para no romper repartidores con una build anterior (que nunca mandan `ARRIVED_TO_DROPOFF`):
   **repartidor y cliente necesitan la build nueva a la vez**.
+- **El código validado es la confirmación del cliente (2026-11-12).** Terminar la entrega ya no la deja
+  en `DELIVERED` esperando el botón "Confirmar": pasa directo a `COMPLETED_CONFIRMED` (pago, auditoría
+  y avisos en `services/cierreEntrega.ts`, que usan la ruta online, la cola offline y el barrido). Si el
+  repartidor no desliza, `orderSweep` la cierra sola a los `DELIVERY_AUTO_CLOSE_MINUTES` (5) de
+  validado el código; sin código, nunca. Al validar sale `order:delivery-code-verified` y el cliente ve
+  "Código correcto"; al cerrarse le llegan el choque de manos y la calificación sin tocar nada. Los
+  `DELIVERED` anteriores se autoconfirman a las `MERCHANT_AUTO_CONFIRM_HOURS` (2), ahora también los
+  mandados. Prueba: `test/cierreEntrega.test.ts`.
 - Si el barrido le quita el mandado (`order:taken` a su room), la pantalla se vacía y avisa. Antes
   quedaba una "Entrega activa" que en el servidor ya era de nadie.
 - Courier usa la misma pantalla del repartidor. Su seguimiento (`CourierTrackingScreen`) también reutiliza `useRutaDelMandado`: ruta al recojo primero y ruta a la entrega después.

@@ -56,7 +56,10 @@ export function useAppNotifications() {
       } else if (data.status === 'ARRIVED_TO_DROPOFF') {
         notify.success('Tu repartidor llegó', 'Sal a recibirlo. Genera el código de entrega y díctaselo en persona')
       } else if (data.status === 'DELIVERED') {
+        // Solo pedidos de antes del 2026-11-12: los nuevos se cierran directo.
         notify.success('Entregado', 'Confirma la entrega para cerrar el pedido')
+      } else if (data.status === 'COMPLETED_CONFIRMED') {
+        notify.success('Entregado', '¡Gracias por usar Mandaditos!')
       }
     }
 

@@ -159,12 +159,13 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
     const rVer = await post(`/orders/${orderId}/delivery-code/verify`, tokDriver, { code })
     assert.equal(rVer.status, 200)
 
-    // Ahora DELIVERED sí pasa
+    // Ahora DELIVERED sí pasa, y desde el 2026-11-12 deja el mandado recibido:
+    // el código validado es la confirmación del cliente.
     const rOk = await put(`/orders/${orderId}/delivery-status`, tokDriver, { status: 'DELIVERED' })
     assert.equal(rOk.status, 200)
 
     const finalOrder = await db.queryOne<{ status: string }>(`SELECT status FROM orders WHERE id = $1`, [orderId])
-    assert.equal(finalOrder?.status, 'DELIVERED')
+    assert.equal(finalOrder?.status, 'COMPLETED_CONFIRMED')
   })
 
   test('offline sync descarta DELIVERED si el código no fue verificado', async () => {
@@ -204,6 +205,6 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
     assert.equal(rSync2.status, 200)
 
     const orderAfter = await db.queryOne<{ status: string }>(`SELECT status FROM orders WHERE id = $1`, [orderId])
-    assert.equal(orderAfter?.status, 'DELIVERED')
+    assert.equal(orderAfter?.status, 'COMPLETED_CONFIRMED')
   })
 })

@@ -47,7 +47,8 @@ export function CancelarCourierButton({ order, onCancelled }: { order: Order; on
     onCancelled()
   }
 
-  if (order.orderKind !== 'MERCHANT' || !CANCELABLES.includes(order.status) || order.paymentStatus === 'awaiting_confirmation') return null
+  // 2026-11-12: con el código de entrega validado ya lo recibió; el servidor tampoco lo deja.
+  if (order.orderKind !== 'MERCHANT' || !CANCELABLES.includes(order.status) || order.paymentStatus === 'awaiting_confirmation' || order.deliveryCodeRequired === false) return null
 
   return <>
     <TouchableOpacity

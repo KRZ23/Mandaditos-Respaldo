@@ -253,8 +253,19 @@ export const ActiveDeliveryScreen = () => {
       // Sin encargo de por medio basta el aviso general de `useAppNotifications`.
     }
     socket.on('order:cancelled', alCancelar)
+    // 2026-11-12: con el código validado, si no deslizó, el servidor cierra la
+    // entrega solo a los 5 minutos. La pantalla lo celebra igual que al deslizar.
+    const alCerrar = (data: { orderId: string; status: string }) => {
+      if (data.orderId !== orderIdActual || data.status !== 'COMPLETED_CONFIRMED') return
+      const actual = useOrderStore.getState().activeOrder
+      if (!actual || actual.id !== orderIdActual || actual.status === 'COMPLETED_CONFIRMED') return
+      useOrderStore.getState().setActiveOrder({ ...actual, status: 'COMPLETED_CONFIRMED' })
+      setCelebrando(true)
+    }
+    socket.on('order:status', alCerrar)
     return () => {
       socket.off('order:cancelled', alCancelar)
+      socket.off('order:status', alCerrar)
     }
   }, [orderIdActual, navigation])
 
@@ -798,7 +809,7 @@ export const ActiveDeliveryScreen = () => {
                 <Ionicons name="checkmark-circle" size={22} color={Colors.success} />
                 <View style={styles.flex}>
                   <Text style={[styles.codigoTitulo, { color: Colors.successText }]}>Código validado</Text>
-                  <Text style={styles.detailHint}>Desliza abajo para terminar el mandado.</Text>
+                  <Text style={styles.detailHint}>Desliza abajo para terminar el mandado. Si no lo haces, se cierra solo en 5 minutos.</Text>
                 </View>
               </View>
             ) : (

@@ -10,10 +10,13 @@ const VERSION_AVISO = 'courier-sin-reembolso-2026-11-12'
 export async function cancelarCourierPagado(orderId: string, clientId: string, notas: string) {
   const resultado = await withTransaction(async (client) => {
     const { rows: [order] } = await client.query<{
-      client_id: string; merchant_id: string; status: string; payment_status: string
-    }>(`SELECT client_id, merchant_id, status, payment_status FROM orders
+      client_id: string; merchant_id: string; status: string; payment_status: string; codigo_validado: boolean
+    }>(`SELECT client_id, merchant_id, status, payment_status,
+               (delivery_code_verified_at IS NOT NULL) AS codigo_validado FROM orders
          WHERE id = $1 AND client_id = $2 AND order_kind = 'MERCHANT' FOR UPDATE`, [orderId, clientId])
     if (!order || order.payment_status !== 'paid' || !ESTADOS_CANCELABLES.includes(order.status)) return null
+    // 2026-11-12: con el código de entrega validado ya lo recibió.
+    if (order.codigo_validado) return null
 
     const conEncargo = ['PICKED_UP', 'IN_TRANSIT'].includes(order.status)
     const reason = conEncargo ? 'CLIENTE_DESISTIO_CON_ENCARGO' : 'CLIENTE_DESISTIO'

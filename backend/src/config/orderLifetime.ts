@@ -232,6 +232,13 @@ export type DriverReleaseReason = (typeof DRIVER_RELEASE_REASONS)[number]
 export const MERCHANT_AUTO_CONFIRM_HOURS = Number(process.env.MERCHANT_AUTO_CONFIRM_HOURS ?? 2)
 
 /**
+ * 2026-11-12. El código de entrega validado ES la confirmación del cliente: lo
+ * dictó en persona, con el encargo delante. Si después el repartidor no desliza
+ * "Terminar mandado", el mandado se cierra solo a estos minutos de validado.
+ */
+export const DELIVERY_AUTO_CLOSE_MINUTES = Number(process.env.DELIVERY_AUTO_CLOSE_MINUTES ?? 5)
+
+/**
  * Cuántos minutos faltan para poder crear otro mandado, dadas las
  * cancelaciones que cuentan (segundos transcurridos desde cada una, de la más
  * reciente a la más vieja). Pura, para poder probarla sin base.

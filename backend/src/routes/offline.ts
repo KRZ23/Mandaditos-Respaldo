@@ -6,6 +6,7 @@ import { DELIVERY_TO_ORDER_STATUS, estadoPrevioValido } from '../config/delivery
 import { canTransition, type OrderStatus } from '../config/orderStatus'
 import { enforceGeofence } from '../services/geofence'
 import { marcarRecogido } from '../services/merchantOrders'
+import { completarEntrega } from '../services/cierreEntrega'
 import {
   ChatError,
   assertCanChat,
@@ -113,6 +114,13 @@ router.post('/offline/sync', requireAuth, async (req: Request, res: Response) =>
             [orderId],
           )
           if (!pickup?.pickup_code_verified_at) continue
+        }
+
+        // 2026-11-12: entregar con el código validado cierra el mandado entero,
+        // igual que la ruta online.
+        if (status === 'DELIVERED') {
+          await completarEntrega(orderId, 'DRIVER', req.user!.userId)
+          continue
         }
 
         await query(

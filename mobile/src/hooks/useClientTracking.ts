@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Coordinates, Order, OrderStatus } from '../types'
 import { useTrackingSocket } from './useTrackingSocket'
+import { getTrackingSocket } from '../ws/trackingSocket'
 import { useOrderStore } from '../store/orderStore'
 import { gpsService } from '../services'
 import { notify } from '../store/feedbackStore'
@@ -16,6 +17,8 @@ const DELIVERY_TO_ORDER_STATUS: Record<string, OrderStatus> = {
   IN_TRANSIT: 'IN_TRANSIT',
   ARRIVED_TO_DROPOFF: 'IN_TRANSIT',
   DELIVERED: 'DELIVERED',
+  // 2026-11-12: terminar la entrega la da por recibida; el servidor emite este.
+  COMPLETED_CONFIRMED: 'COMPLETED_CONFIRMED',
 }
 
 interface DriverInfo {
@@ -106,6 +109,18 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
       notify.error('Tu mandado se canceló', MOTIVO_LEGIBLE[data.reason] ?? undefined)
     },
   })
+
+  // 2026-11-12: el repartidor validó el código. El cliente lo ve al instante
+  // ("Código correcto") sin esperar a que se cierre la entrega.
+  useEffect(() => {
+    if (!isActive || !orderId) return
+    const socket = getTrackingSocket()
+    const alValidar = (data: { orderId: string }) => {
+      if (data.orderId === orderId) useOrderStore.getState().patchOrder(orderId, { deliveryCodeRequired: false })
+    }
+    socket.on('order:delivery-code-verified', alValidar)
+    return () => { socket.off('order:delivery-code-verified', alValidar) }
+  }, [isActive, orderId])
 
   useEffect(() => {
     if (!isActive) {

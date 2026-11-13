@@ -156,6 +156,16 @@ export const TrackingScreen = () => {
   const [celebrando, setCelebrando] = useState(false)
   const salirTrasCalificar = useRef(false)
 
+  // 2026-11-12: el cliente ya no confirma. Cuando la entrega se cierra (la
+  // terminó el repartidor o se cerró sola) mientras mira el seguimiento, le
+  // llega el choque de manos y después calificar, como antes al confirmar.
+  const estadoPrevio = useRef(order?.status)
+  useEffect(() => {
+    const antes = estadoPrevio.current
+    estadoPrevio.current = order?.status
+    if (antes && antes !== 'COMPLETED_CONFIRMED' && order?.status === 'COMPLETED_CONFIRMED') setCelebrando(true)
+  }, [order?.status])
+
 
   // Todos los hooks van ANTES del early return de "sin pedido activo": si
   // alguno queda debajo, al pasar de tener pedido a no tenerlo React ve menos
@@ -288,8 +298,10 @@ export const TrackingScreen = () => {
   // ser gratis. `encargoYaRecogido` es lo que cambia el texto de la
   // confirmación, que es donde el cliente tiene que enterarse.
   const encargoYaRecogido = order.status === 'PICKED_UP' || order.status === 'IN_TRANSIT'
+  // 2026-11-12: con el código de entrega validado ya lo recibió; no se cancela.
   const canCancel =
-    order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED' || encargoYaRecogido
+    (order.status === 'PENDING_ASSIGNMENT' || order.status === 'ASSIGNED' || encargoYaRecogido) &&
+    order.deliveryCodeRequired !== false
   const isCancelled = order.status === 'CANCELLED'
 
   const handleConfirm = async () => {

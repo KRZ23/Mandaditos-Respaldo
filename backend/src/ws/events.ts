@@ -16,6 +16,8 @@ export interface ServerToClientEvents {
   'delivery:stale-warning': (data: StaleWarningEvent) => void
   /** 2026-11-12: volvió a acercarse al recojo; el aviso anterior ya no corre. Room del pedido. */
   'order:stale-cleared': (data: { orderId: string }) => void
+  /** 2026-11-12: el repartidor validó el código de entrega. El mandado ya está recibido. */
+  'order:delivery-code-verified': (data: { orderId: string }) => void
   /** El mismo, al repartidor por su room de usuario. */
   'delivery:stale-cleared': (data: { orderId: string }) => void
   /**

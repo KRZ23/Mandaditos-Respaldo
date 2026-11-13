@@ -3,6 +3,7 @@ import { query } from '../db'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { notifyUser, notifyUsers } from '../services/notifications'
 import { DRIVER_STALE_MINUTES } from '../config/nearby'
+import { completarEntrega, entregasPorCerrar } from './cierreEntrega'
 import {
   ORDER_PENDING_TTL_MINUTES,
   ASSIGNED_STALE_MINUTES,
@@ -20,6 +21,7 @@ import {
   MAX_ORDER_RELEASES,
   HANDOFF_TTL_MINUTES,
   MERCHANT_AUTO_CONFIRM_HOURS,
+  DELIVERY_AUTO_CLOSE_MINUTES,
   type CancelReason, ORDER_URGENT_TTL_MINUTES } from '../config/orderLifetime'
 import { releaseDelivery, expireOrder } from './orderRelease'
 import { mapOrder } from './orderMapper'
@@ -530,7 +532,27 @@ async function avisarAlClienteDeLaLiberacion(
 }
 
 /**
- * Confirma automáticamente pedidos MERCHANT entregados hace más de 2 horas.
+ * 2026-11-12: el código de entrega validado es la confirmación del cliente. Si
+ * el repartidor no desliza "Terminar mandado", se cierra solo a los
+ * `DELIVERY_AUTO_CLOSE_MINUTES`. Sin código validado no se cierra nunca.
+ */
+async function cerrarEntregasConCodigo(): Promise<number> {
+  const ids = await entregasPorCerrar(DELIVERY_AUTO_CLOSE_MINUTES)
+  let cerradas = 0
+  for (const id of ids) {
+    if (await completarEntrega(id, 'AUTO')) cerradas++
+  }
+  if (cerradas > 0) console.log(`[Orders] ${cerradas} entrega(s) cerrada(s) solas tras validar el código`)
+  return cerradas
+}
+
+/**
+ * Confirma automáticamente pedidos entregados hace más de 2 horas.
+ *
+ * 2026-11-12: desde que cerrar la entrega la da por recibida, ningún pedido
+ * nuevo queda en DELIVERED. Esto queda para los que se entregaron antes —de
+ * comercio o mandados, que antes no se autoconfirmaban y dejaban al repartidor
+ * ocupado para siempre—.
  *
  * Misma lógica que los marketplaces: si el cliente no dijo nada en el plazo, se
  * da por recibido. El UPDATE usa `deliveries.delivered_at` porque `orders` no
@@ -543,7 +565,6 @@ async function autoConfirmarMerchantDelivered(): Promise<number> {
       FROM deliveries d
       WHERE d.order_id = o.id AND d.released_at IS NULL
         AND o.status = 'DELIVERED'
-        AND o.order_kind = 'MERCHANT'
         AND d.delivered_at < now() - ($1 || ' hours')::interval
       RETURNING o.id, o.client_id`,
     [String(MERCHANT_AUTO_CONFIRM_HOURS)],
@@ -576,6 +597,7 @@ export async function sweepOrders(): Promise<void> {
   await avisarAsignadosLentos()
   await liberarAsignadosMuertos()
   await cerrarCustodiasVencidas()
+  await cerrarEntregasConCodigo()
   await autoConfirmarMerchantDelivered()
   // Plan 92: la promo con cupo de un pedido sin pagar vence a los 10 min (más
   // la gracia si empezó a pagar). Va antes que el barrido de los 35 min.
