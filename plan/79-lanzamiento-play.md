@@ -1,10 +1,10 @@
 # Ciclo 79 — Lanzamiento en Google Play: prueba cerrada, piloto y acceso a producción
 
-> **Estado: en curso (actualizado 2026-10-09).** La app está publicada en **prueba cerrada (Alpha)** para Perú
-> desde el 2026-09-28. La **versión 3** (todo lo de los PRs #6 a #10) está **en revisión de Google**
-> desde el 2026-10-09. Para salir a producción, Google exige 12 testers inscritos durante 14 días
-> seguidos (cuenta personal creada después de noviembre de 2023) y luego un cuestionario de acceso.
-> Viene del [plan 78](78-railway-produccion.md), que dejó el backend y la base en Railway.
+> **Estado actualizado 2026-11-13:** Google Play aprobó el acceso a producción y la versión Android
+> **1.0.1 (versionCode 7)** está publicada en la pista de producción. La prueba cerrada y el requisito
+> para solicitar ese acceso son antecedentes.
+> El resto de este plan conserva el registro del piloto y las tareas tal como se documentaron en
+> octubre. Viene del [plan 78](78-railway-produccion.md), que dejó el backend y la base en Railway.
 
 Responsables: **C** = Claude (código), **D** = dueño (paneles, cuentas, decisiones).
 
@@ -17,17 +17,15 @@ Responsables: **C** = Claude (código), **D** = dueño (paneles, cuentas, decisi
 - Keystore generada y guardada por EAS; **Play App Signing** activado (la de EAS queda como llave de subida).
 - Credenciales de **FCM V1** verificadas en EAS: cuenta de servicio del proyecto Firebase
   `mandaditos-pe`, el mismo de `google-services.json`. Las push funcionan en builds de producción.
-- La cuenta de servicio para `eas submit` es la misma; para usarla hay que darle acceso en Play
-  Console (Usuarios y permisos).
+- **2026-11-13:** `eas submit` usa la cuenta de servicio dedicada `expo-submit` del proyecto
+  `mandaditos-pe`, con acceso a Play Console y la API de Google Play habilitada. La credencial de
+  FCM sigue siendo independiente.
 - Manifiesto revisado en el APK compilado: **sin `AD_ID`**, sin SDK de anuncios ni de analítica.
   Aparecen `CAMERA` (expo-image-picker) y `MODIFY_AUDIO_SETTINGS` (expo-audio); ninguno pide declaración.
 - **2026-10-09 — build `production` 1.0.0 (versionCode 3)** desde `main` en `8fc2f68` (PRs #6 a #10),
   con `pk_test` de Culqi (decisión del dueño: no hay acceso al comercio real todavía). Build EAS
   `6cc9acb5-38cf-4079-8de4-c3621967d4f4`. Subida a mano a Play Console.
 - La cuenta de servicio de FCM es `firebase-adminsdk-fbsvc@mandaditos-pe.iam.gserviceaccount.com`.
-  `eas submit` no se configuró: hace falta darle acceso en Play Console, activar la Google Play
-  Android Developer API en `mandaditos-pe` y completar `submit.production` en `eas.json`. Por ahora
-  las subidas son manuales.
 
 ### Play Console
 
@@ -122,14 +120,14 @@ schema esté en producción. Después de cada merge, comprobar `/health` **y** u
 | 1.8 | Cuando Google apruebe la versión 3: **avisar a los testers que actualicen** desde Play Store | D |
 | 1.9 | Cuando ningún tester siga con el versionCode 2: **cerrar la transición del ciclo 80** (borrar `JWT_EXPIRES_IN` en Railway; pasos en el plan 80) | D + C |
 
-### 2. Lo que puede hacer que Google rechace el acceso a producción
+### 2. Lo que podía hacer que Google rechazara el acceso a producción (histórico)
 
 | # | Qué | Quién |
 |---|---|---|
 | 2.1 | **Cuenta de repartidor de los revisores con turno vigente** mientras dure cada revisión (los turnos duran 24 h) | D (+C) |
 | 2.2 | **Cuentas de los revisores ya verificadas** (o anteriores al #8): si no, esperan un código que llega a un buzón que no es suyo | D |
 
-### 3. El requisito de los 14 días
+### 3. El requisito de los 14 días (histórico; acceso aprobado)
 
 | # | Qué | Quién |
 |---|---|---|
@@ -175,7 +173,7 @@ Decisiones ya tomadas: Supabase se deja pausar solo; los 5 uploads de prueba no 
 volumen; verificación de correo con las recomendaciones del plan 76 (borrar sin verificar a los 7
 días, comercios del admin exentos, avisar al dueño real).
 
-## Orden sugerido
+## Orden sugerido en octubre de 2026 (histórico)
 
 1. ~~Correo, schema 73, merges #6 a #10, build y clasificación~~ Hecho el 2026-10-09.
 2. Esperar la aprobación de la versión 3 → avisar a los testers (1.8) → probar en un teléfono

@@ -67,7 +67,7 @@ es la fuente única del rango de tarifa y del reparto del monto.
 | Mapas | MapLibre GL Native + OpenFreeMap (tiles), Nominatim (geocoding), OSRM (rutas) | ✅ Implementado (requiere dev-client) |
 | Fuentes | @expo-google-fonts/nunito-sans | ✅ Cargadas |
 | Conectividad | @react-native-community/netinfo | ✅ Implementado |
-| Despliegue | Railway: backend + Postgres (`api.mandaditos.codigma.pe`); app por EAS a Play (prueba cerrada) | ✅ Ciclo 78 |
+| Despliegue | Railway: backend + Postgres (`api.mandaditos.codigma.pe`); app publicada en producción en Google Play (Android 1.0.1, versionCode 7) | ✅ Ciclo 78 |
 
 ---
 

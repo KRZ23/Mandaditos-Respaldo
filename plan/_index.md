@@ -131,7 +131,7 @@
 | Verificación de correo por código, ZeptoMail para que el correo salga, y cómo encaja Google — plan sin implementar | [`76-verificacion-de-correo.md`](76-verificacion-de-correo.md) |
 | Términos 2026-09-25: la cláusula de cancelación tardía se queda y se ve, con constancia al cancelar; Libro a 15 días, con apoderado y constancia por correo; registro MTC del repartidor | [`77-terminos-2026-09-25.md`](77-terminos-2026-09-25.md) |
 | Producción en Railway: backend y Postgres propios, migración desde Supabase sin pérdidas y dominio `api.mandaditos.codigma.pe` | [`78-railway-produccion.md`](78-railway-produccion.md) |
-| Lanzamiento en Google Play: prueba cerrada publicada, lo que falta para los 14 días y el acceso a producción | [`79-lanzamiento-play.md`](79-lanzamiento-play.md) |
+| Lanzamiento en Google Play: antecedentes de prueba cerrada y app publicada en producción | [`79-lanzamiento-play.md`](79-lanzamiento-play.md) |
 | Calidad y seguridad: tokens en SecureStore, logout que revoca, access token corto, pruebas y CI, cliente API y listas virtualizadas | [`80-calidad-y-seguridad.md`](80-calidad-y-seguridad.md) |
 | Cobro de Courier con Mercado Pago Split 1:1: el dinero va directo al comercio (Culqi descartado) | [`81-mercadopago-split.md`](81-mercadopago-split.md) |
 | Integración con Comandas Codigma: la comanda sale sola por las comanderas y la carta se sincroniza sin perder datos — en producción (2026-10-24) | [`82-integracion-comandas.md`](82-integracion-comandas.md) |
