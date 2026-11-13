@@ -15,8 +15,9 @@ pasar por Play.
 **Build nueva (EAS) solo si el cambio es nativo**: un módulo nativo nuevo, permisos, plugins de
 `app.json`, ícono o splash nativo, subir el SDK de Expo. En ese caso **antes** se sube `expo.version`
 en `app.json` (es la `runtimeVersion`: si no se sube, la actualización por aire llegaría a builds sin
-ese código nativo y la app se rompería). Después de publicarla en Play, `APP_ANDROID_LATEST_BUILD`
-en Railway pasa a su versionCode para que las versiones viejas vean el aviso.
+ese código nativo y la app se rompería). Una vez publicada, el backend detecta el versionCode en
+Play si está configurada la consulta automática; sin ella se actualiza `APP_ANDROID_LATEST_BUILD`
+en Railway para que las versiones viejas vean el aviso.
 
 Detalle en "Actualizaciones por aire (expo-updates)" más abajo.
 
@@ -1833,9 +1834,15 @@ sube solo) al abrir y al volver a primer plano, como mucho cada 6 h:
 - por debajo de `minBuild`: pantalla que no se cierra hasta actualizar;
 - por debajo de `latestBuild`: hoja con "Actualizar" / "Ahora no" (no vuelve a salir para esa build).
 
-**Después de publicar una build en Play, subir `APP_ANDROID_LATEST_BUILD` a su versionCode.** Subir
-`MIN` solo cuando un cambio del backend rompe a las builds viejas. En `0` (o sin variable) no se avisa
-nada. Sin Firebase: el backend ya tiene los números y así no entra otro SDK nativo.
+**Consulta automática de Play (requiere configurar `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`):** el backend
+consulta como máximo una vez por hora las versiones de la pista de producción; solo anuncia una build
+que Play indique como publicada y con lanzamiento completo. Si falla la consulta conserva el último
+resultado; al iniciar, `APP_ANDROID_LATEST_BUILD` sirve de respaldo. Puede usar `expo-submit`;
+solo abre un edit si aparece una build publicada más nueva, para reducir conflictos con EAS Submit
+(Google invalida los demás edits abiertos con esa misma cuenta).
+Sin la credencial sigue el manejo manual. La consulta se dispara al recibir una petición y la primera
+respuesta usa el respaldo mientras se consulta. `APP_ANDROID_MIN_BUILD` se cambia siempre a mano.
+En `0` (o sin variable) no se avisa nada. La app consulta como mucho cada 6 h.
 
 ## Frontend — Servicios
 
