@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { View, Text, StyleSheet } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, View, Text, StyleSheet } from 'react-native'
 import { AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
 import { useAuthStore } from '../../store/authStore'
 import { googleDisponible, pedirIdTokenGoogle, GoogleSignInFallo } from '../../services/googleSignIn'
@@ -150,25 +150,22 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
   )
 }
 
-/**
- * El botón oficial del SDK (marca, logo y texto de Google). Un botón dibujado a
- * mano es motivo de rechazo en la revisión. Se carga con `require` porque es
- * una vista nativa que no existe en la web ni en Expo Go.
- */
+/** Botón personalizado siguiendo la guía de marca de Google; la autenticación
+ * sigue usando el SDK nativo en `pedirIdTokenGoogle`. */
 const BotonGoogle = ({ onPress, cargando }: { onPress: () => void; cargando: boolean }) => {
-  const { GoogleSignInButton } = require('react-native-nitro-google-signin') as typeof import('react-native-nitro-google-signin')
   return (
-    <GoogleSignInButton
-      size="wide"
-      colorScheme="light"
-      contentAlignment="center"
-      signInBehavior="none"
+    <Pressable
       onPress={onPress}
       disabled={cargando}
-      loading={cargando}
-      style={styles.boton}
+      style={({ pressed }) => [styles.boton, pressed && styles.botonPresionado, cargando && styles.botonDeshabilitado]}
+      accessibilityRole="button"
       accessibilityLabel="Continuar con Google"
-    />
+      accessibilityState={{ disabled: cargando, busy: cargando }}
+    >
+      <Image source={require('../../../assets/auth/google-g.png')} style={styles.googleLogo} resizeMode="contain" />
+      <Text style={styles.googleTexto}>Continuar con Google</Text>
+      {cargando ? <ActivityIndicator size="small" color="#1F1F1F" style={styles.googleCarga} /> : null}
+    </Pressable>
   )
 }
 
@@ -194,6 +191,37 @@ const styles = StyleSheet.create({
   boton: {
     width: '100%',
     height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#747775',
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    gap: 10,
+  },
+  botonPresionado: {
+    backgroundColor: '#F2F2F2',
+  },
+  botonDeshabilitado: {
+    opacity: 0.6,
+  },
+  googleLogo: {
+    width: 18,
+    height: 18,
+  },
+  googleTexto: {
+    color: '#1F1F1F',
+    fontFamily: Platform.OS === 'android' ? 'sans-serif-medium' : 'System',
+    fontWeight: '500',
+    fontSize: 14,
+    lineHeight: 20,
+    flexShrink: 1,
+  },
+  googleCarga: {
+    position: 'absolute',
+    right: 16,
   },
   tarjeta: {
     gap: spacing.sm + 4,
