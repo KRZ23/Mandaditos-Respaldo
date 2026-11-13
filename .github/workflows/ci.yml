@@ -56,6 +56,11 @@ jobs:
 
       - run: npm ci
 
+      # Algunas pruebas del backend cargan código y dependencias de la app.
+      - name: Dependencias de la app para las pruebas
+        working-directory: mobile
+        run: npm ci
+
       - name: Tipos (tsc)
         run: npx tsc --noEmit
 
