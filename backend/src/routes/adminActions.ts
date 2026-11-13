@@ -70,7 +70,9 @@ router.get('/admin/orders', async (req: Request, res: Response) => {
          JOIN users cu ON cu.id = o.client_id
          LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
          LEFT JOIN users du ON du.id = d.driver_id
-        WHERE ($1::text IS NULL OR o.status = $1)
+        -- Sin filtro, solo los vivos (2026-11-12): los completados salían con
+        -- "Reasignar" y "Cancelar", y la lista crecía para siempre.
+        WHERE (($1::text IS NULL AND o.status NOT IN ('COMPLETED_CONFIRMED', 'CANCELLED')) OR o.status = $1)
           -- Plan 93: ?urgent=1 deja solo los traspasos que esperan repartidor.
           AND (NOT $2 OR (o.urgent_at IS NOT NULL AND o.status = 'PENDING_ASSIGNMENT'))
         -- Los urgentes arriba: son los que el equipo tiene que mirar primero.
@@ -92,6 +94,31 @@ router.get('/admin/orders', async (req: Request, res: Response) => {
  */
 router.get('/admin/orders/:id/candidates', async (req: Request, res: Response) => {
   try {
+    // 2026-11-12: si ya no espera repartidor (lo tomó alguien, se canceló),
+    // decirlo. Antes devolvía una lista vacía y el panel mostraba "Nadie
+    // disponible", que era falso.
+    const pedido = await queryOne<{ status: string; repartidor: string | null }>(
+      `SELECT o.status, du.first_name || ' ' || du.last_name AS repartidor
+         FROM orders o
+         LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
+         LEFT JOIN users du ON du.id = d.driver_id
+        WHERE o.id = $1`,
+      [String(req.params.id)],
+    )
+    if (!pedido) {
+      res.status(404).json({ error: 'El mandado ya no existe.', code: 'order_gone' })
+      return
+    }
+    if (pedido.status !== 'PENDING_ASSIGNMENT') {
+      res.status(409).json({
+        error: pedido.repartidor
+          ? `Este mandado ya tiene repartidor: ${pedido.repartidor}.`
+          : 'Este mandado ya no está esperando repartidor.',
+        code: 'order_gone',
+        status: pedido.status,
+      })
+      return
+    }
     const filas = await candidatosParaPedido(String(req.params.id))
     res.json(
       filas.map((f) => ({

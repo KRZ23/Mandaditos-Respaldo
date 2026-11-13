@@ -1,4 +1,6 @@
 import React from 'react'
+import { ORDER_STATUS_LABELS } from '../../components/OrderStatusBadge'
+import type { OrderStatus } from '../../types'
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
@@ -41,6 +43,9 @@ const FILTROS = [
 /** A partir de acá un mandado lleva demasiado vivo y conviene mirarlo. */
 const MINUTOS_SOSPECHOSO = 45
 
+/** Cada cuánto se refresca la lista mientras está a la vista. */
+const REFRESCO_MS = 15000
+
 export const MandadosScreen = () => {
   const bottomSpace = useBottomSpace()
   const [filtro, setFiltro] = React.useState<string | undefined>(undefined)
@@ -69,10 +74,19 @@ export const MandadosScreen = () => {
 
   // Al volver a la pantalla se revalida, pero solo si lo guardado venció:
   // sin esto la lista quedaría congelada mientras la pantalla siga montada.
+  //
+  // 2026-11-12: y mientras está a la vista se refresca sola cada 15 s. El admin
+  // no recibe los eventos de los pedidos, así que un urgente que otro tomó o
+  // que se asignó desde otro lado seguía apareciendo como urgente.
   useFocusEffect(
     React.useCallback(() => {
       revalidar()
-    }, [revalidar]),
+      const t = setInterval(() => {
+        invalidarCache('admin:orders:')
+        refrescar()
+      }, REFRESCO_MS)
+      return () => clearInterval(t)
+    }, [revalidar, refrescar]),
   )
 
   /**
@@ -91,6 +105,13 @@ export const MandadosScreen = () => {
       setCandidatos(lista)
       setAccion({ tipo: 'assign', order })
     } catch (err) {
+      // 2026-11-12: lo tomó alguien (o se canceló) desde la última vez que se
+      // cargó la lista. Se dice eso, con quién lo tiene, y se refresca.
+      if ((err as { code?: string })?.code === 'order_gone') {
+        notify.info('Ya no espera repartidor', errorMessage(err, 'Este mandado ya no está esperando repartidor.'))
+        cargar()
+        return
+      }
       notify.error('No pudimos cargar a los repartidores', errorMessage(err, 'Intenta de nuevo'))
     } finally {
       setBuscando(null)
@@ -144,7 +165,7 @@ export const MandadosScreen = () => {
           </View>
         )}
         <View style={styles.cabecera}>
-          <Text style={styles.estado}>{item.status}</Text>
+          <Text style={styles.estado}>{ORDER_STATUS_LABELS[item.status as OrderStatus] ?? item.status}</Text>
           <Text style={[styles.tiempo, viejo && styles.tiempoViejo]}>
             {item.minutos_de_vida < 60
               ? `${item.minutos_de_vida} min`
