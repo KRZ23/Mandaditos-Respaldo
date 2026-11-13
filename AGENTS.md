@@ -1788,6 +1788,21 @@ Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
 
 ---
 
+### Actualizaciones por aire (expo-updates, 2026-11-13)
+
+Desde la build que trae `expo-updates`, los cambios **solo de JavaScript** (pantallas, lógica,
+textos) llegan sin pasar por Play: `cd mobile && npm run update:production -- "qué cambia"` (o
+`update:preview`). Los scripts ponen las mismas `EXPO_PUBLIC_*` que el perfil de build: `eas update`
+no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al backend de la LAN.
+
+- Canales: cada perfil de `eas.json` tiene el suyo (`development`, `preview`, `production`).
+- `runtimeVersion` es `appVersion` (`expo.version` de `app.json`). **Todo cambio nativo** —un módulo
+  nativo nuevo, permisos, plugins, ícono, splash nativo, subir el SDK— **exige subir `version`** y
+  una build nueva. Si no, la actualización llega a builds que no tienen ese código nativo y la app se
+  rompe. No se usa `fingerprint` porque `app.config.js` cambia `usesCleartextTraffic` según el perfil
+  y la huella no coincidiría entre la build y la actualización.
+- La app busca la actualización al abrir y la aplica en el siguiente arranque.
+
 ## Frontend — Servicios
 
 **Todos los servicios comparten una sola `ApiService`, creada en `services/index.ts`.** Se instancian

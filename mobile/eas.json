@@ -12,7 +12,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "http://192.168.1.8:3000"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -24,7 +25,8 @@
         "EXPO_PUBLIC_LEGAL_NAME": "RIVERA SAENZ CRISTOPHER SPIER",
         "EXPO_PUBLIC_LEGAL_ADDRESS": "Keiko Sofía I Etapa, Paita, Piura",
         "EXPO_PUBLIC_LIBRO_URL": "https://mandaditos.codigma.pe/#/reclamaciones"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "autoIncrement": true,
@@ -36,7 +38,8 @@
         "EXPO_PUBLIC_LEGAL_NAME": "RIVERA SAENZ CRISTOPHER SPIER",
         "EXPO_PUBLIC_LEGAL_ADDRESS": "Keiko Sofía I Etapa, Paita, Piura",
         "EXPO_PUBLIC_LIBRO_URL": "https://mandaditos.codigma.pe/#/reclamaciones"
-      }
+      },
+      "channel": "production"
     }
   },
   "submit": {

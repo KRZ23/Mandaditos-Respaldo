@@ -83,7 +83,9 @@
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#F15A24",
           "defaultChannel": "mandaditos",
-          "sounds": ["./assets/sounds/notificacion_mandaditos.wav"]
+          "sounds": [
+            "./assets/sounds/notificacion_mandaditos.wav"
+          ]
         }
       ],
       [
@@ -121,6 +123,14 @@
         "projectId": "302e2516-c8a7-449f-a95f-641852acb590"
       }
     },
-    "owner": "krz23"
+    "owner": "krz23",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/302e2516-c8a7-449f-a95f-641852acb590",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
