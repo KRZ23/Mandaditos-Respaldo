@@ -72,6 +72,9 @@ function tituloDelRechazo(code: string | undefined): string {
       return 'Revisa las opciones elegidas'
     case 'promo_agotada':
       return 'La promoción se agotó'
+    // 2026-11-12: pedido rápido sin repartidores activos y libres.
+    case 'sin_repartidores':
+      return 'No hay repartidores ahora'
     default:
       return 'No pudimos registrar el pedido'
   }

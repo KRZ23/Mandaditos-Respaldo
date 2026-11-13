@@ -1,3 +1,6 @@
+// Estas pruebas no dependen de que haya repartidores en línea en la base local.
+process.env.QUICK_ORDER_REQUIRE_DRIVER ??= 'false'
+
 import {before,after,describe,test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'

@@ -1,3 +1,6 @@
+// Estas pruebas no dependen de que haya repartidores en línea en la base local.
+process.env.QUICK_ORDER_REQUIRE_DRIVER ??= 'false'
+
 // ============================================================
 // Pruebas del cobro con Mercado Pago Split 1:1 (ciclo 81)
 // ============================================================
