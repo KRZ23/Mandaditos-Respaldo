@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { AuthScreen, AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
+import { StyleSheet, Text, View } from 'react-native'
+import Svg, { Path, Rect } from 'react-native-svg'
+import { LoginAlert, LoginButton, LoginField, LockIcon, MAX_SCALE } from './login/LoginForm'
+import { AuthFooterLink, AuthSheetLayout } from './login/AuthSheetLayout'
+import { LOGIN_COLORS as C, LOGIN_FONTS as F } from './login/loginTheme'
+import { Colors } from '../../theme/colors'
 import { useAuthStore } from '../../store/authStore'
 import type { AuthStackParamList } from '../../types/navigation'
 
@@ -86,17 +91,19 @@ export const VerifyEmailScreen = () => {
   const minutos = Math.floor(espera / 60)
   const segundos = String(espera % 60).padStart(2, '0')
 
+  // 2026-11-12: diseño del login (el resto del alta ya lo tenía), con sus olas.
   return (
-    <AuthScreen
+    <AuthSheetLayout
       title="Confirma tu correo"
       subtitle={`Te enviamos un código de 6 dígitos a ${email}. Vence en 10 minutos.`}
-      showLogo={false}
-      footer={
-        <AuthLink back label="Cambiar correo" onPress={() => navigation.navigate('Register')} />
-      }
+      onBack={() => navigation.navigate('Register')}
+      backLabel="Cambiar correo"
     >
-      <AuthField
+      <SobreConCodigo />
+      <LoginField
+        size="phone"
         label="Código"
+        icon={(c) => <LockIcon color={c} />}
         value={codigo}
         onChangeText={cambiarCodigo}
         placeholder="000000"
@@ -104,30 +111,55 @@ export const VerifyEmailScreen = () => {
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
         maxLength={6}
-        editable={!enviando}
-        hint="Revisa también la carpeta de spam."
+        disabled={enviando}
+        error={!!error}
+        hint={error ? undefined : "Revisa también la carpeta de spam."}
       />
 
-      {error ? <FormMessage kind="error">{error}</FormMessage> : null}
-      {aviso ? <FormMessage kind="success">{aviso}</FormMessage> : null}
+      {error ? <LoginAlert message={error} /> : null}
+      {aviso ? (
+        <Text style={styles.aviso} maxFontSizeMultiplier={MAX_SCALE} accessibilityLiveRegion="polite">
+          {aviso}
+        </Text>
+      ) : null}
 
-      <AuthButton
-        label="Confirmar"
-        onPress={() => verificar(codigo)}
+      <LoginButton
         loading={enviando}
-        disabled={codigo.length !== 6}
+        onPress={() => verificar(codigo)}
+        size="phone"
+        label="Confirmar"
+        loadingLabel="Confirmando…"
       />
 
-      <AuthLink
-        label={
-          reenviando
-            ? 'Enviando…'
-            : espera > 0
-              ? `Pedir otro código en ${minutos}:${segundos}`
-              : 'Pedir otro código'
-        }
+      <AuthFooterLink
+        text="¿No te llegó?"
+        link={reenviando ? 'Enviando…' : espera > 0 ? `Pide otro en ${minutos}:${segundos}` : 'Pide otro código'}
         onPress={reenviar}
       />
-    </AuthScreen>
+    </AuthSheetLayout>
   )
 }
+
+/** Sobre con el código, el mismo dibujo de "Recupera tu contraseña". */
+const SobreConCodigo = () => (
+  <View style={styles.badge} accessible={false}>
+    <Svg width={34} height={34} viewBox="0 0 24 24" fill="none" stroke={C.orange} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={3} y={5} width={18} height={14} rx={3.5} />
+      <Path d="m4.5 8 7.5 5.5L19.5 8" />
+    </Svg>
+  </View>
+)
+
+const styles = StyleSheet.create({
+  badge: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: C.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginVertical: 4,
+  },
+  aviso: { fontFamily: F.bold, fontSize: 14, lineHeight: 20, color: Colors.successText, textAlign: 'center' },
+})

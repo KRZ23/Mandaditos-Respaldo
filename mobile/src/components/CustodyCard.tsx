@@ -132,7 +132,7 @@ export const CustodyCard = ({ custody, currentLocation, onRefresh }: CustodyCard
         disabled={generating}
       >
         {generating ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={Colors.white} />
         ) : (
           <Text style={styles.codeButtonText}>
             {code ? 'Generar otro código' : 'Generar código de entrega'}
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 149, 0, 0.35)',
+    borderColor: Colors.warningBorder,
     padding: 16,
     gap: 12,
     ...clayShadow,
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 149, 0, 0.12)',
+    backgroundColor: Colors.warningBg,
   },
   headerText: {
     flex: 1,
@@ -241,6 +241,6 @@ const styles = StyleSheet.create({
   },
   codeButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

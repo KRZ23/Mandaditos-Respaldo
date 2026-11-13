@@ -1,11 +1,12 @@
 import React from 'react'
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet } from 'react-native'
+import { View, Text, Pressable, TouchableOpacity, StyleSheet } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { OrderStatusBadge } from './OrderStatusBadge'
 import { Colors } from '../theme/colors'
 import { typography, radius, clayShadow } from '../theme/claymorphism'
 import type { Order, OrderStatus } from '../types'
+import { HojaModal } from './HojaModal'
 
 /**
  * Por qué un mandado no se puede eliminar, según dónde esté.
@@ -42,8 +43,15 @@ interface OrderActionsSheetProps {
  * La confirmación de borrado ocurre dentro de la misma hoja, en un segundo
  * paso: abrir un diálogo encima de otro es exactamente lo que se quería evitar.
  */
-export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderActionsSheetProps) => {
+export const OrderActionsSheet = ({ order: orderProp, onClose, onDelete, onHide }: OrderActionsSheetProps) => {
   const insets = useSafeAreaInsets()
+  // El último pedido mostrado sigue en pantalla mientras la hoja sale: sin
+  // esto se desmontaba de golpe y la sombra desaparecía sin animación.
+  const [ultimo, setUltimo] = React.useState(orderProp)
+  React.useEffect(() => {
+    if (orderProp) setUltimo(orderProp)
+  }, [orderProp])
+  const order = orderProp ?? ultimo
   const [confirmingDelete, setConfirmingDelete] = React.useState(false)
 
   // Cada vez que se abre para otro mandado, vuelve al primer paso: si no, una
@@ -65,7 +73,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
   }
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
+    <HojaModal visible={orderProp != null} onRequestClose={close} statusBarTranslucent>
       {/* Tocar fuera cierra. `Pressable` y no `TouchableOpacity`: no debe
           atenuarse al tocarlo, solo cerrar. */}
       <Pressable accessible={false} style={styles.backdrop} onPress={close}>
@@ -97,7 +105,7 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
                   close()
                 }}
               >
-                <Ionicons name="trash" size={20} color="#FFFFFF" />
+                <Ionicons name="trash" size={20} color={Colors.white} />
                 <Text style={styles.actionDangerText}>Sí, eliminar mandado</Text>
               </TouchableOpacity>
 
@@ -160,14 +168,13 @@ export const OrderActionsSheet = ({ order, onClose, onDelete, onHide }: OrderAct
           )}
         </Pressable>
       </Pressable>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -223,7 +230,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   actionHint: {
     ...typography.small,

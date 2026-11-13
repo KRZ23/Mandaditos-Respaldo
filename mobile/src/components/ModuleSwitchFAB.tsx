@@ -52,7 +52,7 @@ export const ModuleSwitchFAB = ({ target, inline = false }: ModuleSwitchFABProps
       <Ionicons
         name={isCourier ? 'storefront-outline' : 'bicycle-outline'}
         size={24}
-        color="#FFFFFF"
+        color={Colors.white}
       />
     </TouchableOpacity>
   )

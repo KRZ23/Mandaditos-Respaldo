@@ -10,6 +10,23 @@ export interface ServerToClientEvents {
   'order:fee': (data: OrderFeeEvent) => void
   'order:deleted': (data: OrderDeletedEvent) => void
   'order:released': (data: OrderReleasedEvent) => void
+  /** 2026-11-09: el repartidor no avanza y en `releaseAt` se le quita el mandado. Al cliente. */
+  'order:stale-warning': (data: StaleWarningEvent) => void
+  /** El mismo aviso, al repartidor por su room de usuario. */
+  'delivery:stale-warning': (data: StaleWarningEvent) => void
+  /** 2026-11-12: volvió a acercarse al recojo; el aviso anterior ya no corre. Room del pedido. */
+  'order:stale-cleared': (data: { orderId: string }) => void
+  /** 2026-11-12: el repartidor validó el código de entrega. El mandado ya está recibido. */
+  'order:delivery-code-verified': (data: { orderId: string }) => void
+  /** El mismo, al repartidor por su room de usuario. */
+  'delivery:stale-cleared': (data: { orderId: string }) => void
+  /**
+   * Al repartidor: el barrido le quitó el mandado. No es `order:taken`, que
+   * también le llega al que acaba de ganarlo y le borraría el suyo.
+   */
+  'delivery:released': (data: { orderId: string; reason: string }) => void
+  /** Plan 92: la promo con cupo venció sin pagar; `amount` es lo que ahora cuesta la comida. */
+  'order:promo-expired': (data: { orderId: string; amount: number }) => void
   'order:cancelled': (data: OrderCancelledEvent) => void
   'order:handoff-moved': (data: HandoffMovedEvent) => void
   'order:new': (data: AvailableOrderEvent) => void
@@ -17,6 +34,12 @@ export interface ServerToClientEvents {
   'bid:new': (data: BidNewEvent) => void
   'bid:gone': (data: BidGoneEvent) => void
   'bid:accepted': (data: BidAcceptedEvent) => void
+  /** Plan 93: le asignaron un mandado sin oferta (el admin, o aceptó una sugerencia). */
+  'delivery:assigned': (data: DeliveryAssignedEvent) => void
+  /** Plan 93: el sistema le ofrece un traspaso cercano, solo a él y por una ventana corta. */
+  'order:suggested': (data: OrderSuggestedEvent) => void
+  /** Plan 93: la sugerencia ya no vale (venció, la tomó otro o se canceló). */
+  'order:suggestion-gone': (data: { orderId: string; reason: 'expired' | 'taken' }) => void
   'bid:rejected': (data: BidRejectedEvent) => void
   'driver:offline': (data: DriverOfflineEvent) => void
   'merchant:order:new': (data: MerchantOrderNewEvent) => void
@@ -91,6 +114,7 @@ export interface DriverLocationEvent {
 }
 
 export interface OrderStatusEvent {
+  courierReady?: boolean
   orderId: string
   status: string
   timestamp: string
@@ -115,6 +139,16 @@ export interface OrderFeeEvent {
  * buscando"; con encargo recogido hay un paquete en la calle, en manos del
  * repartidor anterior, esperando a que otro lo recoja.
  */
+/**
+ * 2026-11-09. Aviso previo a quitarle el mandado al repartidor.
+ * `sin_avanzar`: no llegó al recojo; `offline`: dejó de reportar posición.
+ */
+export interface StaleWarningEvent {
+  orderId: string
+  releaseAt: string
+  reason: 'sin_avanzar' | 'offline'
+}
+
 export interface OrderReleasedEvent {
   orderId: string
   reason: string
@@ -212,6 +246,11 @@ export interface BidPayload {
   completedErrands: number
   distanceKm: number | null
   etaMinutes: number | null
+  /** 2026-11-09: archivo de la foto de perfil; `null` = iniciales. */
+  driverPhotoFileName?: string | null
+  /** Promedio de estrellas; `null` sin calificaciones. */
+  driverRating?: number | null
+  driverRatingCount?: number
 }
 
 export interface BidNewEvent {
@@ -226,18 +265,43 @@ export interface BidGoneEvent {
 }
 
 /** Te eligieron. La app del repartidor navega a la entrega. */
+/**
+ * Plan 93: asignación que no salió de una oferta elegida por el cliente. La app
+ * la trata igual que `bid:accepted`: adopta el pedido y abre la entrega.
+ */
+/**
+ * Plan 93: traspaso ofrecido por el sistema. `order` va como en la bolsa (sin
+ * datos personales); `expiresAt` es hasta cuándo puede aceptarlo.
+ */
+export interface OrderSuggestedEvent {
+  order: AvailableOrderEvent
+  suggestionId: string
+  expiresAt: string
+  distanceMeters: number | null
+}
+
+export interface DeliveryAssignedEvent {
+  orderId: string
+  deliveryId: string
+  amount: number
+  origin: 'ADMIN' | 'SUGGESTION'
+}
+
 export interface BidAcceptedEvent {
   orderId: string
   bidId: string
   amount: number
   deliveryId: string
+  /** Pedido de comercio: dónde se recoge. Un nombre conocido ahorra mirar el mapa. */
+  merchantName?: string | null
 }
 
 /** Eligieron a otro, o el mandado ya no está. */
 export interface BidRejectedEvent {
   orderId: string
   bidId: string
-  reason: 'other_driver' | 'expired' | 'busy'
+  /** `client_rejected` (2026-11-09): el cliente la rechazó. */
+  reason: 'other_driver' | 'expired' | 'busy' | 'client_rejected'
 }
 
 /**

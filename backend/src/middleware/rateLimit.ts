@@ -186,7 +186,10 @@ export const bidLimiter = rateLimit({
  */
 export const orderCreateLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 5,
+  // 10 desde 2026-11-04 (antes 5): con el freno de cancelaciones por ráfaga,
+  // este es el techo duro contra el script, y 5 se quedaba corto para una
+  // persona que corrige un mandado un par de veces.
+  max: Number(process.env.ORDER_CREATE_PER_HOUR ?? 10),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: userOrIp,

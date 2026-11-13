@@ -8,6 +8,8 @@ import { notify } from '../store/feedbackStore'
 import { notifyError } from '../utils/errorMessage'
 import { pedidoConOfertasVisible, useOfertasStore } from '../store/ofertasStore'
 import { navegar } from '../navigation/navigationRef'
+import { useOrderStore } from '../store/orderStore'
+import { useErrandDraftStore } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { typography, radius, spacing, clayShadow } from '../theme/claymorphism'
 
@@ -82,9 +84,9 @@ export const OfertaEntranteSheet = () => {
       setEligiendo(true)
       try {
         await bidService.accept(orderId, bidId)
-        // La hoja se va sola: aceptar saca el pedido de PENDING_ASSIGNMENT y
-        // el servidor manda `bid:gone` por las demás.
-        descartar(orderId)
+        // Elegida: las ofertas de este pedido se borran aquí mismo, sin esperar
+        // a que el servidor avise por cada una (antes quedaban y reaparecían).
+        useOfertasStore.getState().olvidarPedido(orderId)
         notify.success('Repartidor asignado', 'Ya va en camino a recoger tu pedido.')
         // Al seguimiento: ahí está el repartidor en el mapa, el chat y el
         // código de confirmación de la entrega.
@@ -102,8 +104,18 @@ export const OfertaEntranteSheet = () => {
     if (!visible) return
     const orderId = visible.orderId
     descartar(orderId)
+    // 2026-11-12: un mandado que todavía busca repartidor no se ve en el
+    // Seguimiento (eso es para cuando ya tiene repartidor): se vuelve a su espera
+    // en el mapa, donde están sus ofertas y su tarifa. Con varios mandados vivos,
+    // este puede no ser el que el mapa estaba mostrando.
+    const order = useOrderStore.getState().orders.find((o) => o.id === orderId)
+    if (rubro !== 'MERCHANT' && order?.status === 'PENDING_ASSIGNMENT') {
+      useErrandDraftStore.getState().retomarEspera(order)
+      navegar('ClientTabs', { screen: 'Main', params: { screen: 'Home' } })
+      return
+    }
     irAlSeguimiento(orderId)
-  }, [visible, descartar, irAlSeguimiento])
+  }, [visible, descartar, irAlSeguimiento, rubro])
 
   // Se desmonta del todo cuando no hay nada: mientras la animación corre sigue
   // en pantalla, y después deja de existir para no comerse toques.

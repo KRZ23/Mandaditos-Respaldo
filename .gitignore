@@ -26,7 +26,7 @@ backend/uploads/*
 # Caché de Python de los generadores de informes
 __pycache__/
 /.claude
-
 # Clave privada de age de los backups: NUNCA al repo
+backend/clave-backups.txt
 clave-backups*.txt
 *.age-key

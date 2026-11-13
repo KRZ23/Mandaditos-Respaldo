@@ -83,6 +83,7 @@ export interface DbOrder {
   order_kind?: string;
   /** Comercio del pedido MERCHANT. NULL en ERRAND (CHECK `orders_comercio_coherente`). */
   merchant_id?: string | null;
+  courier_delivery_pending?: boolean;
   // ── Ciclo de vida del mandado (ciclo 38) ──
   /** Desde cuándo es visible para la flota. Nace en el futuro: ventana de gracia. */
   published_at?: Date;
@@ -90,6 +91,8 @@ export interface DbOrder {
   announced_at?: Date | null;
   /** Veces que volvió a la bolsa tras caérsele a un repartidor. */
   released_count?: number;
+  /** Plan 93: desde cuándo espera repartidor con urgencia. */
+  urgent_at?: Date | string | null;
   /** Por qué murió. Se escribe en el mismo UPDATE que pone CANCELLED (lo lee el DW). */
   cancel_reason_code?: string | null;
   cancel_notes?: string | null;

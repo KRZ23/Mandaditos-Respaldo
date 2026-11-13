@@ -2,7 +2,6 @@ import React from 'react'
 import {
   View,
   Text,
-  Modal,
   Pressable,
   TouchableOpacity,
   ActivityIndicator,
@@ -16,6 +15,7 @@ import { formatCurrency, formatDistance } from '../utils'
 import { BID_STEP, BID_MAX_MULTIPLIER, BID_TTL_SECONDS } from '../config/bids'
 import { MIN_FEE } from '../store/errandDraftStore'
 import type { Order } from '../types'
+import { HojaModal } from './HojaModal'
 
 interface BidSheetProps {
   /** Mandado sobre el que se va a ofertar. `null` cierra la hoja. */
@@ -42,7 +42,7 @@ interface BidSheetProps {
  * simplemente no lo eligieron.
  */
 export const BidSheet = ({
-  order,
+  order: orderProp,
   toPickup,
   trip,
   onClose,
@@ -51,6 +51,13 @@ export const BidSheet = ({
   error,
 }: BidSheetProps) => {
   const insets = useSafeAreaInsets()
+  // El último pedido mostrado sigue en pantalla mientras la hoja sale: sin
+  // esto se desmontaba de golpe y la sombra desaparecía sin animación.
+  const [ultimo, setUltimo] = React.useState(orderProp)
+  React.useEffect(() => {
+    if (orderProp) setUltimo(orderProp)
+  }, [orderProp])
+  const order = orderProp ?? ultimo
   const published = order?.deliveryFee ?? MIN_FEE
   const [amount, setAmount] = React.useState(published)
 
@@ -69,7 +76,7 @@ export const BidSheet = ({
   const quickOptions = [published, published + 1, published + 2].filter((value) => value <= max)
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <HojaModal visible={orderProp != null} onRequestClose={onClose} statusBarTranslucent>
       <Pressable accessible={false} style={styles.backdrop} onPress={onClose}>
         <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
@@ -154,9 +161,9 @@ export const BidSheet = ({
             disabled={busy}
           >
             {busy ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={Colors.white} />
             ) : (
-              <Ionicons name="paper-plane" size={18} color="#FFFFFF" />
+              <Ionicons name="paper-plane" size={18} color={Colors.white} />
             )}
             <Text style={styles.submitText}>Enviar oferta</Text>
           </TouchableOpacity>
@@ -166,14 +173,13 @@ export const BidSheet = ({
           </TouchableOpacity>
         </Pressable>
       </Pressable>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -301,7 +307,7 @@ const styles = StyleSheet.create({
   },
   submitText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   cancel: {
     alignItems: 'center',

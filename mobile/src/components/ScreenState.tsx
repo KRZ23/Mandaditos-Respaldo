@@ -24,6 +24,11 @@ interface ScreenStateProps {
   empty?: EmptyConfig
   /** `screen` ocupa el alto disponible; `inline` va dentro de un scroll. */
   variant?: 'screen' | 'inline'
+  /**
+   * La forma de lo que va a llegar (ver `components/skeleton`). Si se pasa,
+   * reemplaza al spinner mientras carga.
+   */
+  skeleton?: ReactNode
   children?: ReactNode
 }
 
@@ -45,9 +50,14 @@ export const ScreenState = ({
   isEmpty = false,
   empty,
   variant = 'screen',
+  skeleton,
   children,
 }: ScreenStateProps) => {
   const box = variant === 'screen' ? styles.screenBox : styles.inlineBox
+
+  if (loading && skeleton) {
+    return <>{skeleton}</>
+  }
 
   if (loading) {
     return (
@@ -117,6 +127,6 @@ const styles = StyleSheet.create({
   },
   retryText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

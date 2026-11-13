@@ -113,8 +113,8 @@ export const ErrandSummarySheet = ({
           onPress={onOpenDetails}
           activeOpacity={0.7}
         >
-          <View style={[styles.actionIconWrap, { backgroundColor: '#F5F3FF' }]}>
-            <Ionicons name="options-outline" size={18} color="#7C3AED" />
+          <View style={[styles.actionIconWrap, { backgroundColor: Colors.infoBg }]}>
+            <Ionicons name="options-outline" size={18} color={Colors.infoText} />
           </View>
           <View style={styles.actionMain}>
             <Text style={styles.actionText}>Detalles de la solicitud</Text>
@@ -132,8 +132,8 @@ export const ErrandSummarySheet = ({
           onPress={onOpenPrice}
           activeOpacity={0.7}
         >
-          <View style={[styles.actionIconWrap, { backgroundColor: '#ECFDF5' }]}>
-            <Ionicons name="cash-outline" size={18} color="#059669" />
+          <View style={[styles.actionIconWrap, { backgroundColor: Colors.successBg }]}>
+            <Ionicons name="cash-outline" size={18} color={Colors.successText} />
           </View>
           <View style={styles.actionMain}>
             <Text style={styles.actionText}>Ofrece tu precio</Text>
@@ -171,10 +171,10 @@ export const ErrandSummarySheet = ({
         activeOpacity={0.85}
       >
         {busy ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={Colors.white} />
         ) : (
           <View style={styles.buttonContent}>
-            <Ionicons name="search" size={18} color="#FFFFFF" />
+            <Ionicons name="search" size={18} color={Colors.white} />
             <Text style={styles.buttonText}>
               {isLoading ? 'Creando mandado...' : 'Buscar un repartidor'}
             </Text>
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#FFF4EC',
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Colors.white,
   },
   innerDot: {
     width: 8,
@@ -322,17 +322,17 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   pricePill: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: Colors.successBg,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: Colors.successBorder,
   },
   pricePillText: {
     ...typography.caption,
     fontFamily: 'NunitoSans_800ExtraBold',
-    color: '#059669',
+    color: Colors.successText,
     fontSize: 12,
   },
   bannerRow: {
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: '#FCDCCB',
+    borderColor: Colors.primaryBorder,
   },
   bannerLink: {
     color: Colors.primaryText,
@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontSize: 15,
   },
 })

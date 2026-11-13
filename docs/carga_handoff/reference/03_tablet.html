@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carga tablet · Mandaditos</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@600;700;800&display=swap">
+<style>
+body{margin:0}
+.rollT{animation:rollT 3.4s linear infinite;will-change:transform}
+@keyframes rollT{from{transform:translateY(0)}to{transform:translateY(480px)}}
+.rdT{animation:swayT 2.2s ease-in-out infinite}
+@keyframes swayT{0%,100%{transform:translateX(-4px) rotate(-1.2deg)}50%{transform:translateX(4px) rotate(1.2deg)}}
+.streakT{position:absolute;top:104px;width:4px;height:46px;border-radius:2px;background:#F15A24;opacity:0;animation:streakT .9s linear infinite}
+@keyframes streakT{0%{transform:translateY(-18px);opacity:0}25%{opacity:.5}100%{transform:translateY(74px);opacity:0}}
+.subT{position:absolute;left:0;top:0;width:1180px;margin:0;text-align:center;font-size:20px;line-height:28px;font-weight:600;color:#64748B;opacity:0;animation:swapT 7.2s linear infinite}
+@keyframes swapT{0%{opacity:0;transform:translateY(8px)}5%{opacity:1;transform:translateY(0)}30%{opacity:1;transform:translateY(0)}36%{opacity:0;transform:translateY(-8px)}100%{opacity:0}}
+.dotT{width:13px;height:13px;border-radius:50%;background:#F15A24;animation:dotT 1.2s ease-in-out infinite}
+@keyframes dotT{0%,80%,100%{transform:scale(.55);opacity:.35}40%{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion: reduce){.rollT,.rdT,.streakT,.subT,.dotT{animation:none}.streakT{opacity:.3}.subT.s1{opacity:1}.dotT{opacity:.7}}
+</style>
+
+</head>
+<body style="margin:0;background:#EFE4DD;display:flex;justify-content:center;min-height:100vh;align-items:flex-start">
+<!--
+  REFERENCIA VISUAL del diseño aprobado de Mandaditos (pantalla de carga). NO es código de producción:
+  sirve para ver medidas, colores y el movimiento. Todo el movimiento es CSS (calle que se desplaza, moto que oscila,
+  rayitas de velocidad, frases que rotan, puntos que pulsan). Replicar en Flutter/RN según SPEC.md.
+-->
+<div style="margin:28px;border-radius:28px;overflow:hidden;box-shadow:0 30px 60px rgba(26,24,83,.18)">
+<div style="position:relative;width:1180px;height:820px;overflow:hidden;background:#FFFFFF;font-family:'Nunito',system-ui,-apple-system,sans-serif;color:#1A1853">
+
+  <svg width="1180" height="820" viewBox="0 0 1180 820" style="position:absolute;left:0;top:0" aria-hidden="true">
+    <defs>
+      <pattern id="calleT" width="1180" height="480" patternUnits="userSpaceOnUse">
+        <rect x="0" y="456" width="1180" height="24" fill="#FFE9DD"/>
+        <rect x="0" y="0" width="1180" height="24" fill="#FFE9DD"/>
+        <rect x="530" y="0" width="120" height="480" fill="#FFE9DD"/>
+        <rect x="528" y="24" width="2" height="432" fill="#FFD3BD"/>
+        <rect x="650" y="24" width="2" height="432" fill="#FFD3BD"/>
+        <rect x="588" y="36" width="4" height="48" rx="2" fill="#FFFFFF"/>
+        <rect x="588" y="156" width="4" height="48" rx="2" fill="#FFFFFF"/>
+        <rect x="588" y="276" width="4" height="48" rx="2" fill="#FFFFFF"/>
+        <rect x="534" y="412" width="12" height="34" rx="3" fill="#FFFFFF"/>
+        <rect x="554" y="412" width="12" height="34" rx="3" fill="#FFFFFF"/>
+        <rect x="574" y="412" width="12" height="34" rx="3" fill="#FFFFFF"/>
+        <rect x="594" y="412" width="12" height="34" rx="3" fill="#FFFFFF"/>
+        <rect x="614" y="412" width="12" height="34" rx="3" fill="#FFFFFF"/>
+        <rect x="634" y="412" width="12" height="34" rx="3" fill="#FFFFFF"/>
+
+        <rect x="20" y="24" width="110" height="126" rx="12" fill="#FFE6D8"/>
+        <rect x="136" y="24" width="114" height="126" rx="12" fill="#FFDDCB"/>
+        <rect x="20" y="162" width="230" height="138" rx="12" fill="#DCEFC9"/>
+        <circle cx="60" cy="198" r="10" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="128" cy="250" r="9" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="200" cy="200" r="10" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="226" cy="268" r="9" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="76" cy="276" r="9" fill="#76C63F" fill-opacity=".65"/>
+        <rect x="20" y="312" width="230" height="144" rx="12" fill="#FFE9DD"/>
+        <rect x="262" y="24" width="230" height="126" rx="12" fill="#FFDDCB"/>
+        <rect x="262" y="162" width="110" height="138" rx="12" fill="#FFE9DD"/>
+        <rect x="378" y="162" width="114" height="138" rx="12" fill="#FFE6D8"/>
+        <rect x="262" y="312" width="230" height="60" rx="12" fill="#FFD6C0"/>
+        <rect x="262" y="380" width="230" height="76" rx="12" fill="#FFE6D8"/>
+        <path d="M377 442c-11-11-17-18-17-27a17 17 0 0 1 34 0c0 9-6 16-17 27Z" fill="#F15A24"/>
+        <circle cx="377" cy="415" r="7" fill="#FFFFFF"/>
+
+        <rect x="688" y="24" width="230" height="126" rx="12" fill="#FFE6D8"/>
+        <rect x="688" y="162" width="110" height="138" rx="12" fill="#FFDDCB"/>
+        <rect x="804" y="162" width="114" height="138" rx="12" fill="#FFE9DD"/>
+        <path d="M861 284c-11-11-17-18-17-27a17 17 0 0 1 34 0c0 9-6 16-17 27Z" fill="#F15A24"/>
+        <circle cx="861" cy="257" r="7" fill="#FFFFFF"/>
+        <rect x="688" y="312" width="110" height="144" rx="12" fill="#FFE9DD"/>
+        <rect x="804" y="312" width="114" height="144" rx="12" fill="#FFD6C0"/>
+        <rect x="930" y="24" width="110" height="126" rx="12" fill="#FFE9DD"/>
+        <rect x="1046" y="24" width="114" height="126" rx="12" fill="#FFE6D8"/>
+        <rect x="930" y="162" width="230" height="138" rx="12" fill="#DCEFC9"/>
+        <circle cx="970" cy="198" r="10" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="1040" cy="258" r="9" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="1110" cy="200" r="10" fill="#76C63F" fill-opacity=".65"/>
+        <circle cx="1136" cy="272" r="9" fill="#76C63F" fill-opacity=".65"/>
+        <rect x="930" y="312" width="230" height="144" rx="12" fill="#FFDDCB"/>
+      </pattern>
+    </defs>
+    <g class="rollT"><rect x="0" y="-480" width="1180" height="1700" fill="url(#calleT)"/></g>
+  </svg>
+
+  <div style="position:absolute;left:0;top:0;width:1180px;height:340px;background:linear-gradient(#FFFFFF 0%, rgba(255,255,255,.96) 55%, rgba(255,255,255,0) 100%);pointer-events:none"></div>
+  <div style="position:absolute;left:0;top:500px;width:1180px;height:320px;background:linear-gradient(rgba(255,255,255,0) 0%, #FFFFFF 30%);pointer-events:none"></div>
+
+  <img src="../assets/logo_mandaditos.png" alt="Mandaditos" style="position:absolute;left:515px;top:52px;width:150px;height:auto;display:block">
+
+  <div class="rdT" style="position:absolute;left:564px;top:347px;width:52px;height:97px" aria-hidden="true">
+    <span class="streakT" style="left:12px;animation-delay:0s"></span>
+    <span class="streakT" style="left:24px;animation-delay:.3s"></span>
+    <span class="streakT" style="left:36px;animation-delay:.6s"></span>
+    <img src="../assets/rider_top.png" alt="" style="display:block;width:52px;height:97px;filter:drop-shadow(0 5px 5px rgba(26,24,83,.28))">
+  </div>
+
+  <div role="status" style="position:absolute;left:0;top:612px;width:1180px;display:flex;flex-direction:column;align-items:center;gap:10px">
+    <h1 style="margin:0;font-family:'Baloo 2','Nunito',system-ui,sans-serif;font-weight:800;font-size:40px;line-height:44px;color:#1A1853">Cargando</h1>
+    <div aria-hidden="true" style="position:relative;width:1180px;height:28px">
+      <p class="subT s1" style="animation-delay:0s">Calentando motores…</p>
+      <p class="subT" style="animation-delay:2.4s">Revisando las calles de Paita…</p>
+      <p class="subT" style="animation-delay:4.8s">Ya casi llegamos…</p>
+    </div>
+  </div>
+
+  <div aria-hidden="true" style="position:absolute;left:0;top:722px;width:1180px;display:flex;justify-content:center;gap:12px">
+    <span class="dotT" style="animation-delay:0s"></span>
+    <span class="dotT" style="animation-delay:.15s"></span>
+    <span class="dotT" style="animation-delay:.3s"></span>
+  </div>
+
+  <svg width="1180" height="80" viewBox="0 0 1180 80" style="position:absolute;left:0;bottom:0" aria-hidden="true">
+    <path d="M0 26C114 8 247 8 362 24S571 42 704 24 990 6 1180 22V80H0Z" fill="#39B9E8" fill-opacity=".45"/>
+    <path d="M0 44C133 28 266 28 400 42S666 60 799 42 1066 30 1180 40V80H0Z" fill="#087AC1"/>
+  </svg>
+
+</div>
+</div>
+</body>
+</html>

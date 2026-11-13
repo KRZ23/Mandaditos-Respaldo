@@ -1,5 +1,6 @@
 import type { DbOrder } from '../types/db'
 import { blurCoordinate } from '../config/nearby'
+import { ASSIGNED_STALE_MINUTES } from '../config/orderLifetime'
 
 // ============================================================
 // MANDADITOS SAC - Cómo se ve un mandado desde afuera
@@ -15,6 +16,14 @@ import { blurCoordinate } from '../config/nearby'
 
 export type OrderRow = DbOrder & {
   delivery_status?: string
+  driver_photo_file_name?: string | null
+  /** `deliveries.assigned_at` ya convertido a timestamptz (la columna es sin zona). */
+  delivery_assigned_at?: Date | string | null
+  /** 2026-11-12: se le avisó que se le quitará por no avanzar, y cuándo. */
+  delivery_stale_warned_at?: Date | string | null
+  delivery_stale_release_at?: Date | string | null
+  /** 2026-11-12: plazo de llegada según la distancia al recojo al asignarse. */
+  delivery_arrive_by?: Date | string | null
   driver_id?: string
   driver_first_name?: string
   driver_last_name?: string
@@ -24,8 +33,33 @@ export type OrderRow = DbOrder & {
   delivery_code_expires_at?: Date | string | null
   delivery_code_verified_at?: Date | string | null
   merchant_name?: string
+  /** Plan 93: el comercio no tiene cocina (`merchants.immediate_dispatch`). */
+  merchant_immediate_dispatch?: boolean | null
+  /** Lista del cliente: logo del comercio y lo que pagó por la comida. */
+  merchant_logo?: string | null
+  food_amount?: string | number | null
   /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
   merchant_status?: string | null
+}
+
+/**
+ * El plazo para llegar al recojo y, aparte, si de verdad está por perderlo.
+ *
+ * 2026-11-12: antes `releaseAt` era el plazo mismo, y la app pintaba "se acaba
+ * el tiempo, cuenta como abandono" a quien iba en camino. Ahora:
+ * - `arriveBy`: el plazo. Pasarlo solo es ir con demora.
+ * - `releaseAt` / `releaseWarnAt`: solo cuando el barrido avisó que no avanza
+ *   (o no hay GPS), con la hora en que se le quitará. `null` mientras avance.
+ */
+function plazoDeLlegada(row: OrderRow): { arriveBy: string | null; releaseAt: string | null; releaseWarnAt: string | null } {
+  if (row.status !== 'ASSIGNED' || !row.delivery_assigned_at) return { arriveBy: null, releaseAt: null, releaseWarnAt: null }
+  const asignado = new Date(row.delivery_assigned_at).getTime()
+  const iso = (v: Date | string | null | undefined) => (v ? new Date(v).toISOString() : null)
+  return {
+    arriveBy: iso(row.delivery_arrive_by) ?? new Date(asignado + ASSIGNED_STALE_MINUTES * 60_000).toISOString(),
+    releaseAt: row.delivery_stale_warned_at ? iso(row.delivery_stale_release_at) : null,
+    releaseWarnAt: iso(row.delivery_stale_warned_at),
+  }
 }
 
 export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string }) {
@@ -73,6 +107,7 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     actualProductCost: row.actual_product_cost != null ? Number(row.actual_product_cost) : null,
     deliveryFee: Number(row.delivery_fee),
     paymentStatus: row.payment_status,
+    cancelReasonCode: row.cancel_reason_code ?? null,
     paymentMethod: row.payment_method,
     // Ciclo 28: la ruta autenticada, no el nombre del archivo — y solo para
     // quien puede verla. Antes salía el valor crudo de la columna para
@@ -107,6 +142,15 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     // que lo generó, y solo en la respuesta de `delivery-code`. Ciclo 81: se
     // exige hasta verificarse, aunque venza. Obligatorio en toda entrega.
     deliveryCodeRequired: row.delivery_code_verified_at == null,
+    // 2026-11-09: el repartidor dijo "llegué" en la puerta de la entrega. Con
+    // esto la app del cliente le deja generar el código.
+    driverAtDropoff: row.delivery_status === 'ARRIVED_TO_DROPOFF',
+    // 2026-11-09: la cara del repartidor asignado, para el seguimiento del cliente.
+    driverPhotoFileName: row.driver_id ? (row.driver_photo_file_name ?? null) : null,
+    // 2026-11-09: hasta cuándo tiene el repartidor para llegar al recojo antes
+    // de que el barrido se lo quite, y desde cuándo se avisa. Solo mientras no
+    // llegó: después ya no corre ningún reloj.
+    ...plazoDeLlegada(row),
     // ── Relevo (ciclo 38) ──
     // `isHandoff` es lo que dispara la leyenda en la lista: este mandado no
     // empieza en la dirección de recojo, el encargo ya está en la calle.
@@ -120,12 +164,21 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     handoffAddress: esRelevo && puedeVerElPunto ? row.handoff_address ?? null : undefined,
     /** Veces que este mandado cambió de manos. La app avisa si son varias. */
     releasedCount: row.released_count ?? 0,
+    // Plan 93: traspaso que espera repartidor con urgencia. La lista lo pone
+    // primero y con la etiqueta URGENTE.
+    urgent: !!row.urgent_at,
+    urgentSince: row.urgent_at ? new Date(row.urgent_at).toISOString() : null,
     // ── Courier (ciclo 44) ──
     // El comercio no es PII: es un negocio con dirección pública. El repartidor
     // que decide si acepta un pedido de catálogo necesita saber a qué local va.
     orderKind: row.order_kind ?? 'ERRAND',
     merchantId: row.merchant_id ?? null,
     merchantName: row.merchant_name ?? null,
+    // Plan 93: pedido rápido. La app no muestra "preparando" para un comercio sin cocina.
+    quickOrder: row.merchant_immediate_dispatch ?? false,
+    ...(row.merchant_logo !== undefined ? { merchantLogo: row.merchant_logo } : {}),
+    ...(row.food_amount != null ? { foodAmount: Number(row.food_amount) } : {}),
     merchantStatus: row.merchant_status ?? null,
+    courierDeliveryPending: row.courier_delivery_pending ?? false,
   }
 }

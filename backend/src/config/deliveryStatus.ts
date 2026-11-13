@@ -15,5 +15,22 @@ export const DELIVERY_TO_ORDER_STATUS: Record<string, string> = {
   ASSIGNED: 'ASSIGNED',
   ARRIVED_TO_PICKUP: 'PICKED_UP',
   IN_TRANSIT: 'IN_TRANSIT',
+  // 2026-11-09. El repartidor está en la puerta de la entrega. El pedido sigue
+  // `IN_TRANSIT` —no es un estado nuevo, ni para el DW ni para `canTransition`—;
+  // lo que cambia es `deliveries.status`, y con eso la app del cliente le
+  // habilita el código de entrega. Solo vale desde `IN_TRANSIT`: ver la ruta.
+  ARRIVED_TO_DROPOFF: 'IN_TRANSIT',
   DELIVERED: 'DELIVERED',
+}
+
+/**
+ * Lo que exige cada estado del repartidor además de `canTransition`.
+ *
+ * `ARRIVED_TO_DROPOFF` traduce a `IN_TRANSIT`, y `canTransition` deja pasar de
+ * `PICKED_UP` a `IN_TRANSIT`: sin esto se podía decir "llegué a la entrega"
+ * sin haber dicho antes "ya tengo el paquete".
+ */
+export function estadoPrevioValido(status: string, orderStatus: string): boolean {
+  if (status === 'ARRIVED_TO_DROPOFF') return orderStatus === 'IN_TRANSIT'
+  return true
 }

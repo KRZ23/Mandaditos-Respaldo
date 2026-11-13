@@ -1,9 +1,11 @@
+import { merchantImageUrl } from '../../utils/merchantImage'
 import React, { useState, useEffect, useCallback } from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { MerchantListSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -11,6 +13,7 @@ import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Category'>
 type CategoryRouteProp = RouteProp<CourierStackParamList, 'Category'>
@@ -87,7 +90,7 @@ export const CategoryScreen = () => {
     >
       <View style={styles.merchantImage}>
         {item.logoFileName ? (
-          <Image source={{ uri: item.logoFileName }} style={styles.logoImage} />
+          <Image source={{ uri: merchantImageUrl(item.logoFileName) }} style={styles.logoImage} />
         ) : (
           <Ionicons name="storefront-outline" size={32} color={Colors.textDisabled} />
         )}
@@ -97,7 +100,7 @@ export const CategoryScreen = () => {
         <View style={styles.merchantMeta}>
           <Text style={styles.merchantDistance}>{item.distanceKm} km</Text>
           <Text style={styles.merchantDot}>•</Text>
-          <Text style={styles.merchantTime}>{item.prepMinutes} min</Text>
+          <Text style={styles.merchantTime}>{etiquetaPreparacion(item.prepMinutes)}</Text>
           {item.promoCount > 0 && (
             <>
               <Text style={styles.merchantDot}>•</Text>
@@ -110,7 +113,14 @@ export const CategoryScreen = () => {
   )
 
   if (isLoading || error) {
-    return <ScreenState loading={isLoading} error={error} onRetry={fetchMerchants} />
+    return (
+      <ScreenState
+        loading={isLoading}
+        error={error}
+        onRetry={fetchMerchants}
+        skeleton={<MerchantListSkeleton image={72} style={[styles.container, styles.list]} />}
+      />
+    )
   }
 
   return (

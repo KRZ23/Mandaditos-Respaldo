@@ -2,7 +2,6 @@ import React from 'react'
 import {
   View,
   Text,
-  Modal,
   Pressable,
   TouchableOpacity,
   TextInput,
@@ -15,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useKeyboardVisible } from '../../hooks/useKeyboardVisible'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
+import { HojaModal } from '../HojaModal'
 
 /**
  * Pedir el motivo antes de una acción del panel (ciclo 39).
@@ -97,7 +97,7 @@ export const ReasonSheet = ({
   const puede = faltan <= 0 && !faltaElegir && !busy
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.teclado}
         // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
@@ -170,7 +170,7 @@ export const ReasonSheet = ({
                 disabled={!puede}
               >
                 {busy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.white} />
                 ) : (
                   <Text style={styles.confirmarText}>{confirmLabel}</Text>
                 )}
@@ -179,13 +179,13 @@ export const ReasonSheet = ({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
   teclado: { flex: 1 },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,
@@ -269,5 +269,5 @@ const styles = StyleSheet.create({
   },
   confirmarDestructivo: { backgroundColor: Colors.error },
   inactivo: { opacity: 0.45 },
-  confirmarText: { ...typography.bodyBold, color: '#FFFFFF' },
+  confirmarText: { ...typography.bodyBold, color: Colors.white },
 })

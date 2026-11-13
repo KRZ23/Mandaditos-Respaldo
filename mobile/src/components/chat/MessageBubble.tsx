@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   textMine: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   textOther: {
     color: Colors.textPrimary,
@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   timeMine: {
-    color: '#FFFFFFCC',
+    color: Colors.onPrimaryMuted,
   },
   timeOther: {
     color: Colors.textSecondary,

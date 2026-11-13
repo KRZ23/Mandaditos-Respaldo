@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../hooks/useTecladoAndroid'
 import React, { useEffect, useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, Modal, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -19,6 +20,8 @@ interface Props {
  * y el de Courier: la reseña cuelga del pedido, sea cual sea su rubro.
  */
 export function CalificarRepartidorModal({ visible, orderId, driverName, onClose }: Props) {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const [rating, setRating] = useState(5)
   const [comment, setComment] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -50,7 +53,7 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.overlay}
+      <KeyboardAvoidingView style={[styles.overlay, { paddingBottom: teclado }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.card}>
           <Text style={styles.title}>Calificar al repartidor</Text>
@@ -100,7 +103,7 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(45,27,78,0.45)',
+    backgroundColor: Colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
@@ -169,7 +172,7 @@ const styles = StyleSheet.create({
   },
   submitText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     textAlign: 'center',
   },
 })

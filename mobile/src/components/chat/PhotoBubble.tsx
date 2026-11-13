@@ -89,7 +89,7 @@ export const PhotoBubble = ({ refAdjunto, orderId, isMine }: PhotoBubbleProps) =
             cuál es cuál — la marca viaja dentro del sobre cifrado. */}
         {refAdjunto.proof && (
           <View style={styles.etiquetaPrueba}>
-            <Ionicons name="cube" size={12} color="#FFFFFF" />
+            <Ionicons name="cube" size={12} color={Colors.white} />
             <Text style={styles.etiquetaTexto}>Foto del encargo</Text>
           </View>
         )}
@@ -98,7 +98,7 @@ export const PhotoBubble = ({ refAdjunto, orderId, isMine }: PhotoBubbleProps) =
       <Modal visible={ampliada} animationType="fade" onRequestClose={() => setAmpliada(false)}>
         <View style={[styles.visor, { paddingTop: insets.top + 12 }]}>
           <TouchableOpacity accessibilityLabel="Cerrar foto" accessibilityRole="button" style={styles.cerrar} onPress={() => setAmpliada(false)}>
-            <Ionicons name="close" size={26} color="#FFFFFF" />
+            <Ionicons name="close" size={26} color={Colors.white} />
           </TouchableOpacity>
           <Image source={{ uri }} style={styles.fotoGrande} resizeMode="contain" />
         </View>
@@ -124,12 +124,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(0,0,0,0.62)',
+    backgroundColor: Colors.overlayPhoto,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 10,
   },
-  etiquetaTexto: { ...typography.small, color: '#FFFFFF', fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
+  etiquetaTexto: { ...typography.small, color: Colors.white, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   marcoCargando: {
     width: 220,
     height: 220,
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
   },
   errorTexto: { ...typography.small, color: Colors.errorText, textAlign: 'center' },
-  visor: { flex: 1, backgroundColor: '#000000' },
+  visor: { flex: 1, backgroundColor: Colors.black },
   cerrar: { alignSelf: 'flex-end', padding: 12, marginRight: 8 },
   fotoGrande: { flex: 1, width: '100%' },
 })

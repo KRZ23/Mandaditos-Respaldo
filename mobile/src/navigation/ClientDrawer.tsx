@@ -5,25 +5,22 @@ import { CommonActions } from '@react-navigation/native'
 import { ClientMainTabs } from './ClientMainTabs'
 import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
-import { ModuleSwitchFAB } from '../components/ModuleSwitchFAB'
-import { MAPS_ENABLED } from '../components/MapViewSafe'
-import { useRutaActual } from './navigationRef'
 import { useOrderStore } from '../store/orderStore'
 import { useAuthStore } from '../store/authStore'
 import { puedePasarA, useCambiarModo } from '../components/CambiarModoButton'
-import { useErrandDraftStore } from '../store/errandDraftStore'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
 import type { ClientTabParamList } from '../types/navigation'
 
 const Drawer = createDrawerNavigator<ClientTabParamList>()
 
+/** Una lista de pedidos más nueva que esto no se vuelve a pedir al montar. */
+const ORDERS_FRESH_MS = 30_000
+
 export const ClientDrawer = () => {
-  const pasoMandado = useErrandDraftStore((st) => st.step)
-  const armandoMandado = pasoMandado !== 'pickup' && pasoMandado !== 'delivery'
-  // En el mapa el FAB lo dibuja el propio Home, apilado sobre el botón de
-  // centrar: así sube y baja con la hoja en vez de taparle el botón de confirmar.
-  const enMapa = useRutaActual() === 'Home' && MAPS_ENABLED
+  // Sin botón flotante de Courier en Mandados: el acceso es la tarjeta
+  // "¿Buscas restaurantes o tiendas?" del mapa. Un segundo botón encima de cada
+  // pantalla mezclaba los dos módulos y tapaba contenido.
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const logout = useAuthStore((s) => s.logout)
   const user = useAuthStore((s) => s.user)
@@ -31,6 +28,10 @@ export const ClientDrawer = () => {
   const { cambiar: pasarAComercio, texto: textoComercio } = useCambiarModo('MERCHANT')
 
   useEffect(() => {
+    // Recién salido de la pantalla de carga, la lista ya está: pedirla otra
+    // vez sería cargar dos veces lo mismo al entrar.
+    const cargadaHace = Date.now() - (useOrderStore.getState().ordersFetchedAt ?? 0)
+    if (cargadaHace < ORDERS_FRESH_MS) return
     void fetchOrders()
   }, [fetchOrders])
 
@@ -66,20 +67,14 @@ export const ClientDrawer = () => {
           <AppDrawerContent
             navigation={props.navigation}
             state={props.state}
-            items={[
-              ...items,
-              {
-                label: 'Courier',
-                icon: 'storefront-outline',
-                dividerBefore: true,
-                tint: Colors.success,
-                onPress: () => {
-                  props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
-                },
-              },
-              ...itemsOtrosModos,
-            ]}
+            items={[...items, ...itemsOtrosModos]}
             onLogout={logout}
+            // 2026-11-09: Mandados y Courier como selector arriba, no como ítem.
+            modulo={{
+              actual: 'mandados',
+              irAMandados: () => {},
+              irACourier: () => props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' })),
+            }}
           />
         )}
         screenOptions={{
@@ -106,7 +101,6 @@ export const ClientDrawer = () => {
         del botón, que tapaba el aviso de cancelación (cláusula 5) y el botón de
         crear. Solo se muestra mientras se eligen recojo y entrega.
       */}
-      {!armandoMandado && !enMapa && <ModuleSwitchFAB target="courier" />}
     </View>
   )
 }

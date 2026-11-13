@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Order, OrderStatus, DeliveryStatus, Coordinates, PaymentMethod } from '../types'
+import type { CancelMotivo } from '../services/orderService'
 import { orderService } from '../services'
 import { seguirPedido } from '../ws/trackingSocket'
 import { useOfertasStore } from './ofertasStore'
@@ -30,8 +31,19 @@ interface OrderState {
   orders: Order[]
   activeOrder: Order | null
   isLoading: boolean
+  /**
+   * Cuándo llegó la última lista completa (ms). La pantalla de carga posterior
+   * al login la deja puesta, y el drawer del cliente la mira para no volver a
+   * pedir lo mismo un instante después.
+   */
+  ordersFetchedAt: number | null
 
   fetchOrders: () => Promise<void>
+  /**
+   * Lo mismo que `fetchOrders`, pero sin avisos y relanzando el error: la usa
+   * la pantalla de carga, que decide si reintenta o muestra "tarda más".
+   */
+  preloadOrders: () => Promise<void>
   fetchAvailableOrders: () => Promise<void>
   setActiveOrder: (order: Order | null) => void
   createOrder: (data: CreateOrderInput) => Promise<string | null>
@@ -41,7 +53,11 @@ interface OrderState {
    * `lateCancelAck` (ciclo 77): el cliente aceptó el aviso de la cláusula 5. El
    * servidor lo exige para cancelar con el encargo ya recogido.
    */
-  updateOrderStatus: (orderId: string, status: OrderStatus, opts?: { lateCancelAck?: true }) => Promise<boolean>
+  updateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    opts?: { lateCancelAck?: true; cancelMotivo?: CancelMotivo; cancelNotas?: string; soloSiBuscando?: true },
+  ) => Promise<boolean>
   /** Orden cancelada/borrada en el servidor: sale del store (historial limpio). */
   removeOrder: (orderId: string) => void
   /** Mandado nuevo anunciado por socket: entra en la lista de disponibles. */
@@ -49,6 +65,8 @@ interface OrderState {
   /** Lo tomó otro repartidor: sale de la lista, sin tocar lo que ya es mío. */
   removeAvailableOrder: (orderId: string) => void
   applyRemoteStatus: (orderId: string, status: OrderStatus) => void
+  /** Cambia campos sueltos de un pedido que avisó el servidor (sin pedirlo de nuevo). */
+  patchOrder: (orderId: string, patch: Partial<Order>) => void
   updateDeliveryFee: (orderId: string, fee: number) => Promise<boolean>
   applyRemoteFee: (orderId: string, fee: number) => void
   updateDeliveryStatus: (orderId: string, status: DeliveryStatus, coordinates?: Coordinates) => Promise<void>
@@ -83,6 +101,20 @@ export const selectVisibleOrders = (state: OrderState) =>
 export const selectErrandOrders = (state: OrderState) =>
   state.orders.filter((o) => o.status !== 'CANCELLED' && o.orderKind !== 'MERCHANT')
 
+/** Estados de un mandado que el cliente todavía tiene entre manos. */
+const EN_CURSO_CLIENTE: OrderStatus[] = ['PENDING_ASSIGNMENT', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
+
+/**
+ * 2026-11-12: los mandados vivos del cliente, que pueden ser varios (hasta
+ * `MAX_MANDADOS_VIVOS`). Sin Courier, que se sigue desde su módulo. Incluye
+ * `DELIVERED` porque falta confirmarlo, aunque ya no ocupe hueco para el tope.
+ *
+ * Arma un array nuevo: se usa con `useShallow`, que compara elemento por
+ * elemento, para no re-renderizar en cada cambio del store.
+ */
+export const selectMandadosEnCurso = (state: OrderState): Order[] =>
+  state.orders.filter((o) => o.orderKind !== 'MERCHANT' && EN_CURSO_CLIENTE.includes(o.status))
+
 /** Estados en los que ya hay un repartidor trabajando el pedido. */
 const TRACKABLE: OrderStatus[] = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
@@ -103,9 +135,13 @@ export const isTrackable = (order: Order | null | undefined): boolean =>
  * dejar.
  */
 export const selectTrackableOrder = (state: OrderState): Order | null => {
-  if (isTrackable(state.activeOrder)) return state.activeOrder
+  // Solo mandados: un pedido de Courier se sigue desde Courier. Con él acá, el
+  // aviso de "Pedir" llevaba al seguimiento de Mandados, y si el repartidor
+  // lo soltaba, la espera de Mandados se armaba con un pedido de comida.
+  const esMandado = (o: Order | null | undefined) => isTrackable(o) && o!.orderKind !== 'MERCHANT'
+  if (esMandado(state.activeOrder)) return state.activeOrder
   for (let i = state.orders.length - 1; i >= 0; i--) {
-    if (isTrackable(state.orders[i])) return state.orders[i]
+    if (esMandado(state.orders[i])) return state.orders[i]
   }
   return null
 }
@@ -114,18 +150,24 @@ export const useOrderStore = create<OrderState>((set, get) => ({
   orders: [],
   activeOrder: null,
   isLoading: false,
+  ordersFetchedAt: null,
 
   fetchOrders: async () => {
     set({ isLoading: true })
     try {
       const orders = await orderService.list()
-      set({ orders, isLoading: false })
+      set({ orders, isLoading: false, ordersFetchedAt: Date.now() })
     } catch (err) {
       set({ isLoading: false })
       // Una lectura que falla deja la lista como estaba, así que el aviso es lo
       // único que distingue "no tienes mandados" de "no pudimos consultarlos".
       notifyError(err, 'No pudimos cargar tus mandados')
     }
+  },
+
+  preloadOrders: async () => {
+    const orders = await orderService.list()
+    set({ orders, ordersFetchedAt: Date.now() })
   },
 
   // El repartidor no es dueño de ningún pedido, así que GET /orders (filtrado
@@ -285,6 +327,14 @@ export const useOrderStore = create<OrderState>((set, get) => ({
         state.activeOrder?.id === orderId
           ? { ...state.activeOrder, status }
           : state.activeOrder,
+    }))
+  },
+
+  patchOrder: (orderId, patch) => {
+    set((state) => ({
+      orders: state.orders.map((o) => (o.id === orderId ? { ...o, ...patch } : o)),
+      activeOrder:
+        state.activeOrder?.id === orderId ? { ...state.activeOrder, ...patch } : state.activeOrder,
     }))
   },
 

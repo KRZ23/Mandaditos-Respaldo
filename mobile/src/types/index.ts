@@ -95,6 +95,19 @@ export interface Order {
   recipientName?: string | null
   /** Código de entrega sin validar: obligatorio en toda entrega (ciclo 81), el repartidor lo pide en persona. */
   deliveryCodeRequired?: boolean
+  /** 2026-11-09: el repartidor ya dijo "llegué" en la entrega; el cliente puede generar el código. */
+  driverAtDropoff?: boolean
+  /** 2026-11-09: foto del repartidor asignado; `null` = iniciales. */
+  driverPhotoFileName?: string | null
+  /** 2026-11-12: plazo estimado para llegar al recojo. Pasarlo solo es ir con demora. Solo en `ASSIGNED`. */
+  arriveBy?: string | null
+  /**
+   * Cuándo se le quita el mandado al repartidor, SOLO si el servidor avisó que
+   * no avanza hacia el recojo (o no hay GPS). `null` mientras avance.
+   */
+  releaseAt?: string | null
+  /** Cuándo se dio ese aviso. */
+  releaseWarnAt?: string | null
   /** Courier: lo que se pidió. Precios solo para el cliente dueño. */
   merchantItems?: Array<{
     name: string
@@ -112,6 +125,8 @@ export interface Order {
   foodAmount?: number
   foodPaymentMethod?: string | null
   foodPaymentProvider?: string | null
+  /** Distingue el desistimiento sin reembolso de un incidente del comercio. */
+  cancelReasonCode?: string | null
   // ── Relevo (ciclo 38) ──
   /**
    * El encargo YA fue recogido y está en manos del repartidor anterior.
@@ -136,12 +151,20 @@ export interface Order {
   merchantId?: string | null
   /** Nombre del comercio (solo MERCHANT). */
   merchantName?: string | null
+  /** Logo del comercio, en la lista de pedidos del cliente (2026-11-12). */
+  merchantLogo?: string | null
   /**
    * Tramo del comercio: `PREPARING` mientras embolsa, `READY` cuando se puede
    * recoger. Con despacho inmediato (ciclo 63) el pedido sale a la flota antes
    * de estar listo, así que el repartidor necesita distinguirlo.
    */
   merchantStatus?: string | null
+  /** Plan 93: comercio sin cocina; su pedido queda listo solo al pagarse. */
+  quickOrder?: boolean
+  /** Plan 93: traspaso que espera repartidor con urgencia. */
+  urgent?: boolean
+  urgentSince?: string | null
+  courierDeliveryPending?: boolean
 }
 
 /**
@@ -170,6 +193,8 @@ export interface OrderContact {
   name: string
   phone: string
   canCall: boolean
+  /** 2026-11-09: foto de perfil de la contraparte; `null` = iniciales. */
+  photoFileName?: string | null
   /** Ciclo 79: hay un bloqueo entre los dos, en cualquier sentido. */
   blocked?: boolean
   /** Ciclo 79: el bloqueo lo puse yo (y lo puedo deshacer). */
@@ -180,6 +205,8 @@ export type DeliveryStatus =
   | 'ASSIGNED'
   | 'ARRIVED_TO_PICKUP'
   | 'IN_TRANSIT'
+  /** 2026-11-09: en la puerta de la entrega. El pedido sigue `IN_TRANSIT`. */
+  | 'ARRIVED_TO_DROPOFF'
   | 'DELIVERED'
 
 /** `payment_failed`: el último intento de cobro se rechazó (ciclo 81). */
@@ -191,4 +218,16 @@ export type PaymentMethod = 'YAPE' | 'PLIN' | 'TARJETA' | 'EFECTIVO'
 export interface Coordinates {
   latitude: number
   longitude: number
+}
+
+/**
+ * Plan 93: un traspaso que el sistema le ofrece a este repartidor por estar
+ * cerca. Solo él lo ve mientras dura la ventana; aceptarlo lo asigna directo.
+ */
+export interface OrderSuggestion {
+  order: Order
+  suggestionId: string
+  expiresAt: string
+  /** Hasta el punto de recojo (o de traspaso, si el encargo quedó en la calle). */
+  distanceMeters: number | null
 }

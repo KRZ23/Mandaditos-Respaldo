@@ -2,7 +2,6 @@ import React from 'react'
 import {
   View,
   Text,
-  Modal,
   Pressable,
   TouchableOpacity,
   TextInput,
@@ -16,6 +15,7 @@ import { useKeyboardVisible } from '../hooks/useKeyboardVisible'
 import { Ionicons } from '@expo/vector-icons'
 import { Colors } from '../theme/colors'
 import { typography, radius, clayShadow } from '../theme/claymorphism'
+import { HojaModal } from './HojaModal'
 
 /**
  * Soltar un mandado que no se puede terminar (ciclo 38).
@@ -79,7 +79,7 @@ export const ReleaseOrderSheet = ({
   const puedeConfirmar = reason !== null && notasSuficientes && !busy
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.teclado}
         // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
@@ -161,7 +161,7 @@ export const ReleaseOrderSheet = ({
                 disabled={!puedeConfirmar}
               >
                 {busy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.white} />
                 ) : (
                   <Text style={styles.confirmarText}>Soltar mandado</Text>
                 )}
@@ -170,7 +170,7 @@ export const ReleaseOrderSheet = ({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
-    </Modal>
+    </HojaModal>
   )
 }
 
@@ -178,7 +178,6 @@ const styles = StyleSheet.create({
   teclado: { flex: 1 },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -255,10 +254,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: 'rgba(255, 149, 0, 0.10)',
+    backgroundColor: Colors.warningBg,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 149, 0, 0.25)',
+    borderColor: Colors.warningBorder,
     padding: 12,
   },
   avisoCustodiaText: {
@@ -301,6 +300,6 @@ const styles = StyleSheet.create({
   },
   confirmarText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
 })

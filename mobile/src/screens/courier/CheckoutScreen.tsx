@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
@@ -21,15 +20,14 @@ import { useOfertasStore } from '../../store/ofertasStore'
 import type { MerchantPaymentMethod } from '../../services'
 import type { ApiError } from '../../services/api'
 import { notify } from '../../store/feedbackStore'
-import { useDeviceLocation } from '../../hooks/useDeviceLocation'
-import { useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 import { PagoQrManual } from '../../components/PagoQrManual'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { tarifaDeServicio } from '../../utils'
+import { pilaDesdeInicio } from '../../navigation/courierNav'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
-const MIN_ADDRESS_LENGTH = 5
 /** Tope del backend para `note` de cada línea. */
 const MAX_NOTE_LENGTH = 300
 
@@ -54,7 +52,7 @@ const PAYMENT_METHODS: Array<{
     label: 'Yape',
     icon: 'phone-portrait-outline',
     color: Colors.success,
-    tint: '#E8F8F5',
+    tint: Colors.successBg,
     hint: 'Con tu celular y el código de aprobación de Yape',
   },
 ]
@@ -89,19 +87,12 @@ export const CheckoutScreen = () => {
   const menuVersion = useCartStore((s) => s.menuVersion)
   const subtotal = useCartStore((s) => s.getSubtotal())
 
-  // Tarifa de referencia: la estima el servidor con lo que la zona pagó en los
-  // últimos 14 días, y es la que se publica cuando el pedido sale a la bolsa.
-  // No es la final —la fija la oferta que el cliente acepte, que sobrescribe
-  // `delivery_fee`—, pero es el número honesto para anticipar acá.
-  //
-  // Antes se pintaba `ESTIMATED_DELIVERY_FEE`, una constante fija de 5 copiada
-  // del `DEFAULT_FEE` del backend: era el respaldo para cuando no hay muestra,
-  // no la tarifa del comercio.
-  const [deliveryFee, setDeliveryFee] = useState<number | null>(null)
-  /** `null` mientras no se sabe: no se promete nada hasta tener el dato. */
-  const [despachoInmediato, setDespachoInmediato] = useState<boolean | null>(null)
   /** Ciclo 81: con QR_MANUAL solo hay Yape/Plin al QR del local, sin tarjeta. */
   const [cobroManual, setCobroManual] = useState(false)
+  /** Ciclo 92: la comisión de la pasarela que se suma a la comida; `null` en QR manual. */
+  const [serviceFeeCfg, setServiceFeeCfg] = useState<{ rate: number; fixed: number } | null>(null)
+  /** Plan 93: comercio sin cocina (farmacia, bodega…). Queda listo al pagarse. */
+  const [rapido, setRapido] = useState(false)
 
   useEffect(() => {
     if (!merchantId) return
@@ -110,30 +101,17 @@ export const CheckoutScreen = () => {
       .getMerchant(merchantId)
       .then((m) => {
         if (!vivo) return
-        setDespachoInmediato(m.immediateDispatch ?? false)
         setCobroManual(m.paymentMode === 'QR_MANUAL')
+        setServiceFeeCfg(m.serviceFee ?? null)
+        setRapido(!!m.immediateDispatch)
       })
-      .catch(() => { if (vivo) setDespachoInmediato(null) })
+      .catch(() => {})
     return () => { vivo = false }
   }, [merchantId])
 
-  useEffect(() => {
-    if (!merchantId) return
-    let vivo = true
-    merchantService
-      .getFeeSuggestion(merchantId)
-      .then((fee) => { if (vivo) setDeliveryFee(fee) })
-      .catch(() => { if (vivo) setDeliveryFee(null) })
-    return () => { vivo = false }
-  }, [merchantId])
   const clearCart = useCartStore((s) => s.clearCart)
+  const cargo = tarifaDeServicio(subtotal, cobroManual ? null : serviceFeeCfg)
 
-  const { location, isReal, refresh } = useDeviceLocation()
-  const { address: resolvedAddress, isResolving } = useReverseGeocode(location)
-
-  const [address, setAddress] = useState('')
-  const [addressTouched, setAddressTouched] = useState(false)
-  const [note, setNote] = useState('')
   const [method, setMethod] = useState<MerchantPaymentMethod>('TARJETA')
   // El local que cobra con su QR no acepta tarjeta: se fija Yape.
   useEffect(() => {
@@ -149,7 +127,6 @@ export const CheckoutScreen = () => {
       ]
     : PAYMENT_METHODS
   const [placing, setPlacing] = useState(false)
-  const [locating, setLocating] = useState(false)
 
   // Pedido ya creado que espera el cobro. Mientras exista, la pantalla muestra
   // la pasarela (tarjeta o QR) en vez del checkout.
@@ -164,43 +141,23 @@ export const CheckoutScreen = () => {
   // todavía — sale de la oferta que el cliente acepte cuando el pedido esté
   // listo. Lo que se muestra es una estimación.
 
-  useEffect(() => {
-    if (!addressTouched && resolvedAddress) setAddress(resolvedAddress)
-  }, [resolvedAddress, addressTouched])
-
-  const handleUseMyLocation = useCallback(async () => {
-    setLocating(true)
-    try {
-      await refresh()
-      setAddressTouched(false)
-    } finally {
-      setLocating(false)
-    }
-  }, [refresh])
-
   const checkoutLines = useMemo(() => {
-    const orderNote = note.trim()
-    return items.map((item, index) => ({
+    return items.map((item) => ({
       itemId: item.id,
       quantity: item.quantity,
-      // Cada línea lleva su propia nota (la que se escribió en el producto). El
-      // backend no tiene nota de pedido, así que la de esta pantalla se cuelga
-      // de la primera línea: la cocina la ve una vez, no repetida en cada plato.
-      note:
-        [item.note?.trim(), index === 0 ? orderNote : '']
-          .filter(Boolean)
-          .join(' — ')
-          .slice(0, MAX_NOTE_LENGTH) || undefined,
+      // Cada línea lleva su propia nota, la que se escribió en el producto. No
+      // hay nota de pedido: lo que la cocina tiene que saber va en el plato.
+      note: item.note?.trim().slice(0, MAX_NOTE_LENGTH) || undefined,
       options: item.options.map((o) => ({ groupId: o.groupId, optionId: o.optionId })),
     }))
-  }, [items, note])
+  }, [items])
 
   // Ciclo 75: `pagado` viaja a la pantalla de confirmación, que es la que
   // reproduce el sonido del cobro. Se decide acá porque es acá donde se sabe si
   // el dinero entró o si el usuario cerró la pasarela.
   const goToSuccess = useCallback(
     (orderId: string, pagado = true) => {
-      navigation.replace('OrderSuccess', { orderId, pagado })
+      pilaDesdeInicio(navigation, { name: 'OrderSuccess', params: { orderId, pagado } })
     },
     [navigation],
   )
@@ -221,16 +178,6 @@ export const CheckoutScreen = () => {
       notify.warning('Tu carrito está vacío', 'Agrega productos antes de pagar.')
       return
     }
-    const deliveryAddress = address.trim()
-    if (deliveryAddress.length < MIN_ADDRESS_LENGTH) {
-      notify.warning('Falta la dirección', 'Escribe dónde entregamos el pedido.')
-      return
-    }
-    if (!location) {
-      notify.warning('Sin ubicación', 'Activa el GPS para calcular el reparto.')
-      return
-    }
-
     setPlacing(true)
     try {
       // Si el carrito no guardó la versión de carta que vio, se lee la actual:
@@ -238,9 +185,6 @@ export const CheckoutScreen = () => {
       const version = menuVersion ?? (await merchantService.getMerchant(merchantId)).menuVersion
 
       const result = await merchantService.checkout(merchantId, {
-        deliveryAddress,
-        deliveryLat: location.latitude,
-        deliveryLng: location.longitude,
         paymentMethod: method,
         menuVersion: version,
         items: checkoutLines,
@@ -277,8 +221,6 @@ export const CheckoutScreen = () => {
   }, [
     merchantId,
     items.length,
-    address,
-    location,
     menuVersion,
     method,
     checkoutLines,
@@ -303,7 +245,7 @@ export const CheckoutScreen = () => {
               onSuccess={goToSuccess}
               // Con QR no hay "pagar después" que mostrar: si ya subió la captura
               // está esperando al local, y eso se sigue desde "Mis pedidos".
-              onCancel={() => navigation.replace('CourierOrders')}
+              onCancel={() => pilaDesdeInicio(navigation, { name: 'CourierOrders' })}
             />
           ) : (
             <MercadoPagoPayment
@@ -338,39 +280,12 @@ export const CheckoutScreen = () => {
     <View style={styles.container}>
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={[styles.section, clayShadow]}>
-          <Text style={styles.sectionTitle}>Dirección de entrega</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ingresa tu dirección"
-            placeholderTextColor={Colors.textDisabled}
-            value={address}
-            onChangeText={(text) => {
-              setAddressTouched(true)
-              setAddress(text)
-            }}
-          />
-          <TouchableOpacity accessibilityRole="button" style={styles.locationRow} onPress={handleUseMyLocation} disabled={locating}>
-            {locating || isResolving ? (
-              <ActivityIndicator size="small" color={Colors.primary} />
-            ) : (
-              <Ionicons name="locate-outline" size={16} color={Colors.primary} />
-            )}
-            <Text style={styles.locationText}>Usar mi ubicación actual</Text>
-          </TouchableOpacity>
-          {location && !isReal && (
-            <Text style={styles.locationWarning}>
-              Sin GPS: usamos un punto aproximado. Verifica la dirección antes de pagar.
-            </Text>
-          )}
-          <TextInput
-            style={[styles.input, styles.notesInput]}
-            placeholder="Nota para el comercio (opcional)"
-            placeholderTextColor={Colors.textDisabled}
-            value={note}
-            onChangeText={setNote}
-            multiline
-            maxLength={MAX_NOTE_LENGTH}
-          />
+          <Text style={styles.sectionTitle}>Primero, tu pedido al comercio</Text>
+          <Text style={styles.summaryFootnote}>
+            {rapido
+              ? 'Paga los productos y listo: no hay que esperar preparación. Apenas se confirme el pago, eliges la dirección en el mapa y al repartidor.'
+              : 'Paga los productos y espera la preparación. Cuando estén listos, te avisaremos para confirmar la dirección en el mapa y elegir repartidor.'}
+          </Text>
         </View>
 
         <View style={[styles.section, clayShadow]}>
@@ -403,24 +318,27 @@ export const CheckoutScreen = () => {
             <Text style={styles.summaryLabel}>Comida</Text>
             <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
           </View>
+          {cargo.fee > 0 && (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Comisión por pasarela</Text>
+              <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
+            </View>
+          )}
           <View style={styles.divider} />
           <View style={styles.summaryRow}>
             <Text style={styles.totalLabel}>Pagas ahora</Text>
-            <Text style={styles.totalValue}>S/ {subtotal.toFixed(2)}</Text>
+            <Text style={styles.totalValue}>S/ {cargo.total.toFixed(2)}</Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
             <Text style={styles.summaryValue}>
-              {deliveryFee === null ? 'Se calcula' : `~ S/ ${deliveryFee.toFixed(2)}`}
+              {rapido ? 'Se elige después del pago' : 'Se elige cuando esté listo'}
             </Text>
           </View>
           <Text style={styles.summaryFootnote}>
-            {despachoInmediato
-              ? 'Pagas ahora y buscamos repartidor de inmediato: el comercio prepara tu pedido mientras tanto. '
-              : 'La comida se paga ahora: el comercio empieza a prepararla en cuanto se confirma el pago, y al estar lista buscamos repartidor. '}
-            El reparto se paga aparte, en la puerta y al repartidor. La cifra de arriba es
-            la referencia con la que se publica el pedido; eliges entre las ofertas que
-            lleguen, y la que aceptes es el precio final.
+            {rapido
+              ? 'El negocio no prepara nada: tu pedido queda listo al pagarse. Confirmas la dirección y eliges al repartidor. El reparto se paga aparte, al recibir; la oferta que aceptes será su precio final.'
+              : 'El negocio prepara el pedido después del pago. Cuando esté listo, confirmas la dirección y eliges al repartidor. El reparto se paga aparte, al recibir; la oferta que aceptes será su precio final.'}
           </Text>
         </View>
 
@@ -434,12 +352,12 @@ export const CheckoutScreen = () => {
           disabled={placing}
         >
           {placing ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={Colors.white} />
           ) : (
-            <Ionicons name="lock-closed" size={20} color="#FFFFFF" />
+            <Ionicons name="lock-closed" size={20} color={Colors.white} />
           )}
           <Text style={styles.payButtonText}>
-            {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${subtotal.toFixed(2)}`}
+            {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${cargo.total.toFixed(2)}`}
           </Text>
         </TouchableOpacity>
       </View>
@@ -470,19 +388,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     ...typography.title,
     marginBottom: spacing.md,
-  },
-  input: {
-    ...typography.body,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: radius.md,
-    padding: spacing.sm + 4,
-    marginBottom: spacing.sm,
-    color: Colors.textPrimary,
-  },
-  notesInput: {
-    minHeight: 80,
-    textAlignVertical: 'top',
   },
   locationRow: {
     flexDirection: 'row',
@@ -594,7 +499,7 @@ const styles = StyleSheet.create({
   },
   payButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   emptyContainer: {
     flex: 1,

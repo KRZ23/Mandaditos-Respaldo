@@ -50,6 +50,18 @@ const CONTENIDO = `
         coordinar la entrega.</td>
   </tr>
   <tr>
+    <td>DNI</td>
+    <td>Que cada persona tenga una sola cuenta. Lo pedimos al registrarte; no
+        lo mostramos a repartidores ni a comercios y no lo consultamos con
+        RENIEC.</td>
+  </tr>
+  <tr>
+    <td>Fecha de nacimiento</td>
+    <td>Comprobar que eres mayor de 18 años, que es la edad mínima para usar
+        el servicio. Calculamos tu edad a partir de ella; no la mostramos a
+        nadie.</td>
+  </tr>
+  <tr>
     <td>Si entras con Google: tu nombre, tu correo y un identificador de tu
         cuenta de Google</td>
     <td>Crear tu cuenta o reconocerla la próxima vez, sin contraseña. Google nos

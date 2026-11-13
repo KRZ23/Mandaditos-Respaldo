@@ -7,8 +7,7 @@
 //
 //   npm test            (DATABASE_URL de .env.docker)
 //
-// Crea sus propios usuarios y pedidos sobre el comercio demo del seed y los
-// borra al terminar.
+// Crea sus propios usuarios, comercio y pedidos, y los borra al terminar.
 
 import { test, before, after, describe } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,11 +24,12 @@ Object.assign(process.env, {
   APP_URL: 'https://api.test',
   MERCHANT_PANEL_URL: '',
   PAYMENT_TOKEN_KEY: randomBytes(32).toString('base64'),
+  QUICK_ORDER_AUTO_READY: 'true',
   JWT_SECRET: process.env.JWT_SECRET || 'secreto-solo-para-pruebas-locales-0123456789',
 })
 
 const BASE_LOCAL = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(process.env.DATABASE_URL ?? '')
-const MERCHANT = '44000000-0000-4000-8000-000000000001'
+const MERCHANT = randomUUID()
 
 // ── Mercado Pago simulado ──
 const MP = 'https://api.mercadopago.com'
@@ -128,10 +128,11 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
   let base = ''
   let db: typeof import('../src/db')
   let tokOwner = ''
-  let respaldo: { cuentas: Record<string, unknown>[]; cobro: Record<string, string | null> | undefined } | undefined
+  let grupo: string | undefined
   let tokCliente = ''
   const ids = { owner: randomUUID(), cliente: randomUUID() }
   const pedidos: string[] = []
+  const eventos: string[] = []
 
   const H = (t: string) => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${t}` })
   const get = (p: string, t: string) => realFetch(`${base}${p}`, { headers: H(t) })
@@ -193,28 +194,24 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
         [id, email, rol],
       )
     }
+    // Un local propio abierto todo el día evita depender del horario del seed
+    // y deja intacta la configuración del comercio demo de la base local.
+    const comercio = await db.queryOne<{ group_id: string }>(
+      `INSERT INTO merchants (id, name, kind, address, lat, lng, status, is_open,
+                              immediate_dispatch, close_margin_minutes)
+       VALUES ($1, 'Comercio de prueba', 'RESTAURANTE', 'Prueba', -5.2, -80.6,
+               'ACTIVE', true, true, 0) RETURNING group_id`,
+      [MERCHANT],
+    )
+    grupo = comercio!.group_id
+    await db.query(
+      `INSERT INTO merchant_hours (merchant_id, weekday, opens_at, closes_at)
+       SELECT $1, d, TIME '00:00', TIME '23:59:59.999999' FROM generate_series(0, 6) AS d`,
+      [MERCHANT],
+    )
     await db.query(
       `INSERT INTO merchant_users (merchant_id, user_id, merchant_role) VALUES ($1, $2, 'OWNER')`,
       [MERCHANT, ids.owner],
-    )
-    // El comercio demo es el mismo que se usa a mano en el emulador: se guarda
-    // su conexión con Mercado Pago y su modo de cobro para devolverlos al final.
-    // Sin esto, correr las pruebas borraba la cuenta sandbox conectada por OAuth.
-    respaldo = {
-      cuentas: (await db.query(`SELECT * FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])),
-      cobro: (await db.query(
-        `SELECT payment_mode, payment_qr_file_name, payment_qr_holder, payment_qr_phone
-           FROM merchants WHERE id = $1`,
-        [MERCHANT],
-      ))[0],
-    }
-    await db.query(`DELETE FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])
-    // Se suelta el QR (sin borrar el archivo): subir uno nuevo borra el anterior
-    // del disco, y el anterior es el del comercio demo.
-    await db.query(
-      `UPDATE merchants SET payment_mode = 'MERCADOPAGO', payment_qr_file_name = NULL,
-                            payment_qr_holder = NULL, payment_qr_phone = NULL WHERE id = $1`,
-      [MERCHANT],
     )
     tokOwner = generateToken({ userId: ids.owner, email: 'o', role: 'MERCHANT', tokenVersion: 0 })
     tokCliente = generateToken({ userId: ids.cliente, email: 'c', role: 'CLIENT', tokenVersion: 0 })
@@ -260,30 +257,13 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
       [[ids.owner, ids.cliente]],
     )
     await db.query(`DELETE FROM orders WHERE id = ANY($1)`, [pedidos])
-    await db.query(`DELETE FROM payment_events WHERE provider = 'MERCADOPAGO' AND created_at > now() - interval '1 hour'`)
+    await db.query(`DELETE FROM payment_events WHERE provider = 'MERCADOPAGO' AND event_id = ANY($1)`, [eventos])
     await db.query(`DELETE FROM admin_audit WHERE target_id = ANY($1)`, [pedidos])
     await db.query(`DELETE FROM merchant_payment_accounts WHERE merchant_id = $1`, [MERCHANT])
-    if (respaldo?.cuentas.length) {
-      await db.query(
-        `INSERT INTO merchant_payment_accounts
-         SELECT * FROM json_populate_recordset(NULL::merchant_payment_accounts, $1::json)`,
-        [JSON.stringify(respaldo.cuentas)],
-      )
-    }
-    const cobro = respaldo?.cobro
-    await db.query(
-      `UPDATE merchants SET payment_mode = $2, payment_qr_file_name = $3,
-                            payment_qr_holder = $4, payment_qr_phone = $5 WHERE id = $1`,
-      [
-        MERCHANT,
-        cobro?.payment_mode ?? 'MERCADOPAGO',
-        cobro?.payment_qr_file_name ?? null,
-        cobro?.payment_qr_holder ?? null,
-        cobro?.payment_qr_phone ?? null,
-      ],
-    )
     await db.query(`DELETE FROM mp_oauth_states WHERE user_id = $1`, [ids.owner])
     await db.query(`DELETE FROM merchant_users WHERE user_id = $1`, [ids.owner])
+    await db.query(`DELETE FROM merchants WHERE id = $1`, [MERCHANT])
+    if (grupo) await db.query(`DELETE FROM merchant_groups WHERE id = $1`, [grupo])
     await db.query(`DELETE FROM users WHERE id = ANY($1)`, [[ids.owner, ids.cliente]])
     await db.query(`DELETE FROM dim_usuarios WHERE usuario_id = ANY($1)`, [[ids.owner, ids.cliente]])
     await db.pool?.end()
@@ -362,7 +342,9 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     const pid = ++sim.seq
     sim.pagos[pid] = { id: pid, status: 'approved', status_detail: 'accredited', transaction_amount: 20, currency_id: 'PEN', external_reference: id, collector_id: 777, payment_method_id: 'visa' }
     const url = `${base}/webhooks/mercadopago?m=${MERCHANT}&data.id=${pid}&type=payment`
-    const cuerpo = JSON.stringify({ id: randomUUID(), type: 'payment', data: { id: String(pid) } })
+    const eventId = randomUUID()
+    eventos.push(eventId)
+    const cuerpo = JSON.stringify({ id: eventId, type: 'payment', data: { id: String(pid) } })
     let r = await realFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-request-id': 'q1', 'x-signature': `ts=1,v1=${'0'.repeat(64)}` }, body: cuerpo })
     assert.equal(r.status, 401)
     const v1 = createHmac('sha256', 'whsec-test').update(`id:${pid};request-id:q2;ts:2;`).digest('hex')
@@ -441,6 +423,43 @@ describe('flujo con base local', { skip: !BASE_LOCAL && 'DATABASE_URL no es loca
     r = await post(`/admin/refunds/${fallido.id}/retry`, tokAdmin, { reason: 'Reintento tras reconectar la cuenta' })
     assert.equal((await r.json()).refund.status, 'DONE')
     assert.equal((await estado(total)).cobro, 'REFUNDED')
+  })
+
+  test('ciclo 92: quien falló absorbe la tarifa de servicio al reembolsar', async () => {
+    const { generateToken } = await import('../src/middleware/auth')
+    const admin = await db.queryOne<any>(`SELECT id, token_version FROM users WHERE role = 'PLATFORM_ADMIN' AND account_status = 'ACTIVE' LIMIT 1`)
+    if (!admin) return
+    const tokAdmin = generateToken({ userId: admin.id, email: 'a', role: 'PLATFORM_ADMIN', tokenVersion: admin.token_version })
+
+    // Comida S/20 + tarifa de servicio S/2 = S/22 cobrados.
+    const conTarifa = async () => {
+      const id = await nuevoPedido(20)
+      await db.query(`UPDATE merchant_charges SET gateway_fee = 2, charged_amount = 22 WHERE order_id = $1`, [id])
+      await post('/payments/checkout', tokCliente, { orderId: id, method: 'YAPE', yapeToken: 'yape-ok' })
+      return id
+    }
+
+    // Culpa del cliente: se devuelve la comida; la tarifa ya se la quedó la pasarela.
+    const cliente = await conTarifa()
+    let r = await post(`/admin/orders/${cliente}/refunds`, tokAdmin, { kind: 'TOTAL', fault: 'CLIENT', reason: 'El cliente pidió por error y desistió' })
+    assert.equal(r.status, 201)
+    let fila = await db.queryOne<any>(`SELECT amount, borne_by, fault FROM refunds WHERE order_id = $1`, [cliente])
+    assert.equal(Number(fila.amount), 20)
+    assert.equal(fila.borne_by, 'CLIENT')
+    assert.equal(sim.reembolsos.at(-1)?.amount, 20, 'va con monto explícito: sin él MP devolvería los S/22')
+
+    // Culpa del comercio: se devuelve todo y la comisión perdida es suya.
+    const comercio = await conTarifa()
+    r = await post(`/admin/orders/${comercio}/refunds`, tokAdmin, { kind: 'TOTAL', fault: 'MERCHANT', reason: 'El local no tenía el producto' })
+    assert.equal(r.status, 201)
+    fila = await db.queryOne<any>(`SELECT amount, borne_by FROM refunds WHERE order_id = $1`, [comercio])
+    assert.equal(Number(fila.amount), 22)
+    assert.equal(fila.borne_by, 'MERCHANT')
+
+    // Culpa del cliente, parcial: tampoco puede pasar de lo devolvible (S/20).
+    const parcial = await conTarifa()
+    r = await post(`/admin/orders/${parcial}/refunds`, tokAdmin, { kind: 'PARCIAL', amount: 21, motive: 'OTRO', fault: 'CLIENT', reason: 'Más que la comida sin la tarifa' })
+    assert.equal(r.status, 409)
   })
 
   test('renovación automática y revocación verificada contra Mercado Pago', async () => {

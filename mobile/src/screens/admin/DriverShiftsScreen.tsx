@@ -12,7 +12,6 @@ import {
   FlatList,
   TouchableOpacity,
   StyleSheet,
-  Modal,
   Pressable,
   ActivityIndicator,
   RefreshControl,
@@ -32,6 +31,7 @@ import { clay, typography, radius, clayShadow, spacing } from '../../theme/claym
 import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { HojaModal } from '../../components/HojaModal'
 
 type ShiftType = 'MORNING' | 'NIGHT' | 'BOTH'
 type StatusFilter = 'ALL' | 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'CANCELLED'
@@ -51,9 +51,9 @@ interface Subscription {
 }
 
 const SHIFT_LABELS: Record<ShiftType, { label: string; icon: string; color: string }> = {
-  MORNING: { label: 'Diurno', icon: 'sunny-outline', color: '#F7941D' },
-  NIGHT: { label: 'Nocturno', icon: 'moon-outline', color: '#6366F1' },
-  BOTH: { label: 'Ambos', icon: 'time-outline', color: '#10B981' },
+  MORNING: { label: 'Diurno', icon: 'sunny-outline', color: Colors.warning },
+  NIGHT: { label: 'Nocturno', icon: 'moon-outline', color: Colors.info },
+  BOTH: { label: 'Ambos', icon: 'time-outline', color: Colors.success },
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -285,7 +285,7 @@ export const DriverShiftsScreen = () => {
       )}
 
       {/* Modal asignar */}
-      <Modal visible={assignModalVisible} transparent animationType="slide">
+      <HojaModal visible={assignModalVisible} onRequestClose={() => setAssignModalVisible(false)}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -348,7 +348,7 @@ export const DriverShiftsScreen = () => {
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
-      </Modal>
+      </HojaModal>
     </View>
   )
 }
@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
   emptyText: { ...typography.body, color: Colors.textSecondary, marginTop: 12 },
   // Modal
   flex: { flex: 1 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
   modalContent: {
     backgroundColor: Colors.surface,
     borderTopLeftRadius: 24,

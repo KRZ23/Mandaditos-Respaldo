@@ -19,7 +19,8 @@
 /**
  * Minutos sin poder ofertar, según cuánto peso de abandono arrastre.
  *
- * Es el gemelo de `CANCEL_COOLDOWN_STEPS_MINUTES` del cliente, con los mismos
+ * Nació como gemelo de la escalera de cancelaciones del cliente (que desde
+ * 2026-11-04 es un freno por ráfaga, `esperaPorCancelaciones`), con los mismos
  * dos principios y números más altos:
  *
  *   · **La primera es gratis.** Un percance al día es la vida real: se pincha
@@ -34,6 +35,22 @@
  * medias deja a un cliente esperando con su encargo en la moto de otro.
  */
 export const DRIVER_ABANDON_COOLDOWN_STEPS_MINUTES = [0, 15, 60, 240]
+
+/**
+ * ¿Se aplica el cooldown por abandonos? (`DRIVER_ABANDON_COOLDOWN_ENABLED`)
+ *
+ * Apagado por defecto: con una flota de unos pocos repartidores, quitarle a uno
+ * la posibilidad de ofertar durante horas es perder un tercio de la capacidad, y
+ * a esa escala se controla hablando con ellos y mirando los tiempos en el panel.
+ * Se enciende (`true`) cuando la flota sea lo bastante grande como para que el
+ * abuso de uno no se note, pero el de varios sí.
+ *
+ * Apagado NO cambia nada más: los abandonos se siguen registrando en
+ * `order_audit` con su peso y el panel los sigue mostrando, y el barrido sigue
+ * liberando los mandados muertos. Lo único que deja de hacerse es negarle la
+ * oferta a quien arrastra peso.
+ */
+export const DRIVER_ABANDON_COOLDOWN_ENABLED = process.env.DRIVER_ABANDON_COOLDOWN_ENABLED === 'true'
 
 /** Ventana en la que se cuentan los abandonos para el escalón. */
 export const DRIVER_ABANDON_WINDOW_HOURS = 24
@@ -69,7 +86,7 @@ export const ABANDON_REASONS_QUE_CUENTAN = Object.keys(ABANDON_PESOS)
  *
  * `peso` es lo que YA arrastra, así que el primer abandono cae en el índice 0
  * —el escalón de cero minutos— y el segundo en el 1. Es el mismo `- 1` que hubo
- * que arreglar en `cooldownMinutos` del cliente, donde sin él la primera
+ * que arreglar en la vieja escalera del cliente, donde sin él la primera
  * cancelación ya castigaba.
  *
  * Un solo `DRIVER_INACTIVO` pesa 2 y por tanto cae directo en el escalón de 15

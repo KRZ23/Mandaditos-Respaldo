@@ -68,6 +68,13 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
         [id, email, rol],
       )
     }
+    // Las pruebas de entrega ocurren en el destino, con GPS reciente para la
+    // geocerca; de lo contrario se detienen antes de validar el código.
+    await db.query(
+      `INSERT INTO driver_gps_track (driver_id, is_online, last_lat, last_lng, updated_at)
+       VALUES ($1, true, -5.091, -81.116, now())`,
+      [ids.driver],
+    )
 
     tokDriver = generateToken({ userId: ids.driver, email: 'd', role: 'DRIVER', tokenVersion: 0 })
     tokCliente = generateToken({ userId: ids.cliente, email: 'c', role: 'CLIENT', tokenVersion: 0 })
@@ -93,6 +100,7 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
       await db.query(`DELETE FROM deliveries WHERE order_id = ANY($1)`, [ordersToClean])
       await db.query(`DELETE FROM orders WHERE id = ANY($1)`, [ordersToClean])
     }
+    await db.query(`DELETE FROM driver_gps_track WHERE driver_id = $1`, [ids.driver])
     await db.query(`DELETE FROM users WHERE id IN ($1, $2)`, [ids.driver, ids.cliente])
     server?.close()
   })
@@ -107,11 +115,17 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
     const res2 = await puedeCrearMandado(ids.cliente)
     assert.equal(res2.ok, true, 'Un pedido MERCHANT no debe bloquear pedir un mandado')
 
-    // Crear un pedido ERRAND activo
+    // Los mandados sí ocupan hueco: hasta el tope (5 por defecto) se puede seguir pidiendo.
+    const { MAX_ACTIVE_ORDERS_PER_CLIENT } = await import('../src/config/orderLifetime')
+    for (let i = 1; i < MAX_ACTIVE_ORDERS_PER_CLIENT; i++) {
+      await crearPedido('ERRAND', 'PENDING_ASSIGNMENT')
+      assert.equal((await puedeCrearMandado(ids.cliente)).ok, true, `con ${i} mandado(s) vivo(s) todavía puede pedir`)
+    }
     await crearPedido('ERRAND', 'PENDING_ASSIGNMENT')
     const res3 = await puedeCrearMandado(ids.cliente)
-    assert.equal(res3.ok, false, 'Un mandado ERRAND activo sí debe ocupar el hueco')
+    assert.equal(res3.ok, false, `con ${MAX_ACTIVE_ORDERS_PER_CLIENT} mandados vivos llega al tope`)
     assert.equal(res3.motivo, 'too_many_active')
+    assert.equal(res3.activos, MAX_ACTIVE_ORDERS_PER_CLIENT)
   })
 
   test('DELIVERED exige código de entrega verificado en cualquier pedido', async () => {
@@ -145,12 +159,13 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
     const rVer = await post(`/orders/${orderId}/delivery-code/verify`, tokDriver, { code })
     assert.equal(rVer.status, 200)
 
-    // Ahora DELIVERED sí pasa
+    // Ahora DELIVERED sí pasa, y desde el 2026-11-12 deja el mandado recibido:
+    // el código validado es la confirmación del cliente.
     const rOk = await put(`/orders/${orderId}/delivery-status`, tokDriver, { status: 'DELIVERED' })
     assert.equal(rOk.status, 200)
 
     const finalOrder = await db.queryOne<{ status: string }>(`SELECT status FROM orders WHERE id = $1`, [orderId])
-    assert.equal(finalOrder?.status, 'DELIVERED')
+    assert.equal(finalOrder?.status, 'COMPLETED_CONFIRMED')
   })
 
   test('offline sync descarta DELIVERED si el código no fue verificado', async () => {
@@ -190,6 +205,6 @@ describe('código de entrega y límites de cliente', { skip: !BASE_LOCAL && 'DAT
     assert.equal(rSync2.status, 200)
 
     const orderAfter = await db.queryOne<{ status: string }>(`SELECT status FROM orders WHERE id = $1`, [orderId])
-    assert.equal(orderAfter?.status, 'DELIVERED')
+    assert.equal(orderAfter?.status, 'COMPLETED_CONFIRMED')
   })
 })

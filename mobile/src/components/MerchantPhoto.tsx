@@ -1,15 +1,10 @@
 import React from 'react'
 import { Image, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
+import { merchantImageUrl } from '../utils/merchantImage'
 import { Colors } from '../theme/colors'
 
-/**
- * Foto del comercio, o el ícono de siempre si no tiene.
- *
- * `logoFileName` llega como URL completa: así lo usaba ya `CategoryScreen`, y
- * así lo cargan los comercios de prueba. La portada del Courier y la ficha del
- * comercio dibujaban el ícono aunque hubiera foto; ahora comparten esta pieza.
- */
+/** Foto del catálogo: admite URL o nombre servido por el backend y ofrece un respaldo. */
 export const MerchantPhoto = ({
   uri,
   style,
@@ -20,15 +15,20 @@ export const MerchantPhoto = ({
   style: StyleProp<ViewStyle>
   iconName?: React.ComponentProps<typeof Ionicons>['name']
   iconSize?: number
-}) => (
+}) => {
+  const source = merchantImageUrl(uri)
+  const [failed, setFailed] = React.useState(false)
+  React.useEffect(() => setFailed(false), [source])
+  return (
   <View style={[style, styles.recorte]}>
-    {uri ? (
-      <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+    {source && !failed ? (
+      <Image onError={() => setFailed(true)} source={{ uri: source }} style={StyleSheet.absoluteFill} resizeMode="cover" />
     ) : (
       <Ionicons name={iconName} size={iconSize} color={Colors.textDisabled} />
     )}
   </View>
-)
+  )
+}
 
 const styles = StyleSheet.create({
   recorte: { overflow: 'hidden' },

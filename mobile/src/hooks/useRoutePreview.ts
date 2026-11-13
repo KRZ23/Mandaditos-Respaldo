@@ -10,9 +10,17 @@ interface UseRoutePreviewResult {
 }
 
 /**
+ * Esperas entre reintentos si OSRM no responde. El servidor público de
+ * demostración corta por límite de uso o por red: sin reintentos, un solo fallo
+ * dejaba el mapa sin ruta (y sin "km · min") hasta que la persona moviera un
+ * punto, y desde la hoja de detalles no hay cómo hacerlo.
+ */
+const RETRY_DELAYS_MS = [1_500, 4_000, 8_000]
+
+/**
  * Trazado del recorrido recojo → entrega. Devuelve vacío mientras falte alguno
- * de los dos puntos o si OSRM no responde (el mapa se queda con los dos pines,
- * que ya dicen lo esencial).
+ * de los dos puntos o si OSRM no responde tras los reintentos (el mapa se queda
+ * con los dos pines, que ya dicen lo esencial).
  */
 export function useRoutePreview(
   origin: Coordinates | null,
@@ -29,21 +37,32 @@ export function useRoutePreview(
     }
 
     let cancelled = false
-    mapsService
-      .calculateRoute(origin, destination)
-      .then((result) => {
-        if (cancelled) return
-        setRoute(decodePolyline(result.polyline))
-        setInfo(result)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setRoute([])
-        setInfo(null)
-      })
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const intentar = (intento: number) => {
+      mapsService
+        .calculateRoute(origin, destination)
+        .then((result) => {
+          if (cancelled) return
+          setRoute(decodePolyline(result.polyline))
+          setInfo(result)
+        })
+        .catch(() => {
+          if (cancelled) return
+          const espera = RETRY_DELAYS_MS[intento]
+          if (espera !== undefined) {
+            timer = setTimeout(() => intentar(intento + 1), espera)
+            return
+          }
+          setRoute([])
+          setInfo(null)
+        })
+    }
+    intentar(0)
 
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [origin?.latitude, origin?.longitude, destination?.latitude, destination?.longitude])
 

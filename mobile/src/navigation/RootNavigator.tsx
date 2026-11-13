@@ -13,13 +13,17 @@ import { AdminTabs } from './AdminTabs'
 import { MerchantDrawer } from './MerchantDrawer'
 import { ChatScreen } from '../screens/chat/ChatScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
+import { HistoryDetailScreen } from '../screens/driver/HistoryDetailScreen'
 import { useAuthStore } from '../store/authStore'
+import { usePostAuthStore } from '../store/postAuthStore'
+import { PostAuthLoadingScreen } from '../screens/loading/PostAuthLoadingScreen'
 import { useNotifications, useNotificationNavigator } from '../hooks/useNotifications'
 import { useChatSocket } from '../hooks/useChatSocket'
 import { useAppNotifications } from '../hooks/useAppNotifications'
 import { useSeguirMisPedidos } from '../hooks/useSeguirMisPedidos'
 import { useOfertasEntrantes } from '../hooks/useOfertasEntrantes'
 import { OfertaEntranteSheet } from '../components/OfertaEntranteSheet'
+import { SugerenciaSheet } from '../components/SugerenciaSheet'
 import { CompuertaTerminos } from '../components/CompuertaTerminos'
 import { navigationRef } from './navigationRef'
 import type { RootStackParamList } from '../types/navigation'
@@ -55,6 +59,7 @@ const chatScreenOptions = {
 
 export const RootNavigator = () => {
   const { user, isLoading, restoreSession } = useAuthStore()
+  const postAuthPending = usePostAuthStore((s) => s.pending)
 
   useEffect(() => {
     restoreSession()
@@ -68,9 +73,22 @@ export const RootNavigator = () => {
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : !user ? (
           <Stack.Screen name="AuthStack" component={AuthStack} />
+        ) : postAuthPending && user.role === 'CLIENT' ? (
+          // Recién autenticado: la carga REEMPLAZA al login (atrás no vuelve) y
+          // al terminar la reemplaza el mapa. Fundido en los dos cambios, para
+          // que login → carga → mapa se sienta una sola secuencia.
+          <Stack.Screen
+            name="PostAuthLoading"
+            component={PostAuthLoadingScreen}
+            options={{ animation: 'fade', animationDuration: 250, gestureEnabled: false }}
+          />
         ) : user.role === 'CLIENT' ? (
           <>
-            <Stack.Screen name="ClientTabs" component={ClientDrawer} />
+            <Stack.Screen
+              name="ClientTabs"
+              component={ClientDrawer}
+              options={{ animation: 'fade', animationDuration: 250 }}
+            />
             <Stack.Screen name="CourierModule" component={CourierDrawer} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
@@ -103,6 +121,7 @@ export const RootNavigator = () => {
           <>
             <Stack.Screen name="DriverTabs" component={DriverTabs} />
             <Stack.Screen name="MisDocumentos" component={DriverDocumentosScreen} />
+            <Stack.Screen name="DriverHistoryDetail" component={HistoryDetailScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
             <Stack.Screen
               name="DriverProfile"
@@ -116,6 +135,9 @@ export const RootNavigator = () => {
           pantalla, que es el punto — una oferta dura dos minutos y no se puede
           esperar a que el usuario vuelva al seguimiento. */}
       <OfertaEntranteSheet />
+      {/* Plan 93: el traspaso que el sistema le ofrece al repartidor más cercano.
+          Dura un minuto: tiene que saltar sobre cualquier pantalla. */}
+      <SugerenciaSheet />
       {/* Ciclo 72. Encima de todo: quien no aceptó esta versión de los términos
           no puede usar la app. Las cuentas de repartidor y de comercio las crea
           el panel y nunca pasaron por el registro. */}

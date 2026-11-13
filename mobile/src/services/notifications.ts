@@ -48,6 +48,7 @@ export const CANAL_PUSH = 'mandaditos'
 const CANAL_ANTERIOR = 'default'
 
 export interface PushNotificationData {
+  deliveryPending?: boolean
   type:
     | 'new_order'
     | 'status_change'
@@ -62,10 +63,18 @@ export interface PushNotificationData {
     | 'new_bid'
     /** Ciclo 79: reporte nuevo desde el chat (solo admins). */
     | 'chat_report'
+    /** Plan 92: la promo con cupo de un pedido de Courier venció sin pagar. */
+    | 'promo_expired'
     /** Ciclo 81: un pedido de comercio se canceló por no pagarse, o se devolvió el dinero. */
     | 'merchant_order_unpaid'
     | 'merchant_order_failed'
     | 'refund'
+    /** Plan 93: el admin le asignó un mandado al repartidor, o aceptó una sugerencia. */
+    | 'delivery_assigned'
+    /** Plan 93: un traspaso volvió a la bolsa como urgente (solo admins). */
+    | 'order_urgent'
+    /** Plan 93: le sugerimos al repartidor un traspaso cercano. */
+    | 'order_suggested'
   orderId?: string
   /** Ciclo 69. `MERCHANT` o `ERRAND`: el seguimiento de cada uno es otra pantalla. */
   orderKind?: string

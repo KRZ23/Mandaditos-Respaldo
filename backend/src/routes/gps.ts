@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from '../middleware/auth'
 import { withdrawBidsOfOfflineDrivers } from '../services/bidSweep'
 import { getCurrentShift, shiftCoversCurrent } from '../utils/shifts'
 import type { ShiftType } from '../config/shifts'
+import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import type { DbGpsTrack } from '../types/db'
 
 const router = Router()
@@ -110,8 +111,10 @@ router.get('/gps/me', requireAuth, requireRole('DRIVER'), async (req: Request, r
     // UTC: sin el AT TIME ZONE, un proceso en America/Lima lo leía cinco horas
     // corrido y la app mostraba "En vivo -17913s". Mismo fallo que el ciclo 69.
     const track = await queryOne<DbGpsTrack>(
-      "SELECT is_online, updated_at AT TIME ZONE 'UTC' AS updated_at FROM driver_gps_track WHERE driver_id = $1",
-      [req.user!.userId]
+      `SELECT (is_online AND updated_at > now() - ($2 || ' minutes')::interval) AS is_online,
+              updated_at AT TIME ZONE 'UTC' AS updated_at
+         FROM driver_gps_track WHERE driver_id = $1`,
+      [req.user!.userId, String(DRIVER_STALE_MINUTES)]
     )
     // Sin fila es un repartidor que nunca se conectó: offline, no un error.
     res.json({ isOnline: track?.is_online ?? false, updatedAt: track?.updated_at ?? null })

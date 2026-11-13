@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react'
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet } from 'react-native'
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native'
+import { BottomWaves } from '../auth/login/BottomWaves'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
 import { useShallow } from 'zustand/react/shallow'
@@ -8,8 +9,11 @@ import { useErrandDraftStore } from '../../store/errandDraftStore'
 import { useHiddenOrdersStore } from '../../store/hiddenOrdersStore'
 import { useChatStore } from '../../store/chatStore'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
+import { CancelarMandadoSheet } from '../../components/CancelarMandadoSheet'
+import type { CancelMotivo } from '../../services/orderService'
 import { OrderActionsSheet } from '../../components/OrderActionsSheet'
 import { EmptyState } from '../../components/EmptyState'
+import { OrderListSkeleton } from '../../components/skeleton'
 import { AppHeader } from '../../components/AppHeader'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { Colors } from '../../theme/colors'
@@ -21,6 +25,7 @@ export const MyErrandsScreen = () => {
   const navigation = useNavigation<any>()
   // El FAB de Courier flota sobre el final de la lista.
   const bottomSpace = useBottomSpace()
+  const { width } = useWindowDimensions()
   // `useShallow` es obligatorio: el selector filtra y devuelve un array nuevo
   // en cada llamada, y sin comparación shallow Zustand entra en bucle de renders.
   const allOrders = useOrderStore(useShallow(selectErrandOrders))
@@ -56,10 +61,20 @@ export const MyErrandsScreen = () => {
   // hoja: que no aparezca una caja de Android en medio de la app.
   const [deleteError, setDeleteError] = React.useState<string | null>(null)
 
+  // 2026-11-09: eliminar un mandado vivo es cancelarlo, y pasa por la misma
+  // hoja que en el seguimiento: motivo y escribir CANCELAR.
+  const [cancelando, setCancelando] = React.useState<Order | null>(null)
+  const [cancelBusy, setCancelBusy] = React.useState(false)
   const deleteOrder = useCallback(
-    async (order: Order) => {
+    async (order: Order, cancelMotivo: CancelMotivo, cancelNotas: string) => {
       setDeleteError(null)
-      const ok = await updateOrderStatus(order.id, 'CANCELLED')
+      setCancelBusy(true)
+      const ok = await updateOrderStatus(order.id, 'CANCELLED', {
+        cancelMotivo,
+        cancelNotas: cancelNotas || undefined,
+      })
+      setCancelBusy(false)
+      setCancelando(null)
       if (!ok) {
         setDeleteError('No se pudo eliminar el mandado. Revisa tu conexión e inténtalo de nuevo.')
         return
@@ -90,7 +105,7 @@ export const MyErrandsScreen = () => {
     >
       <View style={styles.cardHeader}>
         <View style={styles.badgeRow}>
-          <OrderStatusBadge status={item.status} />
+          <OrderStatusBadge status={item.status} label={item.status === 'PENDING_ASSIGNMENT' ? (item.releasedCount ? 'Buscando otro repartidor' : 'Buscando repartidor') : undefined} />
           {/* Un mandado se paga en la puerta, fuera de la app: "pendiente" ahí
               es ruido. Solo la comida de Courier se cobra adentro. */}
           {item.orderKind === 'MERCHANT' && item.paymentStatus !== 'paid' && (
@@ -169,7 +184,11 @@ export const MyErrandsScreen = () => {
         </TouchableOpacity>
       )}
 
-      {orders.length === 0 && !isLoading ? (
+      {orders.length === 0 && isLoading ? (
+        // Primera carga: la forma de la lista en vez de una pantalla en blanco
+        // con el indicador del RefreshControl arriba.
+        <OrderListSkeleton style={styles.list} />
+      ) : orders.length === 0 ? (
         <EmptyState
           icon="basket-outline"
           // Distinta cosa que no tener mandados: los hay, están ocultos, y el
@@ -197,11 +216,24 @@ export const MyErrandsScreen = () => {
         />
       )}
 
+      {/* 2026-11-12: sin mandados, las olas del menú cierran la pantalla. */}
+      {orders.length === 0 && !isLoading ? <BottomWaves width={width} /> : null}
+
       <OrderActionsSheet
         order={actionsOrder}
         onClose={() => setActionsOrder(null)}
-        onDelete={(order) => void deleteOrder(order)}
+        // La hoja de acciones se está cerrando: la de cancelar se abre al
+        // terminar, porque iOS no presenta un modal sobre otro que sale.
+        onDelete={(order) => setTimeout(() => setCancelando(order), 320)}
         onHide={(order) => hide(order.id)}
+      />
+
+      <CancelarMandadoSheet
+        visible={cancelando !== null}
+        onClose={() => setCancelando(null)}
+        onConfirm={(motivo, notas) => cancelando && void deleteOrder(cancelando, motivo, notas)}
+        busy={cancelBusy}
+        conRepartidor={cancelando?.status === 'ASSIGNED'}
       />
     </View>
   )

@@ -234,6 +234,12 @@ class ApiService {
       const status = (err as { status?: number } | null)?.status
       if (status !== undefined && options?.silentStatuses?.includes(status)) {
         console.log(`[API] ${method} ${path} → ${status} (esperado)`)
+      } else if (status !== undefined && status >= 400 && status < 500) {
+        // 2026-11-09: un 4xx es el servidor contestando una regla o una
+        // validación (penalidad, "no estás en línea", datos inválidos), y la
+        // pantalla ya lo muestra. Con `console.error` el modo desarrollo pintaba
+        // la pantalla roja de LogBox por algo que no es un fallo.
+        console.log(`[API] ${method} ${path} → ${status}:`, (err as { message?: string })?.message)
       } else {
         console.error(`[API] ${method} ${path} error:`, err)
       }

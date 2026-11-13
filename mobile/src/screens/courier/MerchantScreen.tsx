@@ -4,13 +4,16 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { MerchantDetailSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
 import { useCourierStore } from '../../store/courierStore'
 import type { Merchant, MerchantMenu } from '../../services'
+import { DeliveryMap } from '../../components/DeliveryMap'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
 type MerchantRouteProp = RouteProp<CourierStackParamList, 'Merchant'>
@@ -72,6 +75,7 @@ export const MerchantScreen = () => {
         loading={loading}
         error={error ?? (merchant && menu ? null : 'Comercio no encontrado')}
         onRetry={fetchData}
+        skeleton={<MerchantDetailSkeleton />}
       />
     )
   }
@@ -99,7 +103,7 @@ export const MerchantScreen = () => {
               {merchant.available.abierto ? 'Abierto' : merchant.available.motivo}
             </Text>
             <Text style={styles.merchantDot}>•</Text>
-            <Text style={styles.merchantTime}>{merchant.prepMinutes} min</Text>
+            <Text style={styles.merchantTime}>{etiquetaPreparacion(merchant.prepMinutes)}</Text>
           </View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
         </View>
@@ -112,6 +116,14 @@ export const MerchantScreen = () => {
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
         }
       >
+        <View style={styles.pickupCard}>
+          <View style={styles.pickupHeading}><Ionicons name="location" size={18} color={Colors.primary}/><Text style={styles.pickupTitle}>Punto de recojo del local</Text></View>
+          <Text style={styles.merchantAddress}>{merchant.address}</Text>
+          <View style={styles.pickupMap}>
+            <DeliveryMap storeCoords={{latitude:merchant.latitude,longitude:merchant.longitude}} deliveryCoords={null} currentLocation={null} fitAll />
+          </View>
+          <Text style={styles.pickupHint}>El repartidor recogerá tu pedido en este punto.</Text>
+        </View>
         {categories.map((category) => (
           <View key={category.id} style={styles.categorySection}>
             <Text style={styles.categoryTitle}>{category.name}</Text>
@@ -133,7 +145,7 @@ export const MerchantScreen = () => {
                   <Text style={styles.productName}>{product.name}</Text>
                   <Text style={styles.productDescription}>{product.description}</Text>
                   <View style={styles.priceRow}>
-                    {product.promo && (
+                    {product.listPrice > product.price && (
                       <Text style={styles.originalPrice}>S/ {product.listPrice.toFixed(2)}</Text>
                     )}
                     <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
@@ -175,7 +187,7 @@ export const MerchantScreen = () => {
                   <Text style={styles.productName}>{product.name}</Text>
                   <Text style={styles.productDescription}>{product.description}</Text>
                   <View style={styles.priceRow}>
-                    {product.promo && (
+                    {product.listPrice > product.price && (
                       <Text style={styles.originalPrice}>S/ {product.listPrice.toFixed(2)}</Text>
                     )}
                     <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
@@ -203,6 +215,9 @@ export const MerchantScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  pickupCard:{padding:16,gap:10,backgroundColor:Colors.surface,borderRadius:radius.lg,marginBottom:20},
+  pickupHeading:{flexDirection:'row',alignItems:'center',gap:8},pickupTitle:{...typography.bodyBold,color:Colors.textPrimary},
+  pickupMap:{height:160,borderRadius:14,overflow:'hidden'},pickupHint:{...typography.small,color:Colors.textSecondary},
   container: {
     flex: 1,
     backgroundColor: Colors.background,

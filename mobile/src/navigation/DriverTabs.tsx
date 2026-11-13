@@ -31,7 +31,8 @@ export const DriverTabs = () => {
       { route: 'Home', label: 'Inicio', icon: 'map-outline' },
       { route: 'ActiveDelivery', label: 'Entrega', icon: 'bicycle-outline', badge: unreadTotal },
       { route: 'Earnings', label: 'Ganancias', icon: 'wallet-outline' },
-      { route: 'ShiftSubscription', label: 'Turnos', icon: 'time-outline', dividerBefore: true },
+      { route: 'History', label: 'Historial', icon: 'time-outline' },
+      { route: 'ShiftSubscription', label: 'Turnos', icon: 'calendar-outline', dividerBefore: true },
       { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
       // Mismo cambio de modo que el botón del Perfil, a mano desde cualquier
       // pantalla. Solo ejecuta `onPress`: no navega, `RootNavigator` cambia solo.

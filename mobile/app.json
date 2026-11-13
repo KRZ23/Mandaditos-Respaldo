@@ -71,10 +71,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/splash/blank.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1A1853"
+          "backgroundColor": "#FFFFFF"
         }
       ],
       [
@@ -107,7 +107,8 @@
       "expo-system-ui",
       "expo-dev-client",
       "expo-secure-store",
-      "react-native-nitro-google-signin"
+      "react-native-nitro-google-signin",
+      "./plugins/ios-scene-lifecycle"
     ],
     "notification": {
       "icon": "./assets/android-icon-monochrome.png",

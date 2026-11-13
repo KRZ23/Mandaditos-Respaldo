@@ -14,7 +14,7 @@ import {
   isValidPeruPhone,
 } from '../config/errandDetails'
 import { Colors } from '../theme/colors'
-import { clay, typography, radius } from '../theme/claymorphism'
+import { typography, radius } from '../theme/claymorphism'
 
 interface ErrandExtrasSheetProps {
   onDone: () => void
@@ -110,21 +110,57 @@ export const ErrandExtrasSheet = ({
   const senderInvalid = touched.sender && !isValidPeruPhone(senderPhone)
   const recipientInvalid = touched.recipient && !isValidPeruPhone(recipientPhone)
 
+
+  /** Campo de teléfono con el +51 delante. */
+  const campoTelefono = (
+    etiqueta: string,
+    valor: string,
+    cambiar: (v: string) => void,
+    invalido: boolean,
+    alSalir: () => void,
+  ) => (
+    <View style={[styles.phoneInputContainer, invalido && styles.phoneInvalid]}>
+      <Ionicons name="call-outline" size={18} color={invalido ? Colors.errorText : Colors.textSecondary} />
+      <View style={styles.phoneContent}>
+        <Text style={[styles.phoneLabel, invalido && { color: Colors.errorText }]}>{etiqueta}</Text>
+        <View style={styles.phoneRow}>
+          <Text style={styles.phonePrefix}>🇵🇪 +51 </Text>
+          <InputComponent
+            style={[styles.phoneInput, invalido && styles.inputInvalid]}
+            value={valor}
+            onChangeText={cambiar}
+            onFocus={onInputFocus}
+            onBlur={alSalir}
+            placeholder="999 999 999"
+            placeholderTextColor={Colors.textDisabled}
+            keyboardType="phone-pad"
+            maxLength={9}
+          />
+        </View>
+      </View>
+    </View>
+  )
+
   return (
     <View style={styles.content}>
       <View style={styles.header}>
-        <Text style={styles.title}>Detalles de la solicitud</Text>
+        <View style={styles.headerTexto}>
+          <Text style={styles.title}>Detalles de la entrega</Text>
+          <Text style={styles.subtitle}>Ayudan al repartidor a decidir. Nada cambia el precio.</Text>
+        </View>
         <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={onDone}>
           <Ionicons name="close" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
       </View>
 
+      <Text style={styles.sectionTitle}>¿Hasta dónde lo lleva?</Text>
       <View style={styles.segmented}>
         {DELIVERY_MODES.map((mode) => {
           const isActive = deliveryMode === mode
           return (
             <TouchableOpacity
               accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
               key={mode}
               style={[styles.segment, isActive && styles.segmentActive]}
               onPress={() => setDeliveryMode(mode)}
@@ -133,7 +169,7 @@ export const ErrandExtrasSheet = ({
                 <Ionicons
                   name={MODE_ICONS[mode] || 'walk-outline'}
                   size={16}
-                  color={isActive ? '#000000' : Colors.textSecondary}
+                  color={isActive ? Colors.primary : Colors.textSecondary}
                 />
                 <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
                   {DELIVERY_MODE_LABELS[mode].label}
@@ -144,124 +180,96 @@ export const ErrandExtrasSheet = ({
         })}
       </View>
 
-      <Text style={styles.sectionTitle}>Lugar de recogida</Text>
-      <View style={styles.inputCard}>
-        <Text style={styles.inputCardLabel}>Dirección, edificio</Text>
-        <Text style={styles.inputCardText} numberOfLines={1}>{pickupAddress || 'Sin dirección'}</Text>
-      </View>
-      
-      <View style={styles.phoneInputContainer}>
-        <View style={styles.flagContainer}>
-          <Text style={styles.flagEmoji}>🇵🇪</Text>
-          <Ionicons name="caret-down" size={10} color={Colors.textSecondary} style={{ marginLeft: 2 }} />
-        </View>
-        <View style={styles.phoneContent}>
-          <Text style={styles.phoneLabel}>Teléfono del remitente</Text>
-          <View style={styles.phoneRow}>
-            <Text style={styles.phonePrefix}>+51 </Text>
-            <InputComponent
-              style={[styles.phoneInput, senderInvalid && styles.inputInvalid]}
-              value={senderPhone}
-              onChangeText={setSenderPhone}
-              onFocus={onInputFocus}
-              onBlur={() => setTouched((t) => ({ ...t, sender: true }))}
-              placeholder="999 999 999"
-              placeholderTextColor={Colors.textDisabled}
-              keyboardType="phone-pad"
-              maxLength={9}
-            />
+      {/* Recojo (A), en el naranja de marca, como el paquete del mapa */}
+      <View style={[styles.bloque, styles.bloqueRecojo]}>
+        <View style={styles.bloqueCabecera}>
+          <View style={[styles.punto, { backgroundColor: Colors.primary }]}>
+            <Ionicons name="cube" size={14} color={Colors.white} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={[styles.bloqueEtiqueta, { color: Colors.primaryText }]}>Recojo</Text>
+            <Text style={styles.bloqueDireccion} numberOfLines={2}>
+              {pickupAddress || 'Sin dirección'}
+            </Text>
           </View>
         </View>
-        <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.contactIcon} />
+        {campoTelefono('Teléfono de quien entrega', senderPhone, setSenderPhone, senderInvalid, () =>
+          setTouched((t) => ({ ...t, sender: true })),
+        )}
       </View>
 
-      <Text style={styles.sectionTitle}>Lugar de entrega</Text>
-      <View style={styles.inputCard}>
-        <Text style={styles.inputCardLabel}>Dirección, edificio</Text>
-        <Text style={styles.inputCardText} numberOfLines={1}>{deliveryAddress || 'Sin dirección'}</Text>
-      </View>
-
-      <View style={[styles.segmented, { marginTop: 8 }]}>
-        {RECIPIENT_TYPES.map((type) => {
-          const isActive = recipientType === type
-          return (
-            <TouchableOpacity
-              accessibilityRole="button"
-              key={type}
-              style={[styles.segment, isActive && styles.segmentActive]}
-              onPress={() => setRecipientType(type)}
-            >
-              <View style={styles.segmentContent}>
-                <Ionicons
-                  name={RECIPIENT_ICONS[type] || 'person-outline'}
-                  size={16}
-                  color={isActive ? '#000000' : Colors.textSecondary}
-                />
-                <Text style={[styles.segmentText, isActive && styles.segmentTextActive]}>
-                  {RECIPIENT_TYPE_LABELS[type]}
-                </Text>
-              </View>
-            </TouchableOpacity>
-          )
-        })}
-      </View>
-
-      {recipientType === 'OTHER' && (
-        <View style={[styles.inputCard, { marginTop: 8 }]}>
-          <InputComponent
-            style={styles.plainInput}
-            value={recipientName}
-            onChangeText={setRecipientName}
-            onFocus={onInputFocus}
-            placeholder="Nombre de quien recibe"
-            placeholderTextColor={Colors.textDisabled}
-            maxLength={100}
-          />
-        </View>
-      )}
-
-      <View style={[styles.phoneInputContainer, { marginTop: 8 }]}>
-        <View style={styles.flagContainer}>
-          <Text style={styles.flagEmoji}>🇵🇪</Text>
-          <Ionicons name="caret-down" size={10} color={Colors.textSecondary} style={{ marginLeft: 2 }} />
-        </View>
-        <View style={styles.phoneContent}>
-          <Text style={styles.phoneLabel}>
-            {recipientType === 'SELF' ? 'Tu teléfono de contacto' : 'Teléfono de quien recibe'}
-          </Text>
-          <View style={styles.phoneRow}>
-            <Text style={styles.phonePrefix}>+51 </Text>
-            <InputComponent
-              style={[styles.phoneInput, recipientInvalid && styles.inputInvalid]}
-              value={recipientPhone}
-              onChangeText={setRecipientPhone}
-              onFocus={onInputFocus}
-              onBlur={() => setTouched((t) => ({ ...t, recipient: true }))}
-              placeholder="999 999 999"
-              placeholderTextColor={Colors.textDisabled}
-              keyboardType="phone-pad"
-              maxLength={9}
-            />
+      {/* Entrega (B), en el teal de la bandera */}
+      <View style={[styles.bloque, styles.bloqueEntrega]}>
+        <View style={styles.bloqueCabecera}>
+          <View style={[styles.punto, { backgroundColor: Colors.success }]}>
+            <Ionicons name="flag" size={14} color={Colors.white} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={[styles.bloqueEtiqueta, { color: Colors.successText }]}>Entrega</Text>
+            <Text style={styles.bloqueDireccion} numberOfLines={2}>
+              {deliveryAddress || 'Sin dirección'}
+            </Text>
           </View>
         </View>
-        <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.contactIcon} />
+
+        <View style={[styles.segmented, styles.segmentedEntrega]}>
+          {RECIPIENT_TYPES.map((type) => {
+            const isActive = recipientType === type
+            return (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: isActive }}
+                key={type}
+                style={[styles.segment, isActive && styles.segmentActive]}
+                onPress={() => setRecipientType(type)}
+              >
+                <View style={styles.segmentContent}>
+                  <Ionicons
+                    name={RECIPIENT_ICONS[type] || 'person-outline'}
+                    size={16}
+                    color={isActive ? Colors.success : Colors.textSecondary}
+                  />
+                  <Text style={[styles.segmentText, isActive && { color: Colors.successText }]}>
+                    {RECIPIENT_TYPE_LABELS[type]}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+
+        {recipientType === 'OTHER' && (
+          <View style={styles.phoneInputContainer}>
+            <Ionicons name="person-outline" size={18} color={Colors.textSecondary} />
+            <InputComponent
+              style={[styles.plainInput, styles.flex]}
+              value={recipientName}
+              onChangeText={setRecipientName}
+              onFocus={onInputFocus}
+              placeholder="Nombre de quien recibe"
+              placeholderTextColor={Colors.textDisabled}
+              maxLength={100}
+            />
+          </View>
+        )}
+
+        {campoTelefono(
+          recipientType === 'SELF' ? 'Tu teléfono de contacto' : 'Teléfono de quien recibe',
+          recipientPhone,
+          setRecipientPhone,
+          recipientInvalid,
+          () => setTouched((t) => ({ ...t, recipient: true })),
+        )}
       </View>
 
-      <TouchableOpacity accessibilityRole="button" style={styles.addStopButton}>
-        <Ionicons name="add-circle-outline" size={20} color={Colors.textPrimary} />
-        <Text style={styles.addStopText}>Añadir paradas</Text>
-      </TouchableOpacity>
-
-      <View style={styles.sectionHeaderRow}>
-        <Text style={styles.sectionTitle}>¿Qué hay que entregar?</Text>
-        <Ionicons name="information-circle-outline" size={18} color={Colors.textSecondary} style={{ marginTop: 14 }} />
-      </View>
+      <Text style={styles.sectionTitle}>¿Qué hay que entregar?</Text>
       <View style={styles.chipRow}>
         {ERRAND_CATEGORIES.map((category) => {
           const active = itemCategory === category
           return (
             <TouchableOpacity
               accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               key={category}
               style={[styles.chip, active && styles.chipActive]}
               onPress={() => setItemCategory(active ? null : category)}
@@ -269,7 +277,7 @@ export const ErrandExtrasSheet = ({
               <Ionicons
                 name={CATEGORY_ICONS[category] || 'cube-outline'}
                 size={15}
-                color={active ? '#FFFFFF' : Colors.textPrimary}
+                color={active ? Colors.white : Colors.primary}
               />
               <Text style={[styles.chipText, active && styles.chipTextActive]}>
                 {CATEGORY_LABELS[category].label}
@@ -279,13 +287,14 @@ export const ErrandExtrasSheet = ({
         })}
       </View>
 
+      <Text style={styles.sectionTitle}>Nota para el repartidor</Text>
       <View style={styles.notesContainer}>
         <InputComponent
           style={styles.notesInput}
           value={driverNotes}
           onChangeText={setDriverNotes}
           onFocus={onInputFocus}
-          placeholder="Comentarios para el repartidor"
+          placeholder="Ej.: tocar el timbre dos veces, preguntar por Rosa…"
           placeholderTextColor={Colors.textDisabled}
           multiline
           maxLength={DRIVER_NOTES_MAX}
@@ -294,7 +303,10 @@ export const ErrandExtrasSheet = ({
       </View>
 
       <View style={styles.footer}>
-        <Text style={styles.footerPrice}>desde S/ {fee.toFixed(2)}</Text>
+        <View>
+          <Text style={styles.footerEtiqueta}>Tu oferta</Text>
+          <Text style={styles.footerPrice}>S/ {fee.toFixed(2)}</Text>
+        </View>
         <TouchableOpacity accessibilityRole="button" style={styles.saveButton} onPress={onDone}>
           <Text style={styles.saveButtonText}>Guardar</Text>
         </TouchableOpacity>
@@ -305,38 +317,52 @@ export const ErrandExtrasSheet = ({
 
 const styles = StyleSheet.create({
   content: {
-    gap: 12,
+    gap: 10,
     paddingBottom: 24,
   },
+  flex: { flex: 1 },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    gap: 12,
   },
+  headerTexto: { flex: 1, gap: 2 },
   title: {
     ...typography.title,
     color: Colors.textPrimary,
   },
+  subtitle: {
+    ...typography.small,
+    color: Colors.textSecondary,
+  },
   closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.surface,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  sectionTitle: {
+    ...typography.bodyBold,
+    marginTop: 8,
+    color: Colors.textPrimary,
+  },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.chipBg,
     borderRadius: radius.lg,
     padding: 4,
+  },
+  segmentedEntrega: {
+    backgroundColor: Colors.white,
   },
   segment: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    minHeight: 44,
     borderRadius: radius.md,
   },
   segmentContent: {
@@ -345,62 +371,73 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   segmentActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
+    backgroundColor: Colors.white,
+    shadowColor: Colors.black,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 2,
   },
   segmentText: {
-    ...typography.bodyBold,
+    ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     color: Colors.textSecondary,
   },
   segmentTextActive: {
-    color: '#000000',
+    color: Colors.primaryText,
   },
-  sectionTitle: {
-    ...typography.bodyBold,
-    marginTop: 14,
-    color: Colors.textPrimary,
+  bloque: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+    marginTop: 6,
   },
-  sectionHeaderRow: {
+  bloqueRecojo: {
+    backgroundColor: Colors.chipBg,
+    borderColor: Colors.primaryBorder,
+  },
+  bloqueEntrega: {
+    backgroundColor: Colors.successBg,
+    borderColor: Colors.successBorder,
+  },
+  bloqueCabecera: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
   },
-  inputCard: {
-    backgroundColor: Colors.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    gap: 2,
+  punto: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  inputCardLabel: {
+  bloqueEtiqueta: {
     ...typography.small,
-    color: Colors.textSecondary,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  inputCardText: {
-    ...typography.body,
+  bloqueDireccion: {
+    ...typography.caption,
+    fontFamily: 'NunitoSans_700Bold',
     color: Colors.textPrimary,
   },
   phoneInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    gap: 10,
+    backgroundColor: Colors.white,
     borderRadius: radius.md,
-    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    marginTop: 8,
+    minHeight: 48,
   },
-  flagContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  flagEmoji: {
-    fontFamily: 'NunitoSans_400Regular',
-    fontSize: 20,
+  phoneInvalid: {
+    borderColor: Colors.errorBorder,
   },
   phoneContent: {
     flex: 1,
@@ -421,7 +458,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: Colors.textPrimary,
     flex: 1,
-    padding: 0, // Remove default padding
+    padding: 0,
   },
   plainInput: {
     ...typography.body,
@@ -431,63 +468,47 @@ const styles = StyleSheet.create({
   inputInvalid: {
     color: Colors.errorText,
   },
-  contactIcon: {
-    paddingLeft: 12,
-    borderLeftWidth: 1,
-    borderLeftColor: Colors.border,
-  },
-  addStopButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.surface,
-    paddingVertical: 14,
-    borderRadius: radius.md,
-    gap: 8,
-    marginTop: 8,
-  },
-  addStopText: {
-    ...typography.body,
-    color: Colors.textPrimary,
-  },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 4,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Colors.surface,
-    borderRadius: 20,
+    backgroundColor: Colors.chipBg,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+    borderRadius: radius.full,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 38,
   },
   chipActive: {
     backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
   chipText: {
     ...typography.caption,
     fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '600',
     color: Colors.textPrimary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   notesContainer: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.background,
     borderRadius: radius.md,
-    padding: 16,
-    marginTop: 12,
+    borderWidth: 1,
+    borderColor: Colors.borderWarm,
+    padding: 14,
   },
   notesInput: {
     ...typography.body,
     color: Colors.textPrimary,
     minHeight: 60,
     textAlignVertical: 'top',
+    padding: 0,
   },
   notesCounter: {
     ...typography.small,
@@ -499,20 +520,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 24,
+    marginTop: 16,
+  },
+  footerEtiqueta: {
+    ...typography.small,
+    color: Colors.textSecondary,
   },
   footerPrice: {
     ...typography.title,
+    fontFamily: 'NunitoSans_800ExtraBold',
     color: Colors.textPrimary,
   },
   saveButton: {
     backgroundColor: Colors.primary,
     paddingHorizontal: 32,
-    paddingVertical: 14,
+    minHeight: 48,
+    justifyContent: 'center',
     borderRadius: radius.lg,
   },
   saveButtonText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.white,
   },
 })

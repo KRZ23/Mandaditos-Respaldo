@@ -2,7 +2,6 @@ import React from 'react'
 import {
   View,
   Text,
-  Modal,
   Pressable,
   TouchableOpacity,
   TextInput,
@@ -20,6 +19,7 @@ import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { errorMessage } from '../../utils/errorMessage'
 import type { ChatReportPayload, ChatReportReason } from '../../services/chatService'
+import { HojaModal } from '../HojaModal'
 
 /**
  * Reportar y bloquear desde el chat (ciclo 79).
@@ -118,7 +118,7 @@ export const ChatSafetySheet = ({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.teclado}
         // En iOS el teclado tapaba el campo y el botón de la hoja. Android ya
@@ -186,7 +186,7 @@ export const ChatSafetySheet = ({
                     disabled={ocupado}
                   >
                     {ocupado ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={Colors.white} />
                     ) : (
                       <Text style={styles.confirmarText}>Bloquear</Text>
                     )}
@@ -241,7 +241,7 @@ export const ChatSafetySheet = ({
                       value={adjuntar}
                       onValueChange={setAdjuntar}
                       trackColor={{ false: Colors.border, true: Colors.primary }}
-                      thumbColor="#FFFFFF"
+                      thumbColor={Colors.white}
                     />
                   </View>
                 ) : null}
@@ -256,7 +256,7 @@ export const ChatSafetySheet = ({
                       value={tambienBloquear}
                       onValueChange={setTambienBloquear}
                       trackColor={{ false: Colors.border, true: Colors.primary }}
-                      thumbColor="#FFFFFF"
+                      thumbColor={Colors.white}
                     />
                   </View>
                 ) : null}
@@ -273,7 +273,7 @@ export const ChatSafetySheet = ({
                     disabled={!motivo || ocupado}
                   >
                     {ocupado ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={Colors.white} />
                     ) : (
                       <Text style={styles.confirmarText}>Enviar reporte</Text>
                     )}
@@ -284,13 +284,13 @@ export const ChatSafetySheet = ({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
   teclado: { flex: 1 },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,
@@ -376,5 +376,5 @@ const styles = StyleSheet.create({
   },
   confirmarDestructivo: { backgroundColor: Colors.error },
   inactivo: { opacity: 0.45 },
-  confirmarText: { ...typography.bodyBold, color: '#FFFFFF' },
+  confirmarText: { ...typography.bodyBold, color: Colors.white },
 })

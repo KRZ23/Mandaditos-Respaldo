@@ -4,8 +4,11 @@
 
 **El repartidor recoge y traslada; no compra nada.** Encargos, recados o compras
 que el cliente ya pagó por su cuenta. El cliente paga **una sola cosa: la tarifa
-del repartidor** (`orders.delivery_fee`), mínimo S/3 y sin tope — puede subirla
-para que alguien la tome más rápido, nunca bajarla.
+del repartidor** (`orders.delivery_fee`), mínimo S/3 y sin tope. Mientras espera
+repartidor y nadie ofertó puede subirla o bajarla, nunca por debajo del mínimo (2026-11-04: antes la
+app solo dejaba subir). Desde el 2026-11-09 la hoja de espera (`SearchingSheet`) arma un **borrador**
+—− / + de a S/0.50, atajos +S/1 +S/2 +S/3 +S/5 y la sugerida— y lo manda recién con "Subir a…" /
+"Bajar a…": antes cada toque era un `PUT /orders/:id/fee` y un aviso a la flota.
 
 Lo que **ya no existe**: presupuesto de producto, dinero adelantado por el
 repartidor, ticket de compra que rendir. `estimated_budget` y
@@ -102,6 +105,7 @@ Mandaditos-SAC/
 │   │   │   ├── client/          # HomeScreen (mapa/pedir), MyErrandsScreen, TrackingScreen, ProfileScreen, DriverProfileScreen (ciclo 34)
 │   │   │   ├── driver/          # HomeScreen, ActiveDeliveryScreen, EarningsScreen, ProfileScreen
 │   │   │   ├── courier/         # CourierHome, Category, Merchant, Product, Cart, Checkout, OrderSuccess (ciclos 44-45)
+│   │   │   ├── loading/         # Pantalla de carga tras autenticar + motor de movimiento (2026-11-04)
 │   │   │   ├── ModuleSelectorScreen.tsx # Elegir módulo: Mandados o Courier
 │   │   │   └── SplashScreen.tsx
 │   │   ├── components/
@@ -475,11 +479,11 @@ La orden demo: cliente=Ana García, pickup="Mercado Central, Av. Principal 123, 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | POST | /auth/login | No | Login, retorna JWT + user. Ciclo 76: con la contraseña correcta y el correo sin verificar, `403 { code: 'email_not_verified', email, retryAfter }` y manda un código si el reenvío lo permite |
-| POST | /auth/register | No | Ciclo 85: **solo clientes** (`role: 'CLIENT'`; `DRIVER` → 400). Ciclo 76: **ya no abre sesión**. `201 { requiresVerification, email, retryAfter }` y manda un código de 6 dígitos. Misma respuesta y mismo tiempo (piso de 1,5 s) si el correo ya tenía cuenta: al dueño le llega un aviso, no un código. Un correo sin verificar se reusa con los datos nuevos |
+| POST | /auth/register | No | Ciclo 85: **solo clientes** (`role: 'CLIENT'`; `DRIVER` → 400). Ciclo 76: **ya no abre sesión**. `201 { requiresVerification, email, retryAfter }` y manda un código de 6 dígitos. Misma respuesta y mismo tiempo (piso de 1,5 s) si el correo ya tenía cuenta: al dueño le llega un aviso, no un código. Un correo sin verificar se reusa con los datos nuevos. **2026-11-09:** exige `dni` (8 dígitos) y `birthDate` (`AAAA-MM-DD`, 18 o más con la fecha de Lima, `config/identidad.ts`). DNI de una cuenta verificada → `409 dni_en_uso` (el único choque que el registro cuenta; el de correo sigue mudo). Si lo tiene otra cuenta **sin verificar**, se la borra como haría el barrido. Nombres y apellidos pasan por `motivoNombre` (letras latinas con tildes/ñ, apóstrofo y guion; cada palabra ≥ 2 letras; alguna vocal; sin tres letras iguales seguidas: corta "G G" y "asd123"); lo mismo en `PUT /auth/me`. La app copia la regla en `utils/identidad.ts` **sin `\p{L}`** (Hermes) |
 | POST | /auth/verify-email | No | Ciclo 76. `{ email, code }`: el código correcto devuelve **el mismo payload que el login**. Cualquier fallo, el mismo `400 invalid_code`. HMAC en `email_verifications`, 10 min, 5 intentos, 20/15 min por IP |
 | POST | /auth/resend-verification | No | Ciclo 76. Siempre `200 { retryAfter }`; un código nuevo como mucho cada 2 minutos (reemplaza al anterior) |
 | GET | /auth/me | JWT | Perfil del usuario autenticado |
-| PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20) |
+| PUT | /auth/me | JWT | Actualizar firstName/lastName/phone/vehiclePlate (todo opcional, placa ≤20). Desde 2026-11-09 los nombres cumplen las mismas reglas que el registro |
 | POST | /auth/accept-terms | JWT | Ciclo 72: deja constancia de que aceptó `termsVersion`. Las cuentas de repartidor y comercio las crea el panel y nunca pasan por el registro |
 | POST | /auth/forgot-password | No | Pide reset de contraseña. Responde `{ ok: true }` siempre, exista o no el correo (no enumera). Manda un enlace `mandaditos://reset?token=…` (abre la app y autocompleta) con el código en texto como respaldo web; sin `RESEND_API_KEY` lo imprime en consola. 5/15 min por IP |
 | POST | /auth/reset-password | No | Cambia contraseña con token de un solo uso (32 bytes, solo su SHA-256 en `password_resets`, TTL 30 min). Sube `users.token_version`: los JWT viejos mueren. Ciclo 76: una cuenta sin verificar queda verificada (el enlace llegó a su buzón). 10/15 min por IP |
@@ -501,12 +505,16 @@ comercios del admin quedan exentas. Las que no verifican en 7 días las borra el
 | GET | /orders/available | JWT (DRIVER) | Órdenes PENDING_ASSIGNMENT — **sin teléfonos ni nombre del cliente** |
 | GET | /orders/:id | JWT | Detalle de orden |
 | POST | /orders | JWT | Crear orden (cliente) |
-| PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / PICKED_UP / IN_TRANSIT / DELIVERED |
+| PUT | /orders/:id/delivery-status | JWT (DRIVER) | ARRIVED_TO_PICKUP / IN_TRANSIT / ARRIVED_TO_DROPOFF / DELIVERED. **2026-11-09:** `ARRIVED_TO_DROPOFF` ("llegué a la entrega") no cambia el estado del pedido —sigue `IN_TRANSIT`—: escribe `deliveries.status`, solo vale desde `IN_TRANSIT`, pasa por la geocerca del destino y sale como `driverAtDropoff` en el pedido |
 | PUT | /orders/:id/status | JWT | COMPLETED_CONFIRMED / CANCELLED (audita en `order_audit` y borra). Ciclo 77: cancelar en `PICKED_UP`/`IN_TRANSIT` exige `lateCancelAck: true` (si no, 409 `late_cancel_ack_required`) y deja `late_cancel_ack_at` + `late_cancel_terms_version` en la auditoría |
-| PUT | /orders/:id/fee | JWT | Subir la tarifa mientras espera repartidor |
+| PUT | /orders/:id/fee | JWT | Cambiar la tarifa (subir o bajar, ≥ S/3) mientras espera repartidor |
 | GET | /orders/:id/nearby-drivers | JWT (dueño) | Puntos anónimos y difuminados para la espera |
 | GET | /orders/:id/fee-suggestion | JWT (dueño) | Recomendación de tarifa con fundamento |
-| GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos |
+| GET | /orders/:id/contact | JWT | Teléfono de la contraparte, solo en estados activos (2026-11-09: y su `photoFileName`) |
+| GET | /orders/driver/history | JWT (DRIVER) | **2026-11-09:** lo que entregó, de 30 en 30 (`?before=` ISO) |
+| GET | /orders/driver/history/:id | JWT (DRIVER) | **2026-11-12:** uno de su historial: coordenadas de A y B, horarios (asignado, llegó, salió, entregó), cliente como "Nombre I." y la calificación que le dejó. Solo de la entrega que fue suya y terminó |
+| GET | /sos/contactos?lat&lng | JWT | **2026-11-09:** números de emergencia de la región (sin coordenadas, los nacionales) |
+| POST | /orders/:id/sos | JWT (participante) | `{ servicio, lat?, lng? }`: registra en `sos_alertas` y avisa a los admins |
 | POST | /orders/:id/driver-location | JWT (DRIVER asignado) | Posición por HTTP: historial + `driver_gps_track` + `driver:location` a la room. Para cuando el socket no está (navegando en Maps) |
 | POST | /orders/:id/receipt | JWT (DRIVER asignado) | Subir foto del encargo (multipart, máx 5 MB, solo jpeg/png/webp) |
 | GET | /orders/:id/receipt | JWT (dueño o repartidor asignado) | **Sirve la foto.** Sustituye a `/uploads`, que era público |
@@ -539,6 +547,7 @@ comercios del admin quedan exentas. Las que no verifican en 7 días las borra el
 | DELETE | /orders/:id/bids/mine | JWT (DRIVER) | Retirar la oferta viva |
 | GET | /bids/mine | JWT (DRIVER) | Mis ofertas vivas (no se persisten en el móvil: viven 2 min) |
 | GET | /orders/:id/bids | JWT (dueño) | Ofertas recibidas — **sin teléfono ni apellido completo** |
+| POST | /orders/:id/bids/:bidId/reject | JWT (dueño) | **2026-11-09:** rechazar una oferta. Al repartidor, `bid:rejected` (`client_rejected`); a la room, `bid:gone` |
 | POST | /orders/:id/bids/:bidId/accept | JWT (dueño) | **Único punto de asignación.** 409 con `bid_gone` / `driver_busy` / `order_taken` |
 
 Ofertar exige estar **en línea y con GPS fresco** (`driver_offline`) y **sin entrega en curso**
@@ -573,6 +582,17 @@ de un tercero que ni siquiera usa la app.
 | GET | /payments/config?orderId= | JWT (dueño del pedido) | `{ publicKey }` **del comercio** del pedido: con ella la app pide el token de Yape a Mercado Pago |
 | POST | /payments/checkout | JWT | **Solo `order_kind = 'MERCHANT'`** (un mandado → 409 `pago_externo`). `YAPE` + `yapeToken` → aprobado o rechazado en el acto (402 `pago_rechazado` con el motivo). `TARJETA` → `{ checkoutUrl }` de Checkout Pro. Sin cuenta del comercio → 409 `comercio_sin_cobro` |
 | GET | /payments/:orderId/status | JWT | `{ orderId, paymentStatus, payment }`. Si sigue pendiente **concilia** con Mercado Pago (búsqueda por `external_reference`, 1 vez cada 5 s): en sandbox no llegan webhooks |
+
+> **Plan 92 — promo con plazo de pago.** Un pedido que usó una promo **con cupo** (`max_redemptions`)
+> nace con `promo_pay_deadline` (10 min, `PROMO_PAY_MINUTES`). Empezar a pagar antes del plazo —pedir el
+> link o el cobro de Yape en `POST /payments/checkout`, o abrir el QR en `GET /payments/config`— da 5 min de
+> gracia una sola vez (`PROMO_PAY_GRACE_MINUTES`), y el link de Checkout Pro **vence ahí**. Pasado eso sin
+> pagar ni subir captura, `barrerPromosVencidas` (en `orderSweep`, tras preguntar a Mercado Pago) quita
+> solo las promos con cupo: precio de carta, cupo devuelto, push `promo_expired` y socket
+> `order:promo-expired`. `config` y `status` devuelven `promoPayUntil`. El checkout acepta
+> `expectedAmount` y responde **409 `monto_cambio`** con el monto nuevo en vez de cobrar otro distinto. Un
+> pago aprobado por el monto viejo que llega tarde **restaura** la promo (`promo_before_expiry`): nunca
+> queda `ignored`. Código en `services/promoPlazo.ts`; pruebas en `test/promoPlazo.test.ts`.
 | POST | /webhooks/mercadopago?m=<merchantId> | Firma `x-signature` (si viene) | Pagos y `mp-connect`. El aviso no se cree: el pago se LEE de la API con el token del comercio y se comprueba pedido, `collector_id` e importe |
 | GET | /pagos/retorno?orderId= | No | Vuelta del Checkout Pro → `mandaditos://pago` |
 | GET | /merchant/:merchantId/payment-account | JWT (miembro) | Estado de la cuenta conectada. Nunca un token |
@@ -625,7 +645,7 @@ sistema no lo necesita); el de cámara lo dibuja el sistema y, si se niega, la h
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
-| GET | /drivers/:id/profile | JWT | Perfil público: nombre, matrícula, rating, entregas, comentarios — **sin email/teléfono** (PII, ciclo 28); el autor de cada comentario sale como primer nombre + inicial |
+| GET | /drivers/:id/profile | JWT | Perfil público: nombre, matrícula, rating, entregas, comentarios — **sin email/teléfono** (PII, ciclo 28); el autor de cada comentario sale como primer nombre + inicial. **2026-11-12:** además `photoFileName`, `memberSince` y `ratingBreakdown` (reseñas de 5 a 1 estrella) para el rediseño de `DriverProfileScreen` |
 | GET | /drivers/me/stats | JWT (DRIVER) | Stats del perfil propio (entregas, rating, días activos) + `vehiclePlate` |
 
 ### GPS
@@ -800,6 +820,8 @@ mandados nuevos (socket y push). Tablas en `72_reportes_y_bloqueos_chat.sql`.
 | `bid:accepted` | `{ orderId, bidId, amount, deliveryId }` | `user:{driverId}` (ganó) |
 | `bid:rejected` | `{ orderId, bidId, reason }` | `user:{driverId}` (perdió, venció o quedó ocupado) |
 | `driver:offline` | `{ reason: 'stale', timestamp }` | `user:{driverId}` (el barrido lo sacó de línea) |
+| `order:stale-warning` / `delivery:stale-warning` | `{ orderId, releaseAt, reason: 'sin_avanzar' \| 'offline' }` | Room `order:{id}` / `user:{driverId}` — **2026-11-09:** está por perder el mandado |
+| `delivery:released` | `{ orderId, reason }` | `user:{driverId}` — el barrido se lo quitó |
 | `order:released` | `{ orderId, reason, isHandoff, releasedCount }` | Room `order:{id}` — **ciclo 38:** volvió a la bolsa; `isHandoff` cambia el mensaje por completo |
 | `order:cancelled` | `{ orderId, reason }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted` |
 | `order:handoff-moved` | `{ orderId, latitude, longitude, address }` | `user:{driverId}` que aceptó el relevo (el punto se corrigió) |
@@ -900,8 +922,8 @@ Antes de este ciclo, un `PENDING_ASSIGNMENT` vivía **para siempre** —había p
 circulando en la lista de repartidores— y quien aceptaba sin moverse bloqueaba el mandado y su propia
 cuenta sin ninguna forma de soltarlo.
 
-**`services/orderSweep.ts`** corre cada 15 s (en Node y no en `pg_cron`, porque tiene que hablar por
-socket) y hace cuatro cosas:
+**`services/orderSweep.ts`** revisa la publicación cada 5 s y el mantenimiento cada 15 s (en Node y
+no en `pg_cron`, porque tiene que hablar por socket) y hace cuatro cosas:
 
 1. **Publica** los mandados cuya ventana de gracia venció (`published_at <= now()`), emitiendo el
    `order:new` y su push. Eso ya no sale de `POST /orders`.
@@ -918,11 +940,18 @@ siguiente repartidor ve el punto **difuminado** (`blurCoordinate`, ~275 m) hasta
 encargo cambia de manos con un código de 6 dígitos, igual que la entrega al cliente.
 
 **Frenos de abuso.** `POST /orders` no comprobaba nada: ni cuántos mandados vivos tenía el cliente,
-ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un mandado activo por cliente, una
-ventana de gracia de 30 s antes de publicar —cancelar dentro no le cuesta nada a nadie—, un cooldown
-escalonado por cancelaciones caras (0, 10, 60, 1440 min) leído de `order_audit`, y
-`orderCreateLimiter` a 5/hora. El freno equivalente para el repartidor que abandona llegó dos ciclos
-después (ciclo 43).
+ni con qué frecuencia los cancelaba, ni un rate limit. Ahora hay un tope de mandados activos por cliente (desde el 2026-11-12, **5**, sin contar Courier: `MAX_ACTIVE_ORDERS_PER_CLIENT`), una
+ventana de gracia antes de publicar —cancelar dentro no le cuesta nada a nadie—, un freno por
+cancelaciones leído de `order_audit` y `orderCreateLimiter`. El freno equivalente para el repartidor
+que abandona llegó dos ciclos después (ciclo 43).
+
+> **Desde 2026-11-04** (contra bots, sin castigar al que cambia de idea; todo por variable de entorno):
+> gracia de **10 s** (`PUBLISH_DELAY_SECONDS`, desde 2026-11-10; publicación normalmente entre 10 y 15 s), **10 mandados creados por hora** (`ORDER_CREATE_PER_HOUR`)
+> y, en vez de la escalera de 24 h (2.ª cancelación del día → 10 min … 4.ª → 24 h), una **ráfaga**: 3
+> cancelaciones en 10 min → 15 min desde la última (`CANCEL_BURST_*`), más un **techo diario** de 10 en
+> 24 h → 1 h (`CANCEL_DAILY_*`, `0` lo apaga). Solo cuentan los **mandados que llegaron a la flota**
+> (`snapshot->>'announced_at'`): antes contaban por error las cancelaciones de la gracia y las de comida
+> de Courier sin pagar. La regla es `esperaPorCancelaciones` (pura, `test/frenoCancelaciones.test.ts`).
 
 > **Cuidado con `deliveries`:** desde este ciclo un pedido puede tener VARIAS filas. Toda consulta que
 > busque la entrega actual necesita `AND d.released_at IS NULL`. Sin eso devuelve la del repartidor
@@ -981,6 +1010,138 @@ los dos participantes compiten por él.
 purga de `order_messages` que el ciclo 15 dejó sin programar. El SQL borra filas y devuelve los
 nombres; los archivos los quita `attachmentSweep` en Node, que compara disco contra tabla en vez de
 fiarse de esa lista: así recoge también los huérfanos de una subida que falló a medias.
+
+### La entrega en cuatro pasos (2026-11-09)
+
+El repartidor avanza **deslizando** (`components/SlideToConfirm.tsx`), no tocando: un toque en falso
+con el teléfono en el soporte marcaba "llegué" sin haber llegado. `ActiveDeliveryScreen` muestra solo
+lo del tramo en curso:
+
+| Paso | Fase (`faseDeEntrega`) | Mapa | Contactos | Desliza para |
+|---|---|---|---|---|
+| 1 | `AL_RECOJO` (`ASSIGNED`) | solo el paquete y la ruta hasta él | ninguno: se habilitan al llegar | `ARRIVED_TO_PICKUP` |
+| 2 | `EN_RECOJO` (`PICKED_UP`) | igual | quien entrega (`senderPhone`) + chat con el cliente | `IN_TRANSIT` |
+| 3 | `A_LA_ENTREGA` (`IN_TRANSIT`) | solo la bandera y la ruta a la entrega | quien recibe (si es otra persona) + cliente | `ARRIVED_TO_DROPOFF` |
+| 4 | `EN_ENTREGA` (`driverAtDropoff`) | igual | igual | `DELIVERED`, bloqueado hasta validar el código |
+
+- **El mapa es uno solo**: `hooks/useRutaDelMandado.ts` lo arma igual para el repartidor y para el
+  seguimiento del cliente. Google Maps / Waze reciben solo el destino del tramo y salen de donde está
+  el teléfono.
+- **El código de entrega se genera recién con `driverAtDropoff`** (`DeliveryCodeCard`). Validarlo ya
+  no entrega solo: después hay que deslizar "Terminar mandado". La restricción es de la app, no del
+  servidor, para no romper repartidores con una build anterior (que nunca mandan `ARRIVED_TO_DROPOFF`):
+  **repartidor y cliente necesitan la build nueva a la vez**.
+- **El código validado es la confirmación del cliente (2026-11-12).** Terminar la entrega ya no la deja
+  en `DELIVERED` esperando el botón "Confirmar": pasa directo a `COMPLETED_CONFIRMED` (pago, auditoría
+  y avisos en `services/cierreEntrega.ts`, que usan la ruta online, la cola offline y el barrido). Si el
+  repartidor no desliza, `orderSweep` la cierra sola a los `DELIVERY_AUTO_CLOSE_MINUTES` (5) de
+  validado el código; sin código, nunca. Al validar sale `order:delivery-code-verified` y el cliente ve
+  "Código correcto"; al cerrarse le llegan el choque de manos y la calificación sin tocar nada. Los
+  `DELIVERED` anteriores se autoconfirman a las `MERCHANT_AUTO_CONFIRM_HOURS` (2), ahora también los
+  mandados. Prueba: `test/cierreEntrega.test.ts`.
+- Si el barrido le quita el mandado (`order:taken` a su room), la pantalla se vacía y avisa. Antes
+  quedaba una "Entrega activa" que en el servidor ya era de nadie.
+- Courier usa la misma pantalla del repartidor. Su seguimiento (`CourierTrackingScreen`) también reutiliza `useRutaDelMandado`: ruta al recojo primero y ruta a la entrega después.
+
+**Solo se quita el mandado a quien no avanza (2026-11-12, migración 92).** El plazo de llegada
+(`deliveries.arrive_by`, sale como `arriveBy`) se calcula con la distancia del repartidor al recojo al
+asignarse (`ASSIGNED_ETA_*`: línea recta × `ROAD_FACTOR` a 20 km/h + 3 min, entre 5 y 30); sin GPS
+queda `ASSIGNED_STALE_MINUTES` (12). **Pasar el plazo no quita el mandado**: `registrarAvance` (en
+`orderSweep`) anota cada acercamiento de ≥ `ASSIGNED_PROGRESS_METERS` (100) en `progress_at`, y solo se
+libera si, pasado el plazo, lleva `ASSIGNED_NO_PROGRESS_MINUTES` (4) sin acercarse (5 en la puerta).
+Alejarse sube la marca sin tocar el reloj. En Courier, dentro del radio del local no se libera nunca:
+espera a que el comercio ingrese el código. Sin GPS, la regla de siempre. `releaseAt` / `releaseWarnAt`
+ahora solo existen con aviso (`stale_release_at`); volver a acercarse lo retira (`order:stale-cleared`
+/ `delivery:stale-cleared`). En la app: "Vas con demora" en ámbar, rojo solo con aviso.
+
+**Aviso antes de quitar el mandado.** Antes el barrido le quitaba el mandado a quien no llegaba al recojo
+en `ASSIGNED_STALE_MINUTES` (12) o dejaba de reportar GPS, sin avisar a nadie. Ahora:
+
+- El pedido trae `arriveBy` mientras está `ASSIGNED`, y `releaseAt` / `releaseWarnAt` solo si se le
+  avisó que no avanza.
+- `avisarAsignadosLentos` (en `orderSweep`) avisa **una vez por racha** (`deliveries.stale_warned_at`,
+  migración 89), `ASSIGNED_NO_PROGRESS_WARN_MINUTES` (2) antes de liberarlo, o a los
+  `ASSIGNED_OFFLINE_WARN_MINUTES` (2) sin GPS: socket `delivery:stale-warning` al repartidor y `order:stale-warning` al cliente, y push a
+  los dos.
+- Al quitárselo: push al repartidor y socket `delivery:released` a su room. **No usar `order:taken`
+  para eso**: también le llega al repartidor que acaba de ganar el mandado.
+- En pantalla: `AvisoPlazoRepartidor` (cuenta regresiva; roja si no hay GPS, se acaba el tiempo o lleva
+  2 min quieto lejos del recojo) y `AvisoReemplazoCliente` en el seguimiento (`components/AvisoPlazo.tsx`).
+  El aviso de "cambiamos de repartidor" (`order:released`) lo da `useAppNotifications`, esté donde esté
+  el cliente.
+
+### Pulido del mandado (2026-11-09, segunda tanda)
+
+- **Hojas con salida suave (`components/HojaModal.tsx`).** `<Modal transparent animationType="slide">`
+  deslizaba el fondo oscuro pegado a la hoja, y las hojas montadas con `visible` fijo desaparecían de
+  golpe. `HojaModal` anima por separado: el fondo hace fundido y la hoja se desliza, y sigue montado
+  hasta terminar la salida. **Toda hoja inferior nueva va con `HojaModal`**, y su hijo NO pinta
+  `Colors.overlay` (el fondo lo pone el componente). Las que reciben el pedido por prop
+  (`BidSheet`, `OrderActionsSheet`, `SolicitudSheet`) guardan el último para que no se vacíen al salir.
+- **Choque de manos al terminar (`ChoqueDeManos`).** El repartidor lo ve al entregar y vuelve a su
+  inicio; el cliente al confirmar, después califica y vuelve al mapa.
+- **Historial del repartidor**: `GET /orders/driver/history` (lo que entregó él, de 30 en 30 con
+  `?before=`) y `screens/driver/HistoryScreen.tsx` en su menú. Usa `RowListSkeleton`.
+- **Contacto desde el paso 1**: llamar, WhatsApp y chat con el cliente desde que acepta. El teléfono de
+  quien entrega sigue saliendo al llegar al recojo.
+- **Foto del repartidor para el cliente**: las ofertas traen `driverPhotoFileName`, `driverRating` y
+  `driverRatingCount`; el pedido, `driverPhotoFileName`; `GET /orders/:id/contact`, `photoFileName`
+  de la contraparte. Se pinta con `UserAvatar`.
+- **Ofertas arriba (`OfertasArriba`)**: entran por arriba sobre el mapa, la más nueva primero, con
+  Rechazar / Aceptar y un scroll discreto en el alto que deja la hoja. La hoja de espera se queda con
+  ruta, tarifa y "aceptar automáticamente". Al llegar la primera oferta la hoja **baja** a su
+  posición mínima (24 %, se ve el título) para no taparlas, y se sube con el dedo. Rechazar llama a
+  `POST /orders/:id/bids/:bidId/reject`: al repartidor le llega `bid:rejected` con `client_rejected`
+  en el acto. `OfertaEntranteSheet` y Courier siguen con `BidRow`.
+- **"Sin conexión" ya no es solo NetInfo** (`useNetworkStatus`): cuenta como conectado si NetInfo lo
+  dice o si el socket está conectado, y el corte se da por bueno tras 3 s. NetInfo se quedaba en "sin
+  red" en el simulador mientras llegaban mandados.
+- **SOS (`components/Sos.tsx`)** en el mapa de la entrega (repartidor) y del seguimiento (cliente):
+  números por región según dónde está la persona (`backend/src/config/sos.ts`: Paita, Sullana y
+  Piura; variables `SOS_<REGION>_<SERVICIO>`, `SOS_NACIONAL_<SERVICIO>`, `SOS_SOPORTE`; ver
+  `.env.example`). Al llamar se registra en `sos_alertas` (migración 90) y se avisa a los admins.
+- **Cancelar con freno (`CancelarMandadoSheet`)**: motivo obligatorio (detalle si es "otro" o un
+  problema con el repartidor) y escribir CANCELAR. Va en el seguimiento, en la espera del mapa y en
+  "Mis mandados". El motivo viaja como `cancelMotivo` / `cancelNotas` y queda en `orders.cancel_notes`
+  (y en el snapshot de `order_audit`); `cancel_reason_code` no cambia porque es FK del DW. Con el
+  repartidor en el recojo o con el encargo, la hoja recuerda la cláusula 5 y al repartidor le sale un
+  diálogo: puede quedarse con el encargo o desecharlo (`order:cancelled`, también a `user:{driverId}`).
+
+### Splash animado y escenas de iOS 27 (2026-11-03)
+
+**Splash.** `mobile/src/components/splash/` traduce `docs/splash/splash_mandaditos.html` (la
+referencia exacta): moto por la avenida, zoom de cámara en la recta final y logo. Se monta en
+`App.tsx` **encima** de la app, que arranca debajo en paralelo; se va con un fundido cuando terminaron
+la animación y `restoreSession` (o 3 s después, si la sesión se cuelga). Corre en el hilo de UI con
+Reanimated; las transformaciones del SVG se animan por la prop nativa `matrix` de react-native-svg,
+porque `transform` solo se traduce en el render de JS. El splash nativo es blanco para empalmar.
+
+**Escenas.** iOS 27 aborta al arrancar a toda app sin ciclo de vida por escenas
+(`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`), y la plantilla de Expo SDK 56 no
+lo trae. Lo pone `mobile/plugins/ios-scene-lifecycle` en cada prebuild: escena en `Info.plist`,
+`SceneDelegate.swift` (crea la ventana, arranca React Native y le reenvía enlaces y ciclo de vida al
+AppDelegate) y quita la ventana del AppDelegate. **Al subir a SDK 58**, que lo trae de fábrica
+(`ExpoAppSceneDelegate`), el plugin sobra: quitarlo de `app.json`.
+
+### Pantalla de carga tras autenticar (2026-11-04)
+
+**Pantalla de carga o skeleton: lo decide [`docs/loading_states_policy.md`](docs/loading_states_policy.md).**
+La regla corta: si el destino tiene skeleton, no va la pantalla de carga. Diseño en
+`docs/carga_handoff/` (SPEC + referencias HTML).
+
+- **Cuándo sale:** solo entre `abrirSesion()` (login con correo, Google, vincular Google y la verificación
+  del código del registro) y el **mapa del cliente**. `abrirSesion` enciende `usePostAuthStore.pending` antes
+  de poner el usuario, y el `RootNavigator` monta `PostAuthLoading` en lugar de `ClientTabs`. Repartidor,
+  comercio y admin no la ven: sus portadas tienen skeleton. Restaurar la sesión tampoco: eso es del splash.
+- **Qué carga** (`screens/loading/PostAuthLoadingScreen.tsx`, en paralelo): los pedidos
+  (`orderStore.preloadOrders`, deja `ordersFetchedAt` y el drawer no los vuelve a pedir) y la ubicación
+  **solo si el permiso ya estaba dado** (`precalentarUbicacion`, tope de 2 s). El orquestador
+  (`services/postAuthBootstrap.ts`) reintenta solo; a los 8 s o agotados los reintentos muestra "tarda más
+  de lo normal" con Reintentar; un 401/403 cierra la sesión.
+- **Movimiento:** un solo reloj (`useFrameCallback`) en el hilo de UI y funciones puras en
+  `loadingMotion.ts`. Respeta "reducir movimiento" y se pausa en segundo plano. Tiempos y medidas en
+  `loadingConfig.ts`.
+- **Pruebas:** `cd mobile && npx tsx scripts/probar-carga.ts` (motor y orquestador con reloj falso).
 
 ### Navegación externa: Google Maps y Waze (ciclo 40)
 
@@ -1093,6 +1254,48 @@ ser el efecto, y recalcularlo después daría otro número porque la ventana de 
 
 ---
 
+### Flota chica: el cooldown por abandonos se puede apagar (ciclo 92)
+
+Con pocos repartidores (hoy 4) la escalera de arriba le quita capacidad a quien más hace falta, y a
+esa escala se controla hablando con ellos y mirando los tiempos. **`DRIVER_ABANDON_COOLDOWN_ENABLED`**
+(`true` para encender; **apagada por defecto**). Apagada, `puedeOfertar` responde `ok` sin consultar
+nada. No cambia lo demás: los abandonos se siguen guardando en `order_audit` con su peso, el panel
+los sigue mostrando y el barrido sigue liberando los mandados muertos (la regla de pesos y de los
+12 minutos no se tocó). Se enciende cuando la flota sea lo bastante grande como para que el abuso de
+varios se note. Un repartidor sigue sin poder llevar más de un mandado a la vez.
+
+### Traspasos, urgencia, asignación del admin y pedido rápido (plan 93)
+
+Ver [`plan/93-traspaso-sugerido-y-pedido-rapido.md`](plan/93-traspaso-sugerido-y-pedido-rapido.md).
+
+- **Soltar anula el código de recojo** sin verificar (`releaseDelivery`): era del pedido, no de quien
+  lo pidió, y el que se iba podía usarlo en el local. El de entrega vive en `orders` y no se toca.
+- **Pedido rápido** (`QUICK_ORDER_AUTO_READY`, activo por defecto): un comercio `immediate_dispatch`
+  pasa a `READY` solo al confirmarse el pago (`anunciarPedidoPagado`) y el cliente pone la dirección
+  sin esperar al local. `merchant_orders.ready_auto` (migración 93) lo marca para que Finanzas no lo
+  cuente como cocina. El catálogo muestra 0 min ("Sin espera") y la app no dice "En preparación"
+  (`quickOrder`). Restaurantes sin cambios.
+- **Urgente** (`orders.urgent_at`, migración 94): un traspaso que ningún repartidor cercano tomó (o
+  sin nadie libre a quién sugerirlo) va primero en la bolsa con la etiqueta URGENTE y avisa a los admins
+  (`order_urgent`). Se limpia al asignarse. **No vence a los 10 min** como un pendiente normal: tiene su
+  propio plazo, `ORDER_URGENT_TTL_MINUTES` (30) desde que quedó urgente, para que el admin alcance a
+  coordinar. Mientras un mandado está sugerido a alguien tampoco vence.
+- **Tres formas de asignar, una sola función.** `asignarEnTransaccion` (en `services/bids.ts`) es el
+  núcleo que antes era `acceptBid`; la usan el cliente (oferta), el admin y la sugerencia. Los avisos
+  comunes viven en `avisarAsignacion` (`services/asignacion.ts`). Al repartidor le llega
+  `bid:accepted` si vino de una oferta y `delivery:assigned` si no.
+- **Admin asigna** (`POST /admin/orders/:id/assign { driverId, reason }`, audita `ORDER_ASSIGNED`)
+  tras coordinar con el repartidor fuera de la app. `GET /admin/orders/:id/candidates` lista solo a
+  quienes la asignación aceptaría, del más cercano al más lejano (`services/candidatos.ts`). En la
+  app: chip "Urgentes" y botón "Asignar" en `MandadosScreen`.
+- **Sugerencia al más cercano**, siempre activa (sin interruptor: es cómo funciona el traspaso). Se
+  ajusta con `SUGGEST_MAX_CANDIDATES` 3, `SUGGEST_WINDOW_SECONDS` 60 y `SUGGEST_RADIUS_KM` 5. Al soltar se reserva la primera **en la misma
+  transacción** (`order_suggestions`, migración 95, una `PENDING` por pedido). Mientras está
+  `PENDING` el pedido no se anuncia, no sale en la bolsa de otros y `placeBid` lo rechaza. Aceptar
+  asigna directo a la tarifa publicada; "No puedo" o vencer pasa al siguiente
+  (`escalarSugerencias`, ciclo de 5 s); sin nadie más, urgente. En la app: `SugerenciaSheet`.
+- Pruebas: `traspasoCodigos`, `pedidoRapido`, `asignacionAdmin`, `sugerencias`, y `courierStages`.
+
 ### Turnos del repartidor (ciclos 60-61)
 
 El repartidor compra acceso a un turno —`MORNING`, `NIGHT` o `BOTH`— y **sin turno vigente no
@@ -1103,6 +1306,32 @@ El ciclo 61 agregó el estado `PENDING`: se puede comprar el turno de noche mien
 el de día, y se activa solo cuando el actual vence. Lo asigna el admin desde el panel; la compra
 directa desde la app todavía no existe.
 
+### Courier: cocina primero; destino y negociación después (2026-11-11)
+
+El checkout móvil cobra solo los productos y **omite dirección de entrega**. El mismo pedido
+nace `PREPARING`, con `courier_delivery_pending = true` y destino NULL; recojo y descripción salen
+del negocio y del carrito. Migración: `91_courier_destino_despues_de_cocina.sql`.
+
+La cocina conserva sus estados reales: `PREPARING`, `READY`, `PICKED_UP`, `FAILED`, `CANCELLED`.
+Al marcar `READY`, se notifica al cliente por push y socket, pero no se publica a la flota mientras
+falte destino. En seguimiento se muestran cocina y reparto por separado: la preparación termina
+en «Listo para recoger». Una vez elegido el repartidor se reutiliza `DeliveryStepIndicator` con
+los pasos Asignado → En el punto → En camino → Entregado; `config/deliveryProgress.ts` comparte
+los pasos y su conversión desde el estado del pedido. `GET /orders/:id` incluye el estado real de
+cocina (`merchantStatus`), también cuando aún falta confirmar el destino.
+
+`CourierDeliveryScreen` reutiliza `CenterPinMap`, `AutocompleteInput`, `FeeNegotiator`, `BidRow`,
+`useOrderBids` y los mismos endpoints de ofertas de Mandaditos. El cliente confirma el destino y
+**ofrece su tarifa** (mínimo S/3; sugerencia referencial). `POST /orders/:id/courier-delivery`
+valida dueño, comida pagada, cocina lista y cobertura; actualiza el mismo pedido y su pago de
+reparto en una transacción y recién lo pasa a `PENDING_ASSIGNMENT`. El cargo de comida no cambia.
+Los repartidores aceptan el precio o contraofertan; el cliente elige o rechaza. Sin ofertas, puede
+ajustar su tarifa mediante `PUT /orders/:id/fee`. La entrega usa los estados y códigos ya existentes.
+
+Los pedidos anteriores conservan su destino y comportamiento; el despacho inmediato descrito
+abajo se mantiene para esa compatibilidad. Un checkout nuevo sin destino espera siempre `READY`,
+incluso si el comercio tiene `immediate_dispatch`. No se crea otro mandado ni se vuelve a cobrar.
+
 ### Pedido rápido: el comercio sin cocina no hace esperar (ciclo 63)
 
 En Courier el pedido nacía en `PREPARING` y solo salía a la flota cuando el comercio lo marcaba
@@ -1111,8 +1340,8 @@ licorería no preparan nada: baja el producto de la estantería y lo embolsa. Ah
 esperaba **dos tramos en serie** donde debía haber uno.
 
 `merchants.immediate_dispatch` decide, y se siembra por rubro al crear el comercio
-(`despachoInmediatoPorRubro`: todo lo que no sea `RESTAURANTE`). Con él en `true` el pedido nace
-publicado y la flota lo ve mientras el comercio embolsa.
+(`despachoInmediatoPorRubro`: todo lo que no sea `RESTAURANTE`). En pedidos anteriores que ya aportan destino, con él en `true` el pedido nace
+publicado y la flota lo ve al pagarse mientras el comercio embolsa.
 
 > La regla vive en TypeScript y viaja como un parámetro más del INSERT. Calcularla dentro del
 > `VALUES` con `$2 <> 'RESTAURANTE'` hacía que Postgres dedujera dos tipos para el mismo
@@ -1436,6 +1665,11 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `82_alta_repartidores.sql` | Ciclo 85: `users.invited_by/invited_at/activated_at`. Con `invited_at` y sin `activated_at` la invitación está pendiente y el panel puede mandar otro enlace; `resetPassword()` escribe `activated_at` |
 | `86_login_google.sql` | Plan 90: `users.google_sub` (único parcial), `password_hash` nullable con CHECK `users_con_credencial`, y único `lower(email)` entre las cuentas vivas (aborta con un mensaje claro si hubiera duplicados) |
 | `85_cambio_de_rol.sql` | Ciclo 89: `users.is_driver` (backfill de los repartidores), `driver_terms_version/_accepted_at`, CHECK `users_modo_repartidor_habilitado` (`role = 'DRIVER'` exige `is_driver`) y el trigger que marca habilitada a la cuenta que nace repartidora |
+| `87_promo_plazo_pago.sql` | Plan 92: `orders.promo_pay_deadline/_started_at/_expired_at/promo_before_expiry`. La promo con cupo se reserva 10 min (+5 de gracia si empezó a pagar) |
+| `90_sos.sql` | 2026-11-09: `sos_alertas` — quién llamó a emergencias desde un mandado, dónde y a qué servicio. Sin FK al pedido: el registro no se va si el mandado se borra |
+| `89_aviso_inactividad.sql` | 2026-11-09: `deliveries.stale_warned_at` — el aviso previo a quitar el mandado sale una sola vez |
+| `92_avance_al_recojo.sql` | 2026-11-12: `deliveries.progress_dist_m/progress_at` (avance al recojo), `stale_release_at` (cuándo se le quitará, tal como se avisó) y `arrive_by` (plazo según la distancia) |
+| `88_dni_y_fecha_nacimiento.sql` | 2026-11-09: `users.dni` (CHECK 8 dígitos, único entre cuentas vivas: `users_dni_unico`) y `users.birth_date`. Nullable: las cuentas anteriores, las del panel y las de Google no los tienen. La edad no se guarda, se calcula. El borrado de cuenta (ciclo 66) limpia los dos |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
 > de los scripts y la de los ciclos van por su cuenta desde hace rato.
@@ -1464,6 +1698,15 @@ La fuente de verdad es `mobile/src/theme/colors.ts`; esta tabla la refleja desde
 | `border` | `#F0E6F6` | Borde suave lavanda |
 | `primaryText` · `successText` · `warningText` · `errorText` · `infoText` | `#BD3F17` · `#007A6B` · `#A85200` · `#CC2B3B` · `#2563EB` | **Texto** de color (≥ 4.5:1) |
 
+> **Ningún color se escribe a mano fuera de `theme/colors.ts`** (2026-11-04). Blanco y negro son
+> `Colors.white` / `Colors.black`; los fondos de hoja y modal, `Colors.overlay`; sobre foto,
+> `overlayPhoto` / `imageScrim`; sobre un relleno de color, `onPrimaryMuted` / `onPrimarySubtle`; las
+> tarjetas sobre el mapa, `surfaceGlass`; bordes de estado, `primaryBorder`, `warningBorder`,
+> `successBorder`, `errorBorder`. El login (`loginTheme.ts`) también sale de ahí. `mapStore` (recojo)
+> es el naranja de marca: era el ámbar de `warning` y hacía ver "dos naranjas". Las únicas
+> excepciones son ilustraciones: `login/mapXml.ts`, `loading/loadingArt.ts`, `assets/brandSvg.ts` y
+> `components/splash/`.
+>
 > **Un acento nunca es color de letra** (ciclo 88): como texto el naranja da 3.1:1 sobre crema y
 > el teal 2.3:1. El texto de color usa la variante `*Text`, y una insignia cuyo color sale de un
 > mapa por estado usa `legible(color)` para la letra (el punto y el fondo siguen con el acento).
@@ -1496,14 +1739,44 @@ Ver [`plan/88-pulido-visual.md`](plan/88-pulido-visual.md).
   abajo. Todo final de scroll y todo pie fijo usa `useBottomSpace()` (`scroll`, `scrollWithFab`,
   `footer`). **Nunca un `paddingBottom` o `bottom` de final de pantalla con un número a mano.**
 - **`SafeAreaView` de `react-native`, no:** solo existe en iOS. En Android no hace nada.
-- **Teclado:** `KeyboardAvoidingView` con `behavior={Platform.OS === 'ios' ? 'padding' : undefined}`.
-  En Android el sistema achica la ventana (`adjustResize`, también dentro de los `Modal`): sumar
-  `padding` desplaza dos veces. Lo pegado al borde deja de sumar el inset con el teclado abierto
-  (`useKeyboardVisible`).
+- **Teclado (corregido 2026-11-12):** `KeyboardAvoidingView` con
+  `behavior={Platform.OS === 'ios' ? 'padding' : undefined}` **más**
+  `paddingBottom: useTecladoAndroid()` en su `style`. La app dibuja de borde a borde y Android ya **no**
+  achica la ventana al abrir el teclado (el `adjustResize` del manifiesto no tiene efecto, ni en
+  pantallas ni dentro de un `Modal`): sin el hook, el campo queda debajo del teclado. `HojaModal` ya lo
+  trae. Si el campo vive en un `ScrollView`, sumar `useCampoVisible()` (desplaza hasta el campo
+  enfocado). Las hojas de `@gorhom/bottom-sheet` usan su propio `keyboardBehavior`: no llevan el hook.
+  Lo pegado al borde deja de sumar el inset con el teclado abierto (`useKeyboardVisible`).
 - **`Modal` con `presentationStyle="pageSheet"`:** el margen superior es `usePageSheetTop()`. En iOS
   la hoja ya nace bajo la barra de estado; en Android ocupa toda la pantalla.
 - **Todo estilo de texto lleva su `fontFamily` NunitoSans** del peso que pide. Sin ella sale la
   fuente del sistema; con un `fontWeight` distinto al de la familia, un grosor falso.
+- **Carga (2026-11-03): skeleton, no spinner, en la primera lectura de una lista o ficha.** Están en
+  `components/skeleton` (`OrderListSkeleton`, `MerchantListSkeleton`, `RowListSkeleton`,
+  `CourierHomeSkeleton`, …) y `ScreenState` los acepta con la prop `skeleton`. Una lista vacía
+  **nunca** muestra su estado vacío mientras carga ("Esperando pedidos…" antes de haber preguntado).
+  Las acciones (pagar, enviar, aceptar) siguen con spinner en el botón. Un hueso nuevo usa
+  `Colors.skeleton` y va dentro de un `<Skeleton>`, que pone el pulso y el "Cargando…" accesible.
+  - **Solo donde hay espera real.** Muchas pantallas de carga cansan: lo que ya está en caché se
+    pinta directo, y lo que llega rápido no necesita nada (el skeleton espera 150 ms antes de salir).
+    Pero si una pantalla nueva lee del servidor y no tiene nada que mostrar mientras tanto, lleva su
+    skeleton.
+  - **Sincronizados con lo real.** Cada preset copia las medidas de una pieza de la app. Quien cambie
+    esa pieza —forma, alto, foto, cantidad de líneas o badges— actualiza su preset **en el mismo
+    cambio**; si no, al llegar los datos la pantalla salta, que es justo lo que el skeleton evita.
+
+    | Preset (`components/skeleton/presets.tsx`) | Copia a |
+    |---|---|
+    | `OrderCardCompactBones` / `DriverOrderListSkeleton` | `components/OrderCard.tsx`, la tarjeta compacta del inicio del repartidor (2026-11-09) |
+    | `OrderCardBones` / `OrderListSkeleton` | Las tarjetas de Mis mandados (cliente) |
+    | `CourierOrderCardBones` / `CourierOrderListSkeleton` | Tarjeta "en curso" de `CourierOrdersScreen` (Mis pedidos de Courier, 2026-11-12) |
+    | `MerchantRowBones` / `MerchantListSkeleton` | Tarjeta "Cerca de ti" de `CourierHomeScreen` (60 px) y `merchantCard` de `CategoryScreen` (72 px) |
+    | `CourierHomeSkeleton` | Secciones de `CourierHomeScreen`: promo, Destacados, Cerca de ti |
+    | `MerchantGridSkeleton` | `commerceCard` de `ComerciosScreen` |
+    | `MerchantDetailSkeleton` | `headerCard` y `productCard` de `MerchantScreen` |
+    | `ProductDetailSkeleton` | `ProductScreen` |
+    | `PromoListSkeleton` | Tarjetas de `PromotionsScreen` |
+    | `RowListSkeleton` / `ListRowBones` | Filas de las listas del admin (Mandados, Personas, Documentos, Reembolsos, Comercios) y el Historial del repartidor |
 - **Tocables:** `accessibilityRole` siempre, `accessibilityLabel` si es solo un ícono, y 44 px de área
   (con `hitSlop` si el dibujo es más chico). Los fondos de hojas y modales van con
   `accessible={false}`: si no, agrupan la hoja entera en un solo elemento.
@@ -1783,6 +2056,7 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 | **Opciones del local en la app** (C5 del plan 84): pedir las opciones con `?merchantId=` para no mostrar las agotadas en ese local | Mismo plan, parte C5. Un cambio de una línea en `merchantService.getMenuItemOptions` | En la próxima build que se haga por cualquier motivo | Sí, pero va sola |
 | **Grupos de opciones propios en Comandas** ("elige 2 cremas", "+ queso") y que Comandas sea su dueño con la integración activa | Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`, partes 1 y 2 | Cuando se quiera que el mozo también las tenga, o al vincular un local con opciones | No |
 | **Carta ↔ carta con Comandas** (solo grupos con varias cartas): el emparejamiento producto ↔ producto ya está en producción (asistente del panel, PLU, nombre, precio y agotado desde Comandas; migración 81). Falta ligar cada carta de Mandaditos a su carta de Comandas para que Comandas decida también qué productos lleva cada una y qué sede la vende. Hoy, con varias cartas, eso se edita en el panel de Mandaditos | Misma spec 26, parte 3 | Con el primer cliente que use Comandas y tenga más de una carta | No |
+| **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido (2026-11-12): **hasta 5 mandados vivos**, Courier sin tope. Ya hecho: separación en el aviso del mapa, el Seguimiento, `status_change` y el drawer; varios mandados en la app ("Pedir otro mandado" en la espera, aviso y hoja "Tus mandados en curso"). Falta: `order_cancelled` sin `orderKind`, "Ver tu mandado" en `too_many_active`, `orderKind` en el aviso de asignación del plan 93 | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |
 | **Pruebas del backend en su propia base**: hoy `npm test` comparte base y cola con el backend local y falla si este está corriendo | Crear la base con `scripts/replay_schema.sh` y apuntar `npm test` a ella | Cuando moleste o al montar CI | No |
 
 ## Pendientes para producción

@@ -1,307 +1,263 @@
-import React, { useEffect, useState } from 'react'
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useRoute, useNavigation, type RouteProp } from '@react-navigation/native'
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import React, { useCallback, useEffect, useState } from 'react'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useRoute, type RouteProp } from '@react-navigation/native'
 import { Ionicons } from '@expo/vector-icons'
+import { AppHeader } from '../../components/AppHeader'
+import { ScreenState } from '../../components/ScreenState'
+import { UserAvatar } from '../../components/UserAvatar'
+import { Skeleton, Bone, BoneCircle } from '../../components/skeleton'
 import { driverService } from '../../services'
-import { notifyError } from '../../utils/errorMessage'
-import { Colors } from '../../theme/colors'
-import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import type { DriverProfile } from '../../services/driverService'
+import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { errorMessage } from '../../utils/errorMessage'
+import { Colors } from '../../theme/colors'
+import { clayShadow, radius, spacing, typography } from '../../theme/claymorphism'
 import type { RootStackParamList } from '../../types/navigation'
 
 type ProfileRouteProp = RouteProp<RootStackParamList, 'DriverProfile'>
-type ProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DriverProfile'>
-
-function Stars({ rating, size = 16 }: { rating: number | null; size?: number }) {
-  if (rating == null) {
-    return (
-      <View style={styles.starsRow}>
-        {[1, 2, 3, 4, 5].map((i) => (
-          <Ionicons key={i} name="star-outline" size={size} color={Colors.border} />
-        ))}
-        <Text style={styles.noRating}>Sin calificaciones</Text>
-      </View>
-    )
-  }
-  return (
-    // Cinco iconos sueltos no le dicen nada a un lector de pantalla: el grupo
-    // se anuncia como un solo dato.
-    <View
-      style={styles.starsRow}
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={`${rating.toFixed(1)} de 5 estrellas`}
-    >
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Ionicons
-          key={i}
-          name={i <= Math.round(rating) ? 'star' : 'star-outline'}
-          size={size}
-          color={Colors.warning}
-        />
-      ))}
-      <Text style={styles.ratingValue}>{rating.toFixed(1)}</Text>
-    </View>
-  )
-}
 
 /**
- * Perfil público de un repartidor (ciclo 34).
+ * Perfil público de un repartidor (ciclo 34; rediseño 2026-11-12).
  *
- * Lo ven el cliente (antes de decidir sobre una oferta o desde el historial) y
- * el propio repartidor (su vista pública). Datos: nombre, matrícula,
- * calificación promedio, entregas y comentarios de otros clientes. El servidor
- * corta la PII: no llega email ni teléfono, y los autores salen con el apellido
- * truncado a la inicial.
+ * Lo ven el cliente (antes de elegir una oferta, en el seguimiento o en el
+ * historial) y el propio repartidor. El servidor corta la PII: no llega email
+ * ni teléfono, y los autores de las reseñas salen con la inicial del apellido.
+ * Rediseño con las piezas de la app actual: `AppHeader`, foto con
+ * `UserAvatar`, tarjetas con cifras, reparto de estrellas y skeleton al cargar.
  */
 export const DriverProfileScreen = () => {
-  const insets = useSafeAreaInsets()
   const route = useRoute<ProfileRouteProp>()
-  const navigation = useNavigation<ProfileNavProp>()
+  const bottomSpace = useBottomSpace()
   const driverId = route.params.driverId
 
   const [profile, setProfile] = useState<DriverProfile | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    let cancelled = false
+  const cargar = useCallback(() => {
+    let vivo = true
+    setError(null)
     driverService
       .getProfile(driverId)
-      .then((p) => {
-        if (!cancelled) setProfile(p)
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError('No se pudo cargar el perfil')
-          notifyError(err, 'No se pudo cargar el perfil')
-        }
-      })
-    return () => {
-      cancelled = true
-    }
+      .then((p) => { if (vivo) setProfile(p) })
+      .catch((err) => { if (vivo) setError(errorMessage(err, 'No se pudo cargar el perfil')) })
+    return () => { vivo = false }
   }, [driverId])
+  useEffect(() => cargar(), [cargar])
+
+  if (!profile || error) {
+    return (
+      <View style={styles.container}>
+        <AppHeader title="Repartidor" leading="back" />
+        <ScreenState loading={!profile && !error} error={error} onRetry={cargar} skeleton={<PerfilSkeleton />} />
+      </View>
+    )
+  }
+
+  const nombre = `${profile.firstName} ${profile.lastName}`.trim()
+  const desde = profile.memberSince
+    ? new Date(profile.memberSince).toLocaleDateString('es-PE', { month: 'long', year: 'numeric' })
+    : null
+  const reparto = profile.ratingBreakdown ?? [0, 0, 0, 0, 0]
+  const maxReparto = Math.max(1, ...reparto)
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <TouchableOpacity hitSlop={8} accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.backButton} accessibilityLabel="Volver">
-          <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Perfil del repartidor</Text>
-      </View>
-
-      {error ? (
-        <View style={styles.centerBox}>
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : !profile ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator color={Colors.primary} />
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]}>
-          <View style={styles.profileCard}>
-            <View style={styles.avatar}>
-              <Ionicons name="bicycle" size={36} color={Colors.primary} />
+    <View style={styles.container}>
+      <AppHeader title="Repartidor" leading="back" />
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpace.scroll }]} showsVerticalScrollIndicator={false}>
+        {/* Quién es: lo primero que el cliente quiere reconocer en la puerta. */}
+        <View style={[styles.card, styles.hero, clayShadow]}>
+          <UserAvatar
+            userId={profile.id}
+            photoFileName={profile.photoFileName}
+            firstName={profile.firstName}
+            lastName={profile.lastName}
+            size={88}
+          />
+          <Text style={styles.nombre} numberOfLines={2}>{nombre}</Text>
+          {desde ? <Text style={styles.sub}>Reparte con Mandaditos desde {desde}</Text> : null}
+          {profile.vehiclePlate ? (
+            <View style={styles.placa} accessibilityLabel={`Placa ${profile.vehiclePlate}`}>
+              <Ionicons name="bicycle" size={16} color={Colors.primaryText} />
+              <Text style={styles.placaTexto}>{profile.vehiclePlate}</Text>
             </View>
-            <Text style={styles.name}>{profile.firstName} {profile.lastName}</Text>
-            <Stars rating={profile.ratingAvg} />
-            <Text style={styles.reviewCount}>
-              {profile.reviewCount === 0
-                ? 'Aún no tiene calificaciones'
-                : `${profile.reviewCount} calificación${profile.reviewCount === 1 ? '' : 'es'}`}
-            </Text>
+          ) : null}
 
-            <View style={styles.statsRow}>
-              <View style={styles.statBox}>
-                <Text style={styles.statValue}>{profile.deliveriesCount}</Text>
-                <Text style={styles.statLabel}>Entregas</Text>
-              </View>
-              <View style={styles.statBox}>
-                <Text style={styles.statValue}>{profile.vehiclePlate ?? '—'}</Text>
-                <Text style={styles.statLabel}>Matrícula</Text>
-              </View>
-            </View>
+          <View style={styles.cifras}>
+            <Cifra valor={String(profile.deliveriesCount)} etiqueta="Entregas" />
+            <Cifra
+              valor={profile.ratingAvg != null ? profile.ratingAvg.toFixed(1) : '—'}
+              etiqueta="Calificación"
+              icono={profile.ratingAvg != null ? 'star' : undefined}
+            />
+            <Cifra valor={String(profile.reviewCount)} etiqueta={profile.reviewCount === 1 ? 'Reseña' : 'Reseñas'} />
           </View>
+        </View>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Comentarios</Text>
-            {profile.reviews.length === 0 ? (
-              <Text style={styles.emptyText}>Todavía no hay comentarios</Text>
-            ) : (
-              profile.reviews.map((r, i) => (
-                <View key={i} style={styles.reviewCard}>
-                  <View style={styles.reviewHeader}>
-                    <View style={styles.reviewAuthorRow}>
-                      <Ionicons name="person-circle-outline" size={20} color={Colors.textSecondary} />
-                      <Text style={styles.reviewAuthor}>{r.author}</Text>
+        {/* Cómo lo calificaron: el promedio solo no dice si hubo malas. */}
+        <View style={[styles.card, clayShadow]}>
+          <Text style={styles.seccion}>Calificaciones</Text>
+          {profile.reviewCount === 0 ? (
+            <Text style={styles.vacio}>Todavía nadie lo calificó.</Text>
+          ) : (
+            <View style={styles.calificaciones}>
+              <View style={styles.promedio}>
+                <Text style={styles.promedioValor}>{profile.ratingAvg?.toFixed(1) ?? '—'}</Text>
+                <Estrellas rating={profile.ratingAvg ?? 0} size={14} />
+                <Text style={styles.promedioCuenta}>
+                  {profile.reviewCount} {profile.reviewCount === 1 ? 'reseña' : 'reseñas'}
+                </Text>
+              </View>
+              <View style={styles.barras}>
+                {reparto.map((n, i) => (
+                  <View key={i} style={styles.barraFila} accessibilityLabel={`${5 - i} estrellas: ${n}`}>
+                    <Text style={styles.barraEtiqueta}>{5 - i}</Text>
+                    <Ionicons name="star" size={11} color={Colors.warning} />
+                    <View style={styles.barraRiel}>
+                      <View style={[styles.barraRelleno, { width: `${(n / maxReparto) * 100}%` }]} />
                     </View>
-                    <Stars rating={r.rating} size={12} />
+                    <Text style={styles.barraCuenta}>{n}</Text>
                   </View>
-                  {r.comment ? <Text style={styles.reviewComment}>{r.comment}</Text> : null}
-                  <Text style={styles.reviewDate}>
-                    {new Date(r.createdAt).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' })}
-                  </Text>
+                ))}
+              </View>
+            </View>
+          )}
+        </View>
+
+        <View style={[styles.card, clayShadow]}>
+          <Text style={styles.seccion}>Lo que dicen los clientes</Text>
+          {profile.reviews.length === 0 ? (
+            <Text style={styles.vacio}>Todavía no hay comentarios.</Text>
+          ) : (
+            profile.reviews.map((r, i) => (
+              <View key={i}>
+                {i > 0 ? <View style={styles.divisor} /> : null}
+                <View style={styles.resena}>
+                  <View style={styles.inicial}>
+                    <Text style={styles.inicialTexto}>{r.author.charAt(0).toUpperCase()}</Text>
+                  </View>
+                  <View style={styles.flex}>
+                    <View style={styles.resenaCabecera}>
+                      <Text style={styles.autor} numberOfLines={1}>{r.author}</Text>
+                      <Text style={styles.fecha}>
+                        {new Date(r.createdAt).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </Text>
+                    </View>
+                    <Estrellas rating={r.rating} size={13} />
+                    {r.comment ? <Text style={styles.comentario}>“{r.comment}”</Text> : null}
+                  </View>
                 </View>
-              ))
-            )}
-          </View>
-        </ScrollView>
-      )}
+              </View>
+            ))
+          )}
+        </View>
+      </ScrollView>
     </View>
   )
 }
 
+type Icono = keyof typeof Ionicons.glyphMap
+
+const Cifra = ({ valor, etiqueta, icono }: { valor: string; etiqueta: string; icono?: Icono }) => (
+  <View style={styles.cifra}>
+    <View style={styles.cifraFila}>
+      {icono ? <Ionicons name={icono} size={15} color={Colors.warning} /> : null}
+      <Text style={styles.cifraValor}>{valor}</Text>
+    </View>
+    <Text style={styles.cifraEtiqueta}>{etiqueta}</Text>
+  </View>
+)
+
+/** Cinco estrellas como un solo dato para el lector de pantalla. */
+const Estrellas = ({ rating, size }: { rating: number; size: number }) => (
+  <View style={styles.estrellas} accessible accessibilityRole="image" accessibilityLabel={`${rating.toFixed(1)} de 5 estrellas`}>
+    {[1, 2, 3, 4, 5].map((n) => (
+      <Ionicons key={n} name={n <= Math.round(rating) ? 'star' : 'star-outline'} size={size} color={Colors.warning} />
+    ))}
+  </View>
+)
+
+/** Copia la forma de la tarjeta principal y la de reseñas: si cambian, cambiar acá también. */
+const PerfilSkeleton = () => (
+  <Skeleton label="Cargando perfil" style={styles.scroll}>
+    <View style={[styles.card, styles.hero]}>
+      <BoneCircle size={88} />
+      <Bone width={170} height={20} style={{ marginTop: 12 }} />
+      <Bone width={210} height={12} style={{ marginTop: 8 }} />
+      <View style={styles.cifras}>
+        {[0, 1, 2].map((i) => <Bone key={i} height={58} radius={radius.md} style={styles.flex} />)}
+      </View>
+    </View>
+    <View style={styles.card}>
+      <Bone width={120} height={14} />
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={[styles.resena, { marginTop: 16 }]}>
+          <BoneCircle size={36} />
+          <View style={[styles.flex, { gap: 6 }]}>
+            <Bone width="50%" height={12} />
+            <Bone width="35%" height={10} />
+          </View>
+        </View>
+      ))}
+    </View>
+  </Skeleton>
+)
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
+  container: { flex: 1, backgroundColor: Colors.background },
+  flex: { flex: 1 },
+  scroll: { padding: spacing.md, gap: 12 },
+  card: { backgroundColor: Colors.surface, borderRadius: radius.lg, padding: spacing.md },
+  hero: { alignItems: 'center', paddingTop: spacing.lg },
+  nombre: {
+    ...typography.headline,
+    fontFamily: 'NunitoSans_800ExtraBold',
+    color: Colors.textPrimary,
+    textAlign: 'center',
+    marginTop: 12,
   },
-  header: {
+  sub: { ...typography.caption, color: Colors.textSecondary, textAlign: 'center', marginTop: 2 },
+  placa: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: Colors.surface,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    ...clayShadow,
+    gap: 6,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+    backgroundColor: Colors.chipBg,
   },
-  backButton: {
+  placaTexto: { ...typography.caption, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.primaryText, letterSpacing: 1 },
+  cifras: { flexDirection: 'row', gap: 8, marginTop: 16, alignSelf: 'stretch' },
+  cifra: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: radius.md, backgroundColor: Colors.background },
+  cifraFila: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  cifraValor: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', fontSize: 18, color: Colors.textPrimary },
+  cifraEtiqueta: { ...typography.small, color: Colors.textSecondary, marginTop: 2 },
+  seccion: { ...typography.bodyBold, color: Colors.textPrimary, marginBottom: 12 },
+  vacio: { ...typography.caption, color: Colors.textSecondary },
+  calificaciones: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  promedio: { alignItems: 'center', minWidth: 84, gap: 4 },
+  promedioValor: { ...typography.metric, fontSize: 36, lineHeight: 40, color: Colors.textPrimary },
+  promedioCuenta: { ...typography.small, color: Colors.textSecondary },
+  barras: { flex: 1, gap: 5 },
+  barraFila: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  barraEtiqueta: { ...typography.small, fontFamily: 'NunitoSans_700Bold', color: Colors.textSecondary, width: 10, textAlign: 'right' },
+  barraRiel: { flex: 1, height: 8, borderRadius: 4, backgroundColor: Colors.background, overflow: 'hidden', marginLeft: 4 },
+  barraRelleno: { height: '100%', borderRadius: 4, backgroundColor: Colors.warning },
+  barraCuenta: { ...typography.small, color: Colors.textSecondary, width: 22, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  divisor: { height: 1, backgroundColor: Colors.border, marginVertical: 12 },
+  resena: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  inicial: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    ...typography.title,
-    fontSize: 18,
-  },
-  centerBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
-  },
-  errorText: {
-    ...typography.body,
-    color: Colors.errorText,
-    textAlign: 'center',
-  },
-  content: {
-    padding: 16,
-    gap: 16,
-  },
-  profileCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: radius.lg,
-    padding: 20,
-    alignItems: 'center',
-    ...clayShadow,
-    gap: 6,
-  },
-  avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
     backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
-    ...clayShadow,
-    marginBottom: 4,
   },
-  name: {
-    ...typography.headline,
-  },
-  starsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  ratingValue: {
-    ...typography.small,
-    fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '700',
-    color: Colors.textPrimary,
-    marginLeft: 4,
-  },
-  noRating: {
-    ...typography.small,
-    color: Colors.textDisabled,
-    marginLeft: 6,
-  },
-  reviewCount: {
-    ...typography.caption,
-    color: Colors.textSecondary,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 12,
-    width: '100%',
-  },
-  statBox: {
-    flex: 1,
-    backgroundColor: '#FFF7F2',
-    borderRadius: radius.md,
-    padding: 12,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statValue: {
-    ...typography.title,
-    fontSize: 18,
-    color: Colors.primaryText,
-  },
-  statLabel: {
-    ...typography.small,
-    color: Colors.textSecondary,
-  },
-  section: {
-    gap: 10,
-  },
-  sectionTitle: {
-    ...typography.bodyBold,
-  },
-  emptyText: {
-    ...typography.body,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingVertical: 16,
-  },
-  reviewCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: radius.md,
-    padding: 14,
-    ...clayShadow,
-    gap: 6,
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reviewAuthorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  reviewAuthor: {
-    ...typography.small,
-    fontFamily: 'NunitoSans_700Bold',
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  reviewComment: {
-    ...typography.body,
-    color: Colors.textPrimary,
-  },
-  reviewDate: {
-    ...typography.small,
-    color: Colors.textDisabled,
-  },
+  inicialTexto: { ...typography.bodyBold, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.primaryText },
+  resenaCabecera: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 3 },
+  autor: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.textPrimary, flex: 1 },
+  fecha: { ...typography.small, color: Colors.textDisabled },
+  estrellas: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  comentario: { ...typography.caption, color: Colors.textPrimary, fontStyle: 'italic', marginTop: 6 },
 })

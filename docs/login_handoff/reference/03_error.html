@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login error · Mandaditos</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Nunito:wght@600;700;800&display=swap">
+<style>
+body{margin:0}
+a{color:#BD3F17;text-decoration:none}
+a:hover{color:#8F2E0E;text-decoration:underline}
+.fld{position:relative;display:flex;align-items:center;height:54px;box-sizing:border-box;border:1.5px solid #E6D2C7;border-radius:18px;background:#FFF5F0}
+.fld:focus-within,.fld.is-focus{border-color:#F15A24;background:#FFFFFF;box-shadow:0 0 0 4px rgba(241,90,36,.16)}
+.fld.is-error{border-color:#E0354A;background:#FFF5F6}
+.fld.is-off{opacity:.6}
+.fld .ico{position:absolute;left:16px;top:50%;margin-top:-11px;color:#64748B}
+.fld:focus-within .ico,.fld.is-focus .ico{color:#F15A24}
+.fld.is-error .ico{color:#C42B3A}
+.fin{flex:1;min-width:0;height:100%;border:0;background:transparent;outline:0;padding:0 14px 0 48px;font-family:'Nunito',system-ui,sans-serif;font-size:16px;font-weight:700;color:#1A1853}
+.fin::placeholder{color:#5F6F86;opacity:1}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;border-radius:14px;background:transparent;color:#64748B;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.eye:hover{background:rgba(241,90,36,.08);color:#BD3F17}
+.eye:focus-visible{outline:2px solid #F15A24}
+.btn{cursor:pointer;transition:transform .12s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(2px)}
+.btn:focus-visible{outline:3px solid #1A1853;outline-offset:3px}
+</style>
+
+</head>
+<body style="margin:0;background:#EFE4DD;display:flex;justify-content:center;min-height:100vh;align-items:flex-start">
+<!--
+  REFERENCIA VISUAL del diseño aprobado de Mandaditos (login). NO es código de producción:
+  sirve para ver medidas, colores, estados y el movimiento del repartidor.
+  El banner (mapa + repartidor) es el bloque [data-banner-root]; el motor de movimiento está en el <script> del final (función boot).
+-->
+<div style="margin:28px;border-radius:44px;overflow:hidden;box-shadow:0 30px 60px rgba(26,24,83,.18)">
+<div style="position:relative;width:402px;height:874px;overflow:hidden;background:#FFF5F0;font-family:'Nunito',system-ui,-apple-system,sans-serif;color:#1A1853">
+
+  <div style="position:absolute;left:0;top:0;width:402px;height:330px">
+    <div data-banner-root="1" style="position:relative;width:402px;height:330px;overflow:hidden;background:#FFFFFF;font-family:'Nunito',system-ui,-apple-system,sans-serif;color:#1A1853">
+
+  <svg width="402" height="330" viewBox="0 0 402 330" style="position:absolute;left:0;top:0" aria-hidden="true">
+    <rect width="402" height="330" fill="#FFFFFF"/>
+
+    <rect x="-20" y="-10" width="29" height="350" fill="#FFE6D8"/>
+    <rect x="397" y="-10" width="30" height="350" fill="#FFDDCB"/>
+
+    <rect x="35" y="-10" width="64" height="37" rx="7" fill="#FFDDCB"/>
+    <rect x="125" y="-10" width="67" height="37" rx="7" fill="#FFE6D8"/>
+    <rect x="218" y="-10" width="61" height="37" rx="7" fill="#FFE9DD"/>
+    <rect x="305" y="-10" width="66" height="37" rx="7" fill="#FFDDCB"/>
+
+    <rect x="35" y="53" width="30" height="54" rx="7" fill="#FFE9DD"/>
+    <rect x="69" y="53" width="30" height="54" rx="7" fill="#FFE6D8"/>
+    <rect x="125" y="53" width="67" height="24" rx="7" fill="#FFDDCB"/>
+    <rect x="125" y="81" width="67" height="26" rx="7" fill="#FFE6D8"/>
+    <rect x="218" y="53" width="28" height="54" rx="7" fill="#FFE6D8"/>
+    <rect x="250" y="53" width="29" height="54" rx="7" fill="#FFD6C0"/>
+    <rect x="305" y="53" width="66" height="54" rx="9" fill="#DCEFC9"/>
+    <circle cx="322" cy="70" r="7" fill="#76C63F" fill-opacity=".65"/>
+    <circle cx="347" cy="66" r="6" fill="#76C63F" fill-opacity=".65"/>
+    <circle cx="326" cy="92" r="6" fill="#76C63F" fill-opacity=".65"/>
+    <circle cx="352" cy="94" r="7" fill="#76C63F" fill-opacity=".65"/>
+
+    <rect x="35" y="133" width="64" height="22" rx="7" fill="#FFE6D8"/>
+    <rect x="35" y="159" width="64" height="24" rx="7" fill="#FFDDCB"/>
+    <rect x="125" y="133" width="32" height="50" rx="7" fill="#FFE6D8"/>
+    <rect x="161" y="133" width="31" height="50" rx="7" fill="#FFDDCB"/>
+    <rect x="218" y="133" width="61" height="50" rx="7" fill="#FFD6C0"/>
+    <rect x="305" y="133" width="66" height="50" rx="7" fill="#FFE6D8"/>
+
+    <rect x="35" y="213" width="64" height="46" rx="9" fill="#DCEFC9"/>
+    <circle cx="50" cy="228" r="7" fill="#76C63F" fill-opacity=".65"/>
+    <circle cx="82" cy="226" r="6" fill="#76C63F" fill-opacity=".65"/>
+    <circle cx="86" cy="248" r="6" fill="#76C63F" fill-opacity=".65"/>
+    <rect x="125" y="213" width="67" height="46" rx="7" fill="#FFDDCB"/>
+    <rect x="218" y="213" width="30" height="46" rx="7" fill="#FFE9DD"/>
+    <rect x="252" y="213" width="27" height="46" rx="7" fill="#FFE6D8"/>
+    <rect x="305" y="213" width="31" height="46" rx="7" fill="#FFE6D8"/>
+    <rect x="340" y="213" width="31" height="46" rx="7" fill="#FFE9DD"/>
+
+    <rect x="35" y="285" width="64" height="55" rx="7" fill="#FFE9DD"/>
+    <rect x="125" y="285" width="67" height="55" rx="7" fill="#FFE6D8"/>
+    <rect x="218" y="285" width="61" height="55" rx="7" fill="#FFDDCB"/>
+    <rect x="305" y="285" width="66" height="55" rx="7" fill="#FFD6C0"/>
+
+    <path d="M0 198H402" fill="none" stroke="#FFD9C7" stroke-width="2" stroke-dasharray="10 8"/>
+
+    <path d="M0 0H92C80 14 64 22 46 28 30 34 14 44 0 62Z" fill="#39B9E8" fill-opacity=".34"/>
+    <path d="M0 0H62C52 10 40 16 26 20 14 24 6 32 0 42Z" fill="#087AC1" fill-opacity=".42"/>
+    <path d="M92 0C80 14 64 22 46 28 30 34 14 44 0 62" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-opacity=".9" stroke-linecap="round"/>
+
+    <ellipse cx="67" cy="174" rx="8" ry="3" fill="#F15A24" fill-opacity=".4">
+      <animate attributeName="rx" values="8;26" dur="2.4s" repeatCount="indefinite"/>
+      <animate attributeName="ry" values="3;10" dur="2.4s" repeatCount="indefinite"/>
+      <animate attributeName="fill-opacity" values=".45;0" dur="2.4s" repeatCount="indefinite"/>
+    </ellipse>
+    <ellipse cx="338" cy="178" rx="8" ry="3" fill="#F15A24" fill-opacity=".4">
+      <animate attributeName="rx" values="8;26" dur="2.4s" begin="0.8s" repeatCount="indefinite"/>
+      <animate attributeName="ry" values="3;10" dur="2.4s" begin="0.8s" repeatCount="indefinite"/>
+      <animate attributeName="fill-opacity" values=".45;0" dur="2.4s" begin="0.8s" repeatCount="indefinite"/>
+    </ellipse>
+    <ellipse cx="338" cy="258" rx="8" ry="3" fill="#F15A24" fill-opacity=".4">
+      <animate attributeName="rx" values="8;26" dur="2.4s" begin="1.6s" repeatCount="indefinite"/>
+      <animate attributeName="ry" values="3;10" dur="2.4s" begin="1.6s" repeatCount="indefinite"/>
+      <animate attributeName="fill-opacity" values=".45;0" dur="2.4s" begin="1.6s" repeatCount="indefinite"/>
+    </ellipse>
+
+    <path data-trail="1" d="" fill="none" stroke="#F15A24" stroke-width="5" stroke-opacity=".18" stroke-linecap="round" stroke-linejoin="round"/>
+    <path data-trail="2" d="" fill="none" stroke="#F15A24" stroke-width="5" stroke-opacity=".28" stroke-linecap="round" stroke-linejoin="round"/>
+    <path data-trail="3" d="" fill="none" stroke="#F15A24" stroke-width="5" stroke-opacity=".5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <path d="M67 172c-9-9-14-15-14-22a14 14 0 0 1 28 0c0 7-5 13-14 22Z" fill="#F15A24"/>
+    <circle cx="67" cy="150" r="5.5" fill="#FFFFFF"/>
+    <path d="M338 176c-9-9-14-15-14-22a14 14 0 0 1 28 0c0 7-5 13-14 22Z" fill="#F15A24"/>
+    <circle cx="338" cy="154" r="5.5" fill="#FFFFFF"/>
+    <path d="M338 256c-9-9-14-15-14-22a14 14 0 0 1 28 0c0 7-5 13-14 22Z" fill="#F15A24"/>
+    <circle cx="338" cy="234" r="5.5" fill="#FFFFFF"/>
+  </svg>
+
+  <img data-rider="1" src="../assets/rider_top.png" alt="" style="position:absolute;left:0;top:0;width:30px;height:56px;transform:translate(-100px,-100px);filter:drop-shadow(0 3px 3px rgba(26,24,83,.28))">
+
+  <div style="position:absolute;left:96px;top:24px;width:210px;height:232px;background:radial-gradient(ellipse closest-side, rgba(255,255,255,.97) 0%, rgba(255,255,255,.92) 50%, rgba(255,255,255,0) 100%);pointer-events:none"></div>
+
+  <img src="../assets/logo_mandaditos.png" alt="Mandaditos" style="position:absolute;left:139px;top:58px;width:123px;height:auto;display:block">
+  <p style="position:absolute;left:0;top:222px;width:402px;margin:0;text-align:center;font-size:15.5px;line-height:22px;font-weight:800;color:#1A1853">Tu mandado, en minutos</p>
+
+</div>
+  </div>
+
+  <div style="position:absolute;left:0;top:300px;width:402px;height:574px;box-sizing:border-box;padding:28px 24px 0;border-radius:34px 34px 0 0;background:#FFFFFF;box-shadow:0 -10px 28px rgba(26,24,83,.08);display:flex;flex-direction:column;gap:14px">
+
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <h1 style="margin:0;font-family:'Baloo 2','Nunito',system-ui,sans-serif;font-weight:800;font-size:30px;line-height:34px;color:#1A1853">Hola de nuevo</h1>
+      <div role="alert" style="display:flex;align-items:center;gap:8px;box-sizing:border-box;height:38px;padding:0 12px;border:1.5px solid #F2B8C0;border-radius:14px;background:#FFF1F2;color:#9B1C2E;font-size:13.5px;line-height:18px;font-weight:800">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
+        Email o contraseña incorrectos
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <label for="email" style="font-size:13px;line-height:18px;font-weight:800;color:#1A1853">Email</label>
+        <div class="fld is-error">
+          <svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3.5"/><path d="m4.5 8 7.5 5.5L19.5 8"/></svg>
+          <input id="email" class="fin" type="email" value="lucia@gmail.com" autocomplete="email" aria-invalid="true">
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <label for="clave" style="font-size:13px;line-height:18px;font-weight:800;color:#1A1853">Contraseña</label>
+        <div class="fld is-error">
+          <svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.1"/></svg>
+          <input id="clave" class="fin" type="password" value="clave1234" autocomplete="current-password" aria-invalid="true" style="padding-right:52px">
+          <button type="button" class="eye" aria-label="Mostrar contraseña">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;height:44px">
+      <label style="display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;font-weight:700;color:#1A1853;cursor:pointer">
+        <input type="checkbox" checked style="width:20px;height:20px;margin:0;accent-color:#F15A24">
+        Recordarme
+      </label>
+      <a href="#" style="display:flex;align-items:center;min-height:44px;font-size:14px;font-weight:800">¿Olvidaste tu contraseña?</a>
+    </div>
+
+    <button type="button" class="btn" style="width:100%;height:58px;border:0;border-radius:999px;background:#F15A24;color:#FFFFFF;box-shadow:0 10px 22px rgba(241,90,36,.28), inset 0 -5px 0 rgba(209,74,26,.6);padding:0 0 4px;font-family:'Nunito',system-ui,sans-serif;font-size:24px;line-height:28px;font-weight:800">Iniciar sesión</button>
+
+    <div style="display:flex;justify-content:center;align-items:center;gap:4px;min-height:44px;font-size:15px;font-weight:600;color:#64748B">
+      ¿No tienes cuenta?
+      <a href="#" style="display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-weight:800">Regístrate</a>
+    </div>
+
+    <div style="display:flex;justify-content:center;align-items:center;gap:6px;font-size:13px;line-height:20px;font-weight:700;color:#64748B">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+      Paita, Piura
+    </div>
+  </div>
+
+  <svg width="402" height="64" viewBox="0 0 402 64" style="position:absolute;left:0;bottom:0" aria-hidden="true">
+    <path d="M0 22C40 8 80 8 120 20S200 34 250 20 340 6 402 18V64H0Z" fill="#39B9E8" fill-opacity=".45"/>
+    <path d="M0 36C50 24 96 24 146 34S250 48 300 34 370 24 402 32V64H0Z" fill="#087AC1"/>
+  </svg>
+
+</div>
+</div>
+<script>
+class DCLogic{constructor(){this.props={};}}
+</script>
+<script>
+
+class Component extends DCLogic {
+  renderVals() {
+    var self = this;
+    if (!this._setRoot) {
+      this._setRoot = function (el) {
+        if (el) { self.boot(el); } else { self.halt(); }
+      };
+    }
+    return { rootRef: this._setRoot };
+  }
+
+  componentDidMount() {
+    var self = this;
+    this._late = setTimeout(function () {
+      if (!self._on) {
+        var el = document.querySelector('[data-banner-root]');
+        if (el) { self.boot(el); }
+      }
+    }, 600);
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this._late);
+    this.halt();
+  }
+
+  halt() {
+    this._on = false;
+    if (this._raf) { cancelAnimationFrame(this._raf); }
+  }
+
+  boot(root) {
+    if (this._on) { return; }
+    var rider = root.querySelector('[data-rider]');
+    if (!rider) { return; }
+    this._on = true;
+    var self = this;
+    var trails = root.querySelectorAll('[data-trail]');
+    var spd = parseFloat(this.props.speed) || 1;
+
+    // calles del mapa: cruces = (columna, fila)
+    var V = [22, 112, 205, 292, 384];
+    var H = [40, 120, 198, 272];
+    var R = 13, SPEED = 72, HALF_W = 15, HALF_H = 28;
+    var P = [], L = [], seq = [], idx = 0, s = 0;
+
+    function ok(i, j) { return i >= 0 && i < V.length && j >= 0 && j < H.length && !(i === 0 && j === 0); }
+    function nbrs(i, j) {
+      return [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]].filter(function (p) { return ok(p[0], p[1]); });
+    }
+    function pos(n) { return { x: V[n[0]], y: H[n[1]] }; }
+    function push(x, y) {
+      var n = P.length;
+      if (n) {
+        var dx = x - P[n - 1].x, dy = y - P[n - 1].y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < 0.01) { return; }
+        L.push(L[n - 1] + d);
+      } else { L.push(0); }
+      P.push({ x: x, y: y });
+    }
+
+    // en cada cruce elige una calle al azar (sin darse la vuelta; seguir recto pesa el doble)
+    function pickNext() {
+      var last = seq[seq.length - 1], before = seq[seq.length - 2];
+      var c = nbrs(last[0], last[1]);
+      var pool = [];
+      c.forEach(function (p) {
+        if (before && p[0] === before[0] && p[1] === before[1]) { return; }
+        pool.push(p);
+        if (before && p[0] - last[0] === last[0] - before[0] && p[1] - last[1] === last[1] - before[1]) { pool.push(p); }
+      });
+      if (!pool.length) { pool = c; }
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    function extend() {
+      seq.push(pickNext());
+      var k = seq.length - 2;
+      var pa = pos(seq[k - 1]), pb = pos(seq[k]), pc = pos(seq[k + 1]);
+      var d1x = Math.sign(pb.x - pa.x), d1y = Math.sign(pb.y - pa.y);
+      var d2x = Math.sign(pc.x - pb.x), d2y = Math.sign(pc.y - pb.y);
+      if (seq.length > 40) { seq.shift(); }
+      if (d1x === d2x && d1y === d2y) { push(pb.x, pb.y); return; }
+      var ax = pb.x - d1x * R, ay = pb.y - d1y * R;
+      var bx = pb.x + d2x * R, by = pb.y + d2y * R;
+      push(ax, ay);
+      for (var t = 1; t <= 8; t++) {
+        var u = t / 8, w = 1 - u;
+        push(w * w * ax + 2 * w * u * pb.x + u * u * bx, w * w * ay + 2 * w * u * pb.y + u * u * by);
+      }
+    }
+
+    function at(q) {
+      var n = P.length;
+      if (q <= 0) { return P[0]; }
+      if (q >= L[n - 1]) { return P[n - 1]; }
+      var i = idx;
+      if (i > n - 2) { i = n - 2; }
+      while (i > 0 && L[i] > q) { i--; }
+      while (i < n - 2 && L[i + 1] < q) { i++; }
+      var f = (q - L[i]) / (L[i + 1] - L[i]);
+      return { x: P[i].x + (P[i + 1].x - P[i].x) * f, y: P[i].y + (P[i + 1].y - P[i].y) * f, i: i };
+    }
+
+    function trail(q0, q1) {
+      var d = '';
+      for (var q = q0; q < q1; q += 6) {
+        var t = at(q);
+        d += (d ? 'L' : 'M') + t.x.toFixed(1) + ' ' + t.y.toFixed(1);
+      }
+      var e = at(q1);
+      return d + (d ? 'L' : 'M') + e.x.toFixed(1) + ' ' + e.y.toFixed(1);
+    }
+
+    function draw() {
+      var p = at(s);
+      if (p.i !== undefined) { idx = p.i; }
+      var a = at(s - 7), b = at(s + 7);
+      var deg = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI + 90;
+      rider.style.transform = 'translate(' + (p.x - HALF_W).toFixed(2) + 'px,' + (p.y - HALF_H).toFixed(2) + 'px) rotate(' + deg.toFixed(1) + 'deg)';
+      var lens = [150, 90, 40];
+      for (var k = 0; k < trails.length && k < 3; k++) {
+        trails[k].setAttribute('d', trail(Math.max(0, s - lens[k]), s));
+      }
+      if (idx > 160) {
+        var cut = idx - 50, base = L[cut];
+        P.splice(0, cut);
+        L.splice(0, cut);
+        for (var j = 0; j < L.length; j++) { L[j] -= base; }
+        s -= base;
+        idx -= cut;
+      }
+    }
+
+    // arranca en un cruce cualquiera
+    var all = [];
+    for (var i = 0; i < V.length; i++) {
+      for (var j = 0; j < H.length; j++) { if (ok(i, j)) { all.push([i, j]); } }
+    }
+    var n0 = all[Math.floor(Math.random() * all.length)];
+    var nb = nbrs(n0[0], n0[1]);
+    var n1 = nb[Math.floor(Math.random() * nb.length)];
+    seq = [n0, n1];
+    push(pos(n0).x, pos(n0).y);
+    while (L[L.length - 1] < 400) { extend(); }
+    s = 20;
+
+    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) { s = 60; draw(); return; }
+
+    var last = 0;
+    function frame(now) {
+      if (!self._on) { return; }
+      var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+      last = now;
+      s += dt * SPEED * spd;
+      while (L[L.length - 1] - s < 260) { extend(); }
+      draw();
+      self._raf = requestAnimationFrame(frame);
+    }
+    this._raf = requestAnimationFrame(frame);
+  }
+}
+
+var __c=new Component();__c.props.speed=1;__c.boot(document.querySelector('[data-banner-root]'));
+document.querySelectorAll('.eye').forEach(function(b){b.addEventListener('click',function(){var i=document.getElementById('clave');if(i&&!i.disabled){i.type=i.type==='password'?'text':'password';}});});
+</script>
+</body>
+</html>

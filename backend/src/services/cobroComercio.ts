@@ -89,6 +89,25 @@ async function confirmarCobroDeComida(orderId: string, paymentId: string, metodo
   await anunciarPedidoPagado(orderId)
 }
 
+/**
+ * Anota lo que Mercado Pago descontó DE VERDAD (ciclo 92). `gateway_fee` es lo
+ * que se estimó y se le cobró al cliente; esto es lo real, para comprobar que
+ * cubre y recalibrarla si la tarifa de la cuenta cambia. Nunca tumba el cobro.
+ */
+async function guardarComisionReal(orderId: string, pago: MpPayment): Promise<void> {
+  const fee = (pago.fee_details ?? [])
+    .filter((f) => f.fee_payer === 'collector')
+    .reduce((a, f) => a + Number(f.amount), 0)
+  const neto = pago.transaction_details?.net_received_amount
+  if (!(fee > 0) && neto == null) return
+  await query(
+    `UPDATE merchant_charges
+        SET mp_fee = COALESCE($2, mp_fee), mp_net_received = COALESCE($3, mp_net_received)
+      WHERE order_id = $1`,
+    [orderId, fee > 0 ? Math.round(fee * 100) / 100 : null, neto ?? null],
+  ).catch((err) => console.error('[cobro] no se pudo anotar la comisión real:', err))
+}
+
 /** El intento se cayó. La fila queda para reintentar con otro medio. */
 async function marcarComidaFallida(orderId: string) {
   await query(
@@ -127,10 +146,17 @@ export async function aplicarPago(
     )
     const esperado = Number(fila?.charged_amount ?? NaN)
     if (!(pago.transaction_amount + 0.005 >= esperado)) {
-      console.error(`[cobro] Pago ${pago.id} por S/ ${pago.transaction_amount}, se esperaba S/ ${esperado} (pedido ${orderId})`)
-      return 'ignored'
+      // Plan 92: puede ser un pago que empezó a tiempo con el precio CON promo y
+      // llegó después de que el barrido la quitara. Ese pago no se ignora: se
+      // restaura la promo tal cual estaba y se da por pagado.
+      const { restaurarPromo } = await import('./promoPlazo')
+      if (!(await restaurarPromo(orderId, pago.transaction_amount))) {
+        console.error(`[cobro] Pago ${pago.id} por S/ ${pago.transaction_amount}, se esperaba S/ ${esperado} (pedido ${orderId})`)
+        return 'ignored'
+      }
     }
     await confirmarCobroDeComida(orderId, String(pago.id), metodoDelPago(pago))
+    await guardarComisionReal(orderId, pago)
     return 'paid'
   }
 
@@ -219,8 +245,8 @@ const AVISO_AL_CLIENTE: Record<MotivoSinPago, { titulo: string; cuerpo: string }
  * Cancela un pedido de comercio que no se pagó. Lo usan el barrido (motivo
  * `SIN_PAGO`) y el cliente que decide no pagarlo (`CLIENTE_DESISTIO`).
  *
- * Solo toca pedidos sin pagar: uno pagado lo cancela el local o el admin, con
- * reembolso. La cocina no lo vio nunca —el tablero filtra por pagado— y la
+ * Solo toca pedidos sin pagar. Los pagados tienen su cancelación aparte: la
+ * voluntaria del cliente no devuelve dinero. La cocina no lo vio nunca —el tablero filtra por pagado— y la
  * flota tampoco, así que no hay a quién más avisar que al cliente.
  *
  * Los cupos de promoción se liberan solos: se cuentan sobre pedidos no

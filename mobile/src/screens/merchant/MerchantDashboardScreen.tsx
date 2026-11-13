@@ -557,7 +557,7 @@ const styles = StyleSheet.create({
   },
   toggleText: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   segmented: {
     flexDirection: 'row',
@@ -835,7 +835,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   rankTextTop: {
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   platoInfo: {
     flex: 1,

@@ -67,7 +67,7 @@ export const ChatInput = ({ disabled, onSend, onSendPhoto }: ChatInputProps) => 
         disabled={!canSend}
         accessibilityLabel="Enviar mensaje"
       >
-        <Ionicons name="send" size={18} color="#FFFFFF" />
+        <Ionicons name="send" size={18} color={Colors.white} />
       </TouchableOpacity>
     </View>
   )

@@ -38,6 +38,9 @@ export interface MpPayment {
   collector_id: number | null
   payment_method_id: string
   date_approved: string | null
+  /** Lo que Mercado Pago descuenta al vendedor (`fee_payer: 'collector'`). */
+  fee_details?: { type: string; amount: number; fee_payer: string }[]
+  transaction_details?: { net_received_amount?: number }
 }
 
 export interface MpPreference {

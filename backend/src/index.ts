@@ -21,6 +21,8 @@ import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import chatSafetyRoutes from './routes/chatSafety'
 import driverRoutes from './routes/drivers'
+import sugerenciaRoutes from './routes/sugerencias'
+import sosRoutes from './routes/sos'
 import handoffRoutes from './routes/handoff'
 import merchantRoutes from './routes/merchants'
 import merchantGroupRoutes from './routes/merchantGroups'
@@ -143,6 +145,9 @@ app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(chatSafetyRoutes)
 app.use(driverRoutes)
+// Plan 93: sugerencias de traspaso al repartidor más cercano.
+app.use(sugerenciaRoutes)
+app.use(sosRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
 app.use(merchantRoutes)

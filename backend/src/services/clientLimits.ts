@@ -1,9 +1,9 @@
-import { queryOne } from '../db'
+import { query, queryOne } from '../db'
 import {
   MAX_ACTIVE_ORDERS_PER_CLIENT,
-  CANCEL_COOLDOWN_WINDOW_HOURS,
   CANCEL_REASONS_QUE_CUENTAN,
-  cooldownMinutos,
+  CANCEL_DAILY_MAX,
+  esperaPorCancelaciones,
 } from '../config/orderLifetime'
 
 // ============================================================
@@ -61,39 +61,32 @@ export async function puedeCrearMandado(clientId: string): Promise<ResultadoLimi
     return { ok: false, motivo: 'too_many_active', activos: vivos }
   }
 
-  // Cancelaciones CARAS de las últimas 24 h. La auditoría ya guarda quién
-  // canceló y cuándo, así que esto no necesita tabla propia.
+  // Cancelaciones que cuentan, de las últimas 24 h (lo más largo que mira
+  // cualquiera de las dos reglas). La auditoría ya guarda quién canceló y
+  // cuándo, y en `snapshot` la foto del pedido: con ella se descartan la comida
+  // de Courier y lo cancelado dentro de la ventana de gracia, que nunca llegó a
+  // la flota (`announced_at` vacío). Las dos contaban antes por error.
   //
-  // `reason_code` filtra las que le costaron algo a alguien: las que expiró el
-  // sistema, o las que el cliente descartó dentro de la ventana de gracia sin
-  // que ningún repartidor se enterara, no cuentan.
   // Postgres devuelve los SEGUNDOS transcurridos, no la fecha. `created_at` es
   // `timestamp` sin zona y `new Date('2026-08-09 20:35:00')` lo interpreta como
-  // hora local: en Perú (UTC-5) eso corría el castigo cinco horas, y un
-  // cooldown de una hora se anunciaba como seis. Un número de segundos no tiene
-  // zona que malinterpretar.
-  const cancelaciones = await queryOne<{ n: string; desde_ultima_seg: string | null }>(
-    `SELECT count(*)::text AS n,
-            EXTRACT(EPOCH FROM (now() - max(created_at AT TIME ZONE 'UTC')))::text AS desde_ultima_seg
+  // hora local: en Perú (UTC-5) eso corría el castigo cinco horas. Un número de
+  // segundos no tiene zona que malinterpretar.
+  const rows = await query<{ hace_seg: string }>(
+    `SELECT EXTRACT(EPOCH FROM (now() - (created_at AT TIME ZONE 'UTC')))::text AS hace_seg
        FROM order_audit
       WHERE action = 'ORDER_CANCELLED'
         AND cancelled_by = $1
         AND reason_code = ANY($2)
-        AND (created_at AT TIME ZONE 'UTC') > now() - ($3 || ' hours')::interval`,
-    [clientId, [...CANCEL_REASONS_QUE_CUENTAN], String(CANCEL_COOLDOWN_WINDOW_HOURS)],
+        AND COALESCE(snapshot->>'order_kind', 'ERRAND') = 'ERRAND'
+        AND snapshot->>'announced_at' IS NOT NULL
+        AND (created_at AT TIME ZONE 'UTC') > now() - interval '24 hours'
+      ORDER BY created_at DESC
+      LIMIT $3`,
+    [clientId, [...CANCEL_REASONS_QUE_CUENTAN], Math.max(CANCEL_DAILY_MAX, 50)],
   )
 
-  const previas = Number(cancelaciones?.n ?? 0)
-  const castigo = cooldownMinutos(previas)
-  if (castigo === 0 || cancelaciones?.desde_ultima_seg == null) return { ok: true }
-
-  // El castigo corre desde la ÚLTIMA cancelación, no desde la primera: si no,
-  // bastaría con esperar a que la ventana de 24 h se vaciara sola mientras se
-  // sigue cancelando.
-  const transcurridos = Number(cancelaciones.desde_ultima_seg)
-  const faltan = Math.ceil((castigo * 60 - transcurridos) / 60)
+  const faltan = esperaPorCancelaciones(rows.map((r) => Number(r.hace_seg)))
   if (faltan <= 0) return { ok: true }
-
   return { ok: false, motivo: 'cooldown', esperaMinutos: faltan }
 }
 
@@ -110,7 +103,7 @@ export function mensajeDeBloqueo(resultado: ResultadoLimite): string {
   const minutos = resultado.esperaMinutos ?? 0
   if (minutos >= 60) {
     const horas = Math.ceil(minutos / 60)
-    return `Cancelaste varios mandados hoy. Podrás pedir otro en ${horas} ${horas === 1 ? 'hora' : 'horas'}.`
+    return `Cancelaste varios mandados seguidos. Podrás pedir otro en ${horas} ${horas === 1 ? 'hora' : 'horas'}.`
   }
-  return `Cancelaste varios mandados hoy. Podrás pedir otro en ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}.`
+  return `Cancelaste varios mandados seguidos. Podrás pedir otro en ${minutos} ${minutos === 1 ? 'minuto' : 'minutos'}.`
 }

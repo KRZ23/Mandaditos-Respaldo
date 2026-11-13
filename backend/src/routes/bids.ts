@@ -1,3 +1,4 @@
+import { avisarAsignacion } from '../services/asignacion'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { queryOne } from '../db'
@@ -18,6 +19,7 @@ import {
   listMyBids,
   placeBid,
   withdrawBid,
+  rejectBid,
   type PlaceBidError,
 } from '../services/bids'
 
@@ -189,10 +191,49 @@ const ACCEPT_MESSAGES = {
   order_taken: 'Este mandado ya tiene repartidor',
 } as const
 
+// 2026-11-09: el cliente rechaza una oferta. Al repartidor le llega en el
+// acto (`bid:rejected` con `client_rejected`) en vez de esperar a que venza.
+router.post('/orders/:id/bids/:bidId/reject', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const order = await queryOne<{ client_id: string }>('SELECT client_id FROM orders WHERE id = $1', [req.params.id])
+    if (!order) {
+      res.status(404).json({ error: 'Order not found' })
+      return
+    }
+    if (order.client_id !== req.user!.userId) {
+      res.status(403).json({ error: 'Not your order' })
+      return
+    }
+    const orderId = String(req.params.id)
+    const bidId = String(req.params.bidId)
+    const driverId = await rejectBid(orderId, bidId)
+    // Ya no estaba viva (venció, la retiró, la eligieron): no es un error.
+    if (!driverId) {
+      res.json({ ok: true, already: true })
+      return
+    }
+    getIo().to(`user:${driverId}`).emit('bid:rejected', { orderId, bidId, reason: 'client_rejected' })
+    getIo().to(`order:${orderId}`).emit('bid:gone', { orderId, bidId, reason: 'rejected' })
+    // Y por push: con la app cerrada o en otra app, el socket no llega.
+    notifyUser(
+      driverId,
+      'El cliente rechazó tu oferta',
+      'Puedes ofrecer otro precio o pasar a otro mandado.',
+      { type: 'bid_rejected', orderId },
+    ).catch(() => {})
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[Bids] reject error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, res: Response) => {
   try {
-    const order = await queryOne<{ client_id: string; order_kind: string; merchant_id: string | null }>(
-      'SELECT client_id, order_kind, merchant_id FROM orders WHERE id = $1',
+    const order = await queryOne<{ client_id: string; order_kind: string; merchant_id: string | null; merchant_name: string | null }>(
+      `SELECT o.client_id, o.order_kind, o.merchant_id, m.name AS merchant_name
+         FROM orders o LEFT JOIN merchants m ON m.id = o.merchant_id
+        WHERE o.id = $1`,
       [req.params.id],
     )
     if (!order) {
@@ -214,107 +255,12 @@ router.post('/orders/:id/bids/:bidId/accept', requireAuth, async (req: Request, 
       return
     }
 
-    const timestamp = new Date().toISOString()
     const orderId = String(req.params.id)
 
-    // Al cliente (y a él mismo en otro dispositivo): el mandado ya tiene dueño.
-    getIo().to(`order:${orderId}`).emit('order:status', {
-      orderId,
-      status: 'ASSIGNED',
-      timestamp,
-    })
-    // Y a los repartidores, para que salga de su lista de disponibles.
-    getIo().to(DRIVERS_ROOM).emit('order:taken', { orderId })
-
-    // Al ganador, por su room de usuario: no está en la del pedido hasta ahora.
-    getIo().to(`user:${result.driverId}`).emit('bid:accepted', {
-      orderId,
-      bidId: String(req.params.bidId),
-      amount: result.amount,
-      deliveryId: result.deliveryId,
-    })
-
-    // Ciclo 5 — al comercio: quién va a recoger. Solo para pedidos MERCHANT.
-    if (order.order_kind === 'MERCHANT' && order.merchant_id) {
-      const driver = await queryOne<{ first_name: string; last_name: string; vehicle_plate: string | null }>(
-        `SELECT first_name, last_name, vehicle_plate FROM users WHERE id = $1`,
-        [result.driverId],
-      )
-      if (driver) {
-        // ETA aproximado: distancia del comercio al punto de recojo a 30 km/h.
-        // La consulta del comercio ya la tenemos en el order; si pickup_lat/lng
-        // están, usamos Haversine simplificado.
-        const pickupRow = await queryOne<{ pickup_lat: string | null; pickup_lng: string | null }>(
-          `SELECT pickup_lat, pickup_lng FROM orders WHERE id = $1`,
-          [orderId],
-        )
-        let etaMinutes: number | null = null
-        if (pickupRow?.pickup_lat && pickupRow?.pickup_lng) {
-          const merchantRow = await queryOne<{ lat: string; lng: string }>(
-            `SELECT lat, lng FROM merchants WHERE id = $1`,
-            [order.merchant_id],
-          )
-          if (merchantRow) {
-            const dlat = (Number(pickupRow.pickup_lat) - Number(merchantRow.lat)) * Math.PI / 180
-            const dlng = (Number(pickupRow.pickup_lng) - Number(merchantRow.lng)) * Math.PI / 180
-            const a = Math.sin(dlat / 2) ** 2 +
-              Math.cos(Number(merchantRow.lat) * Math.PI / 180) *
-              Math.cos(Number(pickupRow.pickup_lat) * Math.PI / 180) *
-              Math.sin(dlng / 2) ** 2
-            const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-            etaMinutes = Math.max(1, Math.round((distKm / 30) * 60))
-          }
-        }
-        getIo().to(`merchant:${order.merchant_id}`).emit('merchant:order:driver', {
-          orderId,
-          merchantId: order.merchant_id,
-          driverName: `${driver.first_name} ${driver.last_name.charAt(0)}.`,
-          driverPlate: driver.vehicle_plate,
-          etaMinutes,
-        })
-      }
-    }
-    notifyUser(
-      result.driverId,
-      'Te eligieron',
-      `El cliente aceptó tu oferta de S/ ${result.amount.toFixed(2)}`,
-      { type: 'bid_accepted', orderId },
-    ).catch(() => {})
-
-    // A los que perdieron. Sin push: enterarse por una notificación de que no te
-    // eligieron es peor que verlo en la app cuando la abras.
-    for (const loser of result.rejected) {
-      getIo().to(`user:${loser.driverId}`).emit('bid:rejected', {
-        orderId,
-        bidId: loser.bidId,
-        reason: 'other_driver',
-      })
-      // Y a la room del pedido, para que la fila salga de la lista del cliente
-      // sin esperar a que la vuelva a pedir.
-      getIo().to(`order:${orderId}`).emit('bid:gone', {
-        orderId,
-        bidId: loser.bidId,
-        reason: 'rejected',
-      })
-    }
-
-    // Y a los clientes de los mandados donde el ganador tenía ofertas vivas: esa
-    // fila desaparece de su lista porque el repartidor ya está ocupado.
-    for (const gone of result.withdrawn) {
-      getIo().to(`order:${gone.orderId}`).emit('bid:gone', {
-        orderId: gone.orderId,
-        bidId: gone.bidId,
-        reason: 'withdrawn',
-      })
-      // Al propio ganador también: su lista de disponibles seguiría mostrando
-      // esas ofertas como vivas, con el cronómetro corriendo, hasta que volviera
-      // a la pantalla y las recargara.
-      getIo().to(`user:${result.driverId}`).emit('bid:rejected', {
-        orderId: gone.orderId,
-        bidId: gone.bidId,
-        reason: 'busy',
-      })
-    }
+    // Plan 93: los avisos de una asignación (cliente, flota, comercio, perdedores
+    // y retiradas) viven en `avisarAsignacion`, compartidos con el admin y con
+    // las sugerencias.
+    await avisarAsignacion(orderId, result, 'BID', String(req.params.bidId))
 
     res.json({
       orderId,

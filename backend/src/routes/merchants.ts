@@ -1,11 +1,13 @@
+import { GATEWAY_FEE_ENABLED, GATEWAY_FEE_RATE, GATEWAY_FEE_FIXED } from '../config/gatewayFee'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { requireMerchantMember, requireMerchantOwner } from '../middleware/merchant'
+import { courierDiscovery } from '../services/courierDiscovery'
 import { SQL_COMERCIO_PEDIBLE, comprobarDisponibilidad } from '../services/merchantAvailability'
 import { estimarFeeDelivery } from '../services/merchantOrders'
-import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE } from '../config/merchants'
+import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE, sqlPrepVisible } from '../config/merchants'
 
 const router = Router()
 
@@ -45,6 +47,17 @@ const catalogoQuery = z.object({
   q: z.string().trim().min(1).max(60).optional(),
 })
 
+router.get('/courier/discovery', requireAuth, async (req: Request, res: Response) => {
+  const parsed = catalogoQuery.safeParse(req.query)
+  if (!parsed.success) { res.status(400).json({ error: 'Faltan las coordenadas de entrega' }); return }
+  try {
+    res.json(await courierDiscovery(parsed.data.lat, parsed.data.lng))
+  } catch (error) {
+    console.error('[Courier] discovery:', error)
+    res.status(500).json({ error: 'No pudimos cargar los productos' })
+  }
+})
+
 router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
   const parsed = catalogoQuery.safeParse(req.query)
   if (!parsed.success) {
@@ -69,7 +82,7 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
                 cos(radians($1)) * cos(radians(m.lat)) * cos(radians(m.lng) - radians($2))
                 + sin(radians($1)) * sin(radians(m.lat))
               )))::numeric, 2) AS distancia_km,
-              m.default_prep_minutes,
+              ${sqlPrepVisible('m')} AS default_prep_minutes,
               (SELECT count(*) FROM menu_promotions p
                 WHERE p.merchant_id = m.id AND p.is_active = true
                   AND (p.starts_at IS NULL OR p.starts_at <= now())
@@ -131,7 +144,7 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       payment_mode: string
     }>(
       `SELECT id, name, kind, address, lat, lng, logo_file_name,
-              default_prep_minutes, delivery_radius_km, menu_version, status,
+              ${sqlPrepVisible('merchants')} AS default_prep_minutes, delivery_radius_km, menu_version, status,
               immediate_dispatch, payment_mode
          FROM merchants WHERE id = $1`,
       [req.params.id],
@@ -163,6 +176,14 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       // Ciclo 81: con QR_MANUAL el checkout solo ofrece Yape/Plin al QR del
       // local; la tarjeta no existe en ese modo.
       paymentMode: m.payment_mode,
+      // Ciclo 92: cómo se calcula la tarifa de servicio (la comisión de la
+      // pasarela) que el checkout suma a la comida. `null` en QR manual: no hay
+      // pasarela. La app muestra el desglose con esta MISMA fórmula; quien cobra
+      // es el servidor, y el monto final de la compra (`foodTotal`) sale de él.
+      serviceFee:
+        m.payment_mode === 'QR_MANUAL' || !GATEWAY_FEE_ENABLED
+          ? null
+          : { rate: GATEWAY_FEE_RATE, fixed: GATEWAY_FEE_FIXED },
       deliveryRadiusKm: Number(m.delivery_radius_km),
       // El carrito lo guarda y el checkout lo compara: si cambió y afecta a algo
       // suyo, se responde 409 con el diff en vez de cobrar y avisar después.

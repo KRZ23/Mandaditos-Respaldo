@@ -16,7 +16,7 @@ import type { Bid } from '../services'
  */
 
 /** Por qué se cayó la última oferta. Lo pinta la tarjeta hasta que se descarta. */
-export type BidOutcome = 'other_driver' | 'expired' | 'busy'
+export type BidOutcome = 'other_driver' | 'expired' | 'busy' | 'client_rejected'
 
 interface BidState {
   byOrderId: Record<string, Bid>
@@ -25,7 +25,7 @@ interface BidState {
   isPlacing: boolean
 
   refresh: () => Promise<void>
-  place: (orderId: string, amount: number) => Promise<{ ok: true } | { ok: false; message: string }>
+  place: (orderId: string, amount: number) => Promise<{ ok: true } | { ok: false; message: string; code?: string }>
   withdraw: (orderId: string) => Promise<boolean>
   /** Llega por socket: la oferta se cayó (venció, la eligieron a otro, o quedé ocupado). */
   markLost: (orderId: string, outcome: BidOutcome) => void
@@ -68,7 +68,8 @@ export const useBidStore = create<BidState>((set, get) => ({
       // ofertar por otra"); repetirlo tal cual es más útil que un texto genérico.
       const message =
         (err as { message?: string })?.message ?? 'No se pudo enviar la oferta'
-      return { ok: false, message }
+      // El código distingue una regla (penalidad, fuera de línea) de un fallo.
+      return { ok: false, message, code: (err as { code?: string })?.code }
     }
   },
 

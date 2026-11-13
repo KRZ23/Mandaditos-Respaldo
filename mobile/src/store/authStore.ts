@@ -1,8 +1,9 @@
 import { create } from 'zustand'
+import { usePostAuthStore } from './postAuthStore'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { User } from '../types'
 import { authService } from '../services'
-import type { AuthResponse, RegisterResponse, ModoDeUso } from '../services/authService'
+import type { AuthResponse, RegisterInput, RegisterResponse, ModoDeUso } from '../services/authService'
 import { apiService } from '../services'
 import { notificationService } from '../services/notifications'
 import { publishPublicKey } from '../services/keyService'
@@ -84,7 +85,7 @@ interface AuthState {
   /** Plan 90: la cuenta ya existía; su contraseña la vincula con Google. */
   linkGoogle: (idToken: string, password: string) => Promise<void>
   /** Ciclo 76: no abre sesión; manda un código al correo. */
-  register: (data: { email: string; password: string; firstName: string; lastName: string; phone: string; role: 'CLIENT' | 'DRIVER'; termsVersion: string }) => Promise<RegisterResponse>
+  register: (data: RegisterInput) => Promise<RegisterResponse>
   /** Ciclo 76: el código correcto abre la sesión, exactamente como el login. */
   verifyEmail: (email: string, code: string) => Promise<void>
   /** @returns segundos para poder pedir otro. */
@@ -111,6 +112,9 @@ async function abrirSesion(res: AuthResponse): Promise<void> {
   // Ciclo 80: si en este teléfono había otra cuenta, sus datos se borran antes
   // de mostrar nada.
   await asegurarDuenoDeDatos(res.user.id).catch(() => {})
+  // Antes de poner el usuario: si no, el navegador alcanzaría a montar el mapa
+  // un frame antes de la pantalla de carga.
+  if (res.user.role === 'CLIENT') usePostAuthStore.getState().begin()
   useAuthStore.setState({ user: res.user, token: res.token, isLoading: false })
   // E2EE: generar/recuperar el par X25519 y publicar la pública (Ciclo 15).
   publishPublicKey()
@@ -191,7 +195,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     if (res.user.role !== 'DRIVER') await detenerUbicacionSegundoPlano().catch(() => {})
     // Lo cargado pertenece al modo anterior: los pedidos de un repartidor no
     // son los de un cliente, y un borrador a medias no sobrevive al cambio.
-    useOrderStore.setState({ orders: [], activeOrder: null })
+    useOrderStore.setState({ orders: [], activeOrder: null, ordersFetchedAt: null })
     useBidStore.getState().reset()
     useOfertasStore.getState().reset()
     useChatStore.getState().reset()
@@ -237,6 +241,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     await detenerUbicacionSegundoPlano().catch(() => {})
     await limpiarDatosDeUsuario().catch(() => {})
     await AsyncStorage.removeItem(ULTIMO_USUARIO_KEY).catch(() => {})
+    usePostAuthStore.getState().finish()
     set({ user: null, token: null })
   },
 

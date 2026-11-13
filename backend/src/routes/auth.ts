@@ -25,6 +25,27 @@ import {
   refreshLimiter,
 } from '../middleware/rateLimit'
 import { estadoInicial } from '../config/accounts'
+import {
+  DNI_RE,
+  MENSAJE_FECHA,
+  mensajeNombre,
+  motivoFechaNacimiento,
+  motivoNombre,
+  normalizarNombre,
+} from '../config/identidad'
+
+/**
+ * Nombre o apellido escrito por la persona (2026-11-09): sin "G G", "asd" ni
+ * dígitos. Se guarda normalizado (sin espacios dobles). Ver `config/identidad.ts`.
+ */
+const nombreZ = (campo: 'nombres' | 'apellidos') =>
+  z
+    .string({ required_error: `Ingresa tus ${campo}` })
+    .transform(normalizarNombre)
+    .superRefine((v, ctx) => {
+      const motivo = motivoNombre(v)
+      if (motivo) ctx.addIssue({ code: z.ZodIssueCode.custom, message: mensajeNombre(motivo, campo) })
+    })
 import { sendPasswordResetEmail, sendAccountExistsEmail } from '../services/mailer'
 import { clientIdsGoogle, TokenGoogleInvalido, verificarIdTokenGoogle } from '../services/googleTokens'
 import {
@@ -169,8 +190,8 @@ const loginSchema = z.object({
 const registerSchema = z.object({
   email: correo,
   password: z.string().min(8),
-  firstName: z.string().min(1),
-  lastName: z.string().min(1),
+  firstName: nombreZ('nombres'),
+  lastName: nombreZ('apellidos'),
   phone: z.string().min(1),
   /**
    * Ciclo 85: el registro público es solo para clientes.
@@ -195,7 +216,66 @@ const registerSchema = z.object({
   termsVersion: z
     .string({ required_error: 'Hay que aceptar los términos para crear una cuenta' })
     .min(1, 'Hay que aceptar los términos para crear una cuenta'),
+  /**
+   * 2026-11-09: una cuenta por persona. 8 dígitos; único entre las cuentas
+   * vivas (`users_dni_unico`). No se coteja con RENIEC: se comprueba la forma.
+   */
+  dni: z
+    .string({ required_error: 'Ingresa tu DNI' })
+    .trim()
+    .regex(DNI_RE, 'El DNI tiene 8 dígitos'),
+  /**
+   * `AAAA-MM-DD`. La edad se calcula con la fecha de hoy en Lima y tiene que
+   * ser de 18 o más (política de privacidad, "Menores"). Ver `config/identidad.ts`.
+   */
+  birthDate: z
+    .string({ required_error: 'Ingresa tu fecha de nacimiento' })
+    .trim()
+    .superRefine((v, ctx) => {
+      const motivo = motivoFechaNacimiento(v)
+      if (motivo) ctx.addIssue({ code: z.ZodIssueCode.custom, message: MENSAJE_FECHA[motivo] })
+    }),
 })
+
+/** El choque de DNI, que el registro sí tiene que contar (a diferencia del de correo). */
+const DNI_EN_USO = {
+  error: 'Ese DNI ya tiene una cuenta en Mandaditos. Si es tuya, inicia sesión o recupera tu contraseña.',
+  code: 'dni_en_uso',
+} as const
+
+/**
+ * ¿Puede este registro quedarse con el DNI? `propia` es la fila que el registro
+ * va a reusar (correo sin verificar), si la hay.
+ *
+ * - Lo tiene una cuenta verificada (o anterior a la verificación de correo) →
+ *   no: es de otra persona, o es suya y debe entrar con ella.
+ * - Lo tiene otra cuenta SIN verificar → se libera borrándola, igual que la
+ *   borraría el barrido de 7 días. Casi siempre es la misma persona que tipeó
+ *   mal su correo y vuelve a registrarse; sin esto quedaría bloqueada una
+ *   semana. Esa cuenta nunca tuvo sesión ni nada que perder.
+ */
+async function dniDisponible(dni: string, propia: string | null): Promise<boolean> {
+  const dueño = await queryOne<{ id: string; verificada: boolean }>(
+    `SELECT id, NOT (email_verification_required AND email_verified_at IS NULL) AS verificada
+       FROM users
+      WHERE dni = $1 AND deleted_at IS NULL`,
+    [dni],
+  )
+  if (!dueño || dueño.id === propia) return true
+  if (dueño.verificada) return false
+  try {
+    await query(
+      `DELETE FROM users
+        WHERE id = $1 AND email_verification_required AND email_verified_at IS NULL`,
+      [dueño.id],
+    )
+  } catch (err) {
+    // Algo la referencia y no se puede borrar: se le quita el DNI, que basta.
+    console.error('[Auth] no se pudo borrar la cuenta sin verificar que tenía el DNI:', err)
+    await query(`UPDATE users SET dni = NULL, birth_date = NULL WHERE id = $1 AND email_verified_at IS NULL`, [dueño.id])
+  }
+  return true
+}
 
 /**
  * Contraseñas demasiado fáciles de adivinar, rechazadas en registro y al
@@ -789,17 +869,29 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
     )
 
     let retryAfter = REENVIO_SEGUNDOS
+
+    // 2026-11-09: el DNI se mira solo cuando el registro va a escribir. Si el
+    // correo ya es de una cuenta verificada se sigue respondiendo como siempre
+    // —201 y un aviso al dueño—, para no delatar qué correos existen.
+    const escribe = !existente || (existente.email_verification_required && !existente.email_verified_at)
+    if (escribe && !(await dniDisponible(data.dni, existente?.id ?? null))) {
+      await padResponseTime(startedAt, MIN_REGISTRO_MS)
+      res.status(409).json(DNI_EN_USO)
+      return
+    }
+
     if (!existente) {
       const creado = await queryOne<{ id: string }>(
         `INSERT INTO users (email, password_hash, first_name, last_name, phone, role,
-           account_status, terms_accepted_at, terms_version, email_verification_required)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, true)
+           account_status, terms_accepted_at, terms_version, email_verification_required,
+           dni, birth_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, true, $9, $10::date)
          RETURNING id`,
         [data.email, password_hash, data.firstName, data.lastName, data.phone, data.role,
          accountStatus,
          // La que mandó la app, no `TERMS_VERSION`: si alguien tiene una versión
          // vieja instalada, lo que aceptó es lo que esa versión le mostró.
-         data.termsVersion],
+         data.termsVersion, data.dni, data.birthDate],
       )
       if (!creado) throw new Error('INSERT sin fila')
       retryAfter = await emitirCodigo(creado.id, data.email)
@@ -812,11 +904,12 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
       await queryOne(
         `UPDATE users
             SET password_hash = $2, first_name = $3, last_name = $4, phone = $5, role = $6,
-                account_status = $7, terms_accepted_at = now(), terms_version = $8
+                account_status = $7, terms_accepted_at = now(), terms_version = $8,
+                dni = $9, birth_date = $10::date
           WHERE id = $1
           RETURNING id`,
         [existente.id, password_hash, data.firstName, data.lastName, data.phone, data.role,
-         accountStatus, data.termsVersion],
+         accountStatus, data.termsVersion, data.dni, data.birthDate],
       )
       retryAfter = await emitirCodigo(existente.id, data.email)
     } else {
@@ -833,6 +926,14 @@ router.post('/auth/register', registerLimiter, async (req: Request, res: Respons
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    // Carrera: dos registros simultáneos con el mismo DNI. El índice
+    // `users_dni_unico` corta al segundo, y ese choque sí se cuenta.
+    if ((err as { code?: string; constraint?: string }).code === '23505'
+      && (err as { constraint?: string }).constraint === 'users_dni_unico') {
+      await padResponseTime(startedAt, MIN_REGISTRO_MS)
+      res.status(409).json(DNI_EN_USO)
       return
     }
     // Carrera: dos registros simultáneos con el mismo correo. El UNIQUE de
@@ -1157,8 +1258,10 @@ router.put('/auth/public-key', requireAuth, async (req: Request, res: Response) 
 // `login`/`register` (que devuelven lo mínimo para arrancar), pero sí por
 // `me` y por el perfil público del repartidor.
 const updateProfileSchema = z.object({
-  firstName: z.string().min(1).max(100).optional(),
-  lastName: z.string().min(1).max(100).optional(),
+  // Las mismas reglas que el registro: si no, el perfil sería la puerta para
+  // cambiarse el nombre a "G G".
+  firstName: nombreZ('nombres').optional(),
+  lastName: nombreZ('apellidos').optional(),
   phone: z.string().min(1).max(20).optional(),
   vehiclePlate: z.string().max(20).optional(),
 })

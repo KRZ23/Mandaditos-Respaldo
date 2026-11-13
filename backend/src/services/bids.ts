@@ -21,7 +21,7 @@ import { sqlVisibleParaFlota } from '../config/merchants'
 //     de siempre, con `deliveries_order_id_unico` como red debajo.
 
 /** Estados de un pedido en los que el repartidor todavía está ocupado con él. */
-const ACTIVE_ORDER_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
+export const ACTIVE_ORDER_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED']
 
 /**
  * ¿Este repartidor tiene las manos ocupadas? (ciclo 38)
@@ -38,7 +38,7 @@ const ACTIVE_ORDER_STATUSES = ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED
  *     moto, uno de ellos ya sin dueño asignado, es exactamente el escenario
  *     donde se pierden paquetes.
  */
-const DRIVER_OCUPADO_SQL = `
+export const DRIVER_OCUPADO_SQL = `
   SELECT 1 AS ok
     FROM deliveries d
     JOIN orders o ON o.id = d.order_id
@@ -70,6 +70,11 @@ export interface BidView {
   /** Al punto de recojo. `null` si el repartidor perdió la posición después de ofertar. */
   distanceKm: number | null
   etaMinutes: number | null
+  /** Archivo de la foto de perfil; `null` = iniciales. */
+  driverPhotoFileName: string | null
+  /** Promedio de estrellas; `null` sin calificaciones. */
+  driverRating: number | null
+  driverRatingCount: number
 }
 
 interface BidRow {
@@ -84,6 +89,9 @@ interface BidRow {
   last_name: string
   completed_errands: string
   distance_km: string | null
+  photo_file_name: string | null
+  rating_avg: string | null
+  rating_count: string
 }
 
 function mapBid(row: BidRow): BidView {
@@ -103,6 +111,9 @@ function mapBid(row: BidRow): BidView {
     // sobre calles que no consultamos sería inventarlo.
     distanceKm,
     etaMinutes: distanceKm == null ? null : Math.max(1, Math.round((distanceKm / AVERAGE_SPEED_KMH) * 60)),
+    driverPhotoFileName: row.photo_file_name ?? null,
+    driverRating: row.rating_avg == null ? null : Number(row.rating_avg),
+    driverRatingCount: Number(row.rating_count),
   }
 }
 
@@ -117,7 +128,11 @@ function mapBid(row: BidRow): BidView {
  */
 const BID_SELECT = `
   SELECT b.id, b.order_id, b.driver_id, b.amount, b.published_fee, b.created_at, b.expires_at,
-         u.first_name, u.last_name,
+         u.first_name, u.last_name, u.photo_file_name,
+         -- 2026-11-09: la cara y la calificación ayudan a elegir. La foto se
+         -- sirve con sesión por GET /users/:id/photo; acá solo va el nombre.
+         (SELECT round(avg(r.rating)::numeric, 1) FROM driver_reviews r WHERE r.driver_id = b.driver_id) AS rating_avg,
+         (SELECT count(*) FROM driver_reviews r WHERE r.driver_id = b.driver_id) AS rating_count,
          (SELECT count(*) FROM deliveries d
             JOIN orders o2 ON o2.id = d.order_id
            WHERE d.driver_id = b.driver_id
@@ -199,8 +214,11 @@ export async function placeBid(
     // Ciclo 81: un pedido de comercio sin pagar no admite ofertas aunque alguien
     // tenga su id: la bolsa no lo muestra, y esto cierra el acceso directo.
     `SELECT delivery_fee, client_id FROM orders o
-      WHERE id = $1 AND status = 'PENDING_ASSIGNMENT' AND ${sqlVisibleParaFlota('o')}`,
-    [orderId],
+      WHERE id = $1 AND status = 'PENDING_ASSIGNMENT' AND ${sqlVisibleParaFlota('o')}
+        -- Plan 93: sugerido a otro repartidor; nadie más lo oferta mientras tanto.
+        AND NOT EXISTS (SELECT 1 FROM order_suggestions s
+                         WHERE s.order_id = o.id AND s.outcome = 'PENDING' AND s.driver_id <> $2)`,
+    [orderId, driverId],
   )
   if (!order) return { ok: false, error: 'order_gone' }
   // Defensa en profundidad: `POST /orders` ya exige rol CLIENT, pero una cuenta
@@ -258,6 +276,29 @@ export async function withdrawBid(orderId: string, driverId: string): Promise<st
   return row?.id ?? null
 }
 
+/**
+ * 2026-11-09. El cliente rechaza una oferta. Antes "Rechazar" solo la ocultaba
+ * en su teléfono y el repartidor seguía esperando hasta que vencía. Devuelve
+ * el repartidor para avisarle, o `null` si la oferta ya no estaba viva.
+ */
+export async function rejectBid(orderId: string, bidId: string): Promise<string | null> {
+  return withTransaction(async (client) => {
+    const { rows } = await client.query<{ driver_id: string }>(
+      'SELECT driver_id FROM order_bids WHERE id = $1 AND order_id = $2', [bidId, orderId],
+    )
+    if (!rows[0]) return null
+    // Mismo lock que aceptar: rechazar no puede intercalarse entre la lectura
+    // de una oferta viva y su asignación, enviando dos resultados opuestos.
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [rows[0].driver_id])
+    const rejected = await client.query<{ driver_id: string }>(
+      `UPDATE order_bids SET status = 'REJECTED'
+        WHERE id = $1 AND order_id = $2 AND status = 'PENDING'
+        RETURNING driver_id`, [bidId, orderId],
+    )
+    return rejected.rows[0]?.driver_id ?? null
+  })
+}
+
 export type AcceptBidError = 'bid_gone' | 'driver_busy' | 'order_taken'
 
 export interface AcceptBidSuccess {
@@ -270,6 +311,8 @@ export interface AcceptBidSuccess {
   rejected: { bidId: string; driverId: string }[]
   /** Ofertas del ganador retiradas de otros mandados, por quedar ocupado. */
   withdrawn: { bidId: string; orderId: string }[]
+  /** Plan 93: a quién se le había sugerido y ya no (lo asignó otro camino). */
+  superseded?: string[]
 }
 
 export type AcceptBidResult = AcceptBidSuccess | { ok: false; error: AcceptBidError }
@@ -310,68 +353,97 @@ export async function acceptBid(orderId: string, bidId: string): Promise<AcceptB
     if (bid.rowCount === 0) return { ok: false, error: 'bid_gone' } as const
     const amount = Number(bid.rows[0].amount)
 
-    const busy = await client.query(DRIVER_OCUPADO_SQL, [driverId, ACTIVE_ORDER_STATUSES])
-    if ((busy.rowCount ?? 0) > 0) return { ok: false, error: 'driver_busy' } as const
-
-    // El estado se comprueba dentro del UPDATE, como en el `accept` que este
-    // ciclo reemplaza: dos elecciones del mismo cliente a la vez y la segunda
-    // no encuentra fila.
-    const taken = await client.query<{ client_id: string }>(
-      `UPDATE orders SET status = 'ASSIGNED', delivery_fee = $2
-        WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'
-        RETURNING client_id`,
-      [orderId, amount],
-    )
-    if (taken.rowCount === 0) return { ok: false, error: 'order_taken' } as const
-
-    const delivery = await client.query<{ id: string }>(
-      `INSERT INTO deliveries (order_id, driver_id) VALUES ($1, $2) RETURNING id`,
-      [orderId, driverId],
-    )
-
-    await client.query(`UPDATE order_bids SET status = 'ACCEPTED' WHERE id = $1`, [bidId])
-
-    const rejected = await client.query<{ id: string; driver_id: string }>(
-      `UPDATE order_bids SET status = 'REJECTED'
-        WHERE order_id = $1 AND id <> $2 AND status = 'PENDING'
-        RETURNING id, driver_id`,
-      [orderId, bidId],
-    )
-
-    // El ganador ya está ocupado: sus ofertas en otros mandados se van solas.
-    // Sin esto, otro cliente podría elegirlo y comerse un `driver_busy` que no
-    // tiene forma de anticipar.
-    const withdrawn = await client.query<{ id: string; order_id: string }>(
-      `UPDATE order_bids SET status = 'WITHDRAWN'
-        WHERE driver_id = $1 AND order_id <> $2 AND status = 'PENDING'
-        RETURNING id, order_id`,
-      [driverId, orderId],
-    )
-
-    // El precio final puede no ser el publicado: el pago tiene que reflejarlo,
-    // igual que hace `PUT /orders/:id/fee`.
-    //
-    // La condición es "todavía no se mandó ningún cargo", no `status = 'PENDING'`: la fila nace con el DEFAULT 'AUTHORIZED' y ese WHERE no
-    // acertaba nunca, así que el pago se quedaba con la tarifa publicada.
-    // Ahora que el checkout cobra `payments.total_amount`, eso sería cobrarle
-    // al cliente un importe distinto del que aceptó.
-    const pricing = priceOrder(amount)
-    await client.query(
-      `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
-        WHERE order_id = $4 AND provider_payment_id IS NULL`,
-      [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, orderId],
-    )
-
-    return {
-      ok: true,
-      clientId: taken.rows[0].client_id,
-      driverId,
-      deliveryId: delivery.rows[0].id,
-      amount,
-      rejected: rejected.rows.map((r) => ({ bidId: r.id, driverId: r.driver_id })),
-      withdrawn: withdrawn.rows.map((r) => ({ bidId: r.id, orderId: r.order_id })),
-    } as const
+    return asignarEnTransaccion(client, { orderId, driverId, amount, bidId })
   })
+}
+
+/**
+ * La asignación propiamente dicha, dentro de una transacción que YA tiene el
+ * advisory lock del repartidor. La comparten las tres formas de asignar (plan
+ * 93): el cliente que elige una oferta (`acceptBid`), el admin que asigna tras
+ * coordinar con alguien, y el repartidor que acepta una sugerencia. Que sea una
+ * sola función es lo que mantiene la garantía de UNA asignación por pedido: el
+ * `UPDATE … WHERE status = 'PENDING_ASSIGNMENT'` y el índice de una entrega viva
+ * por pedido valen igual para las tres.
+ *
+ * `bidId` es la oferta ganadora, o `null` si no la hubo (admin, sugerencia).
+ */
+export async function asignarEnTransaccion(
+  client: PoolClient,
+  p: { orderId: string; driverId: string; amount: number; bidId: string | null },
+): Promise<AcceptBidResult> {
+  const { orderId, driverId, amount, bidId } = p
+  const busy = await client.query(DRIVER_OCUPADO_SQL, [driverId, ACTIVE_ORDER_STATUSES])
+  if ((busy.rowCount ?? 0) > 0) return { ok: false, error: 'driver_busy' } as const
+
+  // El estado se comprueba dentro del UPDATE, como en el `accept` que este
+  // ciclo reemplaza: dos elecciones a la vez y la segunda no encuentra fila.
+  // `urgent_at` se limpia: ya tiene quien lo lleve.
+  const taken = await client.query<{ client_id: string }>(
+    `UPDATE orders SET status = 'ASSIGNED', delivery_fee = $2, urgent_at = NULL
+      WHERE id = $1 AND status = 'PENDING_ASSIGNMENT'
+      RETURNING client_id`,
+    [orderId, amount],
+  )
+  if (taken.rowCount === 0) return { ok: false, error: 'order_taken' } as const
+
+  const delivery = await client.query<{ id: string }>(
+    `INSERT INTO deliveries (order_id, driver_id) VALUES ($1, $2) RETURNING id`,
+    [orderId, driverId],
+  )
+
+  // Plan 93, fase 3: si el pedido estaba reservado como sugerencia, se cierra.
+  // ACCEPTED si es el mismo que la tenía; SUPERSEDED si lo asignó otro camino
+  // (el cliente eligió una oferta vieja, o el admin), y a ese hay que avisarle.
+  const sugerencias = await client.query<{ driver_id: string }>(
+    `UPDATE order_suggestions
+        SET outcome = CASE WHEN driver_id = $2 THEN 'ACCEPTED' ELSE 'SUPERSEDED' END,
+            responded_at = now()
+      WHERE order_id = $1 AND outcome = 'PENDING'
+      RETURNING driver_id`,
+    [orderId, driverId],
+  )
+
+  if (bidId) await client.query(`UPDATE order_bids SET status = 'ACCEPTED' WHERE id = $1`, [bidId])
+
+  // Sin oferta ganadora, TODAS las vivas de este pedido pierden.
+  const rejected = await client.query<{ id: string; driver_id: string }>(
+    `UPDATE order_bids SET status = 'REJECTED'
+      WHERE order_id = $1 AND ($2::uuid IS NULL OR id <> $2::uuid) AND status = 'PENDING'
+      RETURNING id, driver_id`,
+    [orderId, bidId],
+  )
+
+  // El ganador ya está ocupado: sus ofertas en otros mandados se van solas.
+  // Sin esto, otro cliente podría elegirlo y comerse un `driver_busy` que no
+  // tiene forma de anticipar.
+  const withdrawn = await client.query<{ id: string; order_id: string }>(
+    `UPDATE order_bids SET status = 'WITHDRAWN'
+      WHERE driver_id = $1 AND order_id <> $2 AND status = 'PENDING'
+      RETURNING id, order_id`,
+    [driverId, orderId],
+  )
+
+  // El precio final puede no ser el publicado: el pago tiene que reflejarlo,
+  // igual que hace `PUT /orders/:id/fee`. La condición es "todavía no se mandó
+  // ningún cargo": el pago se fija al emitir el cargo.
+  const pricing = priceOrder(amount)
+  await client.query(
+    `UPDATE payments SET total_amount = $1, platform_commission = $2, driver_earnings = $3
+      WHERE order_id = $4 AND provider_payment_id IS NULL`,
+    [pricing.totalAmount, pricing.platformCommission, pricing.driverEarnings, orderId],
+  )
+
+  return {
+    ok: true,
+    clientId: taken.rows[0].client_id,
+    driverId,
+    deliveryId: delivery.rows[0].id,
+    amount,
+    rejected: rejected.rows.map((r) => ({ bidId: r.id, driverId: r.driver_id })),
+    withdrawn: withdrawn.rows.map((r) => ({ bidId: r.id, orderId: r.order_id })),
+    superseded: sugerencias.rows.map((r) => r.driver_id).filter((id) => id !== driverId),
+  } as const
 }
 
 export interface ResolvedBid {

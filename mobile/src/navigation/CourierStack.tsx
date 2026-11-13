@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { Colors } from '../theme/colors'
+import { CourierDeliveryScreen } from '../screens/courier/CourierDeliveryScreen'
 import { CourierHomeScreen } from '../screens/courier/CourierHomeScreen'
 import { ComerciosScreen } from '../screens/courier/ComerciosScreen'
 import { CourierOrdersScreen } from '../screens/courier/CourierOrdersScreen'
@@ -13,6 +14,7 @@ import { CheckoutScreen } from '../screens/courier/CheckoutScreen'
 import { OrderSuccessScreen } from '../screens/courier/OrderSuccessScreen'
 import { CourierTrackingScreen } from '../screens/courier/CourierTrackingScreen'
 import { CourierPaymentScreen } from '../screens/courier/CourierPaymentScreen'
+import { ProfileScreen } from '../screens/client/ProfileScreen'
 import { useCourierStore } from '../store/courierStore'
 import { useDeviceLocation } from '../hooks/useDeviceLocation'
 import type { CourierStackParamList } from '../types/navigation'
@@ -33,6 +35,9 @@ export const CourierStack = () => {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: Colors.background },
+        // Solo la flecha: el título de la pantalla anterior salía como su
+        // nombre interno ("CourierHome") junto al botón de volver.
+        headerBackButtonDisplayMode: 'minimal',
       }}
     >
       <Stack.Screen name="CourierHome" component={CourierHomeScreen} />
@@ -44,7 +49,7 @@ export const CourierStack = () => {
       <Stack.Screen
         name="CourierOrders"
         component={CourierOrdersScreen}
-        options={{ headerShown: true, title: 'Mis Pedidos', headerTintColor: Colors.primary }}
+        options={{ headerShown: true, title: 'Mis pedidos', headerTintColor: Colors.primary }}
       />
       <Stack.Screen
         name="Promotions"
@@ -71,6 +76,7 @@ export const CourierStack = () => {
         component={CartScreen}
         options={{ headerShown: true, title: 'Carrito', headerTintColor: Colors.primary }}
       />
+      <Stack.Screen name="CourierDelivery" component={CourierDeliveryScreen} />
       <Stack.Screen
         name="Checkout"
         component={CheckoutScreen}
@@ -85,6 +91,11 @@ export const CourierStack = () => {
         name="CourierPayment"
         component={CourierPaymentScreen}
         options={{ headerShown: true, title: 'Pagar pedido', headerTintColor: Colors.primary }}
+      />
+      <Stack.Screen
+        name="Profile"
+        component={ProfileScreen}
+        // Trae su propia cabecera (con el menú), igual que en Mandados.
       />
       <Stack.Screen
         name="CourierTracking"

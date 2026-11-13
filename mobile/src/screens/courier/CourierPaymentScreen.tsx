@@ -14,6 +14,7 @@ import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 import { useCourierStore } from '../../store/courierStore'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { pilaDesdeInicio } from '../../navigation/courierNav'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'CourierPayment'>
 type Props = { route: RouteProp<CourierStackParamList, 'CourierPayment'> }
@@ -49,7 +50,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
       .then((r) => {
         // Se pagó entre medio (otra pestaña, el aviso que llegó tarde).
         if (r.paymentStatus === 'paid') {
-          navigation.replace('OrderSuccess', { orderId, pagado: true })
+          pilaDesdeInicio(navigation, { name: 'OrderSuccess', params: { orderId, pagado: true } })
           return
         }
         setMonto(r.payment?.amount ?? null)
@@ -63,7 +64,7 @@ export const CourierPaymentScreen = ({ route }: Props) => {
   const pagado = useCallback(
     (id: string) => {
       refreshOrders().catch(() => {})
-      navigation.replace('OrderSuccess', { orderId: id, pagado: true })
+      pilaDesdeInicio(navigation, { name: 'OrderSuccess', params: { orderId: id, pagado: true } })
     },
     [navigation, refreshOrders],
   )
@@ -249,5 +250,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: Colors.error,
   },
-  botonPeligroTexto: { ...typography.bodyBold, color: '#FFF' },
+  botonPeligroTexto: { ...typography.bodyBold, color: Colors.white },
 })

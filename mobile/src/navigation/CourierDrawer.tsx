@@ -8,7 +8,8 @@
 
 import React, { useMemo } from 'react'
 import { createDrawerNavigator } from '@react-navigation/drawer'
-import { CommonActions } from '@react-navigation/native'
+import { CommonActions, useNavigation } from '@react-navigation/native'
+import { CourierAvisoSheet } from '../components/CourierAvisoSheet'
 import { CourierStack } from './CourierStack'
 import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { useAuthStore } from '../store/authStore'
@@ -19,6 +20,7 @@ import { typography } from '../theme/claymorphism'
 const Drawer = createDrawerNavigator()
 
 export const CourierDrawer = () => {
+  const rootNavigation = useNavigation<any>()
   const logout = useAuthStore((s) => s.logout)
   const user = useAuthStore((s) => s.user)
   const { cambiar: pasarARepartidor, texto: textoRepartidor } = useCambiarModo('DRIVER')
@@ -43,32 +45,30 @@ export const CourierDrawer = () => {
       { route: 'CourierHome', label: 'Inicio', icon: 'home-outline' },
       { route: 'Comercios', label: 'Comercios', icon: 'storefront-outline' },
       { route: 'Promotions', label: 'Promociones', icon: 'pricetags-outline' },
-      { route: 'CourierOrders', label: 'Mis Pedidos', icon: 'receipt-outline' },
+      { route: 'CourierOrders', label: 'Mis pedidos', icon: 'receipt-outline' },
       { route: 'Cart', label: 'Carrito', icon: 'cart-outline' },
+      // La cuenta es una sola para Mandados y Courier: el mismo Perfil, y es
+      // el único lugar donde se cambian la foto y los datos.
+      { route: 'Profile', label: 'Perfil', icon: 'person-outline' },
     ],
     [],
   )
 
   return (
+    <>
     <Drawer.Navigator
       drawerContent={(props) => (
         <AppDrawerContent
           navigation={props.navigation}
           state={props.state}
-          items={[
-            ...items,
-            {
-              label: 'Volver a Mandados',
-              icon: 'swap-horizontal-outline',
-              dividerBefore: true,
-              tint: Colors.info,
-              onPress: () => {
-                props.navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))
-              },
-            },
-            ...itemsOtrosModos,
-          ]}
+          items={[...items, ...itemsOtrosModos]}
           onLogout={logout}
+          // 2026-11-09: el mismo selector que en Mandados, con Courier marcado.
+          modulo={{
+            actual: 'courier',
+            irAMandados: () => props.navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' })),
+            irACourier: () => {},
+          }}
         />
       )}
       screenOptions={{
@@ -85,5 +85,11 @@ export const CourierDrawer = () => {
         options={{ drawerItemStyle: { display: 'none' } }}
       />
     </Drawer.Navigator>
+    {/* 2026-11-09: Courier solo tiene comercios aliados. Si el que busca no
+        está, la salida es pedir por su cuenta y mandar a recoger. */}
+    <CourierAvisoSheet
+      onPedirMandado={() => rootNavigation.navigate('ClientTabs', { screen: 'Main', params: { screen: 'Home' } })}
+    />
+    </>
   )
 }

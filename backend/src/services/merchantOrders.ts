@@ -1,12 +1,14 @@
 import { query, queryOne, withTransaction } from '../db'
+import { PROMO_PAY_MINUTES } from '../config/orderLifetime'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { notifyUser, notifyUsers } from './notifications'
 import { comprobarDisponibilidad } from './merchantAvailability'
 import { aplicarPromo, vendibleAhora, type PromoVigente, type PrecioAplicado } from './menuPricing'
 import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } from '../config/deliveryCode'
 import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder, bandaDeTarifa } from '../config/pricing'
+import { cargoConPasarela } from '../config/gatewayFee'
 import { recorrido } from '../routes/pricing'
-import { BUSINESS_TIMEZONE } from '../config/merchants'
+import { BUSINESS_TIMEZONE, QUICK_ORDER_AUTO_READY } from '../config/merchants'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
@@ -19,21 +21,21 @@ import { cartaDelLocal, cartaDelPedido } from './catalogo'
 // ============================================================
 // El pedido MERCHANT nace PREPARING y en cocina. Aceptar no existe —
 // si el comercio se afilió es para atender, y un pedido pagado no se rechaza.
-// Lo que sí existe es la válvula: el incidente, auditado, que es el único
-// camino a CANCELLED junto con el admin.
+// El local puede reportar un incidente auditado. El cliente también puede
+// desistir sin reembolso con la confirmación de `cancelarCourierPagado`.
 //
 // El servidor calcula SIEMPRE los precios. El móvil manda `{itemId, cantidad,
 // opciones[]}` y nunca importes; un carrito que manda precios es un carrito
 // que un cliente modificado cobra a S/0.10.
 
-const redondear = (n: number) => Math.round(n * 100) / 100
+export const redondear = (n: number) => Math.round(n * 100) / 100
 
 /**
  * Lo mínimo que puede quedar por cobrar tras aplicar promociones. Un cargo de
  * S/0 lo rechaza la pasarela, así que ninguna promoción puede llevarse el
  * pedido entero.
  */
-const MINIMO_COBRABLE = 0.1
+export const MINIMO_COBRABLE = 0.1
 
 /** Error de negocio del checkout: la ruta lo traduce a un 409 con código. */
 export class CheckoutRechazado extends Error {
@@ -55,9 +57,9 @@ export interface LineaCheckoutInput {
 
 export interface CheckoutInput {
   merchantId: string
-  deliveryAddress: string
-  deliveryLat: number
-  deliveryLng: number
+  deliveryAddress?: string
+  deliveryLat?: number
+  deliveryLng?: number
   paymentMethod: string
   /** La versión que vio el carrito. Si el menú cambió, 409 con el diff. */
   menuVersion: number
@@ -307,31 +309,28 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       )
     }
 
-    // El radio lo pone EL COMERCIO, y se revalida con el punto de entrega real.
-    const radioKm = Number(m.delivery_radius_km)
-    const dist = 6371 * Math.acos(
-      Math.min(1, Math.max(-1,
-        Math.cos((input.deliveryLat * Math.PI) / 180) * Math.cos((Number(m.lat) * Math.PI) / 180) *
-          Math.cos((Number(m.lng) * Math.PI) / 180 - (input.deliveryLng * Math.PI) / 180) +
-        Math.sin((input.deliveryLat * Math.PI) / 180) * Math.sin((Number(m.lat) * Math.PI) / 180),
-      )),
-    )
-    if (dist > radioKm) {
-      throw new CheckoutRechazado('fuera_de_radio', 'La dirección de entrega está fuera del radio de este comercio.', {
-        distanceKm: redondear(dist),
-        maxKm: radioKm,
-      })
+    const pendingDestination = input.deliveryAddress === undefined && input.deliveryLat === undefined && input.deliveryLng === undefined
+    if (!pendingDestination && (input.deliveryAddress === undefined || input.deliveryLat === undefined || input.deliveryLng === undefined)) {
+      throw new CheckoutRechazado('destino_incompleto', 'Confirma todos los datos de entrega.')
     }
-
-    // Ciclo 70: la tarifa sale de la distancia comercio -> entrega, con el
-    // recargo horario que corresponda. Antes era el promedio de la zona, que
-    // cobraba lo mismo por tres cuadras que por medio pueblo.
-    const entrega = { lat: Number(input.deliveryLat), lng: Number(input.deliveryLng) }
-    const fee = await estimarFeeDelivery(
-      { lat: Number(m.lat), lng: Number(m.lng), delivery_radius_km: radioKm },
-      entrega,
-    )
-    const tramo = recorrido({ lat: Number(m.lat), lng: Number(m.lng) }, entrega)
+    let fee = MIN_FEE
+    let tramo: { km: number | null; min: number | null } = { km: null, min: null }
+    // Compatibilidad con pedidos de versiones anteriores, que ya elegían destino.
+    if (!pendingDestination) {
+      const radioKm = Number(m.delivery_radius_km)
+      const entrega = { lat: input.deliveryLat!, lng: input.deliveryLng! }
+      tramo = recorrido({ lat: Number(m.lat), lng: Number(m.lng) }, entrega)
+      const dist = 6371 * Math.acos(Math.min(1, Math.max(-1,
+        Math.cos(entrega.lat*Math.PI/180)*Math.cos(Number(m.lat)*Math.PI/180)*Math.cos((Number(m.lng)-entrega.lng)*Math.PI/180)
+        +Math.sin(entrega.lat*Math.PI/180)*Math.sin(Number(m.lat)*Math.PI/180))))
+      if (dist > radioKm) {
+        throw new CheckoutRechazado('fuera_de_radio', 'La dirección de entrega está fuera del radio de este comercio.', {
+          distanceKm: redondear(dist),
+          maxKm: radioKm,
+        })
+      }
+      fee = await estimarFeeDelivery({ lat: Number(m.lat), lng: Number(m.lng), delivery_radius_km: radioKm }, entrega)
+    }
 
     const agora = await client.query<{ hora: string }>(
       `SELECT to_char(now() AT TIME ZONE $1, 'HH24:MI:SS') AS hora`,
@@ -522,7 +521,6 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     )
     const totalProducto = redondear(subtotal - descuentoAplicado)
 
-    const total = redondear(totalProducto + fee)
     const orderId = randomUUID()
 
     // `payment_status` nace en 'pending', no en 'paid': el cobro ocurre DESPUÉS,
@@ -538,14 +536,14 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     //
     // `merchant_orders` nace en PREPARING igual en los dos casos: el comercio
     // confirma que tiene el producto y lo embolsa; lo que cambia es cuándo.
-    const estadoInicial = m.immediate_dispatch ? 'PENDING_ASSIGNMENT' : 'PREPARING'
+    const estadoInicial = !pendingDestination && m.immediate_dispatch ? 'PENDING_ASSIGNMENT' : 'PREPARING'
 
     await client.query(
       `INSERT INTO orders (id, client_id, order_kind, merchant_id, status,
          item_description, pickup_address, pickup_lat, pickup_lng,
          delivery_address, delivery_lat, delivery_lng,
-         delivery_fee, payment_method, payment_status, route_km, route_min, published_at, menu_list_id)
-       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now(), $16)`,
+         delivery_fee, payment_method, payment_status, route_km, route_min, published_at, menu_list_id, courier_delivery_pending)
+       VALUES ($1,$2,'MERCHANT',$3,$13,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$14,$15, now(), $16, $17)`,
       [
         orderId,
         clientId,
@@ -554,15 +552,16 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         m.address,
         Number(m.lat),
         Number(m.lng),
-        input.deliveryAddress,
-        input.deliveryLat,
-        input.deliveryLng,
+        input.deliveryAddress ?? null,
+        input.deliveryLat ?? null,
+        input.deliveryLng ?? null,
         fee,
         input.paymentMethod,
         estadoInicial,
         tramo.km,
         tramo.min,
         await cartaDelPedido(client, m.id, ids),
+        pendingDestination,
       ],
     )
 
@@ -608,6 +607,20 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       await bloquearYCanjearPromo(client, promoPedido, orderId)
     }
 
+    // Plan 92: con una promo de cupo limitado, el cupo se reserva solo
+    // `PROMO_PAY_MINUTES`. Si no se paga a tiempo, `barrerPromosVencidas` la
+    // quita y el cupo vuelve. Las promos sin tope no se reservan: no le quitan
+    // nada a nadie.
+    const conCupo =
+      [...usadas].some((id) => promos.find((p) => p.id === id)?.maxRedemptions != null) ||
+      (promoPedido?.maxRedemptions != null)
+    if (conCupo) {
+      await client.query(
+        `UPDATE orders SET promo_pay_deadline = now() + make_interval(mins => $2) WHERE id = $1`,
+        [orderId, PROMO_PAY_MINUTES],
+      )
+    }
+
     // `payments` es la TARIFA DE REPARTO, igual que en un mandado: se cobra en
     // la puerta y por eso acá solo se registra. La comida no entra en esta fila.
     const tarifa = priceOrder(fee)
@@ -622,16 +635,24 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // `provider_ref` porque todavía no existe ningún pago; lo rellena la
     // confirmación del pago de Mercado Pago (respuesta, webhook o conciliación).
     const comisionComida = redondear(totalProducto * Number(m.commission_rate))
+    // Ciclo 92: Mercado Pago descuenta su comisión de la cuenta del comercio, así
+    // que al cliente se le cobra la comida MÁS esa comisión y al comercio le llega
+    // su precio completo. El QR manual no pasa por pasarela: no lleva tarifa.
+    // `charged_amount` es lo que paga el cliente (todo lo que lo lee —el cobro, el
+    // reembolso, la conciliación— sigue funcionando) y la cuenta cuadra con
+    // items_subtotal − discount_amount + gateway_fee = charged_amount.
+    const cargo = cargoConPasarela(totalProducto, m.payment_mode !== 'QR_MANUAL')
     await client.query(
       `INSERT INTO merchant_charges
-         (order_id, items_subtotal, discount_amount, charged_amount,
+         (order_id, items_subtotal, discount_amount, gateway_fee, charged_amount,
           commission, paid_to_merchant, method, provider, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'PENDING')`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING')`,
       [
         orderId,
         subtotal,
         descuentoAplicado,
-        totalProducto,
+        cargo.fee,
+        cargo.total,
         comisionComida,
         redondear(totalProducto - comisionComida),
         input.paymentMethod,
@@ -659,8 +680,11 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       itemsTotal: subtotal,
       promoDiscount: descuentoAplicado,
       deliveryFee: fee,
-      foodTotal: totalProducto,
-      totalAmount: total,
+      /** Lo que se cobra ahora: la comida más la tarifa de servicio (ciclo 92). */
+      foodTotal: cargo.total,
+      /** La parte de `foodTotal` que cubre la comisión de la pasarela. */
+      serviceFee: cargo.fee,
+      totalAmount: redondear(cargo.total + fee),
     }
   })
 }
@@ -679,8 +703,11 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     merchant_name: string
     client_id: string
     lineas: string | null
+    sin_cocina: boolean
+    espera_destino: boolean
   }>(
     `SELECT o.merchant_id, m.name AS merchant_name, o.client_id,
+            m.immediate_dispatch AS sin_cocina, o.courier_delivery_pending AS espera_destino,
             (SELECT string_agg(i.quantity || 'x ' || i.name_snapshot, ', ' ORDER BY i.name_snapshot)
                FROM merchant_order_items i WHERE i.order_id = o.id) AS lineas
        FROM orders o
@@ -689,6 +716,23 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     [orderId],
   )
   if (!fila) return
+
+  // Plan 93 — pedido rápido. Un comercio sin cocina no prepara nada: el producto
+  // se baja del estante. Sin esto, el cliente de una farmacia esperaba a que
+  // alguien tocara "Listo" en el panel para recién poder poner su dirección: la
+  // espera en serie que el ciclo 63 quiso quitar y que el checkout sin destino
+  // (2026-11-11) devolvió. Solo aplica al pedido que todavía espera destino; el
+  // de antes, con destino, ya salía a la flota al crearse.
+  const rapido = QUICK_ORDER_AUTO_READY && fila.sin_cocina && fila.espera_destino
+  const listoAhora = rapido
+    ? await query<{ order_id: string }>(
+        `UPDATE merchant_orders
+            SET status = 'READY', ready_at = now(), ready_auto = true
+          WHERE order_id = $1 AND status = 'PREPARING'
+          RETURNING order_id`,
+        [orderId],
+      )
+    : []
 
   // Ciclo 82: si el local está emparejado con una sede de Comandas, la comanda
   // sale sola por sus impresoras. Va a una cola y no se espera: si Comandas
@@ -704,18 +748,30 @@ export async function anunciarPedidoPagado(orderId: string): Promise<void> {
     createdAt: new Date().toISOString(),
   })
 
-  notifyUser(
-    fila.client_id,
-    'Pedido en preparación',
-    `${fila.merchant_name} recibió tu pedido. Te avisamos cuando esté listo.`,
-    { type: 'merchant_order_created', orderId },
-  ).catch(() => {})
+  if (listoAhora.length > 0) {
+    // Mismo aviso que cuando el local marca LISTO: el cliente pasa directo a
+    // confirmar la dirección y elegir repartidor.
+    avisarPedidoListo(fila.merchant_id, orderId, {
+      clienteId: fila.client_id,
+      orderStatus: 'PREPARING',
+      deliveryPending: true,
+      rapido: true,
+    })
+  } else {
+    notifyUser(
+      fila.client_id,
+      'Pedido en preparación',
+      `${fila.merchant_name} recibió tu pedido. Te avisamos cuando esté listo.`,
+      { type: 'merchant_order_created', orderId },
+    ).catch(() => {})
+  }
 
   avisarAlComercio(
     fila.merchant_id,
     fila.merchant_name,
     orderId,
     fila.lineas ?? 'tu pedido',
+    listoAhora.length > 0,
   ).catch(() => {})
 }
 
@@ -725,6 +781,8 @@ async function avisarAlComercio(
   merchantName: string,
   orderId: string,
   resumen: string,
+  /** Plan 93: ya está LISTO solo; el local solo tiene que embolsarlo. */
+  rapido = false,
 ): Promise<void> {
   const rows = await query<{ user_id: string }>(
     `SELECT user_id FROM merchant_users WHERE merchant_id = $1 AND is_on_call = true
@@ -736,8 +794,8 @@ async function avisarAlComercio(
   if (destinatarios.length > 0) {
     await notifyUsers(
       destinatarios,
-      'Nuevo pedido',
-      `${merchantName} · ${resumen}`,
+      rapido ? 'Pedido pagado: embólsalo' : 'Nuevo pedido',
+      rapido ? `${resumen}. El repartidor pasará a recogerlo.` : `${merchantName} · ${resumen}`,
       { type: 'merchant_new_order', orderId },
     )
   }
@@ -884,8 +942,11 @@ export async function marcarListo(
   orderId: string,
   reportedBy: string,
 ): Promise<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }> {
-  return withTransaction<{ ok: boolean; error?: 'no_encontrado' | 'mal_estado' }>(
-    async (client) => {
+  return withTransaction<
+    { ok: false; error: 'no_encontrado' | 'mal_estado' } |
+    { ok: true; clienteId: string; orderStatus: string; deliveryPending: boolean }
+  >(async (client) => {
+    await client.query('SELECT id FROM orders WHERE id=$1 FOR UPDATE', [orderId])
     const { rows } = await client.query<{ status: string }>(
       `SELECT mo.status FROM merchant_orders mo
         WHERE mo.order_id = $1 AND mo.merchant_id = $2 FOR UPDATE`,
@@ -918,13 +979,13 @@ export async function marcarListo(
     //
     // El CASE lee el valor viejo de `status`: solo el que venía de PREPARING
     // sale a la bolsa. A los demás no se les toca el estado.
-    const { rows: orden } = await client.query<{ client_id: string }>(
+    const { rows: orden } = await client.query<{ client_id: string; status: string; courier_delivery_pending: boolean }>(
       `UPDATE orders
-          SET status = CASE WHEN status = 'PREPARING' THEN 'PENDING_ASSIGNMENT' ELSE status END,
-              published_at = CASE WHEN status = 'PREPARING' THEN now() ELSE published_at END,
+          SET status = CASE WHEN status = 'PREPARING' AND NOT courier_delivery_pending THEN 'PENDING_ASSIGNMENT' ELSE status END,
+              published_at = CASE WHEN status = 'PREPARING' AND NOT courier_delivery_pending THEN now() ELSE published_at END,
               announced_at = CASE WHEN status = 'PREPARING' THEN NULL ELSE announced_at END
         WHERE id = $1 AND status IN ('PREPARING', 'PENDING_ASSIGNMENT', 'ASSIGNED')
-        RETURNING client_id`,
+        RETURNING client_id, status, courier_delivery_pending`,
       [orderId],
     )
     if (orden.length === 0) {
@@ -933,24 +994,38 @@ export async function marcarListo(
       throw new CheckoutRechazado('mal_estado', 'El pedido ya no admite marcarse listo.')
     }
 
-    return { ok: true, clienteId: orden[0].client_id }
+    return { ok: true, clienteId: orden[0].client_id, orderStatus: orden[0].status, deliveryPending: orden[0].courier_delivery_pending }
   }).then((r) => {
     if (!r.ok) return r
-    const { clienteId } = r as unknown as { clienteId: string }
-    getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
-      orderId,
-      merchantId,
-      status: 'READY',
-      timestamp: new Date().toISOString(),
-    })
-    notifyUser(
-      clienteId,
-      'Tu pedido está listo',
-      'Busca un repartidor para que recoja tu comida',
-      { type: 'courier_ready', orderId },
-    ).catch(() => {})
-    return r as { ok: true; clienteId: string }
+    avisarPedidoListo(merchantId, orderId, r)
+    return { ok: true, clienteId: r.clienteId }
   })
+}
+
+/**
+ * Los avisos de "pedido listo": al panel del local, a la room del pedido y al
+ * cliente por push. Los usa el botón LISTO del local y, desde el plan 93, el
+ * pedido rápido que se pone LISTO solo al pagarse.
+ */
+function avisarPedidoListo(
+  merchantId: string,
+  orderId: string,
+  datos: { clienteId: string; orderStatus: string; deliveryPending: boolean; rapido?: boolean },
+): void {
+  const { clienteId, orderStatus, deliveryPending, rapido } = datos
+  getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {
+    orderId,
+    merchantId,
+    status: 'READY',
+    timestamp: new Date().toISOString(),
+  })
+  getIo().to(`order:${orderId}`).emit('order:status', { orderId, status: orderStatus, courierReady: true, timestamp: new Date().toISOString() })
+  notifyUser(
+    clienteId,
+    rapido ? 'Pago confirmado' : 'Tu pedido está listo',
+    deliveryPending ? 'Confirma la dirección de entrega en el mapa y elige repartidor.' : 'Elige un repartidor para que recoja tu pedido.',
+    { type: 'courier_ready', orderId, deliveryPending },
+  ).catch(() => {})
 }
 
 /**
@@ -1128,9 +1203,10 @@ export async function verificarCodigoRecojo(
     timestamp: new Date().toISOString(),
   })
   if (clienteId) {
-    notifyUser(clienteId, 'Actualización de pedido', 'El local le entregó tu pedido al repartidor', {
+    notifyUser(clienteId, 'Tu repartidor ya tiene tu pedido', 'El local se lo entregó. En breve sale hacia tu puerta.', {
       type: 'status_change',
       orderId,
+      orderKind: 'MERCHANT',
     }).catch(() => {})
   }
   getIo().to(`merchant:${merchantId}`).emit('merchant:order:state', {

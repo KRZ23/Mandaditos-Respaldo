@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Linking, Platform } from 'react-native'
+import { View, Text, Pressable, TouchableOpacity, StyleSheet, Linking, Platform } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors, legible } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
 import { useElegirImagenStore, terminarElegirImagen, type OpcionesElegirImagen } from '../store/elegirImagenStore'
+import { HojaModal } from './HojaModal'
 
 /**
  * La hoja propia para elegir una imagen (ciclo 81). Se monta UNA vez en
@@ -90,7 +91,7 @@ export function ElegirImagenHost() {
   const visible = !oculta && (!opciones.directo || fase === 'sinPermiso')
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={() => terminarElegirImagen(null)}>
+    <HojaModal visible={visible} onRequestClose={() => terminarElegirImagen(null)}>
       <Pressable accessible={false} style={styles.overlay} onPress={() => terminarElegirImagen(null)}>
         <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
@@ -137,7 +138,7 @@ export function ElegirImagenHost() {
           </TouchableOpacity>
         </Pressable>
       </Pressable>
-    </Modal>
+    </HojaModal>
   )
 }
 
@@ -162,7 +163,7 @@ function Opcion({
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(45,27,78,0.35)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.surface,
     borderTopLeftRadius: radius.xl,

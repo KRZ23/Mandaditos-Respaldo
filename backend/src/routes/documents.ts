@@ -59,11 +59,14 @@ router.get(
   async (req: Request, res: Response) => {
     try {
       const rows = await query(
-        `SELECT id, kind, status, expires_at, reject_reason, created_at, reviewed_at,
+        // 2026-11-12: uno por tipo. El vigente si hay; si no, el último rechazado,
+        // para que el repartidor vea POR QUÉ se lo rechazaron. Antes los
+        // rechazados no salían y el papel aparecía como "falta subirlo".
+        `SELECT DISTINCT ON (kind) id, kind, status, expires_at, reject_reason, created_at, reviewed_at,
                 (expires_at IS NOT NULL AND expires_at < current_date) AS vencido
            FROM driver_documents
-          WHERE driver_id = $1 AND status <> 'REJECTED'
-          ORDER BY kind`,
+          WHERE driver_id = $1
+          ORDER BY kind, (status <> 'REJECTED') DESC, created_at DESC`,
         [req.user!.userId],
       )
       const cuenta = await queryOne<{ account_status: string }>(

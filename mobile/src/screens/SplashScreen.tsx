@@ -1,34 +1,21 @@
 import React from 'react'
-import { View, Image, ActivityIndicator, StyleSheet } from 'react-native'
-import { Colors } from '../theme/colors'
+import { View, StyleSheet } from 'react-native'
 
+import { Colors } from '../theme/colors'
 /**
- * El logo sale de `assets/logo-lockup.png`, la marca vigente. Antes dibujaba
- * `LOGO_FULL_XML` de `assets/brandSvg`, que es el logotipo anterior —el
- * repartidor corriendo sobre fondo oscuro—, así que el icono de la app y la
- * pantalla de arranque mostraban dos marcas distintas.
+ * Pantalla del navegador mientras se restaura la sesión.
+ *
+ * Queda debajo del splash animado (`components/splash`), que es la ÚNICA
+ * pantalla de arranque: se queda encima hasta que la sesión vuelve, así que
+ * esta no se llega a ver. Por eso es solo el fondo blanco del splash, sin logo
+ * ni indicador. Antes mostraba el imagotipo con un spinner y, con la sesión
+ * lenta, aparecía como un segundo splash distinto al animado.
  */
-export const SplashScreen = () => {
-  return (
-    <View style={styles.container}>
-      <Image source={require('../../assets/logo-lockup.png')} style={styles.logo} />
-      <ActivityIndicator size="large" color={Colors.primary} />
-    </View>
-  )
-}
+export const SplashScreen = () => <View style={styles.container} />
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logo: {
-    // Relación del lockup: 806x1024.
-    width: 200,
-    height: 254,
-    resizeMode: 'contain',
-    marginBottom: 32,
+    backgroundColor: Colors.white,
   },
 })

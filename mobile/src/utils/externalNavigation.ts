@@ -28,7 +28,8 @@ export const NAV_APPS: { id: NavApp; label: string; icon: string }[] = [
 ]
 
 /** Dónde se recuerda la app elegida. Un repartidor usa siempre la misma. */
-const STORAGE_KEY = 'nav-app-preferida'
+// La clave anterior podía guardarse con el interruptor activado por defecto.
+const STORAGE_KEY = 'nav-app-preferida-explicita-v2'
 
 export async function getPreferredNavApp(): Promise<NavApp | null> {
   const guardada = await AsyncStorage.getItem(STORAGE_KEY).catch(() => null)
@@ -43,7 +44,7 @@ export async function setPreferredNavApp(app: NavApp | null): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, app).catch(() => {})
 }
 
-function enlaces(destination: Coordinates, app: NavApp): { directo?: string; universal: string } {
+function enlaces(destination: Coordinates, app: NavApp, origin?: Coordinates | null): { directo?: string; universal: string } {
   const { latitude, longitude } = destination
 
   if (app === 'waze') {
@@ -56,8 +57,8 @@ function enlaces(destination: Coordinates, app: NavApp): { directo?: string; uni
 
   return {
     // Solo Android: salta la pantalla de previsualización y empieza a guiar.
-    directo: Platform.OS === 'android' ? `google.navigation:q=${latitude},${longitude}&mode=d` : undefined,
-    universal: `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}&travelmode=driving`,
+    directo: Platform.OS === 'android' && !origin ? `google.navigation:q=${latitude},${longitude}&mode=d` : undefined,
+    universal: `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}&travelmode=driving&dir_action=navigate${origin ? `&origin=${origin.latitude},${origin.longitude}` : ''}`,
   }
 }
 
@@ -69,8 +70,9 @@ function enlaces(destination: Coordinates, app: NavApp): { directo?: string; uni
 export async function openExternalNavigation(
   destination: Coordinates,
   app: NavApp = 'google',
+  origin?: Coordinates | null,
 ): Promise<boolean> {
-  const { directo, universal } = enlaces(destination, app)
+  const { directo, universal } = enlaces(destination, app, origin)
 
   if (directo) {
     try {

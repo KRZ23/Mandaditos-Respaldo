@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ScreenState } from '../../components/ScreenState'
+import { PromoListSkeleton } from '../../components/skeleton'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
 import type { CourierStackParamList } from '../../types/navigation'
@@ -11,6 +12,7 @@ import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { etiquetaPreparacion } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -130,6 +132,7 @@ export const PromotionsScreen = () => {
           loading={loading}
           error={error}
           onRetry={fetchMerchants}
+          skeleton={<PromoListSkeleton style={styles.skeleton} />}
           isEmpty={filteredPromotions.length === 0}
           empty={{
             icon: 'pricetags-outline',
@@ -161,7 +164,7 @@ export const PromotionsScreen = () => {
                   <Text style={styles.promoSubtitle}>
                     {KIND_MAP[merchant.kind] ?? merchant.kind}
                     {' • '}{formatearDistancia(merchant.distanceKm)}
-                    {' • '}{merchant.prepMinutes} min
+                    {' • '}{etiquetaPreparacion(merchant.prepMinutes)}
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -182,6 +185,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  skeleton: {
+    paddingHorizontal: spacing.margin,
+    paddingTop: spacing.md,
   },
   filtersContainer: {
     paddingHorizontal: spacing.margin,
@@ -206,7 +213,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   filterTextActive: {
-    color: '#FFFFFF',
+    color: Colors.white,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '600',
   },
@@ -229,7 +236,7 @@ const styles = StyleSheet.create({
   },
   promoOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: Colors.imageScrim,
   },
   promoContent: {
     position: 'absolute',
@@ -248,7 +255,7 @@ const styles = StyleSheet.create({
   },
   promoBadgeText: {
     ...typography.small,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontSize: 10,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
@@ -257,12 +264,12 @@ const styles = StyleSheet.create({
   },
   promoTitle: {
     ...typography.bodyBold,
-    color: '#FFFFFF',
+    color: Colors.white,
     fontSize: 16,
   },
   promoSubtitle: {
     ...typography.small,
-    color: 'rgba(255,255,255,0.8)',
+    color: Colors.onPrimaryMuted,
     marginTop: 2,
   },
 })

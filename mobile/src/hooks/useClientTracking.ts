@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Coordinates, Order, OrderStatus } from '../types'
 import { useTrackingSocket } from './useTrackingSocket'
+import { getTrackingSocket } from '../ws/trackingSocket'
 import { useOrderStore } from '../store/orderStore'
 import { gpsService } from '../services'
 import { notify } from '../store/feedbackStore'
@@ -14,7 +15,10 @@ const DELIVERY_TO_ORDER_STATUS: Record<string, OrderStatus> = {
   ASSIGNED: 'ASSIGNED',
   ARRIVED_TO_PICKUP: 'PICKED_UP',
   IN_TRANSIT: 'IN_TRANSIT',
+  ARRIVED_TO_DROPOFF: 'IN_TRANSIT',
   DELIVERED: 'DELIVERED',
+  // 2026-11-12: terminar la entrega la da por recibida; el servidor emite este.
+  COMPLETED_CONFIRMED: 'COMPLETED_CONFIRMED',
 }
 
 interface DriverInfo {
@@ -72,6 +76,10 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
       const mapped = DELIVERY_TO_ORDER_STATUS[status]
       if (orderId && mapped) {
         useOrderStore.getState().applyRemoteStatus(orderId, mapped)
+        // 2026-11-09: llegó a la puerta. Con esto se habilita el código.
+        if (status === 'ARRIVED_TO_DROPOFF') {
+          useOrderStore.getState().patchOrder(orderId, { driverAtDropoff: true })
+        }
       }
     },
     // El mandado volvió a la bolsa (ciclo 38). El repartidor que se estaba
@@ -84,23 +92,35 @@ export function useClientTracking(order: Order | null | undefined): UseClientTra
       lastUpdateRef.current = null
       setLastUpdateAgo(null)
       if (orderId) {
-        useOrderStore.getState().applyRemoteStatus(orderId, 'PENDING_ASSIGNMENT')
+        useOrderStore.getState().patchOrder(orderId, {
+          status: 'PENDING_ASSIGNMENT',
+          driverId: undefined,
+          isHandoff: data.isHandoff,
+          releasedCount: data.releasedCount,
+        })
       }
-      notify.warning(
-        data.isHandoff
-          ? 'Tu repartidor tuvo un percance'
-          : 'Tu repartidor no pudo seguir',
-        data.isHandoff
-          ? 'Buscamos a otro para que recoja tu encargo donde quedó. Tu mandado sigue en pie.'
-          : 'Ya estamos ofreciendo tu mandado a los demás repartidores.',
-      )
+      // El aviso lo da `useAppNotifications`, que escucha esté donde esté.
     },
     // Se acabó, con el motivo. Llega justo antes de `order:deleted`, que es
     // quien saca el pedido del store.
     onOrderCancelled: (data) => {
+      // La canceló el propio cliente: no hay nada que avisarle.
+      if (data.reason.startsWith('CLIENTE_')) return
       notify.error('Tu mandado se canceló', MOTIVO_LEGIBLE[data.reason] ?? undefined)
     },
   })
+
+  // 2026-11-12: el repartidor validó el código. El cliente lo ve al instante
+  // ("Código correcto") sin esperar a que se cierre la entrega.
+  useEffect(() => {
+    if (!isActive || !orderId) return
+    const socket = getTrackingSocket()
+    const alValidar = (data: { orderId: string }) => {
+      if (data.orderId === orderId) useOrderStore.getState().patchOrder(orderId, { deliveryCodeRequired: false })
+    }
+    socket.on('order:delivery-code-verified', alValidar)
+    return () => { socket.off('order:delivery-code-verified', alValidar) }
+  }, [isActive, orderId])
 
   useEffect(() => {
     if (!isActive) {

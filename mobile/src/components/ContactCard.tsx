@@ -16,6 +16,7 @@ import { notify } from '../store/feedbackStore'
 import { Colors, tint } from '../theme/colors'
 import { clay, typography, radius, clayShadow, clayPrimaryShadow } from '../theme/claymorphism'
 import { toE164Peru, toWhatsappNumber } from '../utils'
+import { UserAvatar } from './UserAvatar'
 import type { OrderContact, OrderStatus } from '../types'
 import type { RootStackParamList } from '../types/navigation'
 
@@ -85,7 +86,13 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
-        <Ionicons name="person-circle-outline" size={40} color={Colors.primary} />
+        <UserAvatar
+          userId={contact.counterpartId}
+          photoFileName={contact.photoFileName ?? null}
+          firstName={contact.name.split(' ')[0]}
+          lastName={contact.name.split(' ')[1]}
+          size={48}
+        />
         <View style={styles.info}>
           <Text style={styles.name}>{contact.name}</Text>
           <Text style={styles.roleLabel}>
@@ -99,11 +106,11 @@ export const ContactCard = ({ orderId, status, hint }: ContactCardProps) => {
         {contact.canCall && (
           <>
             <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.callButton]} onPress={handleCall}>
-              <Ionicons name="call-outline" size={20} color="#FFFFFF" />
+              <Ionicons name="call-outline" size={20} color={Colors.white} />
               <Text style={styles.actionText}>Llamar</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={[styles.actionButton, styles.waButton]} onPress={handleWhatsApp}>
-              <Ionicons name="logo-whatsapp" size={20} color="#FFFFFF" />
+              <Ionicons name="logo-whatsapp" size={20} color={Colors.white} />
               <Text style={styles.actionText}>WhatsApp</Text>
             </TouchableOpacity>
           </>
@@ -158,21 +165,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
+  // 2026-11-09: ícono arriba y texto abajo. En fila los cuatro no cabían y
+  // "WhatsApp" salía cortado.
   actionButton: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
+    gap: 4,
+    minHeight: 60,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
     borderRadius: radius.md,
   },
+  // El verde oscuro (`successText`): con el teal de relleno la letra blanca
+  // chica daba 2.3:1 y no se leía al sol.
   callButton: {
-    backgroundColor: Colors.success,
+    backgroundColor: Colors.successText,
     ...clayShadow,
   },
   waButton: {
-    backgroundColor: Colors.success,
+    backgroundColor: Colors.successText,
     ...clayShadow,
   },
   chatButton: {
@@ -186,7 +198,7 @@ const styles = StyleSheet.create({
     ...typography.small,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   chatText: {
     color: Colors.primaryText,

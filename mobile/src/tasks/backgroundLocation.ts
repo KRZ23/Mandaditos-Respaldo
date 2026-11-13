@@ -11,6 +11,7 @@ import { getTokens } from '../lib/tokenStorage'
 import '../store/authStore'
 import { confirmar } from '../store/dialogoStore'
 
+import { Colors } from '../theme/colors'
 /**
  * Rastreo de ubicación mientras la app no está en pantalla.
  *
@@ -173,7 +174,7 @@ export async function iniciarUbicacionSegundoPlano(): Promise<boolean> {
     foregroundService: {
       notificationTitle: 'Mandaditos — en línea',
       notificationBody: 'Compartiendo tu ubicación para recibir pedidos.',
-      notificationColor: '#F15A24',
+      notificationColor: Colors.primary,
     },
   })
   return true

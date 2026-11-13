@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, Modal, Pressable, TouchableOpacity, StyleSheet, Share } from 'react-native'
+import { View, Text, Pressable, TouchableOpacity, StyleSheet, Share } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
@@ -7,6 +7,7 @@ import { notify } from '../../store/feedbackStore'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { DriverInvitation } from '../../types/admin'
+import { HojaModal } from '../HojaModal'
 
 /**
  * El enlace para que un repartidor nuevo confirme su cuenta (ciclo 85): abre
@@ -74,7 +75,7 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <HojaModal visible={visible} onRequestClose={onClose}>
       <Pressable accessible={false} style={styles.overlay} onPress={onClose}>
         <Pressable accessible={false} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
           <View style={styles.handle} />
@@ -108,7 +109,7 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
               <Text style={styles.secundarioTexto}>Copiar</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={styles.primario} onPress={compartir}>
-              <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
+              <Ionicons name="share-social-outline" size={18} color={Colors.white} />
               <Text style={styles.primarioTexto}>Compartir</Text>
             </TouchableOpacity>
           </View>
@@ -134,12 +135,12 @@ export const DriverInvitationSheet = ({ visible, nombre, invitation, enRevision,
           </TouchableOpacity>
         </Pressable>
       </Pressable>
-    </Modal>
+    </HojaModal>
   )
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: Colors.background,
     borderTopLeftRadius: radius.xl,
@@ -185,7 +186,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     ...clayShadow,
   },
-  primarioTexto: { ...typography.bodyBold, color: '#FFFFFF' },
+  primarioTexto: { ...typography.bodyBold, color: Colors.white },
   pasos: { gap: 4 },
   paso: { ...typography.small, color: Colors.textSecondary },
   listo: { alignItems: 'center', paddingVertical: 12 },

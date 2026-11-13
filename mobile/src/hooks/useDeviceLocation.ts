@@ -187,6 +187,26 @@ function boot(): Promise<Coordinates> {
   return bootPromise
 }
 
+/**
+ * Arranca la lectura de ubicación SOLO si el permiso ya estaba concedido.
+ *
+ * Para la pantalla de carga posterior al login: deja la coordenada lista para
+ * que el mapa se abra ya centrado, sin abrir el diálogo del sistema —ese le
+ * corresponde al mapa, donde se entiende para qué se pide—. Es la misma lectura
+ * única de `boot()`, así que el mapa no vuelve a pedirla.
+ *
+ * @returns la coordenada, o `null` si no hay permiso todavía.
+ */
+export async function precalentarUbicacion(): Promise<Coordinates | null> {
+  try {
+    const { status } = await Location.getForegroundPermissionsAsync()
+    if (status !== 'granted') return null
+  } catch {
+    return null
+  }
+  return boot()
+}
+
 /** Fuerza una lectura nueva. Para el botón "mi ubicación". */
 async function forceRefresh(): Promise<Coordinates> {
   try {

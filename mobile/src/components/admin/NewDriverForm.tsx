@@ -1,3 +1,4 @@
+import { useTecladoAndroid } from '../../hooks/useTecladoAndroid'
 import React from 'react'
 import {
   View,
@@ -46,6 +47,8 @@ const VACIO = { firstName: '', lastName: '', email: '', phone: '', vehiclePlate:
 const MIN_MOTIVO = 10
 
 export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props) => {
+  // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
+  const teclado = useTecladoAndroid()
   const sheetTop = usePageSheetTop()
   const bottomSpace = useBottomSpace()
   const [form, setForm] = React.useState(VACIO)
@@ -142,7 +145,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props)
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={cerrar}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={[{ flex: 1 }, { paddingBottom: teclado }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.container, { paddingTop: sheetTop }]}>
           <View style={styles.header}>
             <TouchableOpacity accessibilityRole="button" onPress={cerrar} style={styles.cerrar} accessibilityLabel="Cerrar">
@@ -269,7 +272,7 @@ export const NewDriverForm = ({ visible, onClose, onCreated, onEnabled }: Props)
               activeOpacity={0.8}
             >
               {enviando ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={Colors.white} />
               ) : (
                 <Text style={styles.enviarTexto}>Crear y enviar enlace</Text>
               )}
@@ -325,7 +328,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginTop: 20,
   },
-  enviarTexto: { ...typography.bodyBold, color: '#FFFFFF' },
+  enviarTexto: { ...typography.bodyBold, color: Colors.white },
   clienteCaja: {
     backgroundColor: Colors.chipBg,
     borderRadius: radius.md,

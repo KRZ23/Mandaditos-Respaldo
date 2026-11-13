@@ -8,8 +8,7 @@ import type {
   Coordinates,
   OrderContact,
   PaymentMethod,
-  Custody,
-} from '../types'
+  Custody, OrderSuggestion } from '../types'
 
 export interface CreateOrderInput {
   itemDescription: string
@@ -38,6 +37,79 @@ export interface UpdateOrderStatusInput {
   status: OrderStatus
   /** Ciclo 77: aceptó el aviso de cancelación tardía (cláusula 5). */
   lateCancelAck?: true
+  /** 2026-11-09: por qué cancela el cliente. */
+  cancelMotivo?: CancelMotivo
+  cancelNotas?: string
+  soloSiBuscando?: true
+  /** Courier pagado: aceptó la pérdida del dinero y escribió CANCELAR. */
+  noRefundAck?: true
+  cancelConfirm?: string
+}
+
+/** Mismos valores que `CANCEL_MOTIVOS_CLIENTE` del backend. */
+export type CancelMotivo =
+  | 'YA_NO_LO_NECESITO'
+  | 'TARDA_MUCHO'
+  | 'ERROR_EN_DATOS'
+  | 'LO_RESOLVI_DE_OTRA_FORMA'
+  | 'PROBLEMA_CON_REPARTIDOR'
+  | 'OTRO'
+
+/** Un mandado que entregó el repartidor (2026-11-09). */
+export interface DriverHistoryItem {
+  id: string
+  orderKind: 'ERRAND' | 'MERCHANT'
+  status: string
+  description: string | null
+  category: string | null
+  pickupAddress: string | null
+  deliveryAddress: string | null
+  fee: number
+  deliveredAt: string | null
+  clientName: string | null
+  merchantName: string | null
+  rating: number | null
+  comment: string | null
+}
+
+/** 2026-11-12: un mandado del historial del repartidor, con todo lo que pasó. */
+export interface DriverHistoryDetail {
+  id: string
+  orderKind: 'ERRAND' | 'MERCHANT'
+  status: string
+  description: string | null
+  category: string | null
+  pickupAddress: string | null
+  pickupLat: number | null
+  pickupLng: number | null
+  deliveryAddress: string | null
+  deliveryLat: number | null
+  deliveryLng: number | null
+  fee: number
+  routeKm: number | null
+  routeMin: number | null
+  deliveryMode: string | null
+  paymentMethod: string | null
+  assignedAt: string | null
+  arrivedAt: string | null
+  pickedUpAt: string | null
+  deliveredAt: string | null
+  client: { id: string; name: string; photoFileName: string | null }
+  merchantName: string | null
+  review: { rating: number; comment: string | null; createdAt: string | null } | null
+}
+
+export interface ContactoSos {
+  servicio: string
+  etiqueta: string
+  icono: string
+  telefono: string
+  alcance: 'REGION' | 'NACIONAL'
+}
+
+export interface ContactosSos {
+  region: { id: string; nombre: string } | null
+  contactos: ContactoSos[]
 }
 
 export interface UpdateDeliveryStatusInput {
@@ -79,6 +151,8 @@ export interface CompletedDelivery {
   description: string
   date: string
   earnings: number
+  orderKind?: 'ERRAND' | 'MERCHANT'
+  merchantName?: string | null
 }
 
 class OrderService {
@@ -167,6 +241,32 @@ class OrderService {
     return this.api.get<CompletedDelivery[]>('/orders/driver/earnings')
   }
 
+  /** 2026-11-09: lo que entregó el repartidor, de 30 en 30 (`before` = el último que ya tiene). */
+  async getDriverHistory(before?: string): Promise<DriverHistoryItem[]> {
+    const q = before ? `?before=${encodeURIComponent(before)}` : ''
+    return this.api.get<DriverHistoryItem[]>(`/orders/driver/history${q}`)
+  }
+
+  /** 2026-11-12: el detalle de uno de su historial. */
+  async getDriverHistoryDetail(orderId: string): Promise<DriverHistoryDetail> {
+    return this.api.get<DriverHistoryDetail>(`/orders/driver/history/${orderId}`)
+  }
+
+  /** 2026-11-09: números de emergencia de la región donde está la persona. */
+  async getContactosSos(coords?: { latitude: number; longitude: number } | null): Promise<ContactosSos> {
+    const q = coords ? `?lat=${coords.latitude}&lng=${coords.longitude}` : ''
+    return this.api.get<ContactosSos>(`/sos/contactos${q}`)
+  }
+
+  /** Deja constancia de que se llamó a emergencias desde un mandado y avisa al equipo. */
+  async reportarSos(orderId: string, servicio: string, coords?: { latitude: number; longitude: number } | null) {
+    return this.api.post(`/orders/${orderId}/sos`, {
+      servicio,
+      lat: coords?.latitude,
+      lng: coords?.longitude,
+    })
+  }
+
   /** Contacto de la contraparte — el servidor decide a quién se lo muestra. */
   async getContact(orderId: string): Promise<OrderContact> {
     return this.api.get<OrderContact>(`/orders/${orderId}/contact`)
@@ -175,6 +275,21 @@ class OrderService {
   /** Fase 8: pedido activo del repartidor (R1 — sobrevive al reinicio). */
   async getDriverActive(): Promise<Order | null> {
     return this.api.get<Order | null>('/orders/driver/active')
+  }
+
+  /** Plan 93: la sugerencia de traspaso viva para este repartidor, si tiene. */
+  async getMySuggestion(): Promise<OrderSuggestion | null> {
+    return this.api.get<OrderSuggestion | null>('/orders/suggestion/mine')
+  }
+
+  /** Plan 93: aceptar la sugerencia asigna el mandado directo, a la tarifa publicada. */
+  async acceptSuggestion(orderId: string): Promise<{ ok: true; orderId: string; deliveryId: string; deliveryFee: number }> {
+    return this.api.post(`/orders/${orderId}/suggestion/accept`, {})
+  }
+
+  /** Plan 93: decir que no. Se le ofrece al siguiente más cercano en el acto. */
+  async declineSuggestion(orderId: string): Promise<{ ok: true }> {
+    return this.api.post(`/orders/${orderId}/suggestion/decline`, {})
   }
 
   /** Ciclo 34: calificar al repartidor de un pedido confirmado. Una sola vez. */

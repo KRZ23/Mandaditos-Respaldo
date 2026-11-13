@@ -66,9 +66,33 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
     return null
   }
 
-  const enCamino = order.status === 'IN_TRANSIT' || order.status === 'PICKED_UP'
+  // 2026-11-12: el repartidor validó el código. Eso ya es la confirmación de
+  // que lo recibiste: no hay otro botón que tocar. La entrega se cierra cuando
+  // el repartidor la termina, o sola a los pocos minutos.
+  if (order.status === 'IN_TRANSIT' && order.deliveryCodeRequired === false) {
+    return (
+      <View style={[styles.codeCard, styles.validadoCard, style]} accessibilityLiveRegion="polite">
+        <View style={styles.codeHeaderRow}>
+          <View style={styles.validadoIcono}>
+            <Ionicons name="checkmark" size={18} color={Colors.white} />
+          </View>
+          <Text style={[styles.codeTitle, styles.validadoTitulo]}>Código correcto</Text>
+        </View>
+        <Text style={styles.validadoTexto}>
+          {order.recipientType === 'OTHER' && order.recipientName
+            ? `${order.recipientName} recibió el encargo. Tu repartidor está cerrando la entrega.`
+            : 'Recibiste tu encargo. Tu repartidor está cerrando la entrega; no tienes que hacer nada más.'}
+        </Text>
+      </View>
+    )
+  }
+
   const codeExpired = codeSecondsLeft === 0
   const hasActiveCode = Boolean(deliveryCode && !codeExpired)
+  // 2026-11-09: el código se genera cuando el repartidor dice "llegué" en la
+  // puerta, no antes. Generado de camino, vencía (15 min) antes de usarse o
+  // circulaba sin que hiciera falta.
+  const puedeGenerar = Boolean(order.driverAtDropoff)
 
   const handleGenerateCode = async () => {
     setGeneratingCode(true)
@@ -135,7 +159,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
                 <Ionicons
                   name={copied ? 'checkmark' : 'copy-outline'}
                   size={14}
-                  color="#FFFFFF"
+                  color={Colors.white}
                 />
                 <Text style={styles.codeButtonText}>{copied ? 'Copiado' : 'Copiar'}</Text>
               </TouchableOpacity>
@@ -144,7 +168,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
                 onPress={handleShareCode}
                 accessibilityLabel="Compartir código de entrega"
               >
-                <Ionicons name="share-social-outline" size={14} color="#FFFFFF" />
+                <Ionicons name="share-social-outline" size={14} color={Colors.white} />
                 <Text style={styles.codeButtonText}>Compartir</Text>
               </TouchableOpacity>
             </View>
@@ -158,7 +182,7 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
             </Text>
           </View>
         </>
-      ) : !enCamino ? (
+      ) : !puedeGenerar ? (
         <>
           <View style={styles.codeHeaderRow}>
             <Ionicons name="keypad" size={18} color={Colors.textSecondary} />
@@ -167,7 +191,9 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
           <View style={styles.codeWaitingBox}>
             <Ionicons name="time-outline" size={18} color={Colors.textSecondary} />
             <Text style={styles.codeWaitingText}>
-              Podrás generar el código de entrega cuando el repartidor recoja tu pedido y esté en camino.
+              {order.status === 'IN_TRANSIT'
+                ? 'Tu repartidor va en camino. Cuando llegue a la puerta te avisamos y aquí aparece el botón para generar el código.'
+                : 'Podrás generar el código de entrega cuando el repartidor llegue a la puerta con tu encargo.'}
             </Text>
           </View>
         </>
@@ -192,6 +218,27 @@ export const DeliveryCodeCard: React.FC<DeliveryCodeCardProps> = ({ order, style
 }
 
 const styles = StyleSheet.create({
+  // Fondo sólido: el `successBg` es translúcido y dejaba ver la sombra (gris).
+  validadoCard: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.successBorder,
+  },
+  validadoIcono: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  validadoTitulo: {
+    color: Colors.successText,
+  },
+  validadoTexto: {
+    ...typography.caption,
+    color: Colors.textPrimary,
+  },
   codeCard: {
     backgroundColor: Colors.surface,
     marginHorizontal: 16,
@@ -257,7 +304,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     fontFamily: 'NunitoSans_700Bold',
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: Colors.white,
   },
   codeTooltip: {
     flexDirection: 'row',

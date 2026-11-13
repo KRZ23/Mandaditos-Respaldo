@@ -4,6 +4,7 @@ import type { Bid } from '../services'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import { secondsLeft } from '../config/bids'
 import type { BidGoneEvent, BidNewEvent } from '../ws/types'
+import { useOfertasStore } from '../store/ofertasStore'
 
 /**
  * Cada cuánto se descartan localmente las ofertas vencidas.
@@ -92,6 +93,9 @@ export function useOrderBids(orderId: string | null, enabled: boolean): UseOrder
       if (!orderId) return { ok: false as const, message: 'No hay mandado que asignar' }
       try {
         await bidService.accept(orderId, bidId)
+        // Ya tiene repartidor: las demás ofertas de este pedido no deben volver
+        // a aparecer en la hoja flotante al salir de esta pantalla.
+        useOfertasStore.getState().olvidarPedido(orderId)
         return { ok: true as const }
       } catch (err) {
         // El servidor distingue "esa oferta venció" de "ese repartidor ya tomó

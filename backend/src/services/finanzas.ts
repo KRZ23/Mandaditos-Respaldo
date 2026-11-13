@@ -641,7 +641,7 @@ prep AS (
          count(*)::int AS listos,
          count(*) FILTER (WHERE ready_at > ready_eta_at)::int AS tarde
     FROM merchant_orders
-   WHERE ready_at IS NOT NULL AND ready_at >= $1 AND ready_at < $2
+   WHERE ready_at IS NOT NULL AND NOT ready_auto AND ready_at >= $1 AND ready_at < $2
    GROUP BY merchant_id
 ),
 creados AS (
