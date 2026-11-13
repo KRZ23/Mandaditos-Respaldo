@@ -1369,7 +1369,12 @@ No hay multiplicador por demanda, a propósito: un *surge* es opaco y en un merc
 Paita se dispararía por ruido. Un factor fijo y publicado se puede anticipar.
 
 Los parámetros (`FEE_BASE`, `FEE_PER_KM`, `FLOOR_*`, `HIGH_FACTOR`, `ROAD_FACTOR`, los factores
-horarios) son variables de entorno: recalibrar no necesita publicar la app. El razonamiento de
+horarios) son variables de entorno: recalibrar no necesita publicar la app.
+
+**Desde el 2026-11-12 el costo por km sale de sus partes**: `PRECIO_GALON` (20.30) / `KM_POR_GALON`
+(110) + `MANTENIMIENTO_POR_KM` (0.15), por `FACTOR_TRAMO_MUERTO` (1.5), más `TIEMPO_POR_KM` (0.50) da el
+piso por km; el sugerido es eso por `MARGEN_SUGERIDO` (1.25). Si sube la gasolina basta con cambiar
+`PRECIO_GALON` en Railway. `FLOOR_PER_KM` / `FEE_PER_KM` en el entorno siguen mandando si están puestos. El razonamiento de
 cada uno y las fuentes están en [`plan/70-precio-por-distancia.md`](plan/70-precio-por-distancia.md).
 
 ### Foto de perfil (ciclo 64)

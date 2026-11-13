@@ -68,13 +68,46 @@ export function priceOrder(deliveryFee: number): OrderPricing {
 // a 18 km/h con un objetivo por hora encima de la RMV, porque el repartidor
 // pone la moto, el SOAT y el riesgo.
 
+// ── El costo de un kilómetro, desarmado (2026-11-12) ──
+// Antes FLOOR_PER_KM y FEE_PER_KM eran números fijos calculados a mano. Ahora
+// salen de sus partes, así que si sube la gasolina basta con cambiar
+// PRECIO_GALON en el entorno (Railway): la tarifa se reajusta sola, sin
+// publicar la app. Con los valores por defecto da lo mismo que antes
+// (piso ≈ S/ 1.00/km, sugerido ≈ S/ 1.25/km).
+
+/** Gasohol 90 en Piura, S/ por galón. Fuente: Osinergmin (plan 70). */
+export const PRECIO_GALON = Number(process.env.PRECIO_GALON ?? 20.3)
+/** Rendimiento de una moto en ciudad y con carga. */
+export const KM_POR_GALON = Number(process.env.KM_POR_GALON ?? 110)
+/** Aceite, llantas, cadena: estimación de taller, S/ por km. */
+export const MANTENIMIENTO_POR_KM = Number(process.env.MANTENIMIENTO_POR_KM ?? 0.15)
+/** El repartidor recorre ~1.5 km por cada km cobrado: primero va al recojo. */
+export const FACTOR_TRAMO_MUERTO = Number(process.env.FACTOR_TRAMO_MUERTO ?? 1.5)
+/** Su tiempo: ~S/ 9 por hora a 18 km/h, libres de costos del vehículo. */
+export const TIEMPO_POR_KM = Number(process.env.TIEMPO_POR_KM ?? 0.5)
+/** El sugerido va este tanto encima del piso: que le convenga, no solo que le alcance. */
+export const MARGEN_SUGERIDO = Number(process.env.MARGEN_SUGERIDO ?? 1.25)
+
+/** Combustible por km, desde el precio del galón. */
+export const COMBUSTIBLE_POR_KM = PRECIO_GALON / KM_POR_GALON
+
+/** Costo real de un km cobrado: vehículo (con el tramo muerto) más su tiempo. */
+export function costoPorKm(): number {
+  return (COMBUSTIBLE_POR_KM + MANTENIMIENTO_POR_KM) * FACTOR_TRAMO_MUERTO + TIEMPO_POR_KM
+}
+
 /** Fijo por servicio: llegar, esperar, entregar, confirmar. */
 export const FEE_BASE = Number(process.env.FEE_BASE ?? 1.0)
-export const FEE_PER_KM = Number(process.env.FEE_PER_KM ?? 1.25)
 
 /** Debajo de esto el repartidor pone plata de su bolsillo. */
 export const FLOOR_BASE = Number(process.env.FLOOR_BASE ?? 0.9)
-export const FLOOR_PER_KM = Number(process.env.FLOOR_PER_KM ?? 1.0)
+
+/**
+ * Por km. Sale de `costoPorKm()`; FLOOR_PER_KM / FEE_PER_KM en el entorno
+ * siguen pudiendo fijarlo a mano (para no romper una configuración existente).
+ */
+export const FLOOR_PER_KM = Number(process.env.FLOOR_PER_KM ?? Math.round(costoPorKm() * 100) / 100)
+export const FEE_PER_KM = Number(process.env.FEE_PER_KM ?? Math.round(FLOOR_PER_KM * MARGEN_SUGERIDO * 100) / 100)
 
 /** Encima de `sugerido × esto`, la app avisa que está ofreciendo de más. */
 export const HIGH_FACTOR = Number(process.env.HIGH_FACTOR ?? 1.6)
