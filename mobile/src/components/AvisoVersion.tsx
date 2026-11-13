@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { AppState, Image, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { BottomWaves, useAlturaOlas } from '../screens/auth/login/BottomWaves'
 import { Ionicons } from '@expo/vector-icons'
 import * as Application from 'expo-application'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { API_BASE_URL } from '../config/api'
 import { HojaModal } from './HojaModal'
 import { Colors } from '../theme/colors'
-import { clayPrimaryShadow, radius, spacing, typography } from '../theme/claymorphism'
+import { clayShadow, radius, spacing, typography } from '../theme/claymorphism'
 import { useBottomSpace } from '../hooks/useBottomSpace'
 
 // ============================================================
@@ -25,6 +27,7 @@ import { useBottomSpace } from '../hooks/useBottomSpace'
 // nativo nuevo. Los cambios solo de JavaScript llegan por expo-updates y no
 // necesitan este aviso.
 
+const LOGO = require('../../assets/splash/logo_mandaditos.png')
 const CADA_MS = 6 * 60 * 60 * 1000
 const CLAVE_DESCARTADA = 'aviso_version_descartada'
 const PAQUETE_ANDROID = 'pe.mandaditos.app'
@@ -50,6 +53,9 @@ async function abrirTienda(storeUrl: string) {
 
 export const AvisoVersion = () => {
   const bottom = useBottomSpace()
+  const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  const altoOlas = useAlturaOlas(width)
   const [estado, setEstado] = useState<{ tipo: 'forzado' | 'opcional'; info: InfoPlataforma } | null>(null)
   const ultimaConsulta = useRef(0)
 
@@ -103,25 +109,45 @@ export const AvisoVersion = () => {
     setEstado(null)
   }
 
+  const instalada = Application.nativeBuildVersion ?? '—'
+
   if (estado?.tipo === 'forzado') {
     return (
       // Sin `onRequestClose` que cierre: el botón atrás de Android no la quita.
       <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
-        <View style={[styles.forzado, { paddingBottom: bottom.footer + spacing.lg }]}>
-          <View style={styles.icono}>
-            <Ionicons name="rocket" size={40} color={Colors.primary} />
-          </View>
-          <Text style={styles.titulo}>Actualiza Mandaditos</Text>
-          <Text style={styles.texto}>
-            Esta versión ya no es compatible. Descarga la nueva desde la tienda para seguir pidiendo y repartiendo.
-          </Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={[styles.boton, clayPrimaryShadow]}
-            onPress={() => void abrirTienda(estado.info.storeUrl)}
+        <View style={styles.forzado}>
+          <BottomWaves width={width} />
+          <ScrollView
+            contentContainerStyle={[styles.forzadoContenido, { paddingTop: insets.top + spacing.xl, paddingBottom: altoOlas + spacing.lg }]}
+            showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.botonTexto}>Actualizar</Text>
-          </TouchableOpacity>
+            <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityIgnoresInvertColors />
+            <View style={styles.pastilla}>
+              <Ionicons name="arrow-up-circle" size={14} color={Colors.primaryText} />
+              <Text style={styles.pastillaTexto}>Nueva versión disponible</Text>
+            </View>
+            <Text style={styles.tituloGrande}>Actualiza para seguir</Text>
+            <Text style={styles.texto}>
+              Esta versión de Mandaditos ya no funciona con nuestro servidor. Toma un minuto y no pierdes nada: tu
+              cuenta y tus pedidos siguen ahí.
+            </Text>
+
+            <View style={[styles.tarjeta, clayShadow]}>
+              <Novedad icono="flash" titulo="Más rápida y estable" detalle="Arreglos que se notan al pedir y al repartir." />
+              <Novedad icono="shield-checkmark" titulo="Tus datos, intactos" detalle="Tu sesión, mandados y pedidos se conservan." />
+              <Novedad icono="phone-portrait" titulo="Necesaria para usar la app" detalle="Sin actualizar no se pueden pedir ni tomar mandados." ultimo />
+            </View>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.boton}
+              onPress={() => void abrirTienda(estado.info.storeUrl)}
+            >
+              <Ionicons name="logo-google-playstore" size={20} color={Colors.white} />
+              <Text style={styles.botonTexto} numberOfLines={1}>Actualizar ahora</Text>
+            </TouchableOpacity>
+            <Text style={styles.build}>Se actualiza desde Google Play · versión instalada {instalada}</Text>
+          </ScrollView>
         </View>
       </Modal>
     )
@@ -132,19 +158,28 @@ export const AvisoVersion = () => {
       <View style={styles.fondo}>
         <TouchableOpacity style={StyleSheet.absoluteFill} accessible={false} onPress={() => void ahoraNo()} />
         <View style={[styles.hoja, { paddingBottom: bottom.footer + spacing.md }]}>
-          <View style={styles.icono}>
-            <Ionicons name="sparkles" size={32} color={Colors.primary} />
+          <View style={styles.asa} />
+          <View style={styles.cabecera}>
+            <View style={styles.iconoChico}>
+              <Ionicons name="sparkles" size={24} color={Colors.primary} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.titulo}>Hay una versión nueva</Text>
+              <Text style={styles.sub}>Mejoras y arreglos para tu Mandaditos</Text>
+            </View>
           </View>
-          <Text style={styles.titulo}>Hay una versión nueva</Text>
-          <Text style={styles.texto}>Trae mejoras y arreglos. Actualizar toma un minuto.</Text>
+          <Text style={styles.textoHoja}>
+            Actualizar toma un minuto y no cambia nada de tu cuenta. Puedes hacerlo ahora o más tarde.
+          </Text>
           <TouchableOpacity
             accessibilityRole="button"
-            style={[styles.boton, clayPrimaryShadow]}
+            style={styles.boton}
             onPress={() => {
               if (estado) void abrirTienda(estado.info.storeUrl)
               setEstado(null)
             }}
           >
+            <Ionicons name="logo-google-playstore" size={20} color={Colors.white} />
             <Text style={styles.botonTexto}>Actualizar</Text>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" style={styles.secundario} onPress={() => void ahoraNo()}>
@@ -156,40 +191,83 @@ export const AvisoVersion = () => {
   )
 }
 
+const Novedad = ({
+  icono,
+  titulo,
+  detalle,
+  ultimo,
+}: {
+  icono: keyof typeof Ionicons.glyphMap
+  titulo: string
+  detalle: string
+  ultimo?: boolean
+}) => (
+  <View style={[styles.novedad, !ultimo && styles.conDivisor]}>
+    <View style={styles.tile}>
+      <Ionicons name={icono} size={18} color={Colors.primary} />
+    </View>
+    <View style={styles.flex}>
+      <Text style={styles.novedadTitulo}>{titulo}</Text>
+      <Text style={styles.sub}>{detalle}</Text>
+    </View>
+  </View>
+)
+
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   fondo: { flex: 1, justifyContent: 'flex-end' },
   hoja: {
     backgroundColor: Colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    padding: spacing.lg,
-    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
   },
-  forzado: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  icono: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
+  asa: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border, marginBottom: spacing.md },
+  cabecera: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconoChico: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
     backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.md,
   },
-  titulo: {
-    ...typography.title,
-    fontFamily: 'NunitoSans_800ExtraBold',
-    color: Colors.textPrimary,
-    textAlign: 'center',
+  titulo: { ...typography.title, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary },
+  sub: { ...typography.small, color: Colors.textSecondary, marginTop: 1 },
+  textoHoja: { ...typography.caption, color: Colors.textSecondary, marginTop: spacing.md },
+  forzado: { flex: 1, backgroundColor: Colors.background },
+  forzadoContenido: { paddingHorizontal: spacing.lg, alignItems: 'center' },
+  logo: { width: 150, height: 190, marginBottom: spacing.sm },
+  pastilla: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radius.full,
+    backgroundColor: Colors.chipBg,
+    marginBottom: spacing.sm,
   },
-  texto: { ...typography.body, color: Colors.textSecondary, textAlign: 'center', marginTop: 6 },
+  pastillaTexto: { ...typography.small, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.primaryText },
+  tituloGrande: { ...typography.headline, fontFamily: 'NunitoSans_800ExtraBold', color: Colors.textPrimary, textAlign: 'center' },
+  texto: { ...typography.caption, color: Colors.textSecondary, textAlign: 'center', marginTop: 6 },
+  tarjeta: {
+    alignSelf: 'stretch',
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+    marginTop: spacing.lg,
+  },
+  novedad: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  conDivisor: { borderBottomWidth: 1, borderBottomColor: Colors.border },
+  tile: { width: 38, height: 38, borderRadius: 12, backgroundColor: Colors.chipBg, alignItems: 'center', justifyContent: 'center' },
+  novedadTitulo: { ...typography.caption, fontFamily: 'NunitoSans_700Bold', color: Colors.textPrimary },
   boton: {
     alignSelf: 'stretch',
+    flexDirection: 'row',
+    gap: 8,
     minHeight: 52,
     borderRadius: radius.lg,
     backgroundColor: Colors.primary,
@@ -198,6 +276,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   botonTexto: { ...typography.bodyBold, color: Colors.white },
-  secundario: { minHeight: 44, justifyContent: 'center', marginTop: spacing.sm },
+  secundario: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: spacing.xs },
   secundarioTexto: { ...typography.bodyBold, color: Colors.textSecondary },
+  build: { ...typography.small, color: Colors.textDisabled, marginTop: spacing.md },
 })
