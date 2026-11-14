@@ -70,8 +70,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "update:preview": "EXPO_PUBLIC_API_URL=https://api.mandaditos.codigma.pe EXPO_PUBLIC_LEGAL_NAME='RIVERA SAENZ CRISTOPHER SPIER' EXPO_PUBLIC_LEGAL_ADDRESS='Keiko Sofía I Etapa, Paita, Piura' EXPO_PUBLIC_LIBRO_URL=https://mandaditos.codigma.pe/#/reclamaciones EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=302642669269-c1ka0jk26desasbk20s55olrqi1pv38j.apps.googleusercontent.com eas update --channel preview --message",
-    "update:production": "EXPO_PUBLIC_API_URL=https://api.mandaditos.codigma.pe EXPO_PUBLIC_LEGAL_NAME='RIVERA SAENZ CRISTOPHER SPIER' EXPO_PUBLIC_LEGAL_ADDRESS='Keiko Sofía I Etapa, Paita, Piura' EXPO_PUBLIC_LIBRO_URL=https://mandaditos.codigma.pe/#/reclamaciones EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=302642669269-c1ka0jk26desasbk20s55olrqi1pv38j.apps.googleusercontent.com eas update --channel production --message"
+    "update:preview": "EXPO_PUBLIC_API_URL=https://api.mandaditos.codigma.pe EXPO_PUBLIC_LEGAL_NAME='RIVERA SAENZ CRISTOPHER SPIER' EXPO_PUBLIC_LEGAL_ADDRESS='Keiko Sofía I Etapa, Paita, Piura' EXPO_PUBLIC_LIBRO_URL=https://mandaditos.codigma.pe/#/reclamaciones EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=302642669269-c1ka0jk26desasbk20s55olrqi1pv38j.apps.googleusercontent.com eas update --channel preview --environment preview --message",
+    "update:production": "EXPO_PUBLIC_API_URL=https://api.mandaditos.codigma.pe EXPO_PUBLIC_LEGAL_NAME='RIVERA SAENZ CRISTOPHER SPIER' EXPO_PUBLIC_LEGAL_ADDRESS='Keiko Sofía I Etapa, Paita, Piura' EXPO_PUBLIC_LIBRO_URL=https://mandaditos.codigma.pe/#/reclamaciones EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=302642669269-c1ka0jk26desasbk20s55olrqi1pv38j.apps.googleusercontent.com eas update --channel production --environment production --message"
   },
   "private": true
 }
