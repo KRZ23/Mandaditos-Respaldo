@@ -5,7 +5,7 @@ import { authService } from '../../services'
 import { useAuthStore } from '../../store/authStore'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
-import { isValidPeruPhone } from '../../config/errandDetails'
+import { errorDeCelular, normalizarCelular } from '../../utils/identidad'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
 
@@ -39,9 +39,10 @@ export const TelefonoEditable = ({ phone }: { phone?: string | null }) => {
   const [guardando, setGuardando] = useState(false)
 
   const guardar = async () => {
-    const limpio = valor.trim()
-    if (!limpio || !isValidPeruPhone(limpio)) {
-      notify.warning('Escribe un celular peruano de 9 dígitos')
+    const limpio = normalizarCelular(valor)
+    const motivo = errorDeCelular(limpio)
+    if (motivo) {
+      notify.warning(motivo)
       return
     }
     setGuardando(true)

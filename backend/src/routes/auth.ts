@@ -28,10 +28,14 @@ import {
 import { estadoInicial } from '../config/accounts'
 import {
   DNI_RE,
+  MENSAJE_CELULAR,
   MENSAJE_FECHA,
+  datosPorCorregir,
   mensajeNombre,
+  motivoCelular,
   motivoFechaNacimiento,
   motivoNombre,
+  normalizarCelular,
   normalizarNombre,
 } from '../config/identidad'
 
@@ -47,6 +51,24 @@ const nombreZ = (campo: 'nombres' | 'apellidos') =>
       const motivo = motivoNombre(v)
       if (motivo) ctx.addIssue({ code: z.ZodIssueCode.custom, message: mensajeNombre(motivo, campo) })
     })
+
+/**
+ * Celular del registro, de Google y del perfil (2026-11-14). Antes era
+ * `z.string().min(1)` y entraban "999999999" o "91416121 7". Se guarda como
+ * 9 dígitos. Ver `motivoCelular` en `config/identidad.ts`.
+ */
+const celularZ = () =>
+  z
+    .string({ required_error: MENSAJE_CELULAR.formato })
+    .transform(normalizarCelular)
+    .superRefine((v, ctx) => {
+      const motivo = motivoCelular(v)
+      if (motivo) ctx.addIssue({ code: z.ZodIssueCode.custom, message: MENSAJE_CELULAR[motivo] })
+    })
+
+/** El administrador queda fuera, como en la compuerta de términos: es un rol operativo. */
+const porCorregir = (u: Pick<DbUser, 'role' | 'first_name' | 'last_name' | 'phone'>) =>
+  u.role === 'PLATFORM_ADMIN' ? [] : datosPorCorregir(u)
 import { sendPasswordResetEmail, sendAccountExistsEmail } from '../services/mailer'
 import { clientIdsGoogle, TokenGoogleInvalido, verificarIdTokenGoogle } from '../services/googleTokens'
 import {
@@ -179,6 +201,9 @@ async function payloadDeSesion(user: DbUser) {
       driverTermsVersion: user.driver_terms_version ?? null,
       isMerchant: await esDeComercio(user.id),
       badges: await insigniasActivas(user.id),
+      // 2026-11-14: nombre o celular que no pasan las reglas de hoy (cuentas
+      // anteriores a ellas). La app pide corregirlos antes de seguir.
+      datosPorCorregir: porCorregir(user),
     },
     token,
     refreshToken,
@@ -206,7 +231,7 @@ const registerSchema = z.object({
   password: z.string().min(8),
   firstName: nombreZ('nombres'),
   lastName: nombreZ('apellidos'),
-  phone: z.string().min(1),
+  phone: celularZ(),
   /**
    * Ciclo 85: el registro público es solo para clientes.
    *
@@ -588,7 +613,15 @@ const googleSchema = z.object({
       const motivo = motivoFechaNacimiento(value)
       if (motivo) ctx.addIssue({ code: z.ZodIssueCode.custom, message: MENSAJE_FECHA[motivo] })
     }),
-    phone: z.string().trim().regex(/^9\d{8}$/, 'Ingresa un celular peruano válido (9 dígitos, empieza con 9)'),
+    phone: celularZ(),
+    /**
+     * 2026-11-14: el nombre de Google no se validaba y se guardaba tal cual
+     * —o la parte del correo antes de la @ si venía vacío—. La app los manda
+     * precargados con lo que dio Google y editables; una build anterior no
+     * los manda, y entonces se valida el de Google.
+     */
+    firstName: nombreZ('nombres').optional(),
+    lastName: nombreZ('apellidos').optional(),
   }).optional(),
 })
 
@@ -724,6 +757,22 @@ router.post('/auth/google', googleLimiter, async (req: Request, res: Response) =
           res.status(409).json({
             error: 'Completa tu DNI, fecha de nacimiento y celular para crear tu cuenta.',
             code: 'google_profile_required',
+            // Para precargar el formulario. Puede no servir ("C", vacío): el
+            // usuario lo corrige ahí mismo.
+            firstName: normalizarNombre(g.firstName ?? ''),
+            lastName: normalizarNombre(g.lastName ?? ''),
+          })
+          return
+        }
+
+        const firstName = data.profile.firstName ?? normalizarNombre(g.firstName ?? '')
+        const lastName = data.profile.lastName ?? normalizarNombre(g.lastName ?? '')
+        const motivoNom = motivoNombre(firstName)
+        const motivoApe = motivoNombre(lastName)
+        if (motivoNom || motivoApe) {
+          res.status(400).json({
+            error: motivoNom ? mensajeNombre(motivoNom, 'nombres') : mensajeNombre(motivoApe!, 'apellidos'),
+            code: 'invalid_google_profile',
           })
           return
         }
@@ -741,7 +790,7 @@ router.post('/auth/google', googleLimiter, async (req: Request, res: Response) =
              VALUES ($1, NULL, $2, $3, $4, $5, 'CLIENT', $6, $7::date, $8, false, now(),
                      CASE WHEN $9::text IS NULL THEN NULL ELSE now() END, $9)
              RETURNING id`,
-            [g.email, g.sub, g.firstName || g.email.split('@')[0], g.lastName, data.profile.phone,
+            [g.email, g.sub, firstName, lastName, data.profile.phone,
              data.profile.dni, data.profile.birthDate, estadoInicial('CLIENT'), data.termsVersion ?? null],
           )
           isNewUser = true
@@ -1166,6 +1215,7 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       // un documento pudo vencérsele mientras la app estaba cerrada.
       accountStatus: user.account_status,
       badges: await insigniasActivas(user.id),
+      datosPorCorregir: porCorregir(user),
     })
   } catch (err) {
     console.error('[Auth] me error:', err)
@@ -1321,7 +1371,7 @@ const updateProfileSchema = z.object({
   // cambiarse el nombre a "G G".
   firstName: nombreZ('nombres').optional(),
   lastName: nombreZ('apellidos').optional(),
-  phone: z.string().min(1).max(20).optional(),
+  phone: celularZ().optional(),
   vehiclePlate: z.string().max(20).optional(),
 })
 
@@ -1347,7 +1397,7 @@ router.put('/auth/me', requireAuth, async (req: Request, res: Response) => {
     const user = await queryOne<DbUser>(
       `UPDATE users SET ${sets.join(', ')}
        WHERE id = $${params.length}
-       RETURNING id, email, first_name, last_name, phone, role, vehicle_plate`,
+       RETURNING id, email, first_name, last_name, phone, role, vehicle_plate, photo_file_name, terms_version`,
       params
     )
     if (!user) {
@@ -1366,6 +1416,7 @@ router.put('/auth/me', requireAuth, async (req: Request, res: Response) => {
       // Ciclo 64: la app pinta la foto si hay nombre, y la inicial si no.
       photoFileName: user.photo_file_name ?? null,
       termsVersion: user.terms_version ?? null,
+      datosPorCorregir: porCorregir(user),
     })
   } catch (err) {
     if (err instanceof z.ZodError) {

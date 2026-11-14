@@ -46,6 +46,9 @@ export interface GoogleProfileInput {
   dni: string
   birthDate: string
   phone: string
+  /** 2026-11-14: precargados con los de Google y editables; el servidor los valida. */
+  firstName: string
+  lastName: string
 }
 
 class AuthService {

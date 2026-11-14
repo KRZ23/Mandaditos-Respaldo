@@ -108,3 +108,23 @@ export function errorDeNombre(texto: string, campo: 'nombres' | 'apellidos'): st
   if (/([A-Za-zÀ-ÖØ-öø-ÿ])\1\1/i.test(n)) return completo
   return null
 }
+
+// ---------- Celular (2026-11-14) ----------
+// Copia de `motivoCelular` del backend: 9 dígitos que empiezan con 9, sin
+// números de relleno (999999999, 900000000, 912345678, 987654321).
+
+/** `+51 914 161 217` → `914161217`. No valida: solo limpia. */
+export function normalizarCelular(texto: string): string {
+  const d = texto.replace(/\D/g, '')
+  return d.length === 11 && d.startsWith('51') ? d.slice(2) : d
+}
+
+/** El mensaje de por qué no sirve, o `null` si sirve. */
+export function errorDeCelular(texto: string): string | null {
+  const n = normalizarCelular(texto)
+  if (!/^9\d{8}$/.test(n)) return 'Ingresa un celular peruano válido (9 dígitos, empieza con 9).'
+  if (/^9(\d)\1{7}$/.test(n) || n === '912345678' || n === '987654321') {
+    return 'Ingresa tu número de celular real: el repartidor lo usa para llamarte.'
+  }
+  return null
+}

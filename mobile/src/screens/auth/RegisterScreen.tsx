@@ -7,12 +7,14 @@ import { useAuthStore } from '../../store/authStore'
 import { TermsModal } from '../../components/TermsModal'
 import { ContinuarConGoogle } from './ContinuarConGoogle'
 import { TERMS_VERSION } from '../../config/legal'
-import { isValidEmail, isValidPeruPhone } from '../../utils'
+import { isValidEmail } from '../../utils'
 import {
   DNI_RE,
   EDAD_MINIMA,
   enmascararFecha,
+  errorDeCelular,
   errorDeNombre,
+  normalizarCelular,
   leerFechaNacimiento,
   limpiarDni,
   normalizarNombre,
@@ -198,7 +200,8 @@ export const RegisterScreen = () => {
     if (fecha.estado === 'incompleta') return marcar('Ingresa tu fecha de nacimiento (día, mes y año).', 'birth')
     if (fecha.estado === 'error') return marcar(fecha.mensaje, 'birth')
     if (!isValidEmail(email.trim())) return marcar('Ingresa un email válido.', 'email')
-    if (!isValidPeruPhone(phone.trim())) return marcar('Ingresa un celular peruano válido (9 dígitos, empieza con 9).', 'phone')
+    const errCelular = errorDeCelular(phone)
+    if (errCelular) return marcar(errCelular, 'phone')
     if (password.length < MIN_PASSWORD) return marcar(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`, 'password')
     if (!confirm) return marcar('Repite tu contraseña para confirmarla.', 'confirm')
     if (confirm !== password) return marcar('Las contraseñas no coinciden. Vuelve a escribirla.', 'confirm')
@@ -214,7 +217,7 @@ export const RegisterScreen = () => {
         password,
         firstName: normalizarNombre(firstName),
         lastName: normalizarNombre(lastName),
-        phone: phone.trim(),
+        phone: normalizarCelular(phone),
         // El alta de repartidores se hace de forma interna: desde acá solo
         // se crean cuentas de cliente.
         role: 'CLIENT',
