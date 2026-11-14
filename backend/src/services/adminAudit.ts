@@ -39,8 +39,11 @@ export type AdminAction =
   | 'DRIVER_ENABLED'
   // Plan 93: el admin asigna un mandado tras coordinar con un repartidor.
   | 'ORDER_ASSIGNED'
+  | 'USER_BADGE_GRANTED'
+  | 'USER_BADGE_REVOKED'
+  | 'BADGE_CREATED'
 
-export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT'
+export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT' | 'BADGE'
 
 /**
  * Deja constancia.

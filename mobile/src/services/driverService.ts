@@ -1,4 +1,5 @@
 import { ApiService } from './api'
+import type { UserBadge } from '../types'
 
 /** Perfil público de un repartidor (ciclo 34): lo que ve el cliente. */
 export interface DriverProfile {
@@ -8,6 +9,7 @@ export interface DriverProfile {
   vehiclePlate: string | null
   /** 2026-11-12. Se pinta con `UserAvatar`; `null` = iniciales. */
   photoFileName?: string | null
+  badges: UserBadge[]
   /** Fecha de alta de la cuenta. */
   memberSince?: string
   /** Cuántas reviews de 5, 4, 3, 2 y 1 estrella, en ese orden. */

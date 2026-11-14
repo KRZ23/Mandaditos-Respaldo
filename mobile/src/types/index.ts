@@ -1,5 +1,11 @@
 export type UserRole = 'CLIENT' | 'DRIVER' | 'PLATFORM_ADMIN' | 'MERCHANT'
 
+export interface UserBadge {
+  code: string
+  title: string
+  description: string
+}
+
 export interface User {
   id: string
   email: string
@@ -38,6 +44,8 @@ export interface User {
    * dice qué puede ser, no en qué modo está. Con esto puede pasar a modo comercio.
    */
   isMerchant?: boolean
+  /** Insignias activas otorgadas por administración. */
+  badges?: UserBadge[]
 }
 
 export type OrderStatus =

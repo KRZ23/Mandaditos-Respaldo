@@ -40,6 +40,12 @@ router.use('/admin', requireAuth, requireRole('PLATFORM_ADMIN'))
 
 /** Motivo obligatorio en todas las acciones. Diez caracteres descartan el "x". */
 const motivo = z.string().trim().min(10).max(500)
+const codigoInsignia = z.string().regex(/^[A-Z0-9_]{2,40}$/, 'Código de insignia inválido')
+const insigniaNueva = z.object({
+  title: z.string().trim().min(2).max(80),
+  description: z.string().trim().min(2).max(280),
+  reason: motivo,
+})
 
 // ── Mandados ──
 
@@ -347,8 +353,8 @@ router.post('/admin/orders/:id/release', async (req: Request, res: Response) => 
 
 router.get('/admin/users', async (req: Request, res: Response) => {
   try {
-    const { role, status } = z
-      .object({ role: z.string().optional(), status: z.string().optional() })
+    const { role, status, q } = z
+      .object({ role: z.string().optional(), status: z.string().optional(), q: z.string().trim().max(100).optional() })
       .parse(req.query)
 
     const rows = await query(
@@ -358,6 +364,12 @@ router.get('/admin/users', async (req: Request, res: Response) => {
               -- Ciclo 85: con invited_at y sin activated_at, la invitación
               -- está pendiente y el panel puede mandar un enlace nuevo.
               u.invited_at, u.activated_at,
+              COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                      'code', bc.code, 'title', bc.title, 'description', bc.description)
+                                      ORDER BY ub.granted_at)
+                          FROM user_badges ub
+                          JOIN badge_catalog bc ON bc.id = ub.badge_id
+                         WHERE ub.user_id = u.id AND ub.revoked_at IS NULL), '[]'::jsonb) AS badges,
               -- El peso de abandonos de las últimas 24 h, que es lo que decide
               -- si puede ofertar. Sin esto, el panel muestra el total histórico
               -- —que solo crece— y no dice nada sobre cómo va hoy.
@@ -379,13 +391,200 @@ router.get('/admin/users', async (req: Request, res: Response) => {
                OR ($1 = 'CLIENT' AND u.role = 'CLIENT' AND NOT u.is_driver)
                OR ($1 NOT IN ('DRIVER', 'CLIENT') AND u.role = $1))
           AND ($2::text IS NULL OR u.account_status = $2)
+          AND ($3::text IS NULL OR position(lower($3) in lower(concat_ws(' ', u.first_name, u.last_name, u.email))) > 0)
         ORDER BY u.created_at DESC
         LIMIT 200`,
-      [role ?? null, status ?? null],
+      [role ?? null, status ?? null, q || null],
     )
     res.json(rows)
   } catch (err) {
     console.error('[Admin] users error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Insignias que el admin puede configurar y otorgar. */
+router.get('/admin/badges', async (_req: Request, res: Response) => {
+  try {
+    const badges = await query(
+      `SELECT id, code, title, description, created_at
+         FROM badge_catalog
+        ORDER BY created_at, title`,
+    )
+    res.json(badges)
+  } catch (err) {
+    console.error('[Admin] badge catalog error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Crear una insignia configurable; el código se deriva del nombre. */
+router.post('/admin/badges', async (req: Request, res: Response) => {
+  try {
+    const { title, description, reason } = insigniaNueva.parse(req.body)
+    const code = title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40)
+    if (code.length < 2) {
+      res.status(400).json({ error: 'El nombre debe tener al menos dos letras o números.' })
+      return
+    }
+
+    const creada = await withTransaction(async (client) => {
+      const insertada = await client.query<{ id: string; code: string; title: string; description: string; created_at: Date }>(
+        `INSERT INTO badge_catalog (code, title, description, created_by)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (code) DO NOTHING
+         RETURNING id, code, title, description, created_at`,
+        [code, title, description, req.user!.userId],
+      )
+      const badge = insertada.rows[0]
+      if (!badge) return null
+
+      await auditarAdmin({
+        adminId: req.user!.userId,
+        action: 'BADGE_CREATED',
+        targetType: 'BADGE',
+        targetId: badge.id,
+        reason,
+        snapshot: { code, title, description },
+      }, client)
+      return badge
+    })
+
+    if (!creada) {
+      res.status(409).json({ error: 'Ya existe una insignia con ese nombre.', code: 'badge_already_exists' })
+      return
+    }
+    res.status(201).json(creada)
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] badge create error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Otorgar insignias. Queda la acción y su motivo en la misma transacción. */
+router.post('/admin/users/:id/badges', async (req: Request, res: Response) => {
+  try {
+    const { badgeCode, reason } = z.object({ badgeCode: codigoInsignia, reason: motivo }).parse(req.body)
+    const userId = String(req.params.id)
+    const usuario = await queryOne<{ id: string }>(
+      'SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL',
+      [userId],
+    )
+    if (!usuario) {
+      res.status(404).json({ error: 'Ese usuario no existe' })
+      return
+    }
+    const badge = await queryOne<{ id: string; code: string; title: string }>(
+      'SELECT id, code, title FROM badge_catalog WHERE code = $1',
+      [badgeCode],
+    )
+    if (!badge) {
+      res.status(404).json({ error: 'Esa insignia no existe.' })
+      return
+    }
+
+    const otorgada = await withTransaction(async (client) => {
+      const insertada = await client.query(
+        `INSERT INTO user_badges (user_id, badge_id, granted_by, reason)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id, badge_id) WHERE revoked_at IS NULL DO NOTHING
+         RETURNING id`,
+        [userId, badge.id, req.user!.userId, reason],
+      )
+      if (insertada.rowCount === 0) return false
+
+      await auditarAdmin({
+        adminId: req.user!.userId,
+        action: 'USER_BADGE_GRANTED',
+        targetType: 'USER',
+        targetId: userId,
+        reason,
+        snapshot: { badgeCode: badge.code, title: badge.title },
+      }, client)
+      return true
+    })
+
+    if (!otorgada) {
+      res.status(409).json({ error: 'La persona ya tiene esta insignia activa.', code: 'badge_already_granted' })
+      return
+    }
+    res.json({ success: true, badgeCode })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] badge grant error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Revocar sin borrar el historial original ni la razón del otorgamiento. */
+router.delete('/admin/users/:id/badges/:badge', async (req: Request, res: Response) => {
+  try {
+    const { badgeCode, reason } = z.object({ badgeCode: codigoInsignia, reason: motivo }).parse({
+      badgeCode: req.params.badge,
+      reason: req.body?.reason,
+    })
+    const userId = String(req.params.id)
+    const usuario = await queryOne<{ id: string }>(
+      'SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL',
+      [userId],
+    )
+    if (!usuario) {
+      res.status(404).json({ error: 'Ese usuario no existe' })
+      return
+    }
+    const badge = await queryOne<{ id: string; code: string; title: string }>(
+      'SELECT id, code, title FROM badge_catalog WHERE code = $1',
+      [badgeCode],
+    )
+    if (!badge) {
+      res.status(404).json({ error: 'Esa insignia no existe.' })
+      return
+    }
+
+    const revocada = await withTransaction(async (client) => {
+      const actualizada = await client.query(
+        `UPDATE user_badges SET revoked_at = now(), revoked_by = $3
+          WHERE user_id = $1 AND badge_id = $2 AND revoked_at IS NULL
+          RETURNING id`,
+        [userId, badge.id, req.user!.userId],
+      )
+      if (actualizada.rowCount === 0) return false
+
+      await auditarAdmin({
+        adminId: req.user!.userId,
+        action: 'USER_BADGE_REVOKED',
+        targetType: 'USER',
+        targetId: userId,
+        reason,
+        snapshot: { badgeCode: badge.code, title: badge.title },
+      }, client)
+      return true
+    })
+
+    if (!revocada) {
+      res.status(409).json({ error: 'La persona no tiene esta insignia activa.', code: 'badge_not_granted' })
+      return
+    }
+    res.json({ success: true, badgeCode })
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0].message })
+      return
+    }
+    console.error('[Admin] badge revoke error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

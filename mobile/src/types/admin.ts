@@ -1,3 +1,5 @@
+import type { UserBadge } from './index'
+
 // ============================================================
 // MANDADITOS SAC - Lo que ve el panel (ciclo 39)
 // ============================================================
@@ -106,6 +108,12 @@ export interface AdminUser {
    */
   invited_at: string | null
   activated_at: string | null
+  badges?: UserBadge[]
+}
+
+export interface BadgeCatalogItem extends UserBadge {
+  id: string
+  created_at?: string
 }
 
 /** Ciclo 85: lo que pide el alta de un repartidor. */

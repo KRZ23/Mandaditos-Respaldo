@@ -17,6 +17,7 @@ import { notifyError } from '../../utils/errorMessage'
 import { CambiarModoButton } from '../../components/CambiarModoButton'
 import { AppHeader } from '../../components/AppHeader'
 import { UserAvatar } from '../../components/UserAvatar'
+import { InsigniasUsuario } from '../../components/InsigniasUsuario'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
@@ -146,6 +147,7 @@ export const ProfileScreen = () => {
                 <Ionicons name="bicycle" size={12} color={Colors.primaryText} />
                 <Text style={styles.rolTexto}>Repartidor</Text>
               </View>
+              <InsigniasUsuario badges={user.badges} />
             </View>
           </View>
 
