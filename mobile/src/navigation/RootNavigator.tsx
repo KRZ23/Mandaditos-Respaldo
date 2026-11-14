@@ -26,6 +26,7 @@ import { useOfertasEntrantes } from '../hooks/useOfertasEntrantes'
 import { OfertaEntranteSheet } from '../components/OfertaEntranteSheet'
 import { SugerenciaSheet } from '../components/SugerenciaSheet'
 import { CompuertaTerminos } from '../components/CompuertaTerminos'
+import { CompuertaDatos } from '../components/CompuertaDatos'
 import { navigationRef } from './navigationRef'
 import type { RootStackParamList } from '../types/navigation'
 
@@ -145,6 +146,9 @@ export const RootNavigator = () => {
           no puede usar la app. Las cuentas de repartidor y de comercio las crea
           el panel y nunca pasaron por el registro. */}
       <CompuertaTerminos />
+      {/* 2026-11-14. Después de los términos: nombre o celular que no pasan las
+          reglas de hoy ("C C", "999999999"). Pide solo lo que está mal. */}
+      <CompuertaDatos />
       </NotificationGate>
     </NavigationContainer>
   )

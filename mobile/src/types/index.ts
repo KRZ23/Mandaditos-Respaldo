@@ -46,7 +46,14 @@ export interface User {
   isMerchant?: boolean
   /** Insignias activas otorgadas por administración. */
   badges?: UserBadge[]
+  /**
+   * 2026-11-14: nombre o celular que no pasan las reglas de hoy (cuentas
+   * creadas antes de ellas). `CompuertaDatos` los pide antes de seguir.
+   */
+  datosPorCorregir?: DatoPorCorregir[]
 }
+
+export type DatoPorCorregir = 'firstName' | 'lastName' | 'phone'
 
 export type OrderStatus =
   /** Ciclo 44: solo pedidos de comercio. La cocina lo está preparando y todavía

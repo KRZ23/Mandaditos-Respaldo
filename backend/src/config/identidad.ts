@@ -128,3 +128,58 @@ export function mensajeNombre(motivo: MotivoNombre, campo: 'nombres' | 'apellido
       return `Escribe tus ${campo} completos, sin iniciales ni abreviaturas (por ejemplo, ${ej}).`
   }
 }
+
+// ---------- Celular (2026-11-14) ----------
+// El registro aceptaba cualquier texto: quedaron "999999999" y "91416121 7".
+// Se guarda siempre como 9 dígitos, sin espacios ni +51: así lo leen el
+// contacto, WhatsApp (`toE164Peru` en la app) y el panel.
+
+/** `+51 914 161 217`, `914-161-217` → `914161217`. No valida: solo limpia. */
+export function normalizarCelular(texto: string): string {
+  const d = texto.replace(/\D/g, '')
+  return d.length === 11 && d.startsWith('51') ? d.slice(2) : d
+}
+
+export type MotivoCelular = 'formato' | 'relleno'
+
+/**
+ * Por qué no sirve como celular, o `null` si sirve.
+ *
+ * `relleno` corta lo que se escribe para pasar el formulario: el 9 seguido de
+ * ocho dígitos iguales (999999999, 900000000) y las escaleras 912345678 /
+ * 987654321. No es una lista de números reales: ese control lo daría un SMS.
+ */
+export function motivoCelular(texto: string): MotivoCelular | null {
+  const n = normalizarCelular(texto)
+  if (!/^9\d{8}$/.test(n)) return 'formato'
+  if (/^9(\d)\1{7}$/.test(n)) return 'relleno'
+  if (n === '912345678' || n === '987654321') return 'relleno'
+  return null
+}
+
+export const MENSAJE_CELULAR: Record<MotivoCelular, string> = {
+  formato: 'Ingresa un celular peruano válido (9 dígitos, empieza con 9).',
+  relleno: 'Ingresa tu número de celular real: el repartidor lo usa para llamarte.',
+}
+
+export type DatoPorCorregir = 'firstName' | 'lastName' | 'phone'
+
+/**
+ * Lo que una cuenta ya creada tiene que corregir antes de seguir usando la app.
+ * Son las cuentas anteriores a estas reglas ("C C", "999999999"): la app las
+ * lleva a una pantalla que lo pide, en vez de tocar la base a mano.
+ */
+export function datosPorCorregir(u: {
+  first_name?: string | null
+  last_name?: string | null
+  phone?: string | null
+}): DatoPorCorregir[] {
+  const faltan: DatoPorCorregir[] = []
+  if (motivoNombre(u.first_name ?? '')) faltan.push('firstName')
+  if (motivoNombre(u.last_name ?? '')) faltan.push('lastName')
+  // Lo guardado se mira tal cual, sin normalizar: "91416121 7" se guardó mal
+  // escrito y no hay cómo saber si el número es ese. Se le pregunta.
+  const tel = u.phone ?? ''
+  if (tel !== normalizarCelular(tel) || motivoCelular(tel)) faltan.push('phone')
+  return faltan
+}

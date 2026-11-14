@@ -2,8 +2,16 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, View, Text, StyleSheet } from 'react-native'
 import { AuthField, AuthButton, AuthLink, FormMessage } from './authUi'
 import { useAuthStore } from '../../store/authStore'
-import { isValidPeruPhone } from '../../utils'
-import { DNI_RE, enmascararFecha, leerFechaNacimiento, limpiarDni } from '../../utils/identidad'
+import {
+  DNI_RE,
+  enmascararFecha,
+  errorDeCelular,
+  errorDeNombre,
+  leerFechaNacimiento,
+  limpiarDni,
+  normalizarCelular,
+  normalizarNombre,
+} from '../../utils/identidad'
 import { googleDisponible, pedirIdTokenGoogle, GoogleSignInFallo } from '../../services/googleSignIn'
 import { Colors } from '../../theme/colors'
 import { typography, radius, spacing } from '../../theme/claymorphism'
@@ -28,7 +36,14 @@ interface Props {
  */
 export const ContinuarConGoogle = (props: Props) => (googleDisponible() ? <Bloque {...props} /> : null)
 
-type ErrorApi = { status?: number; code?: string; message?: string; email?: string; vinculable?: boolean; datos?: { email?: string; vinculable?: boolean } }
+type ErrorApi = {
+  status?: number
+  code?: string
+  message?: string
+  email?: string
+  vinculable?: boolean
+  datos?: { email?: string; vinculable?: boolean; firstName?: string; lastName?: string }
+}
 
 function textoDeError(err: unknown, porDefecto: string): string {
   const e = (err ?? {}) as ErrorApi
@@ -55,6 +70,8 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
   const [dni, setDni] = useState('')
   const [fecha, setFecha] = useState('')
   const [celular, setCelular] = useState('')
+  const [nombres, setNombres] = useState('')
+  const [apellidos, setApellidos] = useState('')
 
   const continuar = async () => {
     setError('')
@@ -72,6 +89,10 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
       } catch (err) {
         const e = (err ?? {}) as ErrorApi
         if (e.status === 409 && e.code === 'google_profile_required') {
+          // Lo que dio Google, para que solo lo confirme. Puede venir vacío o
+          // como "C": se corrige acá mismo.
+          setNombres(e.datos?.firstName ?? '')
+          setApellidos(e.datos?.lastName ?? '')
           setRegistroGoogle(idToken)
           return
         }
@@ -91,15 +112,26 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
   const completarRegistro = async () => {
     if (!registroGoogle) return
     setError('')
+    const errNombres = errorDeNombre(nombres, 'nombres')
+    if (errNombres) return setError(errNombres)
+    const errApellidos = errorDeNombre(apellidos, 'apellidos')
+    if (errApellidos) return setError(errApellidos)
     if (!DNI_RE.test(dni)) return setError('El DNI tiene 8 dígitos.')
     const nacimiento = leerFechaNacimiento(fecha)
     if (nacimiento.estado === 'incompleta') return setError('Ingresa tu fecha de nacimiento (día, mes y año).')
     if (nacimiento.estado === 'error') return setError(nacimiento.mensaje)
-    if (!isValidPeruPhone(celular)) return setError('Ingresa un celular peruano válido (9 dígitos, empieza con 9).')
+    const errCelular = errorDeCelular(celular)
+    if (errCelular) return setError(errCelular)
 
     setCargando(true)
     try {
-      await loginWithGoogle(registroGoogle, termsVersion, { dni, birthDate: nacimiento.iso, phone: celular })
+      await loginWithGoogle(registroGoogle, termsVersion, {
+        dni,
+        birthDate: nacimiento.iso,
+        phone: normalizarCelular(celular),
+        firstName: normalizarNombre(nombres),
+        lastName: normalizarNombre(apellidos),
+      })
     } catch (err) {
       const e = (err ?? {}) as ErrorApi
       if (e.code === 'invalid_google_token') {
@@ -107,6 +139,8 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
         setDni('')
         setFecha('')
         setCelular('')
+        setNombres('')
+        setApellidos('')
         setError('La verificación de Google venció. Vuelve a tocar “Continuar con Google”.')
       } else {
         setError(textoDeError(err, 'No pudimos crear tu cuenta. Inténtalo de nuevo.'))
@@ -121,6 +155,8 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
     setDni('')
     setFecha('')
     setCelular('')
+    setNombres('')
+    setApellidos('')
     setError('')
   }
 
@@ -189,7 +225,27 @@ const Bloque = ({ termsVersion, bloqueo, onOlvide }: Props) => {
       ) : registroGoogle ? (
         <View style={styles.tarjeta}>
           <Text style={styles.titulo}>Completa tus datos</Text>
-          <Text style={styles.texto}>Google no comparte esta información. La necesitamos para crear tu cuenta.</Text>
+          <Text style={styles.texto}>Revisa tu nombre y completa lo que Google no comparte. Lo necesitamos para crear tu cuenta.</Text>
+          <AuthField
+            label="Nombres"
+            value={nombres}
+            onChangeText={(v) => { setNombres(v); setError('') }}
+            placeholder="María Fernanda"
+            autoCapitalize="words"
+            autoComplete="given-name"
+            textContentType="givenName"
+            maxLength={60}
+          />
+          <AuthField
+            label="Apellidos"
+            value={apellidos}
+            onChangeText={(v) => { setApellidos(v); setError('') }}
+            placeholder="Rojas Díaz"
+            autoCapitalize="words"
+            autoComplete="family-name"
+            textContentType="familyName"
+            maxLength={60}
+          />
           <AuthField
             label="DNI"
             value={dni}
