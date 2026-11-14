@@ -18,6 +18,7 @@ import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { BottomWaves } from '../auth/login/BottomWaves'
 import { spacing } from '../../theme/claymorphism'
 import { UserAvatar } from '../../components/UserAvatar'
+import { InsigniasUsuario } from '../../components/InsigniasUsuario'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
@@ -147,6 +148,7 @@ export const ProfileScreen = () => {
                 <Ionicons name="person" size={12} color={Colors.primaryText} />
                 <Text style={styles.rolTexto}>Cliente</Text>
               </View>
+              <InsigniasUsuario badges={user.badges} />
             </View>
           </View>
 

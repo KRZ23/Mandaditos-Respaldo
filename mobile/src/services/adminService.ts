@@ -16,6 +16,7 @@ import type {
   AdminRefund,
   NewDriverInput,
   DriverInvitation,
+  BadgeCatalogItem,
 } from '../types/admin'
 import type {
   PeriodoFinanzas,
@@ -81,12 +82,29 @@ export class AdminService {
 
   // ── Personas ──
 
-  async users(filtros?: { role?: string; status?: string }): Promise<AdminUser[]> {
+  async users(filtros?: { role?: string; status?: string; search?: string }): Promise<AdminUser[]> {
     const params = new URLSearchParams()
     if (filtros?.role) params.set('role', filtros.role)
     if (filtros?.status) params.set('status', filtros.status)
+    if (filtros?.search) params.set('q', filtros.search)
     const qs = params.toString()
     return this.api.get(`/admin/users${qs ? `?${qs}` : ''}`)
+  }
+
+  async badges(): Promise<BadgeCatalogItem[]> {
+    return this.api.get('/admin/badges')
+  }
+
+  async createBadge(data: { title: string; description: string; reason: string }): Promise<BadgeCatalogItem> {
+    return this.api.post('/admin/badges', data)
+  }
+
+  async grantBadge(userId: string, badgeCode: string, reason: string): Promise<void> {
+    return this.api.post(`/admin/users/${userId}/badges`, { badgeCode, reason })
+  }
+
+  async revokeBadge(userId: string, badgeCode: string, reason: string): Promise<void> {
+    return this.api.delete(`/admin/users/${userId}/badges/${encodeURIComponent(badgeCode)}`, { reason })
   }
 
   /**

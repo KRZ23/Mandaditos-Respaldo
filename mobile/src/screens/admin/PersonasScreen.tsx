@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView, Platform } from 'react-native'
+import { View, Text, TextInput, FlatList, TouchableOpacity, StyleSheet, RefreshControl, Modal, ScrollView, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
@@ -14,6 +14,8 @@ import { ReasonSheet } from '../../components/admin/ReasonSheet'
 import { AppHeader } from '../../components/AppHeader'
 import { NewDriverForm } from '../../components/admin/NewDriverForm'
 import { DriverInvitationSheet } from '../../components/admin/DriverInvitationSheet'
+import { BadgeCatalogSheet } from '../../components/admin/BadgeCatalogSheet'
+import { UserBadgesSheet } from '../../components/admin/UserBadgesSheet'
 import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import {
@@ -22,6 +24,7 @@ import {
   SUSPENSION_LABELS,
   SUSPENSION_HINTS,
   type AdminUser,
+  type BadgeCatalogItem,
   type DriverIncidents,
   type DriverInvitation,
   type SuspensionDuration,
@@ -56,6 +59,10 @@ const FILTROS = [
  */
 const invitacionPendiente = (u: AdminUser) => u.invited_at !== null && u.activated_at === null
 
+type AccionPersona =
+  | { tipo: 'suspend' | 'restore' | 'invite'; user: AdminUser }
+  | { tipo: 'badge-grant' | 'badge-revoke'; user: AdminUser; badge: BadgeCatalogItem }
+
 const COLOR_ESTADO: Record<AdminUser['account_status'], string> = {
   ACTIVE: Colors.success,
   PENDING_REVIEW: Colors.warning,
@@ -66,9 +73,15 @@ export const PersonasScreen = () => {
   const bottomSpace = useBottomSpace()
   const insets = useSafeAreaInsets()
   const [rol, setRol] = React.useState<string | undefined>('DRIVER')
-  const [accion, setAccion] = React.useState<{ tipo: 'suspend' | 'restore' | 'invite'; user: AdminUser } | null>(
-    null,
-  )
+  const [buscar, setBuscar] = React.useState('')
+  const [consulta, setConsulta] = React.useState('')
+  const [accion, setAccion] = React.useState<AccionPersona | null>(null)
+  const [usuarioInsignias, setUsuarioInsignias] = React.useState<AdminUser | null>(null)
+  const [catalogoAbierto, setCatalogoAbierto] = React.useState(false)
+  const [insignias, setInsignias] = React.useState<BadgeCatalogItem[]>([])
+  const [cargandoInsignias, setCargandoInsignias] = React.useState(false)
+  const [guardandoInsignia, setGuardandoInsignia] = React.useState(false)
+  const [errorCatalogo, setErrorCatalogo] = React.useState<string | null>(null)
   const [altaAbierta, setAltaAbierta] = React.useState(false)
   // El enlace recién creado. Vive solo en memoria: es una credencial y no se
   // guarda en ningún caché.
@@ -91,6 +104,39 @@ export const PersonasScreen = () => {
   const [error, setError] = React.useState<string | null>(null)
   const [detalle, setDetalle] = React.useState<{ user: AdminUser; datos: DriverIncidents } | null>(null)
 
+  React.useEffect(() => {
+    const timer = setTimeout(() => setConsulta(buscar.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [buscar])
+
+  const cargarInsignias = React.useCallback(async () => {
+    setCargandoInsignias(true)
+    try {
+      setInsignias(await adminService.badges())
+    } catch (err) {
+      notifyError(err, 'No se pudo cargar el catálogo de insignias')
+    } finally {
+      setCargandoInsignias(false)
+    }
+  }, [])
+
+  React.useEffect(() => { void cargarInsignias() }, [cargarInsignias])
+
+  const crearInsignia = async (input: { title: string; description: string; reason: string }) => {
+    setGuardandoInsignia(true)
+    setErrorCatalogo(null)
+    try {
+      const creada = await adminService.createBadge(input)
+      setInsignias((actuales) => [...actuales, creada].sort((a, b) => a.title.localeCompare(b.title, 'es')))
+      notify.success('Insignia creada', 'Ya puedes otorgarla desde la ficha de una persona.')
+    } catch (err) {
+      setErrorCatalogo(errorMessage(err, 'No se pudo crear la insignia'))
+      throw err
+    } finally {
+      setGuardandoInsignia(false)
+    }
+  }
+
   // Cambiar de rol ya no vacía la lista: lo visto se recuerda y se vuelve a
   // pintar al instante.
   const {
@@ -99,7 +145,7 @@ export const PersonasScreen = () => {
     fallo,
     refrescar,
     revalidar,
-  } = useCachedQuery(`admin:users:${rol ?? 'todos'}`, () => adminService.users({ role: rol }))
+  } = useCachedQuery(`admin:users:${rol ?? 'todos'}:${consulta}`, () => adminService.users({ role: rol, search: consulta || undefined }))
 
   /** Tras suspender o restaurar, lo guardado deja de ser cierto. */
   const cargar = React.useCallback(() => {
@@ -121,6 +167,18 @@ export const PersonasScreen = () => {
     } catch (err) {
       notifyError(err, 'No se pudo cargar el historial')
     }
+  }
+
+  const elegirInsignia = (badge: BadgeCatalogItem, granted: boolean) => {
+    const user = usuarioInsignias
+    if (!user) return
+    setUsuarioInsignias(null)
+    const abrir = () => {
+      setError(null)
+      setAccion({ tipo: granted ? 'badge-revoke' : 'badge-grant', user, badge })
+    }
+    if (Platform.OS === 'ios') setTimeout(abrir, 450)
+    else abrir()
   }
 
   const confirmar = async (reason: string, duracion?: string) => {
@@ -162,6 +220,12 @@ export const PersonasScreen = () => {
           invitation: r.invitation,
           enRevision: accion.user.account_status === 'PENDING_REVIEW',
         })
+      } else if (accion.tipo === 'badge-grant') {
+        await adminService.grantBadge(accion.user.id, accion.badge.code, reason)
+        notify.success('Insignia otorgada', `${accion.badge.title} ya aparece en el perfil de ${accion.user.first_name}.`)
+      } else if (accion.tipo === 'badge-revoke') {
+        await adminService.revokeBadge(accion.user.id, accion.badge.code, reason)
+        notify.success('Insignia quitada', `${accion.badge.title} ya no aparece en ese perfil.`)
       } else {
         await adminService.restore(accion.user.id, reason)
         notify.success('Cuenta restaurada', 'Tendrá que volver a iniciar sesión.')
@@ -229,6 +293,12 @@ export const PersonasScreen = () => {
           </Text>
         )}
 
+        {item.badges?.length ? (
+          <View style={styles.chips}>
+            {item.badges.map((badge) => <Text key={badge.code} style={[styles.chip, styles.chipInsignia]}>♢ {badge.title}</Text>)}
+          </View>
+        ) : null}
+
         {/* Cuánto le queda. Sin esto, una suspensión de 24 h y una de por vida
             se ven exactamente igual en la lista, que es el problema que el
             ciclo 43 vino a arreglar. */}
@@ -249,6 +319,10 @@ export const PersonasScreen = () => {
             y enseñar un botón que siempre falla es peor que no tenerlo. */}
         {!esAdmin && (
           <View style={styles.acciones}>
+            <TouchableOpacity accessibilityRole="button" style={styles.accion} onPress={() => setUsuarioInsignias(item)}>
+              <Ionicons name="ribbon-outline" size={16} color={Colors.primaryText} />
+              <Text style={styles.accionTexto}>Insignias{item.badges?.length ? ` · ${item.badges.length}` : ''}</Text>
+            </TouchableOpacity>
             {item.account_status === 'SUSPENDED' ? (
               <TouchableOpacity accessibilityRole="button"
                 style={styles.accion}
@@ -299,12 +373,36 @@ export const PersonasScreen = () => {
     <View style={styles.container}>
       <AppHeader title="Personas" />
 
+      <View style={styles.busqueda}>
+        <Ionicons name="search-outline" size={18} color={Colors.textSecondary} />
+        <TextInput
+          value={buscar}
+          onChangeText={setBuscar}
+          placeholder="Buscar por nombre o correo"
+          placeholderTextColor={Colors.textDisabled}
+          style={styles.busquedaInput}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          accessibilityLabel="Buscar persona por nombre o correo"
+        />
+        {buscar ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Limpiar búsqueda" onPress={() => setBuscar('')}><Ionicons name="close-circle" size={18} color={Colors.textDisabled} /></TouchableOpacity> : null}
+      </View>
+
       <FilterChips
         opciones={FILTROS}
         valor={rol}
         onChange={setRol}
         accessibilityLabel="Filtrar personas por rol"
       />
+
+      <View style={styles.catalogoBarra}>
+        <Text style={styles.catalogoAyuda}>Insignias para reconocer a la comunidad</Text>
+        <TouchableOpacity accessibilityRole="button" style={styles.configurarInsignias} onPress={() => { setErrorCatalogo(null); setCatalogoAbierto(true) }}>
+          <Ionicons name="settings-outline" size={16} color={Colors.primaryText} />
+          <Text style={styles.configurarTexto}>Configurar insignias</Text>
+        </TouchableOpacity>
+      </View>
 
       <FlatList
         data={users}
@@ -374,6 +472,23 @@ export const PersonasScreen = () => {
         onClose={() => setInvitacion(null)}
       />
 
+      <BadgeCatalogSheet
+        visible={catalogoAbierto}
+        badges={insignias}
+        busy={guardandoInsignia || cargandoInsignias}
+        error={errorCatalogo}
+        onClose={() => setCatalogoAbierto(false)}
+        onCreate={crearInsignia}
+      />
+
+      <UserBadgesSheet
+        visible={usuarioInsignias !== null}
+        user={usuarioInsignias}
+        badges={insignias}
+        onClose={() => setUsuarioInsignias(null)}
+        onChoose={elegirInsignia}
+      />
+
       <ReasonSheet
         visible={accion !== null}
         title={
@@ -381,19 +496,27 @@ export const PersonasScreen = () => {
             ? '¿Suspender esta cuenta?'
             : accion?.tipo === 'invite'
               ? '¿Mandar un enlace nuevo?'
-              : '¿Restaurar la cuenta?'
+              : accion?.tipo === 'badge-grant'
+                ? `¿Otorgar “${accion.badge.title}”?`
+                : accion?.tipo === 'badge-revoke'
+                  ? `¿Quitar “${accion.badge.title}”?`
+                  : '¿Restaurar la cuenta?'
         }
         description={
           accion?.tipo === 'suspend'
             ? 'Se cierra su sesión de inmediato y no podrá volver a entrar. Si tiene un mandado en curso, vuelve a la bolsa.'
             : accion?.tipo === 'invite'
               ? 'El enlace anterior deja de servir. Le mandamos el nuevo por correo y te lo mostramos para compartirlo.'
-              : 'Podrá volver a entrar. Tendrá que iniciar sesión de nuevo.'
+              : accion?.tipo === 'badge-grant'
+                ? `La insignia se mostrará en el perfil de ${accion.user.first_name} y, si reparte, también a sus clientes.`
+                : accion?.tipo === 'badge-revoke'
+                  ? 'La insignia dejará de mostrarse. La concesión anterior quedará en el historial.'
+                  : 'Podrá volver a entrar. Tendrá que iniciar sesión de nuevo.'
         }
         confirmLabel={
-          accion?.tipo === 'suspend' ? 'Suspender' : accion?.tipo === 'invite' ? 'Mandar enlace' : 'Restaurar'
+          accion?.tipo === 'suspend' ? 'Suspender' : accion?.tipo === 'invite' ? 'Mandar enlace' : accion?.tipo === 'badge-grant' ? 'Otorgar' : accion?.tipo === 'badge-revoke' ? 'Quitar insignia' : 'Restaurar'
         }
-        destructive={accion?.tipo === 'suspend'}
+        destructive={accion?.tipo === 'suspend' || accion?.tipo === 'badge-revoke'}
         choices={accion?.tipo === 'suspend' ? OPCIONES_SUSPENSION : undefined}
         choiceLabel="¿Cuánto dura?"
         busy={enviando}
@@ -470,6 +593,8 @@ const styles = StyleSheet.create({
   // con las esquinas redondeadas flotando, y los filtros no podían desplazarse
   // de lado a lado. El margen vive ahora en el contenido de la lista.
   container: { flex: 1, backgroundColor: Colors.background },
+  busqueda: { marginHorizontal: 20, marginTop: 10, marginBottom: 4, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 9, borderRadius: radius.md, borderWidth: 1, borderColor: Colors.borderWarm, backgroundColor: Colors.surface, paddingHorizontal: 12 },
+  busquedaInput: { flex: 1, ...typography.body, color: Colors.textPrimary },
   titulo: { ...typography.headline, color: Colors.textPrimary, marginBottom: 12 },
   // El fondo deja sitio al botón de alta, que flota sobre la última tarjeta.
   lista: { paddingHorizontal: 20, gap: 12 },
@@ -501,7 +626,12 @@ const styles = StyleSheet.create({
   },
   chipAviso: { color: Colors.warningText },
   chipGrave: { color: Colors.errorText, backgroundColor: Colors.errorBg },
+  chipInsignia: { color: Colors.primaryText, backgroundColor: Colors.chipBg },
   motivo: { ...typography.small, color: Colors.errorText },
+  catalogoBarra: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  catalogoAyuda: { ...typography.small, color: Colors.textSecondary, flex: 1 },
+  configurarInsignias: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: Colors.surface, paddingHorizontal: 10, paddingVertical: 8, borderRadius: radius.md, ...clayShadow },
+  configurarTexto: { ...typography.small, color: Colors.primaryText, fontFamily: 'NunitoSans_700Bold', fontWeight: '700' },
   acciones: { flexDirection: 'row', gap: 8, marginTop: 4 },
   accion: {
     flex: 1,

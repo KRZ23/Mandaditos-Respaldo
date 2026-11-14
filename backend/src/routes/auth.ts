@@ -114,6 +114,18 @@ async function padResponseTime(startedAt: number, minMs: number = MIN_FAILED_LOG
 const COLUMNAS_SESION =
   'id, email, password_hash, first_name, last_name, phone, role, token_version, account_status, photo_file_name, terms_version, email_verification_required, email_verified_at, is_driver, driver_terms_version'
 
+async function insigniasActivas(userId: string): Promise<Array<{ code: string; title: string; description: string }>> {
+  const filas = await query<{ code: string; title: string; description: string }>(
+    `SELECT bc.code, bc.title, bc.description
+       FROM user_badges ub
+       JOIN badge_catalog bc ON bc.id = ub.badge_id
+      WHERE ub.user_id = $1 AND ub.revoked_at IS NULL
+      ORDER BY ub.granted_at`,
+    [userId],
+  )
+  return filas
+}
+
 /**
  * Lo que devuelve abrir una sesión.
  *
@@ -166,6 +178,7 @@ async function payloadDeSesion(user: DbUser) {
       isDriver: Boolean(user.is_driver),
       driverTermsVersion: user.driver_terms_version ?? null,
       isMerchant: await esDeComercio(user.id),
+      badges: await insigniasActivas(user.id),
     },
     token,
     refreshToken,
@@ -1152,6 +1165,7 @@ router.get('/auth/me', requireAuth, async (req: Request, res: Response) => {
       // Ciclo 39: al restaurar sesión hace falta saber si sigue en revisión —
       // un documento pudo vencérsele mientras la app estaba cerrada.
       accountStatus: user.account_status,
+      badges: await insigniasActivas(user.id),
     })
   } catch (err) {
     console.error('[Auth] me error:', err)

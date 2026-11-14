@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { AppHeader } from '../../components/AppHeader'
 import { ScreenState } from '../../components/ScreenState'
 import { UserAvatar } from '../../components/UserAvatar'
+import { InsigniasUsuario } from '../../components/InsigniasUsuario'
 import { Skeleton, Bone, BoneCircle } from '../../components/skeleton'
 import { driverService } from '../../services'
 import type { DriverProfile } from '../../services/driverService'
@@ -74,6 +75,7 @@ export const DriverProfileScreen = () => {
             size={88}
           />
           <Text style={styles.nombre} numberOfLines={2}>{nombre}</Text>
+          <InsigniasUsuario badges={profile.badges} />
           {desde ? <Text style={styles.sub}>Reparte con Mandaditos desde {desde}</Text> : null}
           {profile.vehiclePlate ? (
             <View style={styles.placa} accessibilityLabel={`Placa ${profile.vehiclePlate}`}>

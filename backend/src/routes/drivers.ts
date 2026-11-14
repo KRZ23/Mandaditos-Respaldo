@@ -28,6 +28,7 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
       photo_file_name: string | null
       created_at: Date
       por_estrellas: Record<string, number> | null
+      badges: Array<{ code: string; title: string; description: string }> | null
     }>(
       // 2026-11-12: foto (la sirve GET /users/:id/photo, con sesión), desde
       // cuándo reparte y cuántas reviews de cada estrella, para el rediseño.
@@ -41,7 +42,13 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
               (SELECT round(avg(r.rating), 1) FROM driver_reviews r
                 WHERE r.driver_id = u.id) AS rating_avg,
               (SELECT count(*) FROM driver_reviews r
-                WHERE r.driver_id = u.id) AS review_count
+                WHERE r.driver_id = u.id) AS review_count,
+              (SELECT jsonb_agg(jsonb_build_object(
+                              'code', bc.code, 'title', bc.title, 'description', bc.description)
+                              ORDER BY ub.granted_at)
+                 FROM user_badges ub
+                 JOIN badge_catalog bc ON bc.id = ub.badge_id
+                WHERE ub.user_id = u.id AND ub.revoked_at IS NULL) AS badges
        FROM users u
        WHERE u.id = $1 AND u.is_driver`,
       [req.params.id]
@@ -75,6 +82,7 @@ router.get('/drivers/:id/profile', requireAuth, async (req: Request, res: Respon
       lastName: driver.last_name,
       vehiclePlate: driver.vehicle_plate,
       photoFileName: driver.photo_file_name,
+      badges: driver.badges ?? [],
       memberSince: driver.created_at,
       // [5★, 4★, 3★, 2★, 1★]
       ratingBreakdown: [5, 4, 3, 2, 1].map((n) => driver.por_estrellas?.[String(n)] ?? 0),
