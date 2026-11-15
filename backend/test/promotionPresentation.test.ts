@@ -29,10 +29,13 @@ test('no inventa vigencias ni precios cuando faltan datos',()=>{
   assert.ok(result.rows.some((r:any)=>r.label==='Vigencia'&&r.value.includes('activa')))
   assert.equal(result.hasDates,false)
 })
-test('los carruseles priorizan restaurantes, licorerías y farmacia',()=>{
+// 2026-11-15: todos los tipos entran al inicio y ninguno va antes por ser de
+// ese tipo; el orden lo da la distancia.
+test('el inicio de Courier muestra todos los tipos sin preferencia',()=>{
   const {inCourierFocus,courierPriority}=load('utils/courierFocus.ts')
-  assert.equal(inCourierFocus('BODEGA'),false)
-  assert.equal(inCourierFocus('RESTAURANTE'),true)
-  assert.ok(courierPriority('RESTAURANTE')<courierPriority('LICORERIA'))
-  assert.ok(courierPriority('LICORERIA')<courierPriority('FARMACIA'))
+  for(const kind of ['RESTAURANTE','OTRO','BODEGA','LICORERIA','FARMACIA']){
+    assert.equal(inCourierFocus(kind),true)
+    assert.equal(courierPriority(kind),courierPriority('RESTAURANTE'))
+  }
+  assert.equal(inCourierFocus('DESCONOCIDO'),false)
 })
