@@ -52,6 +52,13 @@ export const ProductRail = ({ title, subtitle, products, onProduct }: {
   </View>
 }
 
+/** Los tipos que no son comida, cada uno con su sección. Comida va arriba. */
+const SECCIONES_POR_TIPO = [
+  { kind: 'BODEGA', title: 'Bodegas y tiendas cerca de ti', subtitle: 'Abarrotes y lo del día a día, sin salir de casa' },
+  { kind: 'LICORERIA', title: 'Licorerías y bebidas', subtitle: 'Encuentra tu bebida y revisa sus promociones' },
+  { kind: 'FARMACIA', title: 'Farmacias cerca de ti', subtitle: 'Productos de cuidado personal disponibles en tu zona' },
+] as const
+
 export const CourierDiscovery = ({data, filter, onProduct, onMerchant}: {
   data: Discovery; filter: string; onProduct: (p: DiscoveryProduct)=>void; onMerchant:(id:string)=>void
 }) => {
@@ -88,8 +95,14 @@ export const CourierDiscovery = ({data, filter, onProduct, onMerchant}: {
         <Ionicons name="chevron-forward" size={20} color={Colors.primaryText}/>
       </TouchableOpacity>)}
     </View>:null}
-    <ProductRail title="Licorerías y bebidas" subtitle="Encuentra tu bebida y revisa sus promociones" products={products.filter(p=>p.kind==='LICORERIA')} onProduct={onProduct}/>
-    <ProductRail title="Farmacias cerca de ti" subtitle="Productos de cuidado personal disponibles en tu zona" products={products.filter(p=>p.kind==='FARMACIA')} onProduct={onProduct}/>
+    {/* 2026-11-15: una sección por tipo de comercio, ordenadas por el local
+        más cercano de cada una. Antes solo Licorerías y Farmacias tenían la
+        suya, en orden fijo, y las bodegas no salían en el inicio. */}
+    {SECCIONES_POR_TIPO
+      .map(sec=>({...sec,items:products.filter(p=>p.kind===sec.kind)}))
+      .filter(sec=>sec.items.length>0)
+      .sort((a,b)=>Math.min(...a.items.map(p=>p.distanceKm))-Math.min(...b.items.map(p=>p.distanceKm)))
+      .map(sec=><ProductRail key={sec.kind} title={sec.title} subtitle={sec.subtitle} products={sec.items} onProduct={onProduct}/>)}
   </>
 }
 const styles=StyleSheet.create({
