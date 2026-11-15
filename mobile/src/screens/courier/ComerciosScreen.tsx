@@ -27,31 +27,24 @@ type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 const COMMERCE_FILTERS = ['Todos', 'Restaurantes', 'Tiendas', 'Farmacias', 'Licorerías'] as const
 type CommerceFilter = (typeof COMMERCE_FILTERS)[number]
 
-function kindToFilter(kind: string): CommerceFilter {
-  switch (kind) {
-    case 'restaurantes': return 'Restaurantes'
-    case 'tiendas': return 'Tiendas'
-    case 'farmacias': return 'Farmacias'
-    case 'licorerias': return 'Licorerías'
-    default: return 'Todos'
-  }
-}
-
+// `merchants.kind` del backend. Antes se mandaba 'restaurantes', 'tiendas'…
+// y el servidor respondía 400 a cualquier filtro que no fuera "Todos"
+// (2026-11-15).
 function filterToKind(f: CommerceFilter): string | undefined {
   switch (f) {
-    case 'Restaurantes': return 'restaurantes'
-    case 'Tiendas': return 'tiendas'
-    case 'Farmacias': return 'farmacias'
-    case 'Licorerías': return 'licorerias'
+    case 'Restaurantes': return 'RESTAURANTE'
+    case 'Tiendas': return 'BODEGA'
+    case 'Farmacias': return 'FARMACIA'
+    case 'Licorerías': return 'LICORERIA'
     default: return undefined
   }
 }
 
 const KIND_ICONS: Record<string, string> = {
-  restaurantes: 'restaurant-outline',
-  tiendas: 'storefront-outline',
-  farmacias: 'medkit-outline',
-  licorerias: 'wine-outline',
+  RESTAURANTE: 'restaurant-outline',
+  BODEGA: 'storefront-outline',
+  FARMACIA: 'medkit-outline',
+  LICORERIA: 'wine-outline',
 }
 
 export const ComerciosScreen = () => {

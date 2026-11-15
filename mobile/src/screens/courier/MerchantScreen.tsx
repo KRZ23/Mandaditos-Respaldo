@@ -81,6 +81,9 @@ export const MerchantScreen = () => {
   }
 
   const categories = menu.categories.filter((c) => c.items.length > 0 || menu.uncategorized.length > 0)
+  // 2026-11-15: las promos con su imagen. Un backend anterior solo manda las
+  // de pedido completo, y entonces se muestran esas.
+  const promos = menu.promotions ?? menu.orderPromos.map((p) => ({ ...p, scope: 'PEDIDO' as const }))
 
   return (
     <View style={styles.container}>
@@ -116,6 +119,36 @@ export const MerchantScreen = () => {
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
         }
       >
+        {promos.length > 0 && (
+          <View style={styles.promosSection}>
+            <Text style={styles.categoryTitle}>Promociones</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.promosRail}
+            >
+              {promos.map((p) => (
+                <View
+                  key={p.id}
+                  style={[styles.promoCard, clayShadow]}
+                  accessible
+                  accessibilityLabel={`${p.name}. ${p.conditionsText}`}
+                >
+                  <MerchantPhoto
+                    uri={p.bannerUrl}
+                    style={styles.promoBanner}
+                    iconName="pricetags-outline"
+                    iconSize={36}
+                  />
+                  <View style={styles.promoBody}>
+                    <Text style={styles.promoName} numberOfLines={1}>{p.name}</Text>
+                    <Text style={styles.promoConditions} numberOfLines={2}>{p.conditionsText}</Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
         <View style={styles.pickupCard}>
           <View style={styles.pickupHeading}><Ionicons name="location" size={18} color={Colors.primary}/><Text style={styles.pickupTitle}>Punto de recojo del local</Text></View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
@@ -221,6 +254,38 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  promosSection: {
+    marginBottom: spacing.lg,
+  },
+  promosRail: {
+    gap: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  promoCard: {
+    width: 260,
+    backgroundColor: Colors.surface,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
+  promoBanner: {
+    width: '100%',
+    height: 130,
+    backgroundColor: Colors.chipBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promoBody: {
+    padding: spacing.md,
+    gap: 4,
+  },
+  promoName: {
+    ...typography.bodyBold,
+    color: Colors.textPrimary,
+  },
+  promoConditions: {
+    ...typography.small,
+    color: Colors.textSecondary,
   },
   headerCard: {
     backgroundColor: Colors.surface,
