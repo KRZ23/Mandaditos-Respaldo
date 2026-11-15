@@ -9,6 +9,7 @@ import { comprobarDisponibilidad } from '../services/merchantAvailability'
 import { promosVigentes, aplicarPromo, vendibleAhora } from '../services/menuPricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { getIo } from '../ws/io'
+import { borrarImagenDeUrl } from './merchantImages'
 
 const router = Router()
 
@@ -142,6 +143,18 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
           endsAt: p.endsAt,
           bannerUrl: p.bannerUrl,
         })),
+      // 2026-11-15: todas las vigentes, de cualquier alcance, para el
+      // carrusel de la ficha del comercio. `orderPromos` se queda por las
+      // builds que ya lo leen.
+      promotions: promos.map((p) => ({
+        id: p.id,
+        name: p.name,
+        scope: p.scope,
+        conditionsText: p.conditionsText,
+        minOrder: p.minOrder,
+        endsAt: p.endsAt,
+        bannerUrl: p.bannerUrl,
+      })),
       categories: visibles.map((c) => ({
         id: c.id,
         name: c.name,
@@ -1081,7 +1094,8 @@ const promoCreateSchema = z.object({
   endsAt: z.string().optional(),
   maxRedemptions: z.number().int().positive().optional(),
   conditionsText: z.string().min(10).max(200),
-  bannerUrl: z.string().url().optional(),
+  // `null` quita la imagen (el panel la deja borrar).
+  bannerUrl: z.string().url().max(500).nullable().optional(),
 })
 
 const promoUpdateSchema = promoCreateSchema.partial()
@@ -1239,8 +1253,8 @@ router.put('/merchant/:merchantId/promotions/:promoId', async (req: Request, res
     }
 
     // Verificar que la promo pertenece al comercio
-    const existente = await queryOne<{ id: string }>(
-      `SELECT id FROM menu_promotions WHERE id = $1 AND merchant_id = $2`,
+    const existente = await queryOne<{ id: string; banner_url: string | null }>(
+      `SELECT id, banner_url FROM menu_promotions WHERE id = $1 AND merchant_id = $2`,
       [req.params.promoId, req.merchant!.id],
     )
     if (!existente) {
@@ -1302,6 +1316,11 @@ router.put('/merchant/:merchantId/promotions/:promoId', async (req: Request, res
       vals,
     )
 
+    // Después del UPDATE: la imagen vieja solo se borra si la nueva quedó.
+    if (d.bannerUrl !== undefined && existente.banner_url !== d.bannerUrl) {
+      await borrarImagenDeUrl(existente.banner_url)
+    }
+
     res.json(mapPromoRow(fila!))
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
@@ -1361,16 +1380,17 @@ router.delete(
         return
       }
 
-      const fila = await queryOne<{ id: string }>(
+      const fila = await queryOne<{ id: string; banner_url: string | null }>(
         `DELETE FROM menu_promotions
           WHERE id = $1 AND merchant_id = $2
-          RETURNING id`,
+          RETURNING id, banner_url`,
         [req.params.promoId, req.merchant!.id],
       )
       if (!fila) {
         res.status(404).json({ error: 'Promoción no encontrada' })
         return
       }
+      await borrarImagenDeUrl(fila.banner_url)
       res.json({ ok: true })
       emitMenuUpdated(req.merchant!.id)
     } catch (err) {

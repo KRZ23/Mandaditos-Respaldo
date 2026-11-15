@@ -47,5 +47,11 @@ export async function courierDiscovery(lat: number, lng: number) {
   return { products:mixed, orderPromos:promos.filter(p=>p.scope==='PEDIDO').map(p=>({
     id:p.id,merchantId:p.merchantId!,merchantName:rows.find(r=>r.merchant_id===p.merchantId)!.merchant_name,
     name:p.name,conditionsText:p.conditionsText,minOrder:p.minOrder,bannerUrl:p.bannerUrl,
+  })),
+  // 2026-11-15: todas las vigentes (producto, categoría y pedido) con su imagen,
+  // para el carrusel del inicio. `orderPromos` queda por las builds anteriores.
+  promotions: promos.map(p=>({
+    id:p.id,merchantId:p.merchantId!,merchantName:rows.find(r=>r.merchant_id===p.merchantId)!.merchant_name,
+    name:p.name,scope:p.scope,conditionsText:p.conditionsText,minOrder:p.minOrder,bannerUrl:p.bannerUrl,
   })) }
 }

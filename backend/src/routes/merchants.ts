@@ -76,6 +76,7 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
       distancia_km: string
       default_prep_minutes: number
       promos: string
+      promo_banner: string | null
     }>(
       `SELECT m.id, m.name, m.kind, m.logo_file_name, m.address,
               round(6371 * acos(LEAST(1, GREATEST(-1,
@@ -86,7 +87,13 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
               (SELECT count(*) FROM menu_promotions p
                 WHERE p.merchant_id = m.id AND p.is_active = true
                   AND (p.starts_at IS NULL OR p.starts_at <= now())
-                  AND (p.ends_at   IS NULL OR p.ends_at   >  now())) AS promos
+                  AND (p.ends_at   IS NULL OR p.ends_at   >  now())) AS promos,
+              -- 2026-11-15: la imagen de la tarjeta en "Promociones".
+              (SELECT p.banner_url FROM menu_promotions p
+                WHERE p.merchant_id = m.id AND p.is_active = true AND p.banner_url IS NOT NULL
+                  AND (p.starts_at IS NULL OR p.starts_at <= now())
+                  AND (p.ends_at   IS NULL OR p.ends_at   >  now())
+                ORDER BY p.created_at DESC LIMIT 1) AS promo_banner
          FROM merchants m
         WHERE ${SQL_COMERCIO_PEDIBLE}
           AND ($3::text IS NULL OR m.kind = $3)
@@ -111,6 +118,7 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
         distanceKm: Number(f.distancia_km),
         prepMinutes: f.default_prep_minutes,
         promoCount: Number(f.promos),
+        promoBannerUrl: f.promo_banner,
       })),
     })
   } catch (err) {

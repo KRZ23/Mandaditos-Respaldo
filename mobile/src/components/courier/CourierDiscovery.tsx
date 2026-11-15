@@ -1,5 +1,5 @@
 import React from 'react'
-import { FlatList, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native'
+import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { MerchantPhoto } from '../MerchantPhoto'
 import { Colors } from '../../theme/colors'
@@ -63,10 +63,24 @@ export const CourierDiscovery = ({data, filter, onProduct, onMerchant}: {
   const deals=food.filter(p=>p.promo)
   const selected=new Set(deals.slice(0,6).map(p=>p.id))
   const more=food.filter(p=>!selected.has(p.id))
+  // 2026-11-15: el carrusel de promociones con la imagen que sube el comercio.
+  // Con la imagen primero: una promo sin ella se ve con el ícono.
+  const conLocal=(merchantId:string)=>products.some(item=>item.merchantId===merchantId)
+  const promos=(data.promotions??[]).filter(p=>conLocal(p.merchantId))
+    .sort((a,b)=>Number(Boolean(b.bannerUrl))-Number(Boolean(a.bannerUrl)))
   return <>
+    {promos.length>0 ? <View style={styles.section}>
+      <View style={styles.heading}><Text style={styles.title}>Promociones</Text><Text style={styles.subtitle}>Lo que tus locales tienen en oferta hoy</Text></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+        {promos.map(p=><TouchableOpacity key={p.id} accessibilityRole="button" accessibilityLabel={`${p.name}, ${p.merchantName}. ${p.conditionsText}`} style={[styles.card,styles.promoCard]} onPress={()=>onMerchant(p.merchantId)} activeOpacity={0.85}>
+          <MerchantPhoto uri={p.bannerUrl} style={styles.promoBanner} iconName="pricetags-outline" iconSize={36}/>
+          <View style={styles.body}><Text style={styles.name} numberOfLines={1}>{p.name}</Text><Text style={styles.shop} numberOfLines={1}>{p.merchantName}</Text><Text style={styles.conditions} numberOfLines={2}>{p.conditionsText}</Text></View>
+        </TouchableOpacity>)}
+      </ScrollView>
+    </View>:null}
     <ProductRail title="Platos en oferta" subtitle="Elige el plato y descubre sus opciones" products={deals.slice(0,6)} onProduct={onProduct}/>
     <ProductRail title={filter==='rapido'?'Para preparar en menos tiempo':'¿Qué se te antoja?'} subtitle="Más sabores de los locales de tu zona" products={more} onProduct={onProduct}/>
-    {data.orderPromos.some(p=>products.some(item=>item.merchantId===p.merchantId)) ? <View style={styles.section}>
+    {!data.promotions && data.orderPromos.some(p=>products.some(item=>item.merchantId===p.merchantId)) ? <View style={styles.section}>
       <View style={styles.heading}><Text style={styles.title}>Ahorra en tu pedido</Text><Text style={styles.subtitle}>Descuentos que se aplican al total de productos</Text></View>
       {data.orderPromos.filter(p=>products.some(item=>item.merchantId===p.merchantId)).map(p=><TouchableOpacity key={p.id} accessibilityRole="button" style={styles.orderPromo} onPress={()=>onMerchant(p.merchantId)}>
         <MerchantPhoto uri={p.bannerUrl} style={styles.orderPhoto} iconSize={24}/>
@@ -95,5 +109,6 @@ const styles=StyleSheet.create({
   choose:{height:38,width:38,borderRadius:19,backgroundColor:Colors.chipBg,alignItems:'center',justifyContent:'center'},
   conditions:{...typography.small,color:Colors.textSecondary,lineHeight:17},
   orderPromo:{marginHorizontal:20,marginBottom:12,padding:14,borderRadius:radius.lg,backgroundColor:Colors.chipBg,flexDirection:'row',alignItems:'center',gap:12},
+  promoCard:{width:280},promoBanner:{width:'100%',height:140,backgroundColor:Colors.chipBg,alignItems:'center',justifyContent:'center'},
   orderPhoto:{height:76,width:76,borderRadius:12,alignItems:'center',justifyContent:'center'},
 })

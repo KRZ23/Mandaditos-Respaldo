@@ -66,6 +66,19 @@ export interface MerchantMenu {
     endsAt: string | null
     bannerUrl: string | null
   }>
+  /**
+   * 2026-11-15: todas las promos vigentes (producto, categoría y pedido), para
+   * el carrusel de la ficha. Un backend anterior no la manda.
+   */
+  promotions?: Array<{
+    id: string
+    name: string
+    scope: 'ITEM' | 'CATEGORIA' | 'PEDIDO'
+    conditionsText: string
+    minOrder: number | null
+    endsAt: string | null
+    bannerUrl: string | null
+  }>
   categories: Array<{
     id: string
     name: string
@@ -84,6 +97,8 @@ export interface MerchantListItem {
   distanceKm: number
   prepMinutes: number
   promoCount: number
+  /** 2026-11-15: imagen de su promo vigente más reciente, si la tiene. */
+  promoBannerUrl?: string | null
 }
 
 /** Un grupo de opciones de un producto ("Tamaño", "Extras"). */
@@ -164,6 +179,8 @@ export interface DiscoveryProduct {
 export interface CourierDiscovery {
   products: DiscoveryProduct[]
   orderPromos: { id: string; merchantId: string; merchantName: string; name: string; conditionsText: string; minOrder: number | null; bannerUrl: string | null }[]
+  /** 2026-11-15: todas las vigentes con su imagen. Un backend anterior no la manda. */
+  promotions?: { id: string; merchantId: string; merchantName: string; name: string; scope: 'ITEM' | 'CATEGORIA' | 'PEDIDO'; conditionsText: string; minOrder: number | null; bannerUrl: string | null }[]
 }
 
 export class MerchantService {

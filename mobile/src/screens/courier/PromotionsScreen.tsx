@@ -13,25 +13,30 @@ import { useCourierStore } from '../../store/courierStore'
 import type { MerchantListItem } from '../../services'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { etiquetaPreparacion } from '../../utils'
+import { MerchantPhoto } from '../../components/MerchantPhoto'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
 const PROMOTIONS_FILTERS = ['Todos', 'Restaurantes', 'Tiendas', 'Farmacias', 'Licorerías'] as const
 type PromotionsFilter = (typeof PROMOTIONS_FILTERS)[number]
 
+// Las claves son `merchants.kind` del backend. Antes eran 'restaurantes',
+// 'tiendas'…: el servidor rechazaba el filtro con un 400 y la etiqueta nunca
+// coincidía (2026-11-15).
 const KIND_MAP: Record<string, string> = {
-  restaurantes: 'Restaurantes',
-  tiendas: 'Tiendas',
-  farmacias: 'Farmacias',
-  licorerias: 'Licorerías',
+  RESTAURANTE: 'Restaurantes',
+  BODEGA: 'Tiendas',
+  FARMACIA: 'Farmacias',
+  LICORERIA: 'Licorerías',
+  OTRO: 'Otros',
 }
 
 function filterToKind(f: PromotionsFilter): string | undefined {
   switch (f) {
-    case 'Restaurantes': return 'restaurantes'
-    case 'Tiendas': return 'tiendas'
-    case 'Farmacias': return 'farmacias'
-    case 'Licorerías': return 'licorerias'
+    case 'Restaurantes': return 'RESTAURANTE'
+    case 'Tiendas': return 'BODEGA'
+    case 'Farmacias': return 'FARMACIA'
+    case 'Licorerías': return 'LICORERIA'
     default: return undefined
   }
 }
@@ -150,9 +155,12 @@ export const PromotionsScreen = () => {
                 onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
                 activeOpacity={0.7}
               >
-                <View style={styles.promoImage}>
-                  <Ionicons name="storefront-outline" size={40} color={Colors.textDisabled} />
-                </View>
+                {/* La imagen de su promo más reciente; sin imagen, el logo del local. */}
+                <MerchantPhoto
+                  uri={merchant.promoBannerUrl ?? merchant.logoFileName}
+                  style={styles.promoImage}
+                  iconSize={40}
+                />
                 <View style={styles.promoOverlay} />
                 <View style={styles.promoContent}>
                   <View style={styles.promoBadge}>

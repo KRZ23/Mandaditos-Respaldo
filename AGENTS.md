@@ -670,6 +670,20 @@ admin; el QR es imagen pública (`merchant-images`). Socket: `merchant:payment:p
 sistema no lo necesita); el de cámara lo dibuja el sistema y, si se niega, la hoja propia ofrece
 "Abrir Ajustes".
 
+### Imagen de la promoción (2026-11-15)
+
+`POST /merchant/:merchantId/promotions/banner` (miembro del comercio, multipart `file`, jpg/png/webp
+hasta 3 MB) guarda la imagen en `merchant-images` y devuelve `{ bannerUrl }`; el panel la manda luego
+en el POST/PUT de la promo (`bannerUrl: null` la quita). Reemplazarla o borrar la promo borra el
+archivo anterior. La app la muestra en el carrusel "Promociones" del inicio (`promotions` de
+`/courier/discovery`, todas las vigentes de cualquier alcance), en la ficha del comercio (`promotions`
+de `/merchants/:id/menu`) y como foto de la tarjeta en la pantalla Promociones (`promoBannerUrl` de
+`/merchants`). `orderPromos` se mantiene por las builds anteriores.
+
+> Los filtros de Comercios y Promociones mandaban `kind=restaurantes` y el backend respondía 400. El
+> `kind` va siempre con los valores de `merchants.kind` (`RESTAURANTE`, `BODEGA`, `FARMACIA`,
+> `LICORERIA`, `OTRO`).
+
 ### Drivers (ciclo 34)
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|

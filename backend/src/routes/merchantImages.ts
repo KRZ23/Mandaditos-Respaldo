@@ -75,6 +75,14 @@ async function borrarSiEsNuestra(nombre: string | null): Promise<void> {
   if (ruta) await unlink(ruta).catch(() => {})
 }
 
+/**
+ * Lo mismo a partir de la URL guardada en la base. Una URL que no es nuestra
+ * (un enlace externo de antes) no se toca.
+ */
+export async function borrarImagenDeUrl(url: string | null | undefined): Promise<void> {
+  await borrarSiEsNuestra(merchantImageFilenameFromUrl(url ?? null))
+}
+
 // ============================================================
 // Servir
 // ============================================================
@@ -186,6 +194,35 @@ router.post(
     } catch (err) {
       console.error('[MerchantImages] foto de producto:', err)
       res.status(500).json({ error: 'No pudimos guardar la foto' })
+    }
+  },
+)
+
+/**
+ * Imagen de una promoción (2026-11-15). El backend ya guardaba `banner_url` y
+ * la app ya la mostraba, pero el panel no tenía dónde subirla: solo aceptaba
+ * un enlace. Se sube primero y la URL viaja en el POST/PUT de la promo, igual
+ * que una promo nueva todavía no tiene id al elegir la imagen.
+ *
+ * Una imagen subida y nunca guardada en una promo queda en el disco. Es raro
+ * (cancelar el formulario) y pesa poco; el barrido de huérfanos no la conoce.
+ */
+router.post(
+  '/merchant/:merchantId/promotions/banner',
+  requireAuth,
+  requireMerchantMember,
+  upload.single('file'),
+  async (req: Request, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: 'Falta la imagen (JPG, PNG o WebP, hasta 3 MB)' })
+      return
+    }
+    try {
+      const { url } = await guardar(req, req.file.buffer, req.file.mimetype)
+      res.status(201).json({ bannerUrl: url })
+    } catch (err) {
+      console.error('[MerchantImages] banner de promo:', err)
+      res.status(500).json({ error: 'No pudimos guardar la imagen' })
     }
   },
 )
