@@ -87,12 +87,15 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
               (SELECT count(*) FROM menu_promotions p
                 WHERE p.merchant_id = m.id AND p.is_active = true
                   AND (p.starts_at IS NULL OR p.starts_at <= now())
-                  AND (p.ends_at   IS NULL OR p.ends_at   >  now())) AS promos,
+                  AND (p.ends_at   IS NULL OR p.ends_at   >  now())
+                  -- Igual que la carta: una promo de los martes no cuenta un domingo.
+                  AND (p.weekdays IS NULL OR EXTRACT(DOW FROM (now() AT TIME ZONE '${BUSINESS_TIMEZONE}'))::smallint = ANY(p.weekdays))) AS promos,
               -- 2026-11-15: la imagen de la tarjeta en "Promociones".
               (SELECT p.banner_url FROM menu_promotions p
                 WHERE p.merchant_id = m.id AND p.is_active = true AND p.banner_url IS NOT NULL
                   AND (p.starts_at IS NULL OR p.starts_at <= now())
                   AND (p.ends_at   IS NULL OR p.ends_at   >  now())
+                  AND (p.weekdays IS NULL OR EXTRACT(DOW FROM (now() AT TIME ZONE '${BUSINESS_TIMEZONE}'))::smallint = ANY(p.weekdays))
                 ORDER BY p.created_at DESC LIMIT 1) AS promo_banner
          FROM merchants m
         WHERE ${SQL_COMERCIO_PEDIBLE}
