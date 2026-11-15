@@ -9,7 +9,7 @@ const DEBOUNCE_MS = 600
 
 // Por debajo de esta distancia la dirección resuelta es la misma — no gastamos
 // un request en un reajuste de un par de metros.
-const MIN_MOVE_METERS = 15
+export const MIN_MOVE_METERS = 15
 
 // Si Nominatim no responde (sin red, o 429 por pasarse del límite) se vuelve a
 // intentar con estas esperas. Agotadas, el punto queda con una etiqueta de
@@ -25,6 +25,8 @@ export function etiquetaDeCoordenadas(coords: Coordinates): string {
 interface UseReverseGeocodeResult {
   /** Dirección resuelta para el último punto, o `null` mientras no haya ninguna. */
   address: string | null
+  /** Las coordenadas a las que corresponde `address` (null si es la etiqueta de respaldo). */
+  addressFor: Coordinates | null
   isResolving: boolean
 }
 
@@ -36,6 +38,7 @@ interface UseReverseGeocodeResult {
  */
 export function useReverseGeocode(coords: Coordinates | null): UseReverseGeocodeResult {
   const [address, setAddress] = useState<string | null>(null)
+  const [addressFor, setAddressFor] = useState<Coordinates | null>(null)
   const [isResolving, setIsResolving] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const requestIdRef = useRef(0)
@@ -46,6 +49,7 @@ export function useReverseGeocode(coords: Coordinates | null): UseReverseGeocode
 
     if (!coords) {
       setAddress(null)
+      setAddressFor(null)
       setIsResolving(false)
       resolvedForRef.current = null
       return
@@ -69,6 +73,7 @@ export function useReverseGeocode(coords: Coordinates | null): UseReverseGeocode
         if (requestIdRef.current !== requestId) return
         resolvedForRef.current = coords
         setAddress(found)
+        setAddressFor(coords)
         setIsResolving(false)
       } catch {
         if (requestIdRef.current !== requestId) return
@@ -91,5 +96,5 @@ export function useReverseGeocode(coords: Coordinates | null): UseReverseGeocode
     return () => clearTimeout(debounceRef.current)
   }, [coords?.latitude, coords?.longitude])
 
-  return { address, isResolving }
+  return { address, addressFor, isResolving }
 }

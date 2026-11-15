@@ -273,6 +273,14 @@ export const useErrandDraftStore = create<ErrandDraftState>()(
         // servidor: la pantalla quedaría esperando algo que no sabe identificar.
         // Puede pasar si el proceso muere entre crear el pedido y guardar.
         const isOrphanSearch = saved.step === 'searching' && !saved.searchingOrderId
+        // 2026-11-15. Si se cerró la app eligiendo el recojo, al volver el punto
+        // arranca donde la persona está ahora, no donde estaba la última vez
+        // (lo siembra HomeScreen). Más adelante en el alta se conserva todo:
+        // ese punto ya lo eligió a propósito.
+        if (!saved.step || saved.step === 'pickup' || isOrphanSearch) {
+          delete saved.pickupCoords
+          delete saved.pickupAddress
+        }
         return {
           ...current,
           ...saved,
