@@ -33,7 +33,7 @@ import {
   type CameraRef,
 } from '../../components/MapViewSafe'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
-import { useReverseGeocode } from '../../hooks/useReverseGeocode'
+import { MIN_MOVE_METERS, useReverseGeocode } from '../../hooks/useReverseGeocode'
 import { useRoutePreview } from '../../hooks/useRoutePreview'
 import { isValidPeruPhone } from '../../config/errandDetails'
 import { dentroDeZonaServicio, MENSAJE_FUERA_DE_ZONA } from '../../config/geo'
@@ -161,11 +161,13 @@ export const HomeScreen = () => {
   const { isLoading, createOrder } = useOrderStore()
 
   const insets = useSafeAreaInsets()
-  const { location, refresh } = useDeviceLocation()
+  const { location, isReal, refresh } = useDeviceLocation()
   const cameraRef = useRef<CameraRef>(null)
   const splashVisible = useSplashStore((st) => st.visible)
   const sheetRef = useRef<BottomSheet>(null)
   const seededRef = useRef(false)
+  /** Dónde se sembró el recojo, para moverlo cuando llegue el GPS si nadie lo tocó. */
+  const seededAtRef = useRef<Coordinates | null>(null)
   const [sheetHeight, setSheetHeight] = useState(260)
   // Alto de la cabecera flotante: el encuadre del recorrido la descuenta.
   const [topOverlayHeight, setTopOverlayHeight] = useState(0)
@@ -263,7 +265,7 @@ export const HomeScreen = () => {
 
   // Solo geocodificamos al revés mientras se está eligiendo un punto: en el
   // paso de detalles el mapa ya no se mueve y sería un request de más.
-  const { address: resolvedAddress, isResolving } = useReverseGeocode(isPicking ? activeCoords : null)
+  const { address: resolvedAddress, addressFor, isResolving } = useReverseGeocode(isPicking ? activeCoords : null)
 
   // OSRM solo se consulta al final, con los dos puntos fijos — no en cada
   // arrastre (el demo server admite ~1 req/s).
@@ -293,9 +295,28 @@ export const HomeScreen = () => {
     if (!location || seededRef.current) return
     seededRef.current = true
     if (useErrandDraftStore.getState().pickupCoords) return
+    seededAtRef.current = location
     setPickup('', location)
     moveCameraTo(location)
   }, [location, setPickup, moveCameraTo])
+
+  // 2026-11-15. La primera ubicación puede ser la última conocida del sistema
+  // (hasta 5 min) o la guardada de la sesión anterior. Cuando llega el fix
+  // fresco, el recojo se mueve a él, salvo que la persona ya haya movido el pin.
+  useEffect(() => {
+    const sembrado = seededAtRef.current
+    if (!location || !isReal || !sembrado) return
+    const draft = useErrandDraftStore.getState()
+    if (draft.step !== 'pickup' || !draft.pickupCoords) return
+    if (haversineMeters(draft.pickupCoords, sembrado) >= MIN_MOVE_METERS) {
+      seededAtRef.current = null
+      return
+    }
+    if (haversineMeters(location, sembrado) < MIN_MOVE_METERS) return
+    seededAtRef.current = location
+    setPickup('', location)
+    moveCameraTo(location)
+  }, [location, isReal, setPickup, moveCameraTo])
 
   // Mapa → texto. Leemos el borrador con getState() para no reaccionar a
   // nuestro propio cambio de dirección.
@@ -308,6 +329,18 @@ export const HomeScreen = () => {
       setDelivery(resolvedAddress, draft.deliveryCoords)
     }
   }, [resolvedAddress, setPickup, setDelivery])
+
+  // 2026-11-15. "Centrar en mi ubicación" (y el arranque) borran la dirección
+  // y ponen las coordenadas del GPS. Si son las del punto que ya estaba
+  // resuelto —volver a tocar el botón estando ahí—, el geocodificador no se
+  // dispara (mismo punto) y el campo quedaba vacío con "Confirmar" apagado,
+  // con el pin sobre la calle. Se devuelve la dirección que ya se conocía.
+  useEffect(() => {
+    if (!isPicking || activeAddress || !resolvedAddress || !addressFor || !activeCoords) return
+    if (haversineMeters(addressFor, activeCoords) >= MIN_MOVE_METERS) return
+    if (step === 'delivery') setDelivery(resolvedAddress, activeCoords)
+    else setPickup(resolvedAddress, activeCoords)
+  }, [isPicking, activeAddress, activeCoords, resolvedAddress, addressFor, step, setPickup, setDelivery])
 
   const handleCenterSettled = useCallback((coords: Coordinates) => {
     const draft = useErrandDraftStore.getState()

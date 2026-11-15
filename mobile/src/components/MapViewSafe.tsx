@@ -1,7 +1,7 @@
 import React from 'react'
 import { Platform, View, Text, StyleSheet } from 'react-native'
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
-import { Map, Camera, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
+import { Map, Camera as MapLibreCamera, Marker, GeoJSONSource, Layer } from '@maplibre/maplibre-react-native'
 import type { CameraRef, MapRef } from '@maplibre/maplibre-react-native'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
@@ -17,6 +17,19 @@ export const MAP_STYLE_URL =
 // arrastre MapLibre. Se reexporta acá porque medio código ya lo importa de este
 // módulo.
 export { PIURA_CENTER } from '../config/geo'
+
+/**
+ * Zoom máximo de todos los mapas (2026-11-15). Sin tope, MapLibre deja acercar
+ * hasta ~25: más allá de 19 ya no se distinguen las calles y la memoria nativa
+ * crece a saltos con cada nivel (medido en el emulador: 0.5 → 1.0 → 1.8 GB)
+ * hasta que Android mata la app.
+ */
+export const MAX_ZOOM = 19
+
+/** `Camera` de MapLibre con el zoom máximo puesto; quien quiera otro lo pasa. */
+const Camera = (props: React.ComponentPropsWithRef<typeof MapLibreCamera>) => (
+  <MapLibreCamera maxZoom={MAX_ZOOM} {...props} />
+)
 
 export { Map as MapView, Camera, Marker }
 export type { CameraRef, MapRef }
