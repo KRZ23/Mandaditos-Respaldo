@@ -90,7 +90,14 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
           ORDER BY l.sort_order, l.created_at, c.sort_order, c.name`,
         [m.id, carta?.id ?? null],
       ),
-      cartaDelLocal(m.id, { listId: carta?.id ?? null }),
+      // Con carta: la carta más lo exclusivo del local, que no está en ninguna
+      // y el checkout acepta con cualquiera de sus cartas.
+      carta
+        ? Promise.all([cartaDelLocal(m.id, { listId: carta.id }), cartaDelLocal(m.id)]).then(([deLaCarta, todo]) => [
+            ...deLaCarta,
+            ...todo.filter((i) => i.list_id === null && i.owner_merchant_id === m.id),
+          ])
+        : cartaDelLocal(m.id),
       promosVigentes(m.id, req.user!.userId),
       comprobarDisponibilidad(m.id),
       queryOne<{ hora: string }>(
