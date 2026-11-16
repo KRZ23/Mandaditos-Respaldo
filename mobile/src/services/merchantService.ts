@@ -26,7 +26,14 @@ export interface Merchant {
   available: { abierto: boolean; motivo: string }
 }
 
-export interface ProductPromotion {
+export interface PromotionLimits {
+  redemptionMode?: 'LEGACY' | 'APPLICATIONS'
+  maxPerOrder?: number | null
+  maxPerCustomer?: number | null
+  remainingCustomer?: number | null
+  remainingTotal?: number | null
+}
+export interface ProductPromotion extends PromotionLimits {
   id: string
   name: string
   kind: 'PORCENTAJE' | 'MONTO' | 'PRECIO_FIJO' | 'CANTIDAD'
@@ -58,6 +65,8 @@ export interface MerchantMenu {
   merchantId: string
   menuVersion: number
   available: { abierto: boolean; motivo: string }
+  /** 2026-11-15: para mostrar los precios con la comisión. `null` sin pasarela; ausente en un backend anterior. */
+  serviceFee?: { rate: number; fixed: number } | null
   orderPromos: Array<{
     id: string
     name: string
@@ -70,10 +79,11 @@ export interface MerchantMenu {
    * 2026-11-15: todas las promos vigentes (producto, categoría y pedido), para
    * el carrusel de la ficha. Un backend anterior no la manda.
    */
-  promotions?: Array<{
+  promotions?: Array<PromotionLimits & {
     id: string
     name: string
     scope: 'ITEM' | 'CATEGORIA' | 'PEDIDO'
+    targetId?: string | null
     conditionsText: string
     minOrder: number | null
     endsAt: string | null
@@ -142,6 +152,7 @@ export interface CheckoutInput {
   paymentMethod: MerchantPaymentMethod
   /** La versión de carta que vio el carrito. Si cambió: 409 `menu_changed`. */
   menuVersion: number
+  expectedFoodTotal?: number
   items: CheckoutLineInput[]
 }
 
@@ -150,6 +161,16 @@ export interface CheckoutInput {
  * (snake_case) y los importes los calcula el servidor: el carrito nunca manda
  * precios.
  */
+export interface CheckoutPreview {
+  promotionApplications?: Array<{name: string; uses: number; maxPerOrder: number | null; maxPerCustomer: number | null }>
+  lineTotals: number[]
+  comida: number
+  descuento: number
+  comision: number
+  total: number
+  serviceFee: { rate: number; fixed: number } | null
+}
+
 export interface CheckoutResult {
   order: {
     id: string
@@ -175,12 +196,16 @@ export interface DiscoveryProduct {
   name: string; description: string | null; photoUrl: string | null
   listPrice: number; price: number; requiresAgeCheck: boolean
   promo: ProductPromotion | null
+  /** 2026-11-15: el local cobra con pasarela; el precio se muestra con la comisión. */
+  feeApplies?: boolean
 }
 export interface CourierDiscovery {
   products: DiscoveryProduct[]
   orderPromos: { id: string; merchantId: string; merchantName: string; name: string; conditionsText: string; minOrder: number | null; bannerUrl: string | null }[]
+  /** 2026-11-15: la fórmula de la comisión; cada producto dice si le aplica (`feeApplies`). */
+  serviceFee?: { rate: number; fixed: number } | null
   /** 2026-11-15: todas las vigentes con su imagen. Un backend anterior no la manda. */
-  promotions?: { id: string; merchantId: string; merchantName: string; name: string; scope: 'ITEM' | 'CATEGORIA' | 'PEDIDO'; conditionsText: string; minOrder: number | null; bannerUrl: string | null }[]
+  promotions?: (PromotionLimits & { id: string; merchantId: string; merchantName: string; name: string; scope: 'ITEM' | 'CATEGORIA' | 'PEDIDO'; targetId?: string | null; conditionsText: string; minOrder: number | null; bannerUrl: string | null })[]
 }
 
 export class MerchantService {
@@ -250,6 +275,10 @@ export class MerchantService {
    */
   async confirmDeliveryDestination(orderId: string, input: {deliveryAddress:string;deliveryLat:number;deliveryLng:number;deliveryFee:number}): Promise<{ok:boolean;deliveryFee?:number}> {
     return this.api.post(`/orders/${orderId}/courier-delivery`, input)
+  }
+
+  async checkoutPreview(merchantId: string, input: CheckoutInput): Promise<CheckoutPreview> {
+    return this.api.post(`/merchants/${merchantId}/checkout-preview`, input)
   }
 
   async checkout(merchantId: string, input: CheckoutInput): Promise<CheckoutResult> {

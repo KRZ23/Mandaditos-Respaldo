@@ -3,13 +3,14 @@ import { PROMO_PAY_MINUTES } from '../config/orderLifetime'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { notifyUser, notifyUsers } from './notifications'
 import { comprobarDisponibilidad } from './merchantAvailability'
-import { aplicarPromo, vendibleAhora, type PromoVigente, type PrecioAplicado } from './menuPricing'
+import { aplicarPromo, promosVigentes, vendibleAhora, type PromoVigente, type PrecioAplicado } from './menuPricing'
 import { generateDeliveryCode, hashDeliveryCode, DELIVERY_CODE_TTL_MINUTES } from '../config/deliveryCode'
 import { MIN_FEE, DEFAULT_FEE, roundFee, priceOrder, bandaDeTarifa } from '../config/pricing'
-import { cargoConPasarela } from '../config/gatewayFee'
+import { cargoConPasarela, configTarifa } from '../config/gatewayFee'
 import { recorrido } from '../routes/pricing'
 import { BUSINESS_TIMEZONE, QUICK_ORDER_AUTO_READY, QUICK_ORDER_REQUIRE_DRIVER } from '../config/merchants'
 import { hayRepartidorLibre } from './candidatos'
+import { limitarPromocion, saldoPromocion } from './promoLimits'
 import { randomUUID } from 'crypto'
 import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
@@ -65,6 +66,7 @@ export interface CheckoutInput {
   /** La versión que vio el carrito. Si el menú cambió, 409 con el diff. */
   menuVersion: number
   items: LineaCheckoutInput[]
+  expectedFoodTotal?: number
 }
 
 export interface CheckoutResult {
@@ -81,6 +83,16 @@ export interface CheckoutResult {
   foodTotal: number
   /** Referencial, para pintar "acabarás pagando": comida + tarifa estimada. */
   totalAmount: number
+}
+
+export interface CheckoutPreview {
+  comida: number
+  descuento: number
+  comision: number
+  total: number
+  serviceFee: { rate: number; fixed: number } | null
+  lineTotals: number[]
+  promotionApplications: Array<{ name: string; uses: number; maxPerOrder: number | null; maxPerCustomer: number | null }>
 }
 
 interface FilaItem {
@@ -119,43 +131,6 @@ interface FilaOpcion {
  * cupo se vuelve a comprobar aquí, en el momento del cobro, y no vale lo que
  * decía la lista que el cliente miró hace diez minutos.
  */
-async function promosVigentesEnTx(client: PoolClient, merchantId: string): Promise<PromoVigente[]> {
-  const { rows } = await client.query<any>(
-    `SELECT p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty, p.scope,
-            p.target_id, p.min_order, p.max_redemptions, p.conditions_text, p.ends_at, p.banner_url
-       FROM menu_promotions p
-      WHERE p.merchant_id = $1
-        AND p.is_active = true
-        AND (p.starts_at IS NULL OR p.starts_at <= now())
-        AND (p.ends_at   IS NULL OR p.ends_at   >  now())
-        AND (p.weekdays  IS NULL OR EXTRACT(DOW FROM (now() AT TIME ZONE $2))::smallint = ANY(p.weekdays))
-        AND (
-          p.max_redemptions IS NULL
-          OR p.max_redemptions > (
-            SELECT count(*)
-              FROM promo_redemptions r
-              JOIN orders o ON o.id = r.order_id
-             WHERE r.promotion_id = p.id AND o.status <> 'CANCELLED'
-          )
-        )`,
-    [merchantId, BUSINESS_TIMEZONE],
-  )
-  return rows.map((f) => ({
-    id: f.id,
-    name: f.name,
-    kind: f.kind,
-    value: f.value === null ? null : Number(f.value),
-    buyQty: f.buy_qty,
-    payQty: f.pay_qty,
-    scope: f.scope,
-    targetId: f.target_id,
-    minOrder: f.min_order === null ? null : Number(f.min_order),
-    maxRedemptions: f.max_redemptions === null ? null : Number(f.max_redemptions),
-    conditionsText: f.conditions_text,
-    endsAt: f.ends_at,
-    bannerUrl: f.banner_url,
-  }))
-}
 
 /**
  * Quema un cupo de promoción bajo su advisory lock.
@@ -167,6 +142,7 @@ async function bloquearYCanjearPromo(
   client: PoolClient,
   promo: PromoVigente,
   orderId: string,
+  uses = 1,
 ): Promise<void> {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [promo.id])
   const { rows } = await client.query<{ n: string }>(
@@ -177,7 +153,7 @@ async function bloquearYCanjearPromo(
     [promo.id],
   )
   if (
-    promo.maxRedemptions !== null &&
+    promo.redemptionMode !== 'APPLICATIONS' && promo.maxRedemptions !== null &&
     Number(rows[0]?.n ?? 0) >= promo.maxRedemptions
   ) {
     throw new CheckoutRechazado('promo_agotada', `La promoción "${promo.name}" ya no tiene cupo.`, {
@@ -185,8 +161,8 @@ async function bloquearYCanjearPromo(
     })
   }
   await client.query(
-    `INSERT INTO promo_redemptions (promotion_id, order_id) VALUES ($1, $2)`,
-    [promo.id, orderId],
+    `INSERT INTO promo_redemptions (promotion_id, order_id, uses) VALUES ($1, $2, $3)`,
+    [promo.id, orderId, uses],
   )
 }
 
@@ -247,6 +223,14 @@ export async function estimarFeeDelivery(
  * entre que el cliente miró la lista y apretó pagar.
  */
 export async function checkoutMerchant(input: CheckoutInput, clientId: string): Promise<CheckoutResult> {
+  return procesarCheckout(input, clientId, false) as Promise<CheckoutResult>
+}
+
+export async function previewCheckout(input: CheckoutInput, clientId: string): Promise<CheckoutPreview> {
+  return procesarCheckout(input, clientId, true) as Promise<CheckoutPreview>
+}
+
+async function procesarCheckout(input: CheckoutInput, clientId: string, preview: boolean): Promise<CheckoutResult | CheckoutPreview> {
   // Disponibilidad con el POR QUÉ, fuera de la transacción: es la misma
   // consulta que el catálogo, y la transacción re-lee el estado del comercio
   // como guarda final.
@@ -366,7 +350,13 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       sale_ends_at: i.sale_ends_at,
     }))
     const porId = new Map(items.map((i) => [i.id, i]))
-    const promos = await promosVigentesEnTx(client, m.id)
+    // Bloquea en orden estable ANTES de leer los saldos. La vista previa no reserva.
+    if (!preview) {
+      const ids = await client.query<{id:string}>('SELECT id FROM menu_promotions WHERE merchant_id=$1 ORDER BY id', [m.id])
+      for (const p of ids.rows) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.id])
+    }
+    const promos = await promosVigentes(m.id, clientId, client)
+    const usos = new Map<string, number>()
 
     // Grupos y opciones de TODAS las líneas, en dos consultas: validar opción
     // por opción con una consulta cada una sería un N+1 en el momento más
@@ -398,6 +388,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // ── El carrito línea por línea ──
     interface LineaCalculada {
       itemId: string
+      basePrice: number
       name: string
       quantity: number
       unitPrice: number
@@ -408,7 +399,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       promo: PrecioAplicado['promo']
       appliedPromos: Set<string>
       note: string | null
-      optionsSnapshot: unknown[]
+      optionsSnapshot: Array<{ grupo: string; opcion: string; delta: number }>
       promoSnapshot: unknown
     }
     const lineas: LineaCalculada[] = []
@@ -481,6 +472,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
 
       lineas.push({
         itemId: item.id,
+        basePrice: Number(item.price),
         name: item.name,
         quantity: lineaInput.quantity,
         unitPrice: precio.unitPrice,
@@ -506,11 +498,31 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       }
     }
 
+    for (const promo of promos.filter(p=>p.scope!=='PEDIDO')) {
+      const afectadas=lineas.filter(l=>l.promo?.id===promo.id)
+      if (!afectadas.length) continue
+      if (promo.redemptionMode !== 'APPLICATIONS') {
+        // También las antiguas dejan de gastar cupos sin descuento efectivo.
+        if (afectadas.some(l=>l.lineTotal < redondear((l.basePrice+l.deltaOptions)*l.quantity))) usos.set(promo.id,1)
+        else for (const l of afectadas) l.appliedPromos.clear()
+        continue
+      }
+      const result=limitarPromocion(afectadas.map(l=>({itemId:l.itemId,quantity:l.quantity,base:l.basePrice,discounted:l.unitPrice,options:l.deltaOptions})),promo)
+      if (result.uses) usos.set(promo.id,result.uses)
+      afectadas.forEach((l,i)=>{
+        l.unitPrice=l.basePrice
+        l.lineTotal=result.totals[i]
+        const discount=redondear((l.basePrice+l.deltaOptions)*l.quantity-l.lineTotal)
+        l.promoSnapshot=discount>0 ? {id:promo.id,name:promo.name,kind:promo.kind,discount,basePrice:l.basePrice,limited:true} : null
+        if (discount<=0) l.appliedPromos.clear()
+      })
+    }
+
     // Promociones de PEDIDO: cuelgan del total del carrito, no de un producto.
     // Se aplica la que más le conviene al cliente y que cumpla el mínimo.
     const subtotal = redondear(lineas.reduce((a, l) => a + l.lineTotal, 0))
     const pedidoPromos = promos
-      .filter((p) => p.scope === 'PEDIDO' && (p.minOrder === null || subtotal >= p.minOrder))
+      .filter((p) => (p.redemptionMode !== 'APPLICATIONS' || saldoPromocion(p)>0) && p.scope === 'PEDIDO' && (p.minOrder === null || subtotal >= p.minOrder))
       .filter((p): p is PromoVigente => p.kind !== 'CANTIDAD')
     let descuentoPedido = 0
     let promoPedido: PromoVigente | null = null
@@ -533,6 +545,26 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
       Math.min(descuentoPedido, Math.max(0, subtotal - MINIMO_COBRABLE)),
     )
     const totalProducto = redondear(subtotal - descuentoAplicado)
+    if (promoPedido && descuentoAplicado>0) usos.set(promoPedido.id,1)
+    else promoPedido=null
+
+    const cargo = cargoConPasarela(totalProducto, m.payment_mode !== 'QR_MANUAL')
+    const cfg = configTarifa(m.payment_mode)
+    const mostrado = (n: number) => cfg ? redondear(n / (1 - cfg.rate)) : n
+    const lineTotals = lineas.map(linea => redondear(
+      redondear(mostrado(linea.unitPrice) + linea.optionsSnapshot.reduce((a, o) => a + mostrado(o.delta), 0)) * linea.quantity,
+    ))
+    const comida = redondear(lineTotals.reduce((sum, total) => sum + total, 0))
+    // Incluye promociones por cantidad y pedido; el resto es redondeo.
+    const diferenciaBase = redondear(lineas.reduce((sum, l) => sum + (l.unitPrice + l.deltaOptions) * l.quantity, 0) - totalProducto)
+    const descuento = diferenciaBase > 0 ? Math.min(comida, mostrado(diferenciaBase)) : 0
+    const resumen: CheckoutPreview = { comida, descuento, comision: redondear(cargo.total - comida + descuento), total: cargo.total, serviceFee: cfg, lineTotals,
+      promotionApplications: promos.filter(p=>p.redemptionMode==='APPLICATIONS' && usos.has(p.id)).map(p=>({name:p.name,uses:usos.get(p.id)!,maxPerOrder:p.maxPerOrder??null,maxPerCustomer:p.maxPerCustomer??null})),
+    }
+    if (preview) return resumen
+    if (input.expectedFoodTotal !== undefined && redondear(input.expectedFoodTotal) !== cargo.total) {
+      throw new CheckoutRechazado('total_changed', 'El total cambió. Revisa el resumen antes de pagar.', { preview: resumen })
+    }
 
     const orderId = randomUUID()
 
@@ -613,7 +645,7 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
         if (usadas.has(promoId)) continue
         usadas.add(promoId)
         const promo = promos.find((p) => p.id === promoId)!
-        await bloquearYCanjearPromo(client, promo, orderId)
+        await bloquearYCanjearPromo(client, promo, orderId, usos.get(promo.id) ?? 1)
       }
     }
     if (promoPedido) {
@@ -625,8 +657,8 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // quita y el cupo vuelve. Las promos sin tope no se reservan: no le quitan
     // nada a nadie.
     const conCupo =
-      [...usadas].some((id) => promos.find((p) => p.id === id)?.maxRedemptions != null) ||
-      (promoPedido?.maxRedemptions != null)
+      [...usadas].some((id) => promos.find((p) => p.id === id)?.maxRedemptions != null || promos.find((p) => p.id === id)?.maxPerCustomer != null) ||
+      (promoPedido?.maxRedemptions != null || promoPedido?.maxPerCustomer != null)
     if (conCupo) {
       await client.query(
         `UPDATE orders SET promo_pay_deadline = now() + make_interval(mins => $2) WHERE id = $1`,
@@ -654,7 +686,6 @@ export async function checkoutMerchant(input: CheckoutInput, clientId: string): 
     // `charged_amount` es lo que paga el cliente (todo lo que lo lee —el cobro, el
     // reembolso, la conciliación— sigue funcionando) y la cuenta cuadra con
     // items_subtotal − discount_amount + gateway_fee = charged_amount.
-    const cargo = cargoConPasarela(totalProducto, m.payment_mode !== 'QR_MANUAL')
     await client.query(
       `INSERT INTO merchant_charges
          (order_id, items_subtotal, discount_amount, gateway_fee, charged_amount,

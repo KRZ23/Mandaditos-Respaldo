@@ -67,13 +67,16 @@ interface LineaGuardada {
   unit_price_snapshot: string
   quantity: number
   options_snapshot: Array<{ delta?: number }> | null
-  promo_snapshot: { id?: string; kind?: string; discount?: number } | null
+  promo_snapshot: { id?: string; kind?: string; discount?: number; basePrice?: number; limited?: boolean } | null
   line_total: string
 }
 
 interface CanjeGuardado {
   promotion_id: string
   max_redemptions: number | null
+  max_per_customer: number | null
+  redemption_mode: string
+  uses: number
   scope: string
   kind: string
   value: string | null
@@ -102,9 +105,10 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
       mc_status: string | null
       mc_provider: string
       proof_uploaded_at: Date | null
+      promo_pay_started_at: Date | null
     }>(
       `SELECT o.client_id, m.name AS merchant_name, m.commission_rate,
-              mc.status AS mc_status, mc.provider AS mc_provider, mc.proof_uploaded_at
+              mc.status AS mc_status, mc.provider AS mc_provider, mc.proof_uploaded_at, o.promo_pay_started_at
          FROM orders o
          JOIN merchants m ON m.id = o.merchant_id
          JOIN merchant_charges mc ON mc.order_id = o.id
@@ -123,13 +127,16 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
     if (!p || p.mc_status === 'PAID' || p.proof_uploaded_at) return null
 
     const { rows: canjes } = await client.query<CanjeGuardado>(
-      `SELECT r.promotion_id, pr.max_redemptions, pr.scope, pr.kind, pr.value, pr.min_order
+      `SELECT r.promotion_id, r.uses, pr.redemption_mode, pr.max_per_customer, pr.max_redemptions, pr.scope, pr.kind, pr.value, pr.min_order
          FROM promo_redemptions r
          JOIN menu_promotions pr ON pr.id = r.promotion_id
-        WHERE r.order_id = $1`,
+        WHERE r.order_id = $1 AND r.released_at IS NULL`,
       [orderId],
     )
-    const conCupo = new Set(canjes.filter((c) => c.max_redemptions != null).map((c) => c.promotion_id))
+    // Un inicio de pago MP aún sin resolución no se interpreta como impago.
+    // Se mantiene el cupo de promociones nuevas; la conciliación seguirá resolviendo el cargo.
+    if (p.mc_provider === 'MERCADOPAGO' && p.promo_pay_started_at && p.mc_status !== 'FAILED' && canjes.some(c=>c.redemption_mode==='APPLICATIONS')) return null
+    const conCupo = new Set(canjes.filter((c) => c.max_redemptions != null || c.max_per_customer != null).map((c) => c.promotion_id))
     if (conCupo.size === 0) {
       await client.query(`UPDATE orders SET promo_expired_at = now() WHERE id = $1`, [orderId])
       return null
@@ -171,6 +178,7 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
         paid_to_merchant: Number(cargo.paid_to_merchant),
       },
       promosQuitadas: [...conCupo],
+      usosQuitados: Object.fromEntries(canjes.map(c=>[c.promotion_id,c.uses])),
     }
 
     // Líneas: las que tenían una promo con cupo vuelven al precio de carta.
@@ -181,7 +189,9 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
       const delta = (l.options_snapshot ?? []).reduce((a, o) => a + Number(o.delta ?? 0), 0)
       // CANTIDAD ("lleva 3, paga 2") no tocó el unitario: cobraba menos unidades.
       const unitario =
-        l.promo_snapshot?.kind === 'CANTIDAD'
+        l.promo_snapshot?.limited
+          ? Number(l.promo_snapshot.basePrice ?? l.unit_price_snapshot)
+          : l.promo_snapshot?.kind === 'CANTIDAD'
           ? Number(l.unit_price_snapshot)
           : redondear(Number(l.unit_price_snapshot) + Number(l.promo_snapshot?.discount ?? 0) / qty)
       await client.query(
@@ -223,7 +233,12 @@ export async function quitarPromoVencida(orderId: string): Promise<PromoQuitada 
       [orderId, subtotal, descuento, conPasarela.total, comision, redondear(cobrado - comision), conPasarela.fee],
     )
     await client.query(
-      `DELETE FROM promo_redemptions WHERE order_id = $1 AND promotion_id = ANY($2)`,
+      `DELETE FROM promo_redemptions r USING menu_promotions p
+       WHERE r.promotion_id=p.id AND p.redemption_mode='LEGACY' AND r.order_id=$1 AND r.promotion_id=ANY($2)`,
+      [orderId,[...conCupo]],
+    )
+    await client.query(
+      `UPDATE promo_redemptions SET released_at=now(), release_reason='PLAZO_VENCIDO' WHERE order_id = $1 AND promotion_id = ANY($2)`,
       [orderId, [...conCupo]],
     )
     await client.query(
@@ -267,6 +282,9 @@ export async function restaurarPromo(orderId: string, montoPagado: number): Prom
     const antes = rows[0]?.antes
     if (!antes || !(montoPagado + 0.005 >= Number(antes.cargo.charged_amount))) return false
 
+    for (const id of [...antes.promosQuitadas as string[]].sort()) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[id])
+    }
     for (const l of antes.lineas as Array<{ id: string; unit_price_snapshot: number; line_total: number; promo_snapshot: unknown }>) {
       await client.query(
         `UPDATE merchant_order_items SET unit_price_snapshot = $2, line_total = $3, promo_snapshot = $4 WHERE id = $1`,
@@ -284,10 +302,10 @@ export async function restaurarPromo(orderId: string, montoPagado: number): Prom
     )
     for (const promoId of antes.promosQuitadas as string[]) {
       await client.query(
-        `INSERT INTO promo_redemptions (promotion_id, order_id)
-         SELECT $1, $2 WHERE NOT EXISTS (
-           SELECT 1 FROM promo_redemptions WHERE promotion_id = $1 AND order_id = $2)`,
-        [promoId, orderId],
+        `INSERT INTO promo_redemptions (promotion_id, order_id, uses)
+         VALUES ($1,$2,$3) ON CONFLICT (promotion_id,order_id)
+         DO UPDATE SET released_at=NULL, release_reason=NULL`,
+        [promoId, orderId, antes.usosQuitados?.[promoId] ?? 1],
       )
     }
     await client.query(`UPDATE orders SET promo_expired_at = NULL WHERE id = $1`, [orderId])

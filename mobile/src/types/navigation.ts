@@ -40,8 +40,8 @@ export type CourierStackParamList = {
   CourierOrders: undefined
   Promotions: undefined
   Category: { type: string }
-  Merchant: { id: string }
-  Product: { merchantId: string; productId: string }
+  Merchant: { id: string; promotionId?: string }
+  Product: { merchantId: string; productId: string; promotionId?: string }
   Cart: undefined
   CourierDelivery: { orderId: string }
   Checkout: undefined

@@ -10,6 +10,7 @@ import { promosVigentes, aplicarPromo, vendibleAhora } from '../services/menuPri
 import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { getIo } from '../ws/io'
 import { borrarImagenDeUrl } from './merchantImages'
+import { configTarifa } from '../config/gatewayFee'
 
 const router = Router()
 
@@ -56,8 +57,8 @@ function emitMenuUpdated(merchantId: string): void {
  */
 router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Response) => {
   try {
-    const m = await queryOne<{ id: string; menu_version: number; status: string }>(
-      'SELECT id, menu_version, status FROM merchants WHERE id = $1',
+    const m = await queryOne<{ id: string; menu_version: number; status: string; payment_mode: string }>(
+      'SELECT id, menu_version, status, payment_mode FROM merchants WHERE id = $1',
       [req.params.id],
     )
     if (!m || m.status !== 'ACTIVE') {
@@ -78,7 +79,7 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
         [m.id],
       ),
       cartaDelLocal(m.id),
-      promosVigentes(m.id),
+      promosVigentes(m.id, req.user!.userId),
       comprobarDisponibilidad(m.id),
       queryOne<{ hora: string }>(
         `SELECT to_char(now() AT TIME ZONE $1, 'HH24:MI:SS') AS hora`,
@@ -132,6 +133,8 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
       merchantId: m.id,
       menuVersion: m.menu_version,
       available: disponibilidad,
+      // 2026-11-15: para mostrar los precios con la comisión incluida.
+      serviceFee: configTarifa(m.payment_mode),
       // Las de PEDIDO no cuelgan de ningún producto: son las del carrusel.
       orderPromos: promos
         .filter((p) => p.scope === 'PEDIDO')
@@ -150,6 +153,9 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
         id: p.id,
         name: p.name,
         scope: p.scope,
+        targetId: p.targetId,
+        redemptionMode: p.redemptionMode, maxPerOrder: p.maxPerOrder, maxPerCustomer: p.maxPerCustomer,
+        remainingTotal: p.remainingTotal, remainingCustomer: p.remainingCustomer,
         conditionsText: p.conditionsText,
         minOrder: p.minOrder,
         endsAt: p.endsAt,
@@ -1092,7 +1098,9 @@ const promoCreateSchema = z.object({
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
   startsAt: z.string().optional(),
   endsAt: z.string().optional(),
-  maxRedemptions: z.number().int().positive().optional(),
+  maxRedemptions: z.number().int().positive().max(32767).nullable().optional(),
+  maxPerOrder: z.number().int().min(1).max(32767).nullable().optional(),
+  maxPerCustomer: z.number().int().min(1).max(32767).nullable().optional(),
   conditionsText: z.string().min(10).max(200),
   // `null` quita la imagen (el panel la deja borrar).
   bannerUrl: z.string().url().max(500).nullable().optional(),
@@ -1117,6 +1125,8 @@ function mapPromoRow(f: any, redemptionsUsed = 0) {
     startsAt: f.starts_at,
     endsAt: f.ends_at,
     maxRedemptions: f.max_redemptions === null ? null : Number(f.max_redemptions),
+    redemptionMode: f.redemption_mode,
+    maxPerOrder: f.max_per_order, maxPerCustomer: f.max_per_customer,
     conditionsText: f.conditions_text,
     isActive: f.is_active,
     bannerUrl: f.banner_url,
@@ -1130,6 +1140,7 @@ function validarPromo(body: Record<string, any>, isNew: boolean): string | null 
   const kind = body.kind
   const scope = body.scope
 
+  if (kind === 'CANTIDAD' && scope === 'PEDIDO') return 'Las ofertas por cantidad deben aplicarse a productos o categorías.'
   if (kind === 'CANTIDAD') {
     if (!body.buyQty || !body.payQty) return 'CANTIDAD requiere buyQty y payQty'
     if (body.buyQty <= body.payQty) return 'buyQty debe ser mayor que payQty'
@@ -1161,7 +1172,7 @@ router.get('/merchant/:merchantId/promotions', async (req: Request, res: Respons
     const filas = await query<any>(
       `SELECT p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty,
               p.scope, p.target_id, p.min_order, p.weekdays,
-              p.starts_at, p.ends_at, p.max_redemptions,
+              p.starts_at, p.ends_at, p.max_redemptions, p.redemption_mode, p.max_per_order, p.max_per_customer,
               p.conditions_text, p.is_active, p.banner_url, p.created_at
          FROM menu_promotions p
         WHERE p.merchant_id = $1
@@ -1173,18 +1184,21 @@ router.get('/merchant/:merchantId/promotions', async (req: Request, res: Respons
     const ids = filas.map((f: any) => f.id)
     const cupos = ids.length
       ? await query<any>(
-          `SELECT r.promotion_id, count(*)::int AS used
-             FROM promo_redemptions r
-             JOIN orders o ON o.id = r.order_id
-            WHERE r.promotion_id = ANY($1) AND o.status <> 'CANCELLED'
-            GROUP BY r.promotion_id`,
+          `SELECT p.id AS promotion_id,
+            CASE WHEN p.redemption_mode='LEGACY' THEN
+              (SELECT count(*)::int FROM promo_redemptions r JOIN orders o ON o.id=r.order_id WHERE r.promotion_id=p.id AND o.status<>'CANCELLED')
+              ELSE COALESCE(sum(u.uses),0)::int END used,
+            COALESCE(sum(u.uses) FILTER (WHERE NOT u.consumed),0)::int reserved,
+            COALESCE(sum(u.uses) FILTER (WHERE u.consumed),0)::int consumed
+            FROM menu_promotions p LEFT JOIN promo_usage u ON u.promotion_id=p.id
+            WHERE p.id=ANY($1) GROUP BY p.id`,
           [ids],
         )
       : []
-    const cupoMap = new Map(cupos.map((c: any) => [c.promotion_id, c.used]))
+    const cupoMap = new Map(cupos.map((c: any) => [c.promotion_id, c]))
 
     res.json({
-      promotions: filas.map((f: any) => mapPromoRow(f, cupoMap.get(f.id) ?? 0)),
+      promotions: filas.map((f: any) => ({ ...mapPromoRow(f, cupoMap.get(f.id)?.used ?? 0), redemptionsReserved: cupoMap.get(f.id)?.reserved ?? 0, redemptionsConsumed: cupoMap.get(f.id)?.consumed ?? 0 })),
     })
   } catch (err) {
     console.error('[Promos] listar:', err)
@@ -1215,11 +1229,11 @@ router.post('/merchant/:merchantId/promotions', async (req: Request, res: Respon
       `INSERT INTO menu_promotions
          (merchant_id, name, kind, value, buy_qty, pay_qty,
           scope, target_id, min_order, weekdays, starts_at, ends_at,
-          max_redemptions, conditions_text, banner_url)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+          max_redemptions, conditions_text, banner_url, redemption_mode, max_per_order, max_per_customer)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'APPLICATIONS',$16,$17)
        RETURNING id, name, kind, value, buy_qty, pay_qty,
                  scope, target_id, min_order, weekdays,
-                 starts_at, ends_at, max_redemptions,
+                 starts_at, ends_at, max_redemptions, redemption_mode, max_per_order, max_per_customer,
                  conditions_text, is_active, banner_url, created_at`,
       [
         req.merchant!.id, d.name, d.kind,
@@ -1229,6 +1243,7 @@ router.post('/merchant/:merchantId/promotions', async (req: Request, res: Respon
         d.scope, d.targetId ?? null, d.minOrder ?? null,
         d.weekdays ?? null, d.startsAt ?? null, d.endsAt ?? null,
         d.maxRedemptions ?? null, d.conditionsText, d.bannerUrl ?? null,
+        d.maxPerOrder === undefined ? 1 : d.maxPerOrder, d.maxPerCustomer === undefined ? 1 : d.maxPerCustomer,
       ],
     )
 
@@ -1246,82 +1261,100 @@ router.post('/merchant/:merchantId/promotions', async (req: Request, res: Respon
  */
 router.put('/merchant/:merchantId/promotions/:promoId', async (req: Request, res: Response) => {
   try {
-    const parsed = promoUpdateSchema.safeParse(req.body)
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() })
-      return
-    }
+    let editada: ReturnType<typeof mapPromoRow> | null = null
+    let imagenAnterior: string | null = null
+    let imagenCambiada = false
+    await withTransaction(async client => {
+      const queryOne = async <T = Record<string, unknown>>(sql: string, values: any[]): Promise<T | null> => (await client.query(sql,values)).rows[0] ?? null
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[String(req.params.promoId)])
+      const parsed = promoUpdateSchema.safeParse(req.body)
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Datos inválidos', details: parsed.error.flatten() })
+        return
+      }
 
-    // Verificar que la promo pertenece al comercio
-    const existente = await queryOne<{ id: string; banner_url: string | null }>(
-      `SELECT id, banner_url FROM menu_promotions WHERE id = $1 AND merchant_id = $2`,
-      [req.params.promoId, req.merchant!.id],
-    )
-    if (!existente) {
-      res.status(404).json({ error: 'Promoción no encontrada' })
-      return
-    }
+      // Verificar que la promo pertenece al comercio
+      const existente = await queryOne<any>(
+        `SELECT * FROM menu_promotions WHERE id = $1 AND merchant_id = $2`,
+        [req.params.promoId, req.merchant!.id],
+      )
+      if (!existente) {
+        res.status(404).json({ error: 'Promoción no encontrada' })
+        return
+      }
 
-    const err = validarPromo(parsed.data, false)
-    if (err) {
-      res.status(400).json({ error: err })
-      return
-    }
+      if (existente.redemption_mode === 'LEGACY' && (parsed.data.maxPerOrder !== undefined || parsed.data.maxPerCustomer !== undefined)) {
+        res.status(409).json({ error: 'Esta promoción conserva reglas anteriores. Crea una nueva para configurar límites por pedido y cliente.' }); return
+      }
+      const usada = await queryOne('SELECT 1 FROM promo_redemptions WHERE promotion_id=$1 LIMIT 1',[existente.id])
+      if (usada && existente.redemption_mode === 'APPLICATIONS' &&
+        ['kind','scope','targetId','buyQty','payQty'].some(k => Object.hasOwn(parsed.data,k) && (parsed.data as any)[k] !== mapPromoRow(existente)[k as keyof ReturnType<typeof mapPromoRow>])) {
+        res.status(409).json({ error: 'Esta promoción ya tiene usos. Crea otra para cambiar su tipo, productos o cantidad.' }); return
+      }
+      const err = validarPromo({ ...mapPromoRow(existente), ...parsed.data }, false)
+      if (err) {
+        res.status(400).json({ error: err })
+        return
+      }
 
-    const d = parsed.data
-    const sets: string[] = []
-    const vals: any[] = []
-    let idx = 1
+      const d = parsed.data
+      const sets: string[] = []
+      const vals: any[] = []
+      let idx = 1
 
-    const add = (col: string, val: any) => {
-      sets.push(`${col} = $${idx++}`)
-      vals.push(val)
-    }
+      const add = (col: string, val: any) => {
+        sets.push(`${col} = $${idx++}`)
+        vals.push(val)
+      }
 
-    // Mapa: DB column → valor del body (camelCase). Solo campos que existen en el body.
-    const fieldMap: [string, any][] = [
-      ['name', d.name],
-      ['kind', d.kind],
-      ['value', d.value],
-      ['buy_qty', d.buyQty],
-      ['pay_qty', d.payQty],
-      ['scope', d.scope],
-      ['target_id', d.targetId],
-      ['min_order', d.minOrder],
-      ['weekdays', d.weekdays],
-      ['starts_at', d.startsAt],
-      ['ends_at', d.endsAt],
-      ['max_redemptions', d.maxRedemptions],
-      ['conditions_text', d.conditionsText],
-      ['banner_url', d.bannerUrl],
-    ]
+      // Mapa: DB column → valor del body (camelCase). Solo campos que existen en el body.
+      const fieldMap: [string, any][] = [
+        ['name', d.name],
+        ['kind', d.kind],
+        ['value', d.value],
+        ['buy_qty', d.buyQty],
+        ['pay_qty', d.payQty],
+        ['scope', d.scope],
+        ['target_id', d.targetId],
+        ['min_order', d.minOrder],
+        ['weekdays', d.weekdays],
+        ['starts_at', d.startsAt],
+        ['ends_at', d.endsAt],
+        ['max_redemptions', d.maxRedemptions],
+        ['max_per_order', d.maxPerOrder],
+        ['max_per_customer', d.maxPerCustomer],
+        ['conditions_text', d.conditionsText],
+        ['banner_url', d.bannerUrl],
+      ]
 
-    for (const [col, val] of fieldMap) {
-      if (val !== undefined) add(col, val ?? null)
-    }
+      for (const [col, val] of fieldMap) {
+        if (val !== undefined) add(col, val ?? null)
+      }
 
-    if (sets.length === 0) {
-      res.status(400).json({ error: 'Nada que actualizar' })
-      return
-    }
+      if (sets.length === 0) {
+        res.status(400).json({ error: 'Nada que actualizar' })
+        return
+      }
 
-    vals.push(req.params.promoId, req.merchant!.id)
-    const fila = await queryOne<any>(
-      `UPDATE menu_promotions SET ${sets.join(', ')}
-        WHERE id = $${idx++} AND merchant_id = $${idx}
-        RETURNING id, name, kind, value, buy_qty, pay_qty,
-                  scope, target_id, min_order, weekdays,
-                  starts_at, ends_at, max_redemptions,
-                  conditions_text, is_active, banner_url, created_at`,
-      vals,
-    )
+      vals.push(req.params.promoId, req.merchant!.id)
+      const fila = await queryOne<any>(
+        `UPDATE menu_promotions SET ${sets.join(', ')}
+          WHERE id = $${idx++} AND merchant_id = $${idx}
+          RETURNING id, name, kind, value, buy_qty, pay_qty,
+                    scope, target_id, min_order, weekdays,
+                    starts_at, ends_at, max_redemptions, redemption_mode, max_per_order, max_per_customer,
+                    conditions_text, is_active, banner_url, created_at`,
+        vals,
+      )
 
-    // Después del UPDATE: la imagen vieja solo se borra si la nueva quedó.
-    if (d.bannerUrl !== undefined && existente.banner_url !== d.bannerUrl) {
-      await borrarImagenDeUrl(existente.banner_url)
-    }
-
-    res.json(mapPromoRow(fila!))
+      editada = mapPromoRow(fila!)
+      imagenCambiada = d.bannerUrl !== undefined && existente.banner_url !== d.bannerUrl
+      imagenAnterior = existente.banner_url
+    })
+    // Publicar el resultado y retirar la imagen anterior solo después del COMMIT.
+    if (!editada) return
+    if (imagenCambiada) await borrarImagenDeUrl(imagenAnterior)
+    res.json(editada)
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Promos] editar:', err)

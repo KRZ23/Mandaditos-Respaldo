@@ -5,12 +5,16 @@ import { MerchantPhoto } from '../MerchantPhoto'
 import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { inCourierFocus } from '../../utils/courierFocus'
-import { formatCurrency, etiquetaPreparacion } from '../../utils'
+import { formatCurrency, etiquetaPreparacion, precioConComision } from '../../utils'
 import type { CourierDiscovery as Discovery, DiscoveryProduct } from '../../services/merchantService'
 
-export const ProductRail = ({ title, subtitle, products, onProduct }: {
+export const ProductRail = ({ title, subtitle, products, onProduct, serviceFee }: {
   title: string; subtitle?: string; products: DiscoveryProduct[]; onProduct: (p: DiscoveryProduct) => void
+  /** 2026-11-15: la comisión de la pasarela; se suma a los productos con `feeApplies`. */
+  serviceFee?: { rate: number; fixed: number } | null
 }) => {
+  // Precio mostrado: con la parte porcentual de la comisión si el local cobra con pasarela.
+  const ver = (p: DiscoveryProduct, monto: number) => precioConComision(monto, p.feeApplies ? serviceFee : null)
   const { width } = useWindowDimensions()
   const cardWidth = Math.min(250, Math.round(width * .63))
   if (!products.length) return null
@@ -22,7 +26,7 @@ export const ProductRail = ({ title, subtitle, products, onProduct }: {
     <FlatList horizontal data={products.slice(0,16)} showsHorizontalScrollIndicator={false}
       keyExtractor={p=>`${p.merchantId}:${p.id}`} contentContainerStyle={styles.rail}
       renderItem={({item:p})=><TouchableOpacity accessibilityRole="button"
-        accessibilityLabel={`${p.name}, ${formatCurrency(p.price)}, ${p.merchantName}`}
+        accessibilityLabel={`${p.name}, ${formatCurrency(ver(p,p.price))}, ${p.merchantName}`}
         activeOpacity={.85} style={[styles.card,{width:cardWidth},clayShadow]} onPress={()=>onProduct(p)}>
         <View>
           <MerchantPhoto uri={p.photoUrl} style={styles.photo} iconName="restaurant-outline" />
@@ -41,8 +45,8 @@ export const ProductRail = ({ title, subtitle, products, onProduct }: {
           <Text style={styles.meta}>Preparación: {etiquetaPreparacion(p.prepMinutes)} · {p.distanceKm<1?`${Math.round(p.distanceKm*1000)} m`:`${p.distanceKm.toFixed(1)} km`}</Text>
           <View style={styles.priceRow}>
             <View style={styles.prices}>
-              {p.listPrice>p.price ? <Text style={styles.oldPrice}>{formatCurrency(p.listPrice)}</Text>:null}
-              <Text style={styles.price}>{formatCurrency(p.price)}</Text>
+              {p.listPrice>p.price ? <Text style={styles.oldPrice}>{formatCurrency(ver(p,p.listPrice))}</Text>:null}
+              <Text style={styles.price}>{formatCurrency(ver(p,p.price))}</Text>
             </View>
             <View style={styles.choose}><Ionicons name="arrow-forward" size={18} color={Colors.primaryText}/></View>
           </View>
@@ -59,8 +63,9 @@ const SECCIONES_POR_TIPO = [
   { kind: 'FARMACIA', title: 'Farmacias cerca de ti', subtitle: 'Productos de cuidado personal disponibles en tu zona' },
 ] as const
 
-export const CourierDiscovery = ({data, filter, onProduct, onMerchant}: {
+export const CourierDiscovery = ({data, filter, onProduct, onMerchant, onPromotion}: {
   data: Discovery; filter: string; onProduct: (p: DiscoveryProduct)=>void; onMerchant:(id:string)=>void
+  onPromotion: (p: NonNullable<Discovery['promotions']>[number]) => void
 }) => {
   let products=data.products.filter(p=>inCourierFocus(p.kind))
   if(filter==='promo') products=products.filter(p=>p.promo)
@@ -79,14 +84,14 @@ export const CourierDiscovery = ({data, filter, onProduct, onMerchant}: {
     {promos.length>0 ? <View style={styles.section}>
       <View style={styles.heading}><Text style={styles.title}>Promociones</Text><Text style={styles.subtitle}>Lo que tus locales tienen en oferta hoy</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-        {promos.map(p=><TouchableOpacity key={p.id} accessibilityRole="button" accessibilityLabel={`${p.name}, ${p.merchantName}. ${p.conditionsText}`} style={[styles.card,styles.promoCard]} onPress={()=>onMerchant(p.merchantId)} activeOpacity={0.85}>
+        {promos.map(p=><TouchableOpacity key={p.id} accessibilityRole="button" accessibilityLabel={`${p.name}, ${p.merchantName}. ${p.conditionsText}`} style={[styles.card,styles.promoCard]} onPress={()=>onPromotion(p)} activeOpacity={0.85}>
           <MerchantPhoto uri={p.bannerUrl} style={styles.promoBanner} iconName="pricetags-outline" iconSize={36}/>
           <View style={styles.body}><Text style={styles.name} numberOfLines={1}>{p.name}</Text><Text style={styles.shop} numberOfLines={1}>{p.merchantName}</Text><Text style={styles.conditions} numberOfLines={2}>{p.conditionsText}</Text></View>
         </TouchableOpacity>)}
       </ScrollView>
     </View>:null}
-    <ProductRail title="Platos en oferta" subtitle="Elige el plato y descubre sus opciones" products={deals.slice(0,6)} onProduct={onProduct}/>
-    <ProductRail title={filter==='rapido'?'Para preparar en menos tiempo':'¿Qué se te antoja?'} subtitle="Más sabores de los locales de tu zona" products={more} onProduct={onProduct}/>
+    <ProductRail title="Platos en oferta" subtitle="Elige el plato y descubre sus opciones" products={deals.slice(0,6)} onProduct={onProduct} serviceFee={data.serviceFee}/>
+    <ProductRail title={filter==='rapido'?'Para preparar en menos tiempo':'¿Qué se te antoja?'} subtitle="Más sabores de los locales de tu zona" products={more} onProduct={onProduct} serviceFee={data.serviceFee}/>
     {!data.promotions && data.orderPromos.some(p=>products.some(item=>item.merchantId===p.merchantId)) ? <View style={styles.section}>
       <View style={styles.heading}><Text style={styles.title}>Ahorra en tu pedido</Text><Text style={styles.subtitle}>Descuentos que se aplican al total de productos</Text></View>
       {data.orderPromos.filter(p=>products.some(item=>item.merchantId===p.merchantId)).map(p=><TouchableOpacity key={p.id} accessibilityRole="button" style={styles.orderPromo} onPress={()=>onMerchant(p.merchantId)}>
@@ -102,7 +107,7 @@ export const CourierDiscovery = ({data, filter, onProduct, onMerchant}: {
       .map(sec=>({...sec,items:products.filter(p=>p.kind===sec.kind)}))
       .filter(sec=>sec.items.length>0)
       .sort((a,b)=>Math.min(...a.items.map(p=>p.distanceKm))-Math.min(...b.items.map(p=>p.distanceKm)))
-      .map(sec=><ProductRail key={sec.kind} title={sec.title} subtitle={sec.subtitle} products={sec.items} onProduct={onProduct}/>)}
+      .map(sec=><ProductRail key={sec.kind} title={sec.title} subtitle={sec.subtitle} products={sec.items} onProduct={onProduct} serviceFee={data.serviceFee}/>)}
   </>
 }
 const styles=StyleSheet.create({

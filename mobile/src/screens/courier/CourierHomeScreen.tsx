@@ -1,3 +1,4 @@
+import { destinoPromocion } from '../../utils/promotionNavigation'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View,
@@ -286,7 +287,7 @@ export const CourierHomeScreen = () => {
             <Text style={styles.searchResultsTitle}>
               Resultados para "{query.trim()}"
             </Text>
-            <ProductRail title="Productos" products={dishResults} onProduct={openProduct}/>
+            <ProductRail title="Productos" products={dishResults} onProduct={openProduct} serviceFee={discovery.serviceFee}/>
             {searchResults.length === 0 && dishResults.length === 0 ? (
               <Text style={styles.emptyText}>
                 No encontramos productos ni comercios que coincidan con tu búsqueda.
@@ -437,7 +438,12 @@ export const CourierHomeScreen = () => {
               <Text style={styles.nearbyMetaText}>{discoveryError}</Text>
             </TouchableOpacity>:null}
             <CourierDiscovery data={discovery} filter={activeFilter} onProduct={openProduct}
-              onMerchant={id=>navigation.navigate('Merchant',{id})}/>
+              onMerchant={id=>navigation.navigate('Merchant',{id})}
+              onPromotion={p=>{
+                const productId = destinoPromocion(p, discovery.products.filter(product => product.merchantId === p.merchantId))
+                if (productId) navigation.navigate('Product',{merchantId:p.merchantId,productId,promotionId:p.id})
+                else navigation.navigate('Merchant',{id:p.merchantId,promotionId:p.id})
+              }}/>
 
             {/* Lista Principal de Comercios */}
             {filteredNearby.length > 0 && (

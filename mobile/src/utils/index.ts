@@ -69,6 +69,49 @@ export function tarifaDeServicio(
   return { total, fee: Math.round((total - neto) * 100) / 100 }
 }
 
+type ConfigTarifa = { rate: number; fixed: number } | null | undefined
+
+/**
+ * Precio de carta con la parte porcentual de la comisión incluida (2026-11-15).
+ * La base guarda el precio del local y quien cobra es el servidor; esto es solo
+ * lo que se MUESTRA, para que la carta no esconda la comisión hasta el pago. La
+ * parte fija va aparte, por pedido (`comisionPorPedido`). Sin pasarela (QR
+ * manual), el precio tal cual.
+ */
+export function precioConComision(precio: number, cfg: ConfigTarifa): number {
+  if (!cfg || precio === 0) return precio
+  return Math.round((precio / (1 - cfg.rate)) * 100) / 100
+}
+
+/** Suma los importes anunciados de producto y opciones, redondeados por separado. */
+export function precioConOpciones(precio: number, opciones: number[], cfg: ConfigTarifa): number {
+  const centimos = [precio, ...opciones].reduce((s, importe) => s + Math.round(precioConComision(importe, cfg) * 100), 0)
+  return centimos / 100
+}
+
+/** La parte fija de la comisión, por pedido, como se anuncia en la ficha del local. */
+export function comisionPorPedido(cfg: ConfigTarifa): number {
+  if (!cfg) return 0
+  return Math.round((cfg.fixed / (1 - cfg.rate)) * 100) / 100
+}
+
+/**
+ * Desglose del pago con los productos al precio de la carta: la suma de las
+ * líneas (cada una con su comisión porcentual) más la comisión por pasarela
+ * que falta para llegar al total que cobra el servidor. Así lo que se vio en
+ * la carta coincide línea por línea con lo que se paga.
+ */
+export function desgloseConComision(
+  lineas: Array<{ unitario: number; cantidad: number; opciones?: number[] }>,
+  cfg: ConfigTarifa,
+): { comida: number; comision: number; total: number } {
+  const base = lineas.reduce((s, l) => s + (l.unitario + (l.opciones ?? []).reduce((a, b) => a + b, 0)) * l.cantidad, 0)
+  const { total } = tarifaDeServicio(base, cfg)
+  const comida =
+    Math.round(lineas.reduce((s, l) => s + precioConOpciones(l.unitario, l.opciones ?? [], cfg) * l.cantidad, 0) * 100) / 100
+  return { comida, comision: Math.round((total - comida) * 100) / 100, total }
+}
+
 /**
  * El tiempo de preparación como se muestra en el catálogo (plan 93). Un comercio
  * sin cocina llega con 0 —su pedido queda listo al pagarse— y decir "0 min"

@@ -3,20 +3,22 @@ import {StyleSheet,Text,View} from 'react-native'
 import {Ionicons} from '@expo/vector-icons'
 import type {MenuItem} from '../../services/merchantService'
 import {promotionDetails} from '../../utils/promotionDetails'
-import {formatCurrency} from '../../utils'
+import {formatCurrency, precioConComision} from '../../utils'
 import {Colors} from '../../theme/colors'
 import {typography,radius} from '../../theme/claymorphism'
 
-export function ProductPromotionInfo({item}:{item:MenuItem}) {
+export function ProductPromotionInfo({item,serviceFee}:{item:MenuItem;serviceFee?:{rate:number;fixed:number}|null}) {
   if(!item.promo)return null
-  const savings=Math.max(0,item.listPrice-item.price)
+  // El ahorro, con los precios como se muestran (comisión porcentual incluida).
+  const savings=Math.max(0,precioConComision(item.listPrice,serviceFee)-precioConComision(item.price,serviceFee))
   const detail=promotionDetails(item.promo,savings)
   return <View style={styles.card}>
     <View style={styles.heading}><View style={styles.icon}><Ionicons name="pricetag" size={20} color={Colors.primary}/></View><View style={styles.flex}><Text style={styles.eyebrow}>PROMOCIÓN DEL COMERCIO</Text><Text style={styles.title}>{item.promo.name}</Text></View></View>
-    {savings>0?<Text style={styles.saving}>Ahorras {formatCurrency(savings)} por unidad</Text>:null}
+    {savings>0?<Text style={styles.saving}>Ahorras {formatCurrency(savings)} por unidad beneficiada</Text>:null}
     {detail.rows.map(row=><View key={row.label} style={styles.row}><Text style={styles.label}>{row.label}</Text><Text style={styles.value}>{row.value}</Text></View>)}
     {detail.hasDates?<Text style={styles.note}>Fechas y horas de Perú (Lima).</Text>:null}
     <View style={styles.conditions}><Text style={styles.conditionsTitle}>Condiciones</Text><Text style={styles.conditionsText}>{item.promo.conditionsText}</Text></View>
+    {item.promo.redemptionMode==='APPLICATIONS'?<Text style={styles.note}>El límite se comparte entre los productos de esta promoción. Las unidades adicionales se cobran a precio normal. El carrito confirma el descuento disponible.</Text>:null}
     {item.promo.kind==='CANTIDAD'?<Text style={styles.note}>El precio mostrado es por unidad. El descuento por cantidad se aplica al calcular el pedido.</Text>:null}
   </View>
 }

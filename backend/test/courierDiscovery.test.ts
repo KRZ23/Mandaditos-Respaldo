@@ -35,6 +35,8 @@ describe('descubrimiento de productos Courier', {skip:!local && 'Solo base local
     const product=await find()
     assert.ok(product);assert.equal(product.price,16);assert.equal(product.listPrice,20)
     assert.equal(product.merchantId,merchant)
+    const offer=(await discovery(-5.088,-81.114)).promotions.find(p=>p.id===promo)
+    assert.equal(offer?.targetId,cat)
   })
   test('excluye productos agotados y ocultos',async()=>{
     await db.query('INSERT INTO menu_item_local_overrides(merchant_id,item_id,sold_out) VALUES ($1,$2,true)',[merchant,item])

@@ -13,7 +13,9 @@ import type { Merchant, MerchantMenu } from '../../services'
 import { DeliveryMap } from '../../components/DeliveryMap'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
-import { etiquetaPreparacion } from '../../utils'
+import { comisionPorPedido, etiquetaPreparacion, precioConComision } from '../../utils'
+import { destinoPromocion, productosPromocion, textoLimites } from '../../utils/promotionNavigation'
+import { explicarComision } from '../../components/courier/ComisionInfo'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Merchant'>
 type MerchantRouteProp = RouteProp<CourierStackParamList, 'Merchant'>
@@ -22,7 +24,9 @@ export const MerchantScreen = () => {
   const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<MerchantRouteProp>()
-  const { id } = route.params
+  const { id, promotionId } = route.params
+  const [seleccionId, setSeleccionId] = useState<string | undefined>(promotionId)
+  useEffect(() => { setSeleccionId(promotionId) }, [id, promotionId])
 
   const fetchMerchantDetail = useCourierStore((s) => s.fetchMerchantDetail)
   const fetchMenu = useCourierStore((s) => s.fetchMenu)
@@ -80,10 +84,22 @@ export const MerchantScreen = () => {
     )
   }
 
-  const categories = menu.categories.filter((c) => c.items.length > 0 || menu.uncategorized.length > 0)
+  // Con pasarela, los precios se muestran con la comisión porcentual incluida.
+  const tarifa = menu.serviceFee !== undefined ? menu.serviceFee : (merchant.serviceFee ?? null)
   // 2026-11-15: las promos con su imagen. Un backend anterior solo manda las
   // de pedido completo, y entonces se muestran esas.
-  const promos = menu.promotions ?? menu.orderPromos.map((p) => ({ ...p, scope: 'PEDIDO' as const }))
+  const promos = menu.promotions ?? menu.orderPromos.map((p) => ({ ...p, scope: 'PEDIDO' as const, redemptionMode: 'LEGACY' as const }))
+  const seleccion = promos.find(p => p.id === seleccionId) ?? null
+  const categories = menu.categories
+    .map(c => ({ ...c, items: productosPromocion(c.items, seleccion) }))
+    .filter(c => c.items.length > 0)
+  const uncategorized = productosPromocion(menu.uncategorized, seleccion)
+  const allProducts = [...menu.categories.flatMap(c => c.items), ...menu.uncategorized]
+  const abrirPromo = (promo: typeof promos[number]) => {
+    const productId = destinoPromocion(promo, allProducts)
+    if (productId) navigation.navigate('Product', { merchantId: id, productId, promotionId: promo.id })
+    else setSeleccionId(promo.id)
+  }
 
   return (
     <View style={styles.container}>
@@ -109,6 +125,22 @@ export const MerchantScreen = () => {
             <Text style={styles.merchantTime}>{etiquetaPreparacion(merchant.prepMinutes)}</Text>
           </View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
+          {/* 2026-11-15: la carta ya incluye la parte porcentual; la fija se
+              anuncia acá, antes del carrito, para que no aparezca de sorpresa. */}
+          {tarifa && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Comisión por pasarela: S/ ${comisionPorPedido(tarifa).toFixed(2)} por pedido. Ver qué es`}
+              onPress={explicarComision}
+              style={styles.comisionRow}
+              hitSlop={8}
+            >
+              <Text style={styles.comisionText}>
+                + Comisión por pasarela: aprox. S/ {comisionPorPedido(tarifa).toFixed(2)} por pedido
+              </Text>
+              <Ionicons name="information-circle-outline" size={15} color={Colors.textSecondary} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -119,7 +151,7 @@ export const MerchantScreen = () => {
           <RefreshControl refreshing={refreshing} onRefresh={refrescar} tintColor={Colors.primary} />
         }
       >
-        {promos.length > 0 && (
+        {!seleccionId && promos.length > 0 && (
           <View style={styles.promosSection}>
             <Text style={styles.categoryTitle}>Promociones</Text>
             <ScrollView
@@ -128,11 +160,12 @@ export const MerchantScreen = () => {
               contentContainerStyle={styles.promosRail}
             >
               {promos.map((p) => (
-                <View
+                <TouchableOpacity
                   key={p.id}
                   style={[styles.promoCard, clayShadow]}
-                  accessible
+                  accessibilityRole="button"
                   accessibilityLabel={`${p.name}. ${p.conditionsText}`}
+                  onPress={() => abrirPromo(p)}
                 >
                   <MerchantPhoto
                     uri={p.bannerUrl}
@@ -143,20 +176,30 @@ export const MerchantScreen = () => {
                   <View style={styles.promoBody}>
                     <Text style={styles.promoName} numberOfLines={1}>{p.name}</Text>
                     <Text style={styles.promoConditions} numberOfLines={2}>{p.conditionsText}</Text>
+                    {!!textoLimites(p) && <Text style={styles.promoConditions}>{textoLimites(p)}</Text>}
                   </View>
-                </View>
+                </TouchableOpacity>
               ))}
             </ScrollView>
           </View>
         )}
-        <View style={styles.pickupCard}>
+        {seleccionId && <View style={styles.promoSelection}>
+          <Text style={styles.categoryTitle}>{seleccion?.name ?? 'Promoción no disponible'}</Text>
+          <Text style={styles.promoConditions}>{seleccion?.conditionsText ?? 'Esta promoción ya no está vigente.'}</Text>
+          {seleccion && !!textoLimites(seleccion) && <Text style={styles.promoConditions}>{textoLimites(seleccion)}</Text>}
+          {seleccion?.minOrder != null && <Text style={styles.promoConditions}>Pedido mínimo: S/ {seleccion.minOrder.toFixed(2)} en productos.</Text>}
+          {seleccion?.scope === 'PEDIDO' && <Text style={styles.promoConditions}>Elige tus productos. El descuento se aplica automáticamente al cumplir las condiciones.</Text>}
+          {seleccion && seleccion.scope !== 'PEDIDO' && categories.length === 0 && uncategorized.length === 0 && <Text style={styles.promoConditions}>No hay productos disponibles con esta promoción en este momento.</Text>}
+          <TouchableOpacity onPress={() => setSeleccionId(undefined)} accessibilityRole="button"><Text style={styles.promoLink}>Ver toda la carta</Text></TouchableOpacity>
+        </View>}
+        {!seleccionId && <View style={styles.pickupCard}>
           <View style={styles.pickupHeading}><Ionicons name="location" size={18} color={Colors.primary}/><Text style={styles.pickupTitle}>Punto de recojo del local</Text></View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
           <View style={styles.pickupMap}>
             <DeliveryMap storeCoords={{latitude:merchant.latitude,longitude:merchant.longitude}} deliveryCoords={null} currentLocation={null} fitAll />
           </View>
           <Text style={styles.pickupHint}>El repartidor recogerá tu pedido en este punto.</Text>
-        </View>
+        </View>}
         {categories.map((category) => (
           <View key={category.id} style={styles.categorySection}>
             <Text style={styles.categoryTitle}>{category.name}</Text>
@@ -165,7 +208,7 @@ export const MerchantScreen = () => {
                 key={product.id}
                 accessibilityRole="button"
                 style={[styles.productCard, clayShadow]}
-                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
                 activeOpacity={0.7}
               >
                 <MerchantPhoto
@@ -179,9 +222,9 @@ export const MerchantScreen = () => {
                   <Text style={styles.productDescription}>{product.description}</Text>
                   <View style={styles.priceRow}>
                     {product.listPrice > product.price && (
-                      <Text style={styles.originalPrice}>S/ {product.listPrice.toFixed(2)}</Text>
+                      <Text style={styles.originalPrice}>S/ {precioConComision(product.listPrice, tarifa).toFixed(2)}</Text>
                     )}
-                    <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
+                    <Text style={styles.productPrice}>S/ {precioConComision(product.price, tarifa).toFixed(2)}</Text>
                   </View>
                 </View>
                 <TouchableOpacity
@@ -190,7 +233,7 @@ export const MerchantScreen = () => {
                   accessible={false}
                   importantForAccessibility="no"
                   style={styles.addButton}
-                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
                 >
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
                 </TouchableOpacity>
@@ -199,15 +242,15 @@ export const MerchantScreen = () => {
           </View>
         ))}
 
-        {menu.uncategorized.length > 0 && (
+        {uncategorized.length > 0 && (
           <View style={styles.categorySection}>
             <Text style={styles.categoryTitle}>Otros</Text>
-            {menu.uncategorized.map((product) => (
+            {uncategorized.map((product) => (
               <TouchableOpacity
                 key={product.id}
                 accessibilityRole="button"
                 style={[styles.productCard, clayShadow]}
-                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
                 activeOpacity={0.7}
               >
                 <MerchantPhoto
@@ -221,9 +264,9 @@ export const MerchantScreen = () => {
                   <Text style={styles.productDescription}>{product.description}</Text>
                   <View style={styles.priceRow}>
                     {product.listPrice > product.price && (
-                      <Text style={styles.originalPrice}>S/ {product.listPrice.toFixed(2)}</Text>
+                      <Text style={styles.originalPrice}>S/ {precioConComision(product.listPrice, tarifa).toFixed(2)}</Text>
                     )}
-                    <Text style={styles.productPrice}>S/ {product.price.toFixed(2)}</Text>
+                    <Text style={styles.productPrice}>S/ {precioConComision(product.price, tarifa).toFixed(2)}</Text>
                   </View>
                 </View>
                 <TouchableOpacity
@@ -232,7 +275,7 @@ export const MerchantScreen = () => {
                   accessible={false}
                   importantForAccessibility="no"
                   style={styles.addButton}
-                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id })}
+                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
                 >
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
                 </TouchableOpacity>
@@ -248,6 +291,10 @@ export const MerchantScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  promoSelection: { marginHorizontal: 20, marginTop: 18, marginBottom: 8, gap: 8 },
+  promoLink: { ...typography.bodyBold, color: Colors.primary },
+  comisionRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, alignSelf: 'flex-start' },
+  comisionText: { ...typography.small, color: Colors.textSecondary },
   pickupCard:{padding:16,gap:10,backgroundColor:Colors.surface,borderRadius:radius.lg,marginBottom:20},
   pickupHeading:{flexDirection:'row',alignItems:'center',gap:8},pickupTitle:{...typography.bodyBold,color:Colors.textPrimary},
   pickupMap:{height:160,borderRadius:14,overflow:'hidden'},pickupHint:{...typography.small,color:Colors.textSecondary},
