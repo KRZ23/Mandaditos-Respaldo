@@ -1,5 +1,18 @@
 # Mandaditos — Contexto del Proyecto
 
+## Regla: ramas `desarrollo` y `main` (2026-11-15)
+
+**Todo cambio va a `desarrollo`; `main` es producción.**
+
+- Cada trabajo sale de `desarrollo` en su propia rama (`feat/…`, `fix/…`, `docs/…`) y vuelve por PR
+  **contra `desarrollo`**. Nunca un PR de trabajo contra `main`.
+- El CI corre en los PR y en los push a `desarrollo` y a `main`.
+- `desarrollo` no se despliega en ningún lado: se prueba en local (backend y base local, Metro).
+- **Publicar** es un PR `desarrollo` → `main`, y solo cuando el dueño lo pide. Al mergearlo, Railway
+  despliega el backend (con sus migraciones) y el panel; recién después se publica la actualización
+  por aire de producción desde `main` (regla siguiente).
+- El panel de comercios (repo `Restaurante-mandaditos`) sigue el mismo esquema.
+
 ## Regla: cómo se publica un cambio de la app (2026-11-13)
 
 **Si el cambio es solo de JavaScript** (pantallas, lógica, textos, estilos): **no** se hace build. Se
