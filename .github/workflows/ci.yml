@@ -1,12 +1,12 @@
 name: CI
 
-# Corre en cada PR hacia main y en cada push a main. Railway despliega desde
+# Corre en cada PR hacia main o desarrollo y en cada push a esas ramas. Railway despliega desde
 # main: si esto falla en el PR, el cambio no debería unirse.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, desarrollo]
   push:
-    branches: [main]
+    branches: [main, desarrollo]
 
 concurrency:
   group: ci-${{ github.ref }}

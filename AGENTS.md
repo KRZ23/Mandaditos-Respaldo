@@ -1,5 +1,18 @@
 # Mandaditos — Contexto del Proyecto
 
+## Regla: ramas `desarrollo` y `main` (2026-11-15)
+
+**Todo cambio va a `desarrollo`; `main` es producción.**
+
+- Cada trabajo sale de `desarrollo` en su propia rama (`feat/…`, `fix/…`, `docs/…`) y vuelve por PR
+  **contra `desarrollo`**. Nunca un PR de trabajo contra `main`.
+- El CI corre en los PR y en los push a `desarrollo` y a `main`.
+- `desarrollo` no se despliega en ningún lado: se prueba en local (backend y base local, Metro).
+- **Publicar** es un PR `desarrollo` → `main`, y solo cuando el dueño lo pide. Al mergearlo, Railway
+  despliega el backend (con sus migraciones) y el panel; recién después se publica la actualización
+  por aire de producción desde `main` (regla siguiente).
+- El panel de comercios (repo `Restaurante-mandaditos`) sigue el mismo esquema.
+
 ## Regla: cómo se publica un cambio de la app (2026-11-13)
 
 **Si el cambio es solo de JavaScript** (pantallas, lógica, textos, estilos): **no** se hace build. Se
@@ -1736,6 +1749,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `90_sos.sql` | 2026-11-09: `sos_alertas` — quién llamó a emergencias desde un mandado, dónde y a qué servicio. Sin FK al pedido: el registro no se va si el mandado se borra |
 | `89_aviso_inactividad.sql` | 2026-11-09: `deliveries.stale_warned_at` — el aviso previo a quitar el mandado sale una sola vez |
 | `92_avance_al_recojo.sql` | 2026-11-12: `deliveries.progress_dist_m/progress_at` (avance al recojo), `stale_release_at` (cuándo se le quitará, tal como se avisó) y `arrive_by` (plazo según la distancia) |
+| `100_chat_comercio_y_reembolsos.sql` | Plan 100: `orders.closed_at` y `refunds.completed_at` (por trigger) y `merchant_chat_messages` |
 | `99_notificaciones.sql` | Plan 99: `notification_preferences`, `notification_log`, `push_tokens.channels` y `web_push_subscriptions` |
 | `88_dni_y_fecha_nacimiento.sql` | 2026-11-09: `users.dni` (CHECK 8 dígitos, único entre cuentas vivas: `users_dni_unico`) y `users.birth_date`. Nullable: las cuentas anteriores, las del panel y las de Google no los tienen. La edad no se guarda, se calcula. El borrado de cuenta (ciclo 66) limpia los dos |
 
@@ -1759,6 +1773,17 @@ y `GET /orders/:id/reviews-status` (la ruta vieja bajo `/merchant/...` era inalc
 Web Push del panel: `GET /push/web/public-key`, `POST /push/web/subscribe` / `unsubscribe`, apagado
 hasta poner `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY` y `WEB_PUSH_SUBJECT` en Railway.
 Migración `99_notificaciones.sql`.
+
+### Chat con el local y estado del reembolso (plan 100, 2026-11-15)
+
+Ver [`plan/100-chat-comercio-y-reembolso.md`](plan/100-chat-comercio-y-reembolso.md). El cliente de un
+pedido de comida ve en el seguimiento el estado de su reembolso (monto, medio, en proceso / devuelto,
+comprobante) y puede escribirle al local (`ChatLocalScreen`); el local responde desde la sección
+**Chat** del panel. **No es E2EE** (a diferencia del chat con el repartidor): lo lee el equipo del local
+y soporte si hay un reclamo; la política lo dice. Abierto mientras el pedido vive y, cerrado, mientras
+haya un reembolso sin terminar, más 24 h. La captura que sube el local se publica sola en el chat.
+Migración `100_chat_comercio_y_reembolsos.sql` (`orders.closed_at`, `refunds.completed_at`,
+`merchant_chat_messages`).
 
 ## Frontend — UI (Claymorphism)
 
@@ -2169,8 +2194,8 @@ notificaciones: solo toasts, por decisión de alcance (ver el plan).
 
 | Qué | Dónde está el plan | Cuándo hacerlo | Necesita build de la app |
 |---|---|---|---|
-| **La app con cartas y locales** (paso 5 del plan 83): tarjeta por carta, local resuelto por la dirección, carrito por carta + local, la carta viaja en el pedido. Hoy una franquicia sale como varias tarjetas con el nombre de cada local y un local con dos cartas las mezcla | [`plan/84-app-cartas-y-locales.md`](plan/84-app-cartas-y-locales.md) — backend (aditivo), panel (logo y "publicada" por carta) y app | Cuando un cliente tenga varios locales o varias cartas | Sí (EAS + Play) |
-| **Opciones del local en la app** (C5 del plan 84): pedir las opciones con `?merchantId=` para no mostrar las agotadas en ese local | Mismo plan, parte C5. Un cambio de una línea en `merchantService.getMenuItemOptions` | En la próxima build que se haga por cualquier motivo | Sí, pero va sola |
+| ~~La app con cartas y locales (plan 84)~~ | ✅ 2026-11-15: backend (`GET /catalog`, `resolve`, menú y checkout por carta, logo de carta), panel (spec 011: logo y Publicada) y app (tarjeta por carta, carrito con su carta, opciones del local). Es solo JS: va por aire, **después** de desplegar el backend. El cambio de dirección en el checkout (C3) ya no aplica: desde el 2026-11-11 el destino se elige después de cocinar | [`plan/84-app-cartas-y-locales.md`](plan/84-app-cartas-y-locales.md) | — | No |
+| ~~Opciones del local en la app (C5)~~ | ✅ Incluido en el plan 84 | — | — | No |
 | **Grupos de opciones propios en Comandas** ("elige 2 cremas", "+ queso") y que Comandas sea su dueño con la integración activa | Comandas: `.speckit/features/26-opciones-y-cartas-mandaditos/specify.md`, partes 1 y 2 | Cuando se quiera que el mozo también las tenga, o al vincular un local con opciones | No |
 | **Carta ↔ carta con Comandas** (solo grupos con varias cartas): el emparejamiento producto ↔ producto ya está en producción (asistente del panel, PLU, nombre, precio y agotado desde Comandas; migración 81). Falta ligar cada carta de Mandaditos a su carta de Comandas para que Comandas decida también qué productos lleva cada una y qué sede la vende. Hoy, con varias cartas, eso se edita en el panel de Mandaditos | Misma spec 26, parte 3 | Con el primer cliente que use Comandas y tenga más de una carta | No |
 | **Mandados y Courier independientes**: tener un mandado ya no impide pedir comida (backend separado), pero la app mezcla los dos en el aviso del mapa, el Seguimiento, las notificaciones y el drawer. Decidido (2026-11-12): **hasta 5 mandados vivos**, Courier sin tope. Ya hecho: separación en el aviso del mapa, el Seguimiento, `status_change` y el drawer; varios mandados en la app ("Pedir otro mandado" en la espera, aviso y hoja "Tus mandados en curso"). **Completado 2026-11-13:** `orderKind` en todas las pushes `order_cancelled` y en las de asignación del plan 93 (la de Courier abre "Mis pedidos" de Courier), y `too_many_active` devuelve el `orderId` y la app abre "Tus mandados en curso" | [`plan/91-pedidos-independientes.md`](plan/91-pedidos-independientes.md) | Antes de la próxima build | Sí (EAS + Play) |

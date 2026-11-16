@@ -1,4 +1,5 @@
 import { APP, EMPRESA, SOPORTE, envolverPagina } from './legalLayout'
+import { DIAS_CHAT_COMERCIO } from '../services/chatComercio'
 import {
   DIAS_COPIA_ARCHIVOS_ELIMINADOS,
   DIAS_COPIA_BASE,
@@ -87,9 +88,15 @@ const CONTENIDO = `
     <td>Verificar que quien reparte puede hacerlo legalmente.</td>
   </tr>
   <tr>
-    <td>Mensajes y fotos del chat del pedido</td>
+    <td>Mensajes y fotos del chat con el repartidor</td>
     <td>Coordinar la entrega. Van <strong>cifrados de punta a punta</strong>:
         el servidor guarda los bytes y no puede leerlos.</td>
+  </tr>
+  <tr>
+    <td>Mensajes del chat con el local</td>
+    <td>Coordinar un pedido de comida y su reembolso. <strong>No</strong> van cifrados de
+        punta a punta: los lee el equipo del local que te atiende y, si presentas un
+        reclamo, nuestro equipo de soporte para resolverlo.</td>
   </tr>
   <tr>
     <td>Historial de pedidos, cobros y reembolsos</td>
@@ -148,8 +155,12 @@ const CONTENIDO = `
     <td>${DIAS_DE_RASTRO_GPS} días, y después se borra solo.</td>
   </tr>
   <tr>
-    <td>Mensajes y fotos del chat</td>
+    <td>Mensajes y fotos del chat con el repartidor</td>
     <td>${DIAS_DE_CHAT} días después de cerrado el pedido.</td>
+  </tr>
+  <tr>
+    <td>Mensajes del chat con el local</td>
+    <td>${DIAS_CHAT_COMERCIO / 365} años: es la prueba de lo acordado si hay un reclamo.</td>
   </tr>
   <tr>
     <td>Datos de tu cuenta</td>
@@ -183,8 +194,9 @@ const CONTENIDO = `
    <a href="mailto:${SOPORTE}">${SOPORTE}</a>.</p>
 
 <h2>Seguridad</h2>
-<p>Las contraseñas se guardan cifradas con bcrypt y nunca en claro. El chat va
-   cifrado de punta a punta. Las fotos y los documentos no se sirven desde una
+<p>Las contraseñas se guardan cifradas con bcrypt y nunca en claro. El chat con
+   el repartidor va cifrado de punta a punta; el chat con el local no, por lo
+   explicado arriba. Las fotos y los documentos no se sirven desde una
    carpeta pública: cada descarga exige sesión. Las copias de seguridad se
    cifran antes de salir del servidor. Todo el tráfico entre la app y
    el servidor viaja por HTTPS.</p>

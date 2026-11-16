@@ -85,7 +85,7 @@ export const CategoryScreen = () => {
   const renderMerchant = ({ item }: { item: MerchantListItem }) => (
     <TouchableOpacity accessibilityRole="button"
       style={[styles.merchantCard, clayShadow]}
-      onPress={() => navigation.navigate('Merchant', { id: item.id })}
+      onPress={() => navigation.navigate('Merchant', { id: item.id, listId: item.listId })}
       activeOpacity={0.7}
     >
       <View style={styles.merchantImage}>
@@ -131,7 +131,7 @@ export const CategoryScreen = () => {
         }
         data={merchants}
         renderItem={renderMerchant}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item.listId ?? item.id}
         contentContainerStyle={[styles.list, { paddingBottom: bottomSpace.scroll }]}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>

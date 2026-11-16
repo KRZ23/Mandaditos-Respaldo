@@ -115,6 +115,34 @@ router.get('/payments/:orderId/manual-proof', requireAuth, async (req: Request, 
   }
 })
 
+// Plan 100: el local ve la captura que subió (aparece en su chat con el cliente).
+router.get('/merchant/:merchantId/refunds/:refundId/proof', requireAuth, requireMerchantMember, async (req: Request, res: Response) => {
+  try {
+    const fila = await queryOne<{ proof_file_name: string | null }>(
+      `SELECT r.proof_file_name FROM refunds r JOIN orders o ON o.id = r.order_id
+        WHERE r.id = $1 AND o.merchant_id = $2`,
+      [String(req.params.refundId), req.merchant!.id],
+    )
+    servirPrivado(res, fila?.proof_file_name ? resolveRefundproofPath(fila.proof_file_name) : null)
+  } catch (err) {
+    responderError(res, err, 'ver devolución (local)')
+  }
+})
+
+// Plan 100: el comprobante de la devolución, para el cliente dueño del pedido.
+router.get('/orders/:orderId/refunds/:refundId/proof', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const fila = await queryOne<{ proof_file_name: string | null }>(
+      `SELECT r.proof_file_name FROM refunds r JOIN orders o ON o.id = r.order_id
+        WHERE r.id = $1 AND r.order_id = $2 AND o.client_id = $3`,
+      [String(req.params.refundId), String(req.params.orderId), req.user!.userId],
+    )
+    servirPrivado(res, fila?.proof_file_name ? resolveRefundproofPath(fila.proof_file_name) : null)
+  } catch (err) {
+    responderError(res, err, 'ver devolución')
+  }
+})
+
 // ── Comercio: cómo cobra ──
 
 router.use('/merchant/:merchantId/payment-mode', requireAuth, requireMerchantMember)

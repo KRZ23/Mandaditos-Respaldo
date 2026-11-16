@@ -24,7 +24,7 @@ export const MerchantScreen = () => {
   const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<MerchantRouteProp>()
-  const { id, promotionId } = route.params
+  const { id, promotionId, listId } = route.params
   const [seleccionId, setSeleccionId] = useState<string | undefined>(promotionId)
   useEffect(() => { setSeleccionId(promotionId) }, [id, promotionId])
 
@@ -46,7 +46,7 @@ export const MerchantScreen = () => {
     try {
       const [merchantData, menuData] = await Promise.all([
         fetchMerchantDetail(id, forzar),
-        fetchMenu(id, forzar),
+        fetchMenu(id, forzar, listId),
       ])
       setMerchant(merchantData)
       setMenu(menuData)
@@ -56,7 +56,7 @@ export const MerchantScreen = () => {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [id, fetchMerchantDetail, fetchMenu])
+  }, [id, listId, fetchMerchantDetail, fetchMenu])
 
   const refrescar = useCallback(async () => {
     setRefreshing(true)
@@ -97,16 +97,20 @@ export const MerchantScreen = () => {
   const allProducts = [...menu.categories.flatMap(c => c.items), ...menu.uncategorized]
   const abrirPromo = (promo: typeof promos[number]) => {
     const productId = destinoPromocion(promo, allProducts)
-    if (productId) navigation.navigate('Product', { merchantId: id, productId, promotionId: promo.id })
+    if (productId) navigation.navigate('Product', { merchantId: id, productId, promotionId: promo.id, listId })
     else setSeleccionId(promo.id)
   }
 
   return (
     <View style={styles.container}>
       <View style={[styles.headerCard, clayShadow]}>
-        <MerchantPhoto uri={merchant.logoFileName} style={styles.merchantImage} iconSize={48} />
+        <MerchantPhoto uri={menu.listLogoFileName ?? merchant.logoFileName} style={styles.merchantImage} iconSize={48} />
         <View style={styles.headerInfo}>
-          <Text style={styles.merchantName}>{merchant.name}</Text>
+          {/* Plan 84: con carta, el nombre es el de la carta y abajo, quién la atiende. */}
+          <Text style={styles.merchantName}>{menu.listName ?? merchant.name}</Text>
+          {menu.listName && menu.listName !== merchant.name ? (
+            <Text style={styles.atiende} numberOfLines={1}>Te atiende {merchant.name}</Text>
+          ) : null}
           <View style={styles.merchantMeta}>
             <Ionicons
               name={merchant.available.abierto ? 'checkmark-circle' : 'close-circle'}
@@ -220,7 +224,7 @@ export const MerchantScreen = () => {
                 key={product.id}
                 accessibilityRole="button"
                 style={[styles.productCard, clayShadow]}
-                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
+                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id, listId })}
                 activeOpacity={0.7}
               >
                 <MerchantPhoto
@@ -245,7 +249,7 @@ export const MerchantScreen = () => {
                   accessible={false}
                   importantForAccessibility="no"
                   style={styles.addButton}
-                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
+                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id, listId })}
                 >
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
                 </TouchableOpacity>
@@ -262,7 +266,7 @@ export const MerchantScreen = () => {
                 key={product.id}
                 accessibilityRole="button"
                 style={[styles.productCard, clayShadow]}
-                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
+                onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id, listId })}
                 activeOpacity={0.7}
               >
                 <MerchantPhoto
@@ -287,7 +291,7 @@ export const MerchantScreen = () => {
                   accessible={false}
                   importantForAccessibility="no"
                   style={styles.addButton}
-                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id })}
+                  onPress={() => navigation.navigate('Product', { merchantId: id, productId: product.id, promotionId: seleccion?.id, listId })}
                 >
                   <Ionicons name="add-circle" size={32} color={Colors.primary} />
                 </TouchableOpacity>
@@ -367,6 +371,11 @@ const styles = StyleSheet.create({
   },
   merchantName: {
     ...typography.title,
+    marginBottom: 4,
+  },
+  atiende: {
+    ...typography.small,
+    color: Colors.textSecondary,
     marginBottom: 4,
   },
   merchantMeta: {

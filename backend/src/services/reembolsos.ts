@@ -18,6 +18,7 @@
 //   - culpa del repartidor o de la plataforma: se devuelve todo y lo cubre
 //     Mandaditos, como antes.
 
+import { publicarComprobanteDevolucion } from './chatComercio'
 import { writeFile, mkdir } from 'fs/promises'
 import { query, queryOne } from '../db'
 import { credencialesDeCobro } from './merchantPaymentAccounts'
@@ -217,6 +218,12 @@ export async function registrarComprobanteDevolucion(p: {
     `El local te devolvió S/ ${Number(fila.amount).toFixed(2)} por Yape.`,
     { type: 'refund', orderId: fila.order_id },
   ).catch(() => {})
+  // Plan 100: si lo subió el local, la captura va sola al chat con el cliente.
+  if (p.merchantId) {
+    publicarComprobanteDevolucion(fila, p.userId, p.merchantId).catch((err) =>
+      console.error('[reembolsos] no se pudo publicar el comprobante en el chat:', err),
+    )
+  }
   return fila
 }
 

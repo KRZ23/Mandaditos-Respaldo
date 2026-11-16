@@ -25,6 +25,8 @@ export type RootStackParamList = {
   /** Panel del comercio: cocina y estado del local. Solo para MERCHANT. */
   MerchantDashboard: undefined
   Chat: { orderId: string; counterpartName?: string }
+  /** Plan 100: chat con el local de un pedido de comida (no E2EE). */
+  ChatLocal: { orderId: string }
   /** Ciclo 34: perfil público de un repartidor. Lo ven cliente y repartidor. */
   DriverProfile: { driverId: string }
   /** Ciclo 39: mis papeles. Solo repartidores. */
@@ -40,8 +42,9 @@ export type CourierStackParamList = {
   CourierOrders: undefined
   Promotions: undefined
   Category: { type: string }
-  Merchant: { id: string; promotionId?: string }
-  Product: { merchantId: string; productId: string; promotionId?: string }
+  /** Plan 84: `listId` abre esa carta del local; sin él, como antes. */
+  Merchant: { id: string; promotionId?: string; listId?: string }
+  Product: { merchantId: string; productId: string; promotionId?: string; listId?: string }
   Cart: undefined
   CourierDelivery: { orderId: string }
   Checkout: undefined

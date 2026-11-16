@@ -13,6 +13,7 @@ import { DriverDocumentosScreen } from '../screens/driver/DocumentosScreen'
 import { AdminTabs } from './AdminTabs'
 import { MerchantDrawer } from './MerchantDrawer'
 import { ChatScreen } from '../screens/chat/ChatScreen'
+import { ChatLocalScreen } from '../screens/courier/ChatLocalScreen'
 import { DriverProfileScreen } from '../screens/client/DriverProfileScreen'
 import { HistoryDetailScreen } from '../screens/driver/HistoryDetailScreen'
 import { useAuthStore } from '../store/authStore'
@@ -93,6 +94,7 @@ export const RootNavigator = () => {
             />
             <Stack.Screen name="CourierModule" component={CourierDrawer} />
             <Stack.Screen name="Chat" component={ChatScreen} options={chatScreenOptions} />
+            <Stack.Screen name="ChatLocal" component={ChatLocalScreen} options={{ ...chatScreenOptions, title: 'Chat con el local' }} />
             <Stack.Screen
               name="DriverProfile"
               component={DriverProfileScreen}

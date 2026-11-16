@@ -189,6 +189,8 @@ export const CheckoutScreen = () => {
         paymentMethod: method,
         menuVersion: version,
         expectedFoodTotal: cargo.total,
+        // Plan 84: el precio sale de la carta desde la que armó el carrito.
+        menuListId: useCartStore.getState().listId ?? undefined,
         items: checkoutLines,
       })
 

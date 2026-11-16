@@ -41,8 +41,17 @@ interface CartState {
    * `null` mientras el catálogo no la haya informado.
    */
   menuVersion: number | null
+  /**
+   * Plan 84: la carta desde la que se arma el pedido. Un pedido, una carta:
+   * cambiar de carta vacía el carrito igual que cambiar de comercio. `null` en
+   * carritos anteriores o con un backend sin cartas.
+   */
+  listId: string | null
 
-  addItem: (item: Omit<CartItem, 'quantity'> & { menuVersion?: number }, quantity?: number) => Promise<boolean>
+  addItem: (
+    item: Omit<CartItem, 'quantity'> & { menuVersion?: number; listId?: string | null },
+    quantity?: number,
+  ) => Promise<boolean>
   /** `key` viene de `cartItemKey(item)`, no del `id` del producto. */
   removeItem: (key: string) => void
   updateQuantity: (key: string, quantity: number) => void
@@ -54,7 +63,7 @@ interface CartState {
 }
 
 const STORAGE_KEY = 'mandaditos-cart'
-const STORAGE_VERSION = 1
+const STORAGE_VERSION = 2
 
 /**
  * Clave compuesta para distinguir ítems con la misma comida pero distintas
@@ -84,19 +93,26 @@ export const useCartStore = create<CartState>()(
       items: [],
       merchantId: null,
       menuVersion: null,
+      listId: null,
 
-      addItem: async ({ menuVersion, ...incoming }, quantity = 1) => {
+      addItem: async ({ menuVersion, listId: incomingList = null, ...incoming }, quantity = 1) => {
         const qty = Math.max(1, Math.floor(quantity))
         const key = cartItemKey(incoming)
         // El consentimiento corresponde al contenido exacto que se reemplaza.
         // Si cambia mientras el diálogo está abierto, se comprueba otra vez.
-        while (get().items.length && get().merchantId && get().merchantId !== incoming.merchantId) {
+        const otraCarta = () => {
+          const { listId } = get()
+          return !!listId && !!incomingList && listId !== incomingList
+        }
+        while (get().items.length && get().merchantId && (get().merchantId !== incoming.merchantId || otraCarta())) {
           const snapshot = get()
           const count = snapshot.items.reduce((total, item) => total + item.quantity, 0)
+          // Plan 84: mismo local, otra carta ("Pizzas" y "Postres" de la misma cocina).
+          const queCambia = snapshot.merchantId === incoming.merchantId ? 'carta' : 'comercio'
           const accepted = await confirmar({
-            titulo: '¿Cambiar de comercio?',
-            mensaje: `Tu carrito tiene ${count} ${count === 1 ? 'producto de otro comercio' : 'productos de otro comercio'}. Si continúas, se quitarán y se agregará «${incoming.name}». Solo puedes comprar a un comercio por pedido.`,
-            aceptar: 'Cambiar de comercio',
+            titulo: `¿Cambiar de ${queCambia}?`,
+            mensaje: `Tu carrito tiene ${count} ${count === 1 ? 'producto' : 'productos'} de ${queCambia === 'carta' ? 'otra carta' : 'otro comercio'}. Si continúas, se quitarán y se agregará «${incoming.name}». Solo puedes pedir de ${queCambia === 'carta' ? 'una carta' : 'un comercio'} por pedido.`,
+            aceptar: `Cambiar de ${queCambia}`,
             cancelar: 'Conservar carrito',
             destructivo: true,
           })
@@ -106,10 +122,14 @@ export const useCartStore = create<CartState>()(
             items: [{ ...incoming, quantity: qty }],
             merchantId: incoming.merchantId,
             menuVersion: menuVersion ?? null,
+            listId: incomingList,
           })
           return true
         }
         const { items, menuVersion: current } = get()
+        // Plan 84: si se mezcla un producto agregado sin carta (un enlace viejo),
+        // el pedido deja de ser de una carta y sigue el camino de siempre.
+        const nextList = items.length === 0 ? incomingList : incomingList === get().listId ? incomingList : null
 
         const nextVersion = menuVersion ?? current
         const existing = items.find((i) => cartItemKey(i) === key)
@@ -120,12 +140,14 @@ export const useCartStore = create<CartState>()(
             ),
             merchantId: incoming.merchantId,
             menuVersion: nextVersion,
+            listId: nextList,
           })
         } else {
           set({
             items: [...items, { ...incoming, quantity: qty }],
             merchantId: incoming.merchantId,
             menuVersion: nextVersion,
+            listId: nextList,
           })
         }
         return true
@@ -138,6 +160,7 @@ export const useCartStore = create<CartState>()(
             items: next,
             merchantId: next.length === 0 ? null : state.merchantId,
             menuVersion: next.length === 0 ? null : state.menuVersion,
+            listId: next.length === 0 ? null : state.listId,
           }
         }),
 
@@ -164,7 +187,7 @@ export const useCartStore = create<CartState>()(
         if (changed) set({ items })
       },
 
-      clearCart: () => set({ items: [], merchantId: null, menuVersion: null }),
+      clearCart: () => set({ items: [], merchantId: null, menuVersion: null, listId: null }),
 
       getItemCount: () =>
         get().items.reduce((sum, i) => sum + i.quantity, 0),
@@ -184,7 +207,10 @@ export const useCartStore = create<CartState>()(
         items: state.items,
         merchantId: state.merchantId,
         menuVersion: state.menuVersion,
+        listId: state.listId,
       }),
+      // Plan 84: los carritos guardados antes no tenían carta; siguen el camino de siempre.
+      migrate: (persisted) => ({ listId: null, ...(persisted as object) }) as never,
     },
   ),
 )

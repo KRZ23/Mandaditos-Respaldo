@@ -6,6 +6,7 @@ import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { requireMerchantMember, requireMerchantOwner } from '../middleware/merchant'
 import { courierDiscovery } from '../services/courierDiscovery'
+import { catalogoPorCarta, localesPorCarta } from '../services/catalogoPorCarta'
 import { SQL_COMERCIO_PEDIBLE, comprobarDisponibilidad } from '../services/merchantAvailability'
 import { estimarFeeDelivery } from '../services/merchantOrders'
 import { CATALOG_PAGE_SIZE, MAX_PAUSE_MINUTES, BUSINESS_TIMEZONE, sqlPrepVisible } from '../config/merchants'
@@ -129,6 +130,45 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[Merchants] catálogo:', err)
     res.status(500).json({ error: 'No pudimos cargar los comercios' })
+  }
+})
+
+// ── Plan 84: catálogo por carta ──
+
+router.get('/catalog', requireAuth, async (req: Request, res: Response) => {
+  const parsed = catalogoQuery.safeParse(req.query)
+  if (!parsed.success) { res.status(400).json({ error: 'Faltan las coordenadas de entrega' }); return }
+  try {
+    res.json({ cards: await catalogoPorCarta({ ...parsed.data, userId: req.user!.userId }) })
+  } catch (err) {
+    console.error('[Catalog] por carta:', err)
+    res.status(500).json({ error: 'No pudimos cargar los comercios' })
+  }
+})
+
+/**
+ * Qué local atiende esta carta en esta dirección. Lo usa el carrito al cambiar
+ * de dirección: si el local cambia, la app revalida las líneas contra el nuevo.
+ */
+router.get('/catalog/lists/:listId/resolve', requireAuth, async (req: Request, res: Response) => {
+  const parsed = catalogoQuery.pick({ lat: true, lng: true }).safeParse(req.query)
+  const listId = z.string().uuid().safeParse(req.params.listId)
+  if (!parsed.success || !listId.success) { res.status(400).json({ error: 'Datos inválidos' }); return }
+  try {
+    const [fila] = await localesPorCarta({ ...parsed.data, listId: listId.data, limite: 1 })
+    if (!fila || !fila.cubre) {
+      res.status(409).json({ code: 'fuera_de_zona', error: 'Ningún local de esta carta llega a esa dirección.' })
+      return
+    }
+    res.json({
+      merchantId: fila.merchant_id,
+      merchantName: fila.merchant_name,
+      distanceKm: Number(fila.distancia_km),
+      menuVersion: fila.menu_version,
+    })
+  } catch (err) {
+    console.error('[Catalog] resolve:', err)
+    res.status(500).json({ error: 'No pudimos ubicar el local' })
   }
 })
 

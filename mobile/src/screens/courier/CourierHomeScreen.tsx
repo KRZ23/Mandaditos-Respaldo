@@ -297,9 +297,9 @@ export const CourierHomeScreen = () => {
                 {searchResults.map((commerce) => (
                   <TouchableOpacity
                     accessibilityRole="button"
-                    key={commerce.id}
+                    key={commerce.listId ?? commerce.id}
                     style={[styles.searchResultCard, clayShadow]}
-                    onPress={() => navigation.navigate('Merchant', { id: commerce.id })}
+                    onPress={() => navigation.navigate('Merchant', { id: commerce.id, listId: commerce.listId })}
                     activeOpacity={0.75}
                   >
                     <MerchantPhoto
@@ -470,9 +470,9 @@ export const CourierHomeScreen = () => {
                   {filteredNearby.map((merchant) => (
                     <TouchableOpacity
                       accessibilityRole="button"
-                      key={merchant.id}
+                      key={merchant.listId ?? merchant.id}
                       style={[styles.nearbyCard, clayShadow]}
-                      onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
+                      onPress={() => navigation.navigate('Merchant', { id: merchant.id, listId: merchant.listId })}
                       activeOpacity={0.8}
                     >
                       <MerchantPhoto
