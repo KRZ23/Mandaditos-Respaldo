@@ -36,6 +36,7 @@ import paymentRoutes from './routes/payments'
 import mercadoPagoConnectRoutes from './routes/mercadoPagoConnect'
 import pagoManualRoutes from './routes/pagoManual'
 import { startMpTokenSweep } from './services/merchantPaymentAccounts'
+import { startRecordatoriosSweep } from './services/recordatorios'
 import adminShiftRoutes from './routes/adminShifts'
 import driverShiftRoutes from './routes/driverShifts'
 import adminMerchantRoutes from './routes/adminMerchants'
@@ -200,6 +201,8 @@ startShiftSweep()
 startUnverifiedSweep()
 // Renueva los tokens de Mercado Pago de los comercios antes de que venzan.
 startMpTokenSweep()
+// 2026-11-15: recordatorios de una sola vez y promocionales (plan 99).
+startRecordatoriosSweep()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)

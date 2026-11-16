@@ -1,6 +1,7 @@
 import { query } from '../db'
 import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import { getIo } from '../ws/io'
+import { notifyUser } from './notifications'
 import { withdrawBidsOfOfflineDrivers } from './bidSweep'
 
 /**
@@ -46,6 +47,15 @@ export async function sweepStaleDrivers(): Promise<string[]> {
   const timestamp = new Date().toISOString()
   for (const driverId of driverIds) {
     getIo().to(`user:${driverId}`).emit('driver:offline', { reason: 'stale', timestamp })
+    // 2026-11-15: con la app cerrada el socket no llega y el repartidor cree que
+    // sigue recibiendo mandados.
+    notifyUser(
+      driverId,
+      'Quedaste fuera de línea',
+      `No recibimos tu ubicación por ${DRIVER_STALE_MINUTES} minutos. Abre la app y actívate para seguir recibiendo mandados.`,
+      { type: 'driver_offline' },
+      { clave: 'driver_offline', cadaMinutos: 30 },
+    ).catch(() => {})
   }
 
   // Y sus ofertas vivas se van con ellos (ciclo 27): una oferta de alguien que

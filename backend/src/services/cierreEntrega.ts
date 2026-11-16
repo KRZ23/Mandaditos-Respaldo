@@ -1,6 +1,6 @@
 import { queryOne, withTransaction } from '../db'
 import { getIo } from '../ws/io'
-import { notifyUser } from './notifications'
+import { notifyMerchant, notifyUser } from './notifications'
 
 // ============================================================
 // Cerrar una entrega (2026-11-12)
@@ -107,6 +107,22 @@ function avisarCierre(c: CierreEntrega, origen: OrigenCierre): void {
       : `Entregamos ${cosa}. ¡Gracias por usar Mandaditos!`,
     { type: 'status_change', orderId: c.orderId, orderKind: c.orderKind },
   ).catch(() => {})
+
+  // 2026-11-15: el local se entera de que su pedido llegó (cierra el ciclo).
+  if (esComida) {
+    queryOne<{ merchant_id: string }>('SELECT merchant_id FROM orders WHERE id = $1', [c.orderId])
+      .then((o) =>
+        o?.merchant_id
+          ? notifyMerchant(
+              o.merchant_id,
+              `Pedido #${c.orderId.slice(0, 4).toUpperCase()} entregado`,
+              'El cliente ya lo recibió.',
+              { type: 'merchant_order_delivered', orderId: c.orderId },
+            )
+          : undefined,
+      )
+      .catch(() => {})
+  }
 
   if (origen === 'AUTO') {
     notifyUser(

@@ -44,6 +44,21 @@ export const SONIDO_NOTIFICACION = 'notificacion_mandaditos.wav'
  */
 export const CANAL_PUSH = 'mandaditos'
 
+/**
+ * Canales por categoría (2026-11-15, plan 99). Cada uno se puede silenciar desde
+ * los ajustes del sistema sin perder los avisos de pedidos. Los ids tienen que
+ * decir lo mismo que `CANAL_DE` del backend; el servidor solo los usa si el
+ * teléfono los reporta al registrarse.
+ */
+export const CANALES_EXTRA = [
+  { id: 'mandaditos-chat', name: 'Mensajes del chat', importance: 'HIGH', sonido: true },
+  { id: 'mandaditos-recordatorios', name: 'Recordatorios', importance: 'DEFAULT', sonido: true },
+  { id: 'mandaditos-promociones', name: 'Promociones y ofertas', importance: 'LOW', sonido: false },
+] as const
+
+/** Los que este teléfono ya creó; se mandan al registrar el token. */
+let canalesCreados: string[] = []
+
 /** El canal viejo, sin sonido de marca. Se borra al crear el nuevo. */
 const CANAL_ANTERIOR = 'default'
 
@@ -75,7 +90,32 @@ export interface PushNotificationData {
     | 'order_urgent'
     /** Plan 93: le sugerimos al repartidor un traspaso cercano. */
     | 'order_suggested'
+    /** Plan 99 (2026-11-15): recordatorios y avisos nuevos. */
+    | 'review_reminder'
+    | 'courier_destination_reminder'
+    | 'fee_raise_reminder'
+    | 'payment_reminder'
+    | 'merchant_delay'
+    | 'earnings_summary'
+    | 'shift_ending'
+    | 'shift_expired'
+    | 'shift_started'
+    | 'driver_offline'
+    | 'bid_expired'
+    | 'fee_changed'
+    | 'promo_new'
+    | 'promo_today'
+    | 'promo_last_use'
+    | 'cart_reminder'
+    | 'merchant_review'
+    | 'merchant_order_delivered'
+    | 'merchant_ready_unpicked'
+    | 'merchant_payment_disconnected'
+    | 'merchant_promo_sold_out'
+    | 'merchant_promo_ending'
   orderId?: string
+  merchantId?: string
+  promotionId?: string
   /** Ciclo 69. `MERCHANT` o `ERRAND`: el seguimiento de cada uno es otra pantalla. */
   orderKind?: string
   message: string
@@ -133,6 +173,17 @@ class NotificationService {
       // Si no se borra, el usuario ve dos entradas en los ajustes de
       // notificaciones del sistema y una de ellas ya no recibe nada.
       await Notifications.deleteNotificationChannelAsync(CANAL_ANTERIOR)
+      const creados: string[] = [CANAL_PUSH]
+      for (const c of CANALES_EXTRA) {
+        await Notifications.setNotificationChannelAsync(c.id, {
+          name: c.name,
+          importance: Notifications.AndroidImportance[c.importance],
+          lightColor: Colors.primary,
+          sound: c.sonido ? SONIDO_NOTIFICACION : null,
+        })
+        creados.push(c.id)
+      }
+      canalesCreados = creados
     } catch (e) {
       console.warn('[Push] No se pudo crear el canal de notificaciones:', e)
     }
@@ -179,7 +230,8 @@ class NotificationService {
   async registerToken(token: string): Promise<void> {
     try {
       this.lastRegisterAttempt = Date.now()
-      await apiService.post('/push/register', { token, platform: Platform.OS })
+      // Los canales que existen en el teléfono: el servidor solo usa esos.
+      await apiService.post('/push/register', { token, platform: Platform.OS, channels: canalesCreados })
     } catch {
       // Si el servidor rechaza el token (formato inválido, FIS_AUTH_ERROR),
       // limpiar el cache y aplicar cooldown para no reintentar en loop.

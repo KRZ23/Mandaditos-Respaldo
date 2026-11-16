@@ -1443,6 +1443,23 @@ router.put('/orders/:id/fee', requireAuth, async (req: Request, res: Response) =
     getIo().to(DRIVERS_ROOM).emit('order:fee', feePayload)
     getIo().to(`order:${req.params.id}`).emit('order:fee', feePayload)
 
+    // 2026-11-15: quien ya ofertó por este mandado se entera del precio nuevo
+    // aunque tenga la app cerrada (puede volver a ofertar).
+    query<{ driver_id: string }>(
+      `SELECT DISTINCT driver_id FROM order_bids WHERE order_id = $1 AND status = 'PENDING'`,
+      [req.params.id],
+    )
+      .then((filas) =>
+        notifyUsers(
+          filas.map((f) => f.driver_id),
+          'El cliente cambió la tarifa',
+          `Ahora ofrece S/ ${Number(fee).toFixed(2)} por un mandado en el que ofertaste.`,
+          { type: 'fee_changed', orderId: req.params.id },
+          { clave: `fee_changed:${req.params.id}:${fee}` },
+        ),
+      )
+      .catch(() => {})
+
     res.json({ success: true, deliveryFee: fee })
   } catch (err) {
     if (err instanceof z.ZodError) { res.status(400).json({ error: err.errors[0].message }); return }

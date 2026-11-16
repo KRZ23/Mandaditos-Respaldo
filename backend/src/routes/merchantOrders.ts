@@ -18,6 +18,7 @@ import {
 } from '../services/merchantOrders'
 
 import { confirmCourierDestination } from '../services/courierDestination'
+import { notifyMerchant } from '../services/notifications'
 
 const router = Router()
 
@@ -188,66 +189,84 @@ const reviewSchema = z.object({
 })
 
 /**
- * El cliente califica un pedido de comercio entregado.
+ * El cliente califica el LOCAL de un pedido de comercio (2026-11-15).
  *
- * Solo el dueño del pedido puede calificar, solo una vez (UNIQUE en
- * `merchant_reviews.order_id`), y solo si el pedido está cerrado. La
- * calificación del comercio es aparte de la del repartidor (`driver_reviews`):
- * en un pedido de comercio hay dos cosas que calificar.
+ * Antes esta ruta colgaba de `/merchant/:merchantId/...`, detrás de
+ * `requireMerchantMember`: un cliente nunca pasaba (404) y además tomaba el
+ * comercio de la URL. Ahora cuelga del pedido y el comercio sale del pedido.
+ * Solo el dueño, una vez (UNIQUE en `merchant_reviews.order_id`) y con el pedido
+ * entregado. La del repartidor es aparte (`POST /orders/:id/review`).
  */
-router.post('/merchant/:merchantId/orders/:orderId/review', async (req: Request, res: Response) => {
+router.post('/orders/:id/merchant-review', requireAuth, async (req: Request, res: Response) => {
   const parsed = reviewSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'Calificación inválida (rating 1-5, comment opcional ≤500)' })
     return
   }
-
   try {
-    const pedido = await queryOne<{
-      id: string
-      client_id: string
-      order_kind: string
-      status: string
-    }>(
-      `SELECT id, client_id, order_kind, status
-         FROM orders WHERE id = $1`,
-      [req.params.orderId],
+    const pedido = await queryOne<{ id: string; client_id: string; order_kind: string; status: string; merchant_id: string | null }>(
+      `SELECT id, client_id, order_kind, status, merchant_id FROM orders WHERE id = $1`,
+      [req.params.id],
     )
-
-    if (!pedido) {
+    if (!pedido || pedido.client_id !== req.user!.userId) {
       res.status(404).json({ error: 'Pedido no encontrado' })
       return
     }
-    if (pedido.order_kind !== 'MERCHANT') {
-      res.status(409).json({ error: 'Este pedido no es de comercio', code: 'not_merchant' })
+    if (pedido.order_kind !== 'MERCHANT' || !pedido.merchant_id) {
+      res.status(409).json({ error: 'Este pedido no es de un comercio', code: 'not_merchant' })
       return
     }
-    if (pedido.client_id !== req.user!.userId) {
-      res.status(403).json({ error: 'No puedes calificar un pedido ajeno' })
+    if (!['DELIVERED', 'COMPLETED_CONFIRMED'].includes(pedido.status)) {
+      res.status(409).json({ error: 'Podrás calificar al local cuando recibas tu pedido', code: 'not_completed' })
       return
     }
-    if (pedido.status !== 'COMPLETED_CONFIRMED') {
-      res.status(409).json({ error: 'Solo puedes calificar pedidos cerrados', code: 'not_completed' })
-      return
-    }
-
     const fila = await queryOne<{ id: string }>(
       `INSERT INTO merchant_reviews (order_id, merchant_id, client_id, rating, comment)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (order_id) DO NOTHING
        RETURNING id`,
-      [pedido.id, req.params.merchantId, req.user!.userId, parsed.data.rating, parsed.data.comment ?? null],
+      [pedido.id, pedido.merchant_id, req.user!.userId, parsed.data.rating, parsed.data.comment || null],
     )
-
     if (!fila) {
       res.status(409).json({ error: 'Ya calificaste este pedido', code: 'review_exists' })
       return
     }
-
     res.status(201).json({ ok: true })
+    notifyMerchant(
+      pedido.merchant_id,
+      `Nueva calificación: ${'★'.repeat(parsed.data.rating)}${'☆'.repeat(5 - parsed.data.rating)}`,
+      parsed.data.comment ? parsed.data.comment.slice(0, 120) : 'Un cliente calificó su pedido.',
+      { type: 'merchant_review', orderId: pedido.id },
+    ).catch(() => {})
   } catch (err) {
     console.error('[MerchantOrders] review error:', err)
     res.status(500).json({ error: 'No pudimos registrar tu calificación' })
+  }
+})
+
+/** Qué le falta calificar al cliente en este pedido (repartidor y local). */
+router.get('/orders/:id/reviews-status', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const f = await queryOne<{ client_id: string; order_kind: string | null; merchant: string | null; driver: boolean; local: boolean }>(
+      `SELECT o.client_id, o.order_kind, m.name AS merchant,
+              EXISTS (SELECT 1 FROM driver_reviews r WHERE r.order_id = o.id) AS driver,
+              EXISTS (SELECT 1 FROM merchant_reviews r WHERE r.order_id = o.id) AS local
+         FROM orders o LEFT JOIN merchants m ON m.id = o.merchant_id
+        WHERE o.id = $1`,
+      [req.params.id],
+    )
+    if (!f || f.client_id !== req.user!.userId) {
+      res.status(404).json({ error: 'Pedido no encontrado' })
+      return
+    }
+    res.json({
+      driverReviewed: f.driver,
+      merchantReviewed: f.order_kind === 'MERCHANT' ? f.local : null,
+      merchantName: f.merchant,
+    })
+  } catch (err) {
+    console.error('[MerchantOrders] reviews-status:', err)
+    res.status(500).json({ error: 'No pudimos consultar tus calificaciones' })
   }
 })
 

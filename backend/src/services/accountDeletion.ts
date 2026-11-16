@@ -1,6 +1,7 @@
 import { unlink } from 'fs/promises'
 import type { PoolClient } from 'pg'
 import { query, queryOne, withTransaction } from '../db'
+import { notifyAdmins } from './notifications'
 import { resolveAvatarPath, resolveDocumentPath } from '../config/uploads'
 
 // ============================================================
@@ -241,4 +242,10 @@ export async function registrarSolicitudWeb(datos: {
      VALUES ($1, $2, $3)`,
     [datos.email, datos.notes, datos.ip],
   )
+  // Sin el correo en el aviso: es PII y la bandeja del panel lo muestra.
+  notifyAdmins(
+    'Solicitud de borrado de cuenta',
+    'Alguien pidió borrar su cuenta desde la web. Revísala en el panel.',
+    { type: 'admin_account_deletion' },
+  ).catch(() => {})
 }

@@ -1,4 +1,16 @@
+import webpush from 'web-push'
 import { query } from '../db'
+import { BUSINESS_TIMEZONE } from '../config/merchants'
+
+// ============================================================
+// Notificaciones push (Expo para la app, Web Push para el panel)
+// ============================================================
+// Todo aviso pasa por `entregar`, que decide en un solo lugar:
+//   1. la CATEGORÍA, según el `type` (pedidos, chat, recordatorios, promociones);
+//   2. quién la tiene apagada (preferencias; sin fila = prendida);
+//   3. si ya se mandó (clave de no-repetición) y el tope diario de promociones;
+//   4. el canal de Android, solo si el teléfono ya lo creó.
+// Ver plan/99-notificaciones.md.
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send'
 
@@ -24,39 +36,100 @@ interface ExpoPushMessage {
 }
 
 /**
- * Todo lo que mandamos es accionable y perecedero: un mandado disponible, una
- * oferta que vence en dos minutos, un código que hay que dictar. Nada de esto
- * es informativo, así que todo va con prioridad alta.
- */
-/**
- * Sonido propio de la marca (ciclo 75).
- *
- * El archivo lo empaqueta la app —plugin `expo-notifications` en `app.json`— y
- * acá solo se lo nombra, con extensión, como pide la API de push de Expo. Tiene
- * que decir exactamente lo mismo que `SONIDO_NOTIFICACION` en
- * `mobile/src/services/notifications.ts`; un nombre que no existe en el bundle
- * se ignora en silencio y suena el de sistema.
+ * Sonido propio de la marca (ciclo 75). Tiene que decir exactamente lo mismo que
+ * `SONIDO_NOTIFICACION` en `mobile/src/services/notifications.ts`.
  */
 const SONIDO = process.env.PUSH_SOUND ?? 'notificacion_mandaditos.wav'
 
 /**
- * Canal de Android. Antes era `default`, y cambió porque Android no deja
- * ponerle sonido a un canal ya creado.
- *
- * **Cuidado con el orden de despliegue:** un push con un `channelId` que el
- * dispositivo no tiene **no se muestra en absoluto**. Primero sale la build de
- * la app que crea el canal, después este backend. La variable existe para poder
- * volver a `default` sin recompilar si hace falta.
+ * Canal de Android de siempre. Un push con un `channelId` que el dispositivo no
+ * tiene **no se muestra**: por eso los canales nuevos solo se usan si el
+ * teléfono los reportó al registrarse (`push_tokens.channels`).
  */
 const CANAL = process.env.PUSH_CHANNEL_ID ?? 'mandaditos'
 
-const PUSH_DEFAULTS = {
-  sound: SONIDO,
-  channelId: CANAL,
-  priority: 'high' as const,
-  interruptionLevel: 'time-sensitive' as const,
-  ttl: 60 * 30,
+// ── Categorías ──────────────────────────────────────────────
+
+export type CategoriaPush = 'pedidos' | 'chat' | 'recordatorios' | 'promociones'
+
+/** Las que la persona puede apagar desde su perfil. */
+export const CATEGORIAS_OPCIONALES = ['chat', 'recordatorios', 'promociones'] as const
+export type CategoriaOpcional = (typeof CATEGORIAS_OPCIONALES)[number]
+
+const TIPOS_CHAT = new Set(['chat_message'])
+
+/** Útiles pero no urgentes: se pueden apagar y no interrumpen. */
+const TIPOS_RECORDATORIO = new Set([
+  'review_reminder',
+  'courier_destination_reminder',
+  'fee_raise_reminder',
+  'payment_reminder',
+  'merchant_delay',
+  'earnings_summary',
+  'shift_ending',
+  'merchant_review',
+  'merchant_order_delivered',
+  'merchant_promo_sold_out',
+  'merchant_promo_ending',
+  'driver_review',
+])
+
+/** Marketing. Tope diario y fuera del horario nocturno. */
+const TIPOS_PROMOCION = new Set(['promo_new', 'promo_today', 'promo_last_use'])
+
+export function categoriaDe(type: unknown): CategoriaPush {
+  const t = typeof type === 'string' ? type : ''
+  if (TIPOS_CHAT.has(t)) return 'chat'
+  if (TIPOS_RECORDATORIO.has(t)) return 'recordatorios'
+  if (TIPOS_PROMOCION.has(t)) return 'promociones'
+  return 'pedidos'
 }
+
+/** Canal de Android de cada categoría. `pedidos` usa el de siempre. */
+export const CANAL_DE: Record<CategoriaPush, string> = {
+  pedidos: CANAL,
+  chat: 'mandaditos-chat',
+  recordatorios: 'mandaditos-recordatorios',
+  promociones: 'mandaditos-promociones',
+}
+
+/** Cómo suena cada categoría: los pedidos interrumpen, las promos no. */
+const ESTILO: Record<CategoriaPush, Partial<ExpoPushMessage>> = {
+  pedidos: { sound: SONIDO, priority: 'high', interruptionLevel: 'time-sensitive', ttl: 60 * 30 },
+  chat: { sound: SONIDO, priority: 'high', interruptionLevel: 'active', ttl: 60 * 60 },
+  recordatorios: { sound: SONIDO, priority: 'normal', interruptionLevel: 'active', ttl: 60 * 60 * 3 },
+  promociones: { sound: null, priority: 'normal', interruptionLevel: 'passive', ttl: 60 * 60 * 6 },
+}
+
+/** Promocionales por persona cada 24 h. */
+export const PROMO_POR_DIA = Number(process.env.PUSH_PROMO_PER_DAY ?? 1)
+/** Sin promociones de noche (hora de Lima). */
+const PROMO_HORA_INICIO = Number(process.env.PUSH_PROMO_FROM_HOUR ?? 9)
+const PROMO_HORA_FIN = Number(process.env.PUSH_PROMO_TO_HOUR ?? 21)
+
+export function horaLima(fecha = new Date()): number {
+  return (
+    Number(
+      new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: BUSINESS_TIMEZONE }).format(fecha),
+    ) % 24
+  )
+}
+
+export function enHorarioDePromos(fecha = new Date()): boolean {
+  const h = horaLima(fecha)
+  return h >= PROMO_HORA_INICIO && h < PROMO_HORA_FIN
+}
+
+export interface OpcionesPush {
+  /**
+   * Clave para no repetir el aviso. Con `cadaMinutos` no se manda de nuevo hasta
+   * que pase ese tiempo; sin él, se manda una sola vez en la vida de la clave.
+   */
+  clave?: string
+  cadaMinutos?: number
+}
+
+// ── Envío por Expo ──────────────────────────────────────────
 
 /**
  * Send push notifications via Expo Push Service (HTTP API).
@@ -65,17 +138,13 @@ const PUSH_DEFAULTS = {
 export async function sendPushNotifications(messages: ExpoPushMessage[]): Promise<void> {
   if (messages.length === 0) return
 
-  // Expo allows max 100 messages per request
   const BATCH_SIZE = 100
   for (let i = 0; i < messages.length; i += BATCH_SIZE) {
     const batch = messages.slice(i, i + BATCH_SIZE)
     try {
       const res = await fetch(EXPO_PUSH_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(batch),
       })
 
@@ -84,29 +153,20 @@ export async function sendPushNotifications(messages: ExpoPushMessage[]): Promis
         continue
       }
 
-      // La respuesta se leía y se tiraba. Expo devuelve un ticket por mensaje,
-      // y ahí está la única señal de que algo no llegó: un token de un teléfono
-      // desinstalado, credenciales de FCM mal configuradas, un mensaje
-      // rechazado. Sin mirarlos, "no me llegan las notificaciones" no deja
-      // rastro en ningún log y no hay por dónde empezar a buscar.
+      // Expo devuelve un ticket por mensaje, y ahí está la única señal de que
+      // algo no llegó: un token de un teléfono desinstalado, credenciales de FCM
+      // mal configuradas, un mensaje rechazado.
       const cuerpo = (await res.json().catch(() => null)) as
         | { data?: { status: string; message?: string; details?: { error?: string } }[] }
         | null
 
-      const tickets = cuerpo?.data ?? []
       const muertos: string[] = []
-
-      tickets.forEach((ticket, indice) => {
+      ;(cuerpo?.data ?? []).forEach((ticket, indice) => {
         if (ticket.status !== 'error') return
         const destino = batch[indice]?.to
-        console.error(
-          `[Push] rechazado (${ticket.details?.error ?? 'sin código'}): ${ticket.message ?? ''}`,
-        )
-        // El teléfono desinstaló la app o revocó el permiso: ese token ya no
-        // sirve y seguir usándolo solo genera errores en cada envío.
-        if (ticket.details?.error === 'DeviceNotRegistered' && destino) {
-          muertos.push(destino)
-        }
+        console.error(`[Push] rechazado (${ticket.details?.error ?? 'sin código'}): ${ticket.message ?? ''}`)
+        // El teléfono desinstaló la app o revocó el permiso: ese token ya no sirve.
+        if (ticket.details?.error === 'DeviceNotRegistered' && destino) muertos.push(destino)
       })
 
       if (muertos.length > 0) {
@@ -121,54 +181,174 @@ export async function sendPushNotifications(messages: ExpoPushMessage[]): Promis
   }
 }
 
+// ── Web Push (panel de comercios) ───────────────────────────
+
+const VAPID_PUBLIC = process.env.WEB_PUSH_VAPID_PUBLIC_KEY ?? ''
+const VAPID_PRIVATE = process.env.WEB_PUSH_VAPID_PRIVATE_KEY ?? ''
+const VAPID_SUBJECT = process.env.WEB_PUSH_SUBJECT ?? 'mailto:soporte@mandaditos.pe'
+export const WEB_PUSH_ACTIVO = Boolean(VAPID_PUBLIC && VAPID_PRIVATE)
+if (WEB_PUSH_ACTIVO) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC, VAPID_PRIVATE)
+export const WEB_PUSH_PUBLIC_KEY = VAPID_PUBLIC
+
+/** Tipos que también van al panel web: lo que un comercio tiene que atender. */
+const TIPOS_WEB = new Set([
+  'merchant_new_order',
+  'merchant_payment_pending',
+  'merchant_refund_pending',
+  'merchant_comandas_paused',
+  'merchant_ready_unpicked',
+  'merchant_payment_disconnected',
+  'merchant_review',
+  'merchant_order_delivered',
+  'merchant_promo_sold_out',
+  'merchant_promo_ending',
+  'order_cancelled',
+])
+
+async function enviarWeb(userIds: string[], title: string, body: string, data: Record<string, unknown>): Promise<void> {
+  if (!WEB_PUSH_ACTIVO || userIds.length === 0 || !TIPOS_WEB.has(String(data.type ?? ''))) return
+  const subs = await query<{ id: string; endpoint: string; p256dh: string; auth: string }>(
+    'SELECT id, endpoint, p256dh, auth FROM web_push_subscriptions WHERE user_id = ANY($1)',
+    [userIds],
+  )
+  const payload = JSON.stringify({ title, body, data })
+  const muertas: string[] = []
+  await Promise.all(
+    subs.map(async (s) => {
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, {
+          TTL: 60 * 30,
+          urgency: 'high',
+        })
+      } catch (err) {
+        const code = (err as { statusCode?: number }).statusCode
+        // 404/410: el navegador dio de baja la suscripción.
+        if (code === 404 || code === 410) muertas.push(s.id)
+        else console.error('[WebPush] envío fallido:', code ?? (err as Error).message)
+      }
+    }),
+  )
+  if (muertas.length) await query('DELETE FROM web_push_subscriptions WHERE id = ANY($1)', [muertas]).catch(() => {})
+}
+
+// ── Núcleo ──────────────────────────────────────────────────
+
 /**
- * Send push to a single user (all their registered tokens).
+ * A quién de `userIds` le corresponde este aviso: filtra preferencias, clave de
+ * no-repetición y tope diario de promociones.
  */
+export async function destinatarios(
+  userIds: string[],
+  categoria: CategoriaPush,
+  opciones: OpcionesPush = {},
+  ahora = new Date(),
+): Promise<string[]> {
+  let ids = [...new Set(userIds)]
+  if (ids.length === 0) return ids
+
+  if (categoria !== 'pedidos') {
+    const apagados = await query<{ user_id: string }>(
+      `SELECT user_id FROM notification_preferences WHERE user_id = ANY($1) AND ${categoria} = false`,
+      [ids],
+    )
+    const fuera = new Set(apagados.map((f) => f.user_id))
+    ids = ids.filter((id) => !fuera.has(id))
+  }
+
+  if (categoria === 'promociones' && ids.length) {
+    if (!enHorarioDePromos(ahora)) return []
+    const saturados = await query<{ user_id: string }>(
+      `SELECT user_id FROM notification_log
+        WHERE user_id = ANY($1) AND category = 'promociones' AND sent_at > now() - interval '24 hours'
+        GROUP BY user_id HAVING count(*) >= $2`,
+      [ids, PROMO_POR_DIA],
+    )
+    const fuera = new Set(saturados.map((f) => f.user_id))
+    ids = ids.filter((id) => !fuera.has(id))
+  }
+
+  if (opciones.clave && ids.length) {
+    const repetidos = await query<{ user_id: string }>(
+      `SELECT DISTINCT user_id FROM notification_log
+        WHERE user_id = ANY($1) AND dedup_key = $2
+          AND ($3::int IS NULL OR sent_at > now() - make_interval(mins => $3::int))`,
+      [ids, opciones.clave, opciones.cadaMinutos ?? null],
+    )
+    const fuera = new Set(repetidos.map((f) => f.user_id))
+    ids = ids.filter((id) => !fuera.has(id))
+  }
+
+  return ids
+}
+
+async function entregar(
+  userIds: string[],
+  title: string,
+  body: string,
+  data: Record<string, unknown>,
+  opciones: OpcionesPush = {},
+): Promise<void> {
+  const categoria = categoriaDe(data.type)
+  const ids = await destinatarios(userIds, categoria, opciones)
+  if (ids.length === 0) return
+
+  // Se anota antes de enviar: dos barridos seguidos no deben repetir un aviso.
+  if (opciones.clave || categoria === 'promociones') {
+    await query(
+      `INSERT INTO notification_log (user_id, category, dedup_key, type)
+       SELECT unnest($1::uuid[]), $2, $3, $4`,
+      [ids, categoria, opciones.clave ?? null, String(data.type ?? '')],
+    )
+  }
+
+  const tokens = await query<{ token: string; channels: string[] | null }>(
+    'SELECT token, channels FROM push_tokens WHERE user_id = ANY($1)',
+    [ids],
+  )
+  const canal = CANAL_DE[categoria]
+  const messages: ExpoPushMessage[] = tokens.map((t) => ({
+    to: t.token,
+    title,
+    body,
+    data: { ...data, category: categoria },
+    ...ESTILO[categoria],
+    channelId: t.channels?.includes(canal) ? canal : CANAL,
+  }))
+
+  await Promise.all([sendPushNotifications(messages), enviarWeb(ids, title, body, data)])
+}
+
+/** Send push to a single user (all their registered tokens). */
 export async function notifyUser(
   userId: string,
   title: string,
   body: string,
   data?: Record<string, unknown>,
+  opciones?: OpcionesPush,
 ): Promise<void> {
-  const tokens = await query<{ token: string }>(
-    'SELECT token FROM push_tokens WHERE user_id = $1',
-    [userId]
-  )
+  await entregar([userId], title, body, data ?? {}, opciones)
+}
 
-  if (tokens.length === 0) return
-
-  const messages: ExpoPushMessage[] = tokens.map((t) => ({
-    to: t.token,
-    title,
-    body,
-    data: data ?? {},
-    ...PUSH_DEFAULTS,
-  }))
-
-  await sendPushNotifications(messages)
+/** Send push to multiple users at once. */
+export async function notifyUsers(
+  userIds: string[],
+  title: string,
+  body: string,
+  data?: Record<string, unknown>,
+  opciones?: OpcionesPush,
+): Promise<void> {
+  await entregar(userIds, title, body, data ?? {}, opciones)
 }
 
 /**
- * Avisa a todos los administradores (ciclo 43).
- *
- * Hasta acá las push iban siempre a alguien concreto: al cliente de este
- * mandado, al repartidor de aquella entrega. El panel de administración no
- * recibía nada, así que enterarse de que había papeles esperando revisión —o de
- * que alguien está abandonando mandados en cadena— dependía de que a un humano
- * se le ocurriera abrir la app y mirar. Un panel al que hay que acordarse de
- * entrar no vigila nada.
- *
- * La consulta busca el rol en vez de recibir ids porque quién es admin cambia
- * sin que este código se entere, y una lista de ids en el código sería una lista
- * desactualizada.
- *
- * Los suspendidos quedan fuera: un admin suspendido no debería seguir
- * recibiendo el trabajo del panel al que ya no puede entrar.
+ * Avisa a todos los administradores (ciclo 43). La consulta busca el rol: quién
+ * es admin cambia sin que este código se entere. Los suspendidos quedan fuera.
  */
 export async function notifyAdmins(
   title: string,
   body: string,
   data?: Record<string, unknown>,
+  opciones?: OpcionesPush,
 ): Promise<void> {
   const admins = await query<{ id: string }>(
     `SELECT id FROM users WHERE role = 'PLATFORM_ADMIN' AND account_status = 'ACTIVE'`,
@@ -179,34 +359,30 @@ export async function notifyAdmins(
     title,
     body,
     { ...(data ?? {}), audience: 'admin' },
+    opciones,
   )
 }
 
-/**
- * Send push to multiple users at once.
- */
-export async function notifyUsers(
-  userIds: string[],
+/** Dueños y personal de un comercio (para los avisos del local). */
+export async function usuariosDelComercio(merchantId: string): Promise<string[]> {
+  const filas = await query<{ user_id: string }>('SELECT user_id FROM merchant_users WHERE merchant_id = $1', [
+    merchantId,
+  ])
+  return filas.map((f) => f.user_id)
+}
+
+/** Avisa al personal del comercio. */
+export async function notifyMerchant(
+  merchantId: string,
   title: string,
   body: string,
   data?: Record<string, unknown>,
+  opciones?: OpcionesPush,
 ): Promise<void> {
-  if (userIds.length === 0) return
+  await notifyUsers(await usuariosDelComercio(merchantId), title, body, { ...(data ?? {}), merchantId }, opciones)
+}
 
-  const tokens = await query<{ token: string }>(
-    'SELECT token FROM push_tokens WHERE user_id = ANY($1)',
-    [userIds]
-  )
-
-  if (tokens.length === 0) return
-
-  const messages: ExpoPushMessage[] = tokens.map((t) => ({
-    to: t.token,
-    title,
-    body,
-    data: data ?? {},
-    ...PUSH_DEFAULTS,
-  }))
-
-  await sendPushNotifications(messages)
+/** El registro solo sirve para decidir; pasado un mes y medio no aporta nada. */
+export async function purgarRegistroPush(): Promise<void> {
+  await query(`DELETE FROM notification_log WHERE sent_at < now() - interval '45 days'`)
 }

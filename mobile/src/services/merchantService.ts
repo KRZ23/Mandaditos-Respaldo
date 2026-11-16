@@ -22,6 +22,9 @@ export interface Merchant {
    */
   serviceFee?: { rate: number; fixed: number } | null
   deliveryRadiusKm: number
+  /** 2026-11-15: promedio de las calificaciones de clientes; `null` sin ninguna. */
+  ratingAvg?: number | null
+  ratingCount?: number
   menuVersion: number
   available: { abierto: boolean; motivo: string }
 }

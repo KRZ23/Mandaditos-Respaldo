@@ -1,5 +1,6 @@
 import { expireStaleBids, withdrawBidsOfDrivers, type ResolvedBid } from './bids'
 import { getIo } from '../ws/io'
+import { notifyUser } from './notifications'
 
 /**
  * Cada cuánto se revisan las ofertas vencidas.
@@ -37,6 +38,15 @@ export async function sweepExpiredBids(): Promise<number> {
   const expired = await expireStaleBids()
   if (expired.length === 0) return 0
   announceGone(expired, 'expired')
+  // 2026-11-15: con la app en segundo plano no sabía si seguía en carrera.
+  for (const bid of expired) {
+    notifyUser(
+      bid.driver_id,
+      'Tu oferta venció',
+      'El cliente no la eligió a tiempo. Si el mandado sigue disponible, puedes ofertar otra vez.',
+      { type: 'bid_expired', orderId: bid.order_id },
+    ).catch(() => {})
+  }
   console.log(`[Bids] ${expired.length} oferta(s) vencida(s)`)
   return expired.length
 }

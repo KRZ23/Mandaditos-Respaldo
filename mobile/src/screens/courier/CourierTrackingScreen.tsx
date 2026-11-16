@@ -54,6 +54,15 @@ export const CourierTrackingScreen = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [calificando, setCalificando] = useState(false)
+  // 2026-11-15: el local también se califica (antes la app no tenía cómo).
+  const [calificandoLocal, setCalificandoLocal] = useState(false)
+  const [pendientes, setPendientes] = useState<{ repartidor: boolean; local: boolean; local_nombre: string | null }>({
+    // Hasta que responda el servidor se asume que falta el repartidor: es lo que
+    // la pantalla pedía antes, y la celebración puede llegar antes que la consulta.
+    repartidor: true,
+    local: false,
+    local_nombre: null,
+  })
   const [celebrando, setCelebrando] = useState(false)
 
   // 2026-11-12: el cliente ya no confirma. Cuando la entrega se cierra (la
@@ -158,6 +167,20 @@ export const CourierTrackingScreen = () => {
     [choose, fetchOrder],
   )
 
+  const terminado = order?.status === 'DELIVERED' || order?.status === 'COMPLETED_CONFIRMED'
+  const refrescarPendientes = useCallback(async () => {
+    if (!order?.id) return
+    try {
+      const r = await orderService.reviewsStatus(order.id)
+      setPendientes({ repartidor: !r.driverReviewed, local: r.merchantReviewed === false, local_nombre: r.merchantName })
+    } catch {
+      // Sin red: los botones quedan como estaban.
+    }
+  }, [order?.id])
+  useEffect(() => {
+    if (terminado) void refrescarPendientes()
+  }, [terminado, refrescarPendientes, calificando, calificandoLocal])
+
   if (loading || error || !order) {
     return (
       <ScreenState
@@ -208,16 +231,30 @@ export const CourierTrackingScreen = () => {
 
   const despuesDeCelebrar = () => {
     setCelebrando(false)
-    if (order.driverId) {
-      salirTrasCalificar.current = true
-      setCalificando(true)
-    } else {
+    salirTrasCalificar.current = true
+    if (order.driverId && pendientes.repartidor) setCalificando(true)
+    else if (pendientes.local) setCalificandoLocal(true)
+    else {
+      salirTrasCalificar.current = false
       irAlInicio()
     }
   }
 
+  // Después del repartidor, el local; al cerrar el último, al inicio.
   const cerrarCalificacion = () => {
     setCalificando(false)
+    if (salirTrasCalificar.current && pendientes.local) {
+      setCalificandoLocal(true)
+      return
+    }
+    if (salirTrasCalificar.current) {
+      salirTrasCalificar.current = false
+      irAlInicio()
+    }
+  }
+
+  const cerrarCalificacionLocal = () => {
+    setCalificandoLocal(false)
     if (salirTrasCalificar.current) {
       salirTrasCalificar.current = false
       irAlInicio()
@@ -482,6 +519,17 @@ export const CourierTrackingScreen = () => {
           </View>
         )}
 
+        {(entregado || completado) && pendientes.local && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={[styles.rateButton, styles.rateLocal]}
+            onPress={() => setCalificandoLocal(true)}
+          >
+            <Ionicons name="storefront-outline" size={20} color={Colors.white} />
+            <Text style={styles.rateText}>Calificar al local</Text>
+          </TouchableOpacity>
+        )}
+
         <CancelarCourierButton order={order} onCancelled={() => { void fetchOrder() }} />
         <View style={{ height: spacing.xxl }} />
         {/* 2026-11-12: el pedido terminado cierra con las olas del menú. */}
@@ -493,6 +541,13 @@ export const CourierTrackingScreen = () => {
         orderId={order.id}
         driverName={order.driverName}
         onClose={cerrarCalificacion}
+      />
+      <CalificarRepartidorModal
+        visible={calificandoLocal}
+        orderId={order.id}
+        tipo="comercio"
+        merchantName={pendientes.local_nombre}
+        onClose={cerrarCalificacionLocal}
       />
       <ChoqueDeManos
         visible={celebrando}
@@ -690,6 +745,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
+  rateLocal: { flex: 0, marginHorizontal: spacing.margin, marginBottom: spacing.md },
   rateButton: {
     flex: 1,
     flexDirection: 'row',

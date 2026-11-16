@@ -22,6 +22,7 @@ import { InsigniasUsuario } from '../../components/InsigniasUsuario'
 import { useProfilePhoto } from '../../hooks/useProfilePhoto'
 import { useDeleteAccount } from '../../hooks/useDeleteAccount'
 import { Colors } from '../../theme/colors'
+import { NotificacionesCard } from '../../components/perfil/NotificacionesCard'
 import { CambiarModoButton } from '../../components/CambiarModoButton'
 import { IconTile, TelefonoEditable, perfilStyles } from '../../components/perfil/PerfilUi'
 import { TermsModal } from '../../components/TermsModal'
@@ -266,6 +267,8 @@ export const ProfileScreen = () => {
             </View>
           </>
         ) : null}
+
+        <NotificacionesCard />
 
         {/* ── Cuenta ── */}
         <Text style={styles.seccion}>Cuenta</Text>

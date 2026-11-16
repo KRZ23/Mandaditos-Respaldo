@@ -14,6 +14,7 @@ import { useAuthStore } from '../../store/authStore'
 import { authService, driverService } from '../../services'
 import { notify } from '../../store/feedbackStore'
 import { notifyError } from '../../utils/errorMessage'
+import { NotificacionesCard } from '../../components/perfil/NotificacionesCard'
 import { CambiarModoButton } from '../../components/CambiarModoButton'
 import { AppHeader } from '../../components/AppHeader'
 import { UserAvatar } from '../../components/UserAvatar'
@@ -270,6 +271,8 @@ export const ProfileScreen = () => {
             </View>
           </>
         ) : null}
+
+        <NotificacionesCard />
 
         {/* ── Cuenta ── */}
         <Text style={styles.seccion}>Cuenta</Text>

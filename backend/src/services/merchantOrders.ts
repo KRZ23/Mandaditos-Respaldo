@@ -223,7 +223,12 @@ export async function estimarFeeDelivery(
  * entre que el cliente miró la lista y apretó pagar.
  */
 export async function checkoutMerchant(input: CheckoutInput, clientId: string): Promise<CheckoutResult> {
-  return procesarCheckout(input, clientId, false) as Promise<CheckoutResult>
+  const resultado = (await procesarCheckout(input, clientId, false)) as CheckoutResult
+  // 2026-11-15: si este pedido llenó el cupo de una promo, el local se entera.
+  void import('./promoAvisos')
+    .then((m) => m.avisarPromosAgotadas(resultado.order.id))
+    .catch((e) => console.error('[Promos] aviso de cupo agotado:', e))
+  return resultado
 }
 
 export async function previewCheckout(input: CheckoutInput, clientId: string): Promise<CheckoutPreview> {
