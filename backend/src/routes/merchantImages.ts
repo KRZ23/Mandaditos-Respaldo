@@ -3,7 +3,7 @@ import multer from 'multer'
 import { unlink } from 'fs/promises'
 import { query, queryOne } from '../db'
 import { requireAuth } from '../middleware/auth'
-import { requireMerchantOwner, requireMerchantMember, puedeEditarBiblioteca } from '../middleware/merchant'
+import { requireMerchantOwner, requireMerchantMember, requireGroupManager, puedeEditarBiblioteca } from '../middleware/merchant'
 import {
   MERCHANT_IMAGE_MAX_BYTES,
   MERCHANT_IMAGE_MIME_TO_EXT,
@@ -69,6 +69,22 @@ async function guardar(
 }
 
 /** Borra del disco una imagen que ya nadie referencia. Nunca es fatal. */
+/**
+ * Plan 84: al migrar a grupos (ciclo 83) el local, su grupo y su carta quedaron
+ * apuntando al MISMO archivo de logo. Cambiar uno no puede dejar sin imagen a
+ * los otros: se borra solo si ya nadie lo usa.
+ */
+async function borrarLogoSinUso(nombre: string | null): Promise<void> {
+  if (!nombre) return
+  const enUso = await queryOne<{ n: number }>(
+    `SELECT ((SELECT count(*) FROM merchants WHERE logo_file_name = $1)
+           + (SELECT count(*) FROM merchant_groups WHERE logo_file_name = $1)
+           + (SELECT count(*) FROM menu_lists WHERE logo_file_name = $1))::int AS n`,
+    [nombre],
+  )
+  if ((enUso?.n ?? 0) === 0) await borrarSiEsNuestra(nombre)
+}
+
 async function borrarSiEsNuestra(nombre: string | null): Promise<void> {
   if (!nombre) return
   const ruta = resolveMerchantImagePath(nombre)
@@ -111,6 +127,43 @@ router.get('/merchant-images/:filename', (req: Request, res: Response) => {
 // Subir
 // ============================================================
 
+/**
+ * Plan 84: el logo de una carta, que es lo que el cliente ve en su tarjeta.
+ * Lo cambia quien administra el grupo, igual que el resto de la carta.
+ */
+router.post(
+  '/merchant/:merchantId/group/lists/:listId/logo',
+  requireAuth,
+  requireMerchantMember,
+  requireGroupManager,
+  upload.single('file'),
+  async (req: Request, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: 'Falta la imagen (JPG, PNG o WebP, hasta 3 MB)' })
+      return
+    }
+    try {
+      const carta = await queryOne<{ logo_file_name: string | null }>(
+        'SELECT logo_file_name FROM menu_lists WHERE id = $1 AND group_id = $2',
+        [String(req.params.listId), req.merchant!.groupId],
+      )
+      if (!carta) {
+        res.status(404).json({ error: 'Carta no encontrada' })
+        return
+      }
+      const { filename, url } = await guardar(req, req.file.buffer, req.file.mimetype)
+      await query('UPDATE menu_lists SET logo_file_name = $2 WHERE id = $1', [String(req.params.listId), filename])
+      // Al migrar (ciclo 83) la carta heredó el MISMO archivo que el logo del
+      // local y del grupo: solo se borra si ya nadie lo usa.
+      await borrarLogoSinUso(carta.logo_file_name)
+      res.status(201).json({ logoFileName: filename, url })
+    } catch (err) {
+      console.error('[MerchantImages] logo de carta:', err)
+      res.status(500).json({ error: 'No pudimos guardar el logo' })
+    }
+  },
+)
+
 /** El logo es la identidad del negocio: solo el dueño lo cambia. */
 router.post(
   '/merchant/:merchantId/logo',
@@ -139,7 +192,7 @@ router.post(
 
       // Después del UPDATE: si algo falla antes, el logo viejo sigue siendo el
       // bueno y no queremos haberlo borrado.
-      await borrarSiEsNuestra(previo?.logo_file_name ?? null)
+      await borrarLogoSinUso(previo?.logo_file_name ?? null)
 
       res.status(201).json({ logoFileName: filename, url })
     } catch (err) {

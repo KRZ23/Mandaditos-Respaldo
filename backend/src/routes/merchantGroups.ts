@@ -87,7 +87,7 @@ router.get('/merchant/:merchantId/group', async (req: Request, res: Response) =>
       [g.groupId, g.groupRole !== null, g.id],
     )
     const cartas = await query<any>(
-      `SELECT l.id, l.name, l.is_published, l.sort_order,
+      `SELECT l.id, l.name, l.is_published, l.sort_order, l.logo_file_name,
               (SELECT count(*)::int FROM menu_list_items li WHERE li.list_id = l.id) AS items,
               COALESCE((SELECT array_agg(ml.merchant_id) FROM merchant_menu_lists ml WHERE ml.list_id = l.id), '{}') AS merchant_ids
          FROM menu_lists l
@@ -110,6 +110,8 @@ router.get('/merchant/:merchantId/group', async (req: Request, res: Response) =>
         id: c.id,
         name: c.name,
         isPublished: c.is_published,
+        // Plan 84: la tarjeta de la carta en la app.
+        logoFileName: c.logo_file_name,
         sortOrder: c.sort_order,
         itemsCount: c.items,
         merchantIds: c.merchant_ids,
