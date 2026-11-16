@@ -67,6 +67,10 @@ export interface MenuItem {
 export interface MerchantMenu {
   merchantId: string
   menuVersion: number
+  /** Plan 84: con `listId`, la carta pedida. Ausentes sin carta o con un backend anterior. */
+  listId?: string
+  listName?: string
+  listLogoFileName?: string | null
   available: { abierto: boolean; motivo: string }
   /** 2026-11-15: para mostrar los precios con la comisión. `null` sin pasarela; ausente en un backend anterior. */
   serviceFee?: { rate: number; fixed: number } | null
@@ -100,6 +104,22 @@ export interface MerchantMenu {
   uncategorized: MenuItem[]
 }
 
+/** Plan 84: tarjeta de `GET /catalog`, una por carta. */
+interface CatalogCard {
+  listId: string
+  name: string
+  logoFileName: string | null
+  kind: string
+  merchantId: string
+  merchantName: string
+  address: string
+  distanceKm: number
+  prepMinutes: number
+  outOfZone: boolean
+  promoCount: number
+  promoBannerUrl: string | null
+}
+
 /** Item del catálogo público (liste de comercios cercanos). */
 export interface MerchantListItem {
   id: string
@@ -112,6 +132,13 @@ export interface MerchantListItem {
   promoCount: number
   /** 2026-11-15: imagen de su promo vigente más reciente, si la tiene. */
   promoBannerUrl?: string | null
+  /**
+   * Plan 84: la tarjeta es una CARTA. `id` sigue siendo el local que la
+   * atiende (lo eligió el servidor por cercanía); `name` y `logoFileName`, los
+   * de la carta. Ausentes con un backend anterior.
+   */
+  listId?: string
+  merchantName?: string
 }
 
 /** Un grupo de opciones de un producto ("Tamaño", "Extras"). */
@@ -156,6 +183,8 @@ export interface CheckoutInput {
   /** La versión de carta que vio el carrito. Si cambió: 409 `menu_changed`. */
   menuVersion: number
   expectedFoodTotal?: number
+  /** Plan 84: la carta desde la que se pidió; el precio sale de ella. */
+  menuListId?: string
   items: CheckoutLineInput[]
 }
 
@@ -228,6 +257,30 @@ export class MerchantService {
     const params = new URLSearchParams({ lat: String(lat), lng: String(lng) })
     if (kind) params.set('kind', kind)
     if (q) params.set('q', q)
+    // Plan 84: una tarjeta por carta. Un backend sin `/catalog` (404) sigue
+    // con la lista por local de siempre.
+    try {
+      const res = await this.api.get<{ cards: CatalogCard[] }>(`/catalog?${params.toString()}`)
+      return res.cards
+        // Las que no llegan a la dirección todavía no se muestran: es lo que
+        // hacía la lista por local.
+        .filter((c) => !c.outOfZone)
+        .map((c) => ({
+          id: c.merchantId,
+          name: c.name,
+          kind: c.kind,
+          logoFileName: c.logoFileName,
+          address: c.address,
+          distanceKm: c.distanceKm,
+          prepMinutes: c.prepMinutes,
+          promoCount: c.promoCount,
+          promoBannerUrl: c.promoBannerUrl,
+          listId: c.listId,
+          merchantName: c.merchantName,
+        }))
+    } catch (err) {
+      if ((err as { status?: number })?.status !== 404) throw err
+    }
     const res = await this.api.get<{ merchants: MerchantListItem[] }>(
       `/merchants?${params.toString()}`,
     )
@@ -242,8 +295,9 @@ export class MerchantService {
     return this.api.get(`/merchants/${id}`)
   }
 
-  async getMerchantMenu(id: string): Promise<MerchantMenu> {
-    return this.api.get(`/merchants/${id}/menu`)
+  /** Plan 84: con `listId`, solo esa carta y sus precios. */
+  async getMerchantMenu(id: string, listId?: string | null): Promise<MerchantMenu> {
+    return this.api.get(`/merchants/${id}/menu${listId ? `?listId=${listId}` : ''}`)
   }
 
   /**
@@ -264,8 +318,11 @@ export class MerchantService {
    * Las opciones de un producto. Se piden al abrirlo, no con la carta entera:
    * la carta trae `hasOptions` y esto es el detalle.
    */
-  async getMenuItemOptions(itemId: string): Promise<MenuOptionGroup[]> {
-    const res = await this.api.get<{ groups: MenuOptionGroup[] }>(`/menu-items/${itemId}/options`)
+  /** Plan 84 (C5): con el local, lo agotado ahí no se ofrece. */
+  async getMenuItemOptions(itemId: string, merchantId?: string): Promise<MenuOptionGroup[]> {
+    const res = await this.api.get<{ groups: MenuOptionGroup[] }>(
+      `/menu-items/${itemId}/options${merchantId ? `?merchantId=${merchantId}` : ''}`,
+    )
     return res.groups
   }
 

@@ -299,7 +299,7 @@ export const CourierHomeScreen = () => {
                     accessibilityRole="button"
                     key={commerce.id}
                     style={[styles.searchResultCard, clayShadow]}
-                    onPress={() => navigation.navigate('Merchant', { id: commerce.id })}
+                    onPress={() => navigation.navigate('Merchant', { id: commerce.id, listId: commerce.listId })}
                     activeOpacity={0.75}
                   >
                     <MerchantPhoto
@@ -472,7 +472,7 @@ export const CourierHomeScreen = () => {
                       accessibilityRole="button"
                       key={merchant.id}
                       style={[styles.nearbyCard, clayShadow]}
-                      onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
+                      onPress={() => navigation.navigate('Merchant', { id: merchant.id, listId: merchant.listId })}
                       activeOpacity={0.8}
                     >
                       <MerchantPhoto

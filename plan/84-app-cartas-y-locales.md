@@ -1,8 +1,15 @@
 # Ciclo 84 — La app con cartas y locales: el paso 5 del plan 83
 
-> **Estado: plan, sin implementar.** Listo para aplicar cuando un cliente tenga
-> varios locales o varias cartas. Hasta entonces la app publicada funciona tal
-> cual: el grupo de uno se ve igual que antes (ver "Qué ve hoy la app").
+> **Estado (2026-11-15): implementado.** Backend (A1–A5 y el logo de B), panel (B,
+> spec 011) y app (C1, C2, C4, C5). Diferencias con lo planeado:
+> - **C3 sin revalidar al cambiar de dirección:** desde el 2026-11-11 el checkout de
+>   Courier no pide destino (se elige después de cocinar), así que el local queda
+>   fijo desde el catálogo. `resolve` existe para cuando haga falta.
+> - **`outOfZone` no se muestra todavía:** la app filtra esas tarjetas, igual que
+>   la lista por local de antes.
+> - **El inicio (productos de `/courier/discovery`) sigue por local.**
+> - **Sin build:** es JS y sale por aire, siempre después del backend. Si el backend
+>   no tiene `/catalog` (404), la app usa `GET /merchants`.
 >
 > Se apoya en el [plan 83](83-grupos-cartas-y-locales.md) (esquema 79, ya en
 > producción) y en el [plan 82](82-integracion-comandas.md) (esquemas 80-81).

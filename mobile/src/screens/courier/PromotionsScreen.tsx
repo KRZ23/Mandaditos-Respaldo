@@ -152,7 +152,7 @@ export const PromotionsScreen = () => {
               <TouchableOpacity accessibilityRole="button"
                 key={merchant.id}
                 style={[styles.promoCard, clayShadow]}
-                onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
+                onPress={() => navigation.navigate('Merchant', { id: merchant.id, listId: merchant.listId })}
                 activeOpacity={0.7}
               >
                 {/* La imagen de su promo más reciente; sin imagen, el logo del local. */}

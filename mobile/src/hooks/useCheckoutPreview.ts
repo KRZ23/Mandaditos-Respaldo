@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import { merchantService } from '../services'
 import type { CheckoutPreview } from '../services/merchantService'
-import type { CartItem } from '../store/cartStore'
+import { useCartStore, type CartItem } from '../store/cartStore'
 
 /** La vista previa y el pedido usan el mismo cálculo del servidor. */
 export function useCheckoutPreview(merchantId: string | null, menuVersion: number | null, items: CartItem[]) {
@@ -27,6 +27,8 @@ export function useCheckoutPreview(merchantId: string | null, menuVersion: numbe
         const version = menuVersion ?? (await merchantService.getMerchant(merchantId)).menuVersion
         const value = await merchantService.checkoutPreview(merchantId, {
           menuVersion: version, paymentMethod: 'YAPE', items: JSON.parse(lines),
+          // Plan 84: mismo precio que cobrará el checkout.
+          menuListId: useCartStore.getState().listId ?? undefined,
         })
         if (active) setResult({ key, value })
       } catch (err) {

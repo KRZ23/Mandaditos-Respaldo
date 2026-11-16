@@ -193,7 +193,7 @@ export const ComerciosScreen = () => {
               <TouchableOpacity accessibilityRole="button"
                 key={merchant.id}
                 style={[styles.commerceCard, clayShadow]}
-                onPress={() => navigation.navigate('Merchant', { id: merchant.id })}
+                onPress={() => navigation.navigate('Merchant', { id: merchant.id, listId: merchant.listId })}
                 activeOpacity={0.7}
               >
                 <View style={styles.commerceImageContainer}>

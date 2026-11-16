@@ -40,8 +40,9 @@ export type CourierStackParamList = {
   CourierOrders: undefined
   Promotions: undefined
   Category: { type: string }
-  Merchant: { id: string; promotionId?: string }
-  Product: { merchantId: string; productId: string; promotionId?: string }
+  /** Plan 84: `listId` abre esa carta del local; sin él, como antes. */
+  Merchant: { id: string; promotionId?: string; listId?: string }
+  Product: { merchantId: string; productId: string; promotionId?: string; listId?: string }
   Cart: undefined
   CourierDelivery: { orderId: string }
   Checkout: undefined

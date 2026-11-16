@@ -29,12 +29,13 @@ export const CartScreen = () => {
   const merchantId = useCartStore((s) => s.merchantId)
   const menuVersion = useCartStore((s) => s.menuVersion)
   const syncItemPhotos = useCartStore((s) => s.syncItemPhotos)
+  const listId = useCartStore((s) => s.listId)
   const { preview: cargo, error: previewError, reload } = useCheckoutPreview(merchantId, menuVersion, cartItems)
 
   useFocusEffect(useCallback(() => {
     if (!merchantId) return
     let cancelled = false
-    merchantService.getMerchantMenu(merchantId).then(menu => {
+    merchantService.getMerchantMenu(merchantId, listId).then(menu => {
       if (cancelled) return
       const products = [...menu.categories.flatMap(c => c.items), ...menu.uncategorized]
       syncItemPhotos(merchantId, Object.fromEntries(products.map(p => [p.id, p.photoUrl])))
@@ -42,7 +43,7 @@ export const CartScreen = () => {
       // Si no hay red, se conservan el carrito y las fotos que ya tenía.
     })
     return () => { cancelled = true }
-  }, [merchantId, syncItemPhotos]))
+  }, [merchantId, listId, syncItemPhotos]))
 
   const renderItem = ({ item, index }: { item: CartItem; index: number }) => {
     // La clave —y no el `id`— identifica la línea: el mismo producto con otras

@@ -28,7 +28,7 @@ interface CourierState {
   /** Carga detalle de comercio. `forzar` ignora la caché. */
   fetchMerchantDetail: (id: string, forzar?: boolean) => Promise<Merchant>
   /** Carga menú. `forzar` ignora la caché. */
-  fetchMenu: (id: string, forzar?: boolean) => Promise<MerchantMenu>
+  fetchMenu: (id: string, forzar?: boolean, listId?: string | null) => Promise<MerchantMenu>
   /** Carga pedidos Courier (o sirve de caché si tiene <5 min). */
   fetchOrders: () => Promise<Order[]>
   /** Relee los pedidos ignorando la caché. */
@@ -129,12 +129,13 @@ export const useCourierStore = create<CourierState>((set, get) => ({
     return data
   },
 
-  fetchMenu: async (id, forzar = false) => {
+  fetchMenu: async (id, forzar = false, listId = null) => {
     const state = get()
 
-    const data = await merchantService.getMerchantMenu(id)
+    const data = await merchantService.getMerchantMenu(id, listId)
     const next = new Map(state.menuCache)
-    next.set(id, data)
+    // Plan 84: dos cartas del mismo local son dos menús.
+    next.set(listId ? `${id}:${listId}` : id, data)
     set({ menuCache: next })
     return data
   },
