@@ -1,4 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native'
+import { NotificacionesCard } from '../../components/perfil/NotificacionesCard'
 import React, { useCallback, useState } from 'react'
 import {
   View,
@@ -500,6 +501,10 @@ export const MerchantDashboardScreen = () => {
             </View>
           </>
         )}
+        {/* 2026-11-15: el local también decide qué avisos recibe. */}
+        <View style={{ marginTop: spacing.lg }}>
+          <NotificacionesCard />
+        </View>
       </ScrollView>
     </View>
   )

@@ -12,6 +12,9 @@ interface Props {
   visible: boolean
   orderId: string
   driverName?: string | null
+  /** 2026-11-15: también califica al local de un pedido de Courier. */
+  tipo?: 'repartidor' | 'comercio'
+  merchantName?: string | null
   onClose: () => void
 }
 
@@ -19,7 +22,8 @@ interface Props {
  * Calificar al repartidor (ciclo 34). Lo comparten el seguimiento de mandados
  * y el de Courier: la reseña cuelga del pedido, sea cual sea su rubro.
  */
-export function CalificarRepartidorModal({ visible, orderId, driverName, onClose }: Props) {
+export function CalificarRepartidorModal({ visible, orderId, driverName, tipo = 'repartidor', merchantName, onClose }: Props) {
+  const esComercio = tipo === 'comercio'
   // En Android (de borde a borde) el teclado no achica el modal: se compensa acá.
   const teclado = useTecladoAndroid()
   const [rating, setRating] = useState(5)
@@ -37,10 +41,9 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
   const enviar = async () => {
     setEnviando(true)
     try {
-      await orderService.submitReview(orderId, {
-        rating,
-        comment: comment.trim() || undefined,
-      })
+      const datos = { rating, comment: comment.trim() || undefined }
+      if (esComercio) await orderService.submitMerchantReview(orderId, datos)
+      else await orderService.submitReview(orderId, datos)
       notify.success('¡Gracias por calificar!')
       onClose()
     } catch (err) {
@@ -56,8 +59,12 @@ export function CalificarRepartidorModal({ visible, orderId, driverName, onClose
       <KeyboardAvoidingView style={[styles.overlay, { paddingBottom: teclado }]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.card}>
-          <Text style={styles.title}>Calificar al repartidor</Text>
-          <Text style={styles.body}>¿Cómo fue la entrega de {driverName ?? 'tu repartidor'}?</Text>
+          <Text style={styles.title}>{esComercio ? 'Calificar al local' : 'Calificar al repartidor'}</Text>
+          <Text style={styles.body}>
+            {esComercio
+              ? `¿Qué tal estuvo tu pedido de ${merchantName ?? 'este local'}?`
+              : `¿Cómo fue la entrega de ${driverName ?? 'tu repartidor'}?`}
+          </Text>
 
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map((star) => (

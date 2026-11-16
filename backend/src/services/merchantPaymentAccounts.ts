@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto'
 import { query, queryOne } from '../db'
 import { mpConfig } from '../config/mercadopago'
 import { abrir, sellar } from './secretBox'
+import { notifyAdmins, notifyMerchant } from './notifications'
 import {
   canjearCodigo,
   nuevoPkce,
@@ -198,6 +199,31 @@ export async function credencialesDeCobro(merchantId: string): Promise<Credencia
   }
 }
 
+// ── Aviso de cuenta desconectada (2026-11-15) ──
+
+/**
+ * Sin cuenta conectada el local desaparece de Courier (`sin_cobro`). Antes nadie
+ * se enteraba: el comercio dejaba de recibir pedidos sin saber por qué.
+ */
+async function avisarCuentaRevocada(merchantId: string): Promise<void> {
+  const m = await queryOne<{ name: string }>('SELECT name FROM merchants WHERE id = $1', [merchantId])
+  const nombre = m?.name ?? 'Tu local'
+  const opciones = { clave: `mp_revoked:${merchantId}`, cadaMinutos: 24 * 60 }
+  await notifyMerchant(
+    merchantId,
+    'Mercado Pago se desconectó',
+    `${nombre} dejó de aparecer en la app: no podemos cobrar a tu cuenta. Vuelve a conectarla desde el panel.`,
+    { type: 'merchant_payment_disconnected' },
+    opciones,
+  )
+  await notifyAdmins(
+    'Comercio sin cobro',
+    `${nombre} perdió la conexión con Mercado Pago y ya no aparece en Courier.`,
+    { type: 'admin_merchant_payment_disconnected', merchantId },
+    opciones,
+  )
+}
+
 // ── Renovar ──
 
 /**
@@ -227,6 +253,7 @@ async function renovarCuenta(fila: FilaCuenta): Promise<boolean> {
       [fila.merchant_id, String((err as Error).message).slice(0, 500), definitivo],
     )
     console.error(`[MpCuentas] No se pudo renovar el token de ${fila.merchant_id}:`, (err as Error).message)
+    if (definitivo) await avisarCuentaRevocada(fila.merchant_id).catch(() => {})
     return false
   }
 }
@@ -298,6 +325,7 @@ export async function verificarCuentasPorAviso(pistas: string[]): Promise<number
         [fila.merchant_id],
       )
       revocadas++
+      await avisarCuentaRevocada(fila.merchant_id).catch(() => {})
     } catch (err) {
       console.error(`[MpCuentas] No se pudo verificar la cuenta de ${fila.merchant_id}:`, (err as Error).message)
     }

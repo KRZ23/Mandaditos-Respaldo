@@ -123,6 +123,18 @@ export const MerchantScreen = () => {
             </Text>
             <Text style={styles.merchantDot}>•</Text>
             <Text style={styles.merchantTime}>{etiquetaPreparacion(merchant.prepMinutes)}</Text>
+            {merchant.ratingAvg != null && (merchant.ratingCount ?? 0) > 0 ? (
+              <>
+                <Text style={styles.merchantDot}>•</Text>
+                <Ionicons name="star" size={13} color={Colors.warning} />
+                <Text
+                  style={styles.merchantTime}
+                  accessibilityLabel={`Calificación ${merchant.ratingAvg} de 5, ${merchant.ratingCount} opiniones`}
+                >
+                  {merchant.ratingAvg.toFixed(1)} ({merchant.ratingCount})
+                </Text>
+              </>
+            ) : null}
           </View>
           <Text style={styles.merchantAddress}>{merchant.address}</Text>
           {/* 2026-11-15: la carta ya incluye la parte porcentual; la fija se

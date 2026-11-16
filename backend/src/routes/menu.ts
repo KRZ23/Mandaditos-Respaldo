@@ -11,6 +11,7 @@ import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { getIo } from '../ws/io'
 import { borrarImagenDeUrl } from './merchantImages'
 import { configTarifa } from '../config/gatewayFee'
+import { avisarPromoNueva } from '../services/promoAvisos'
 
 const router = Router()
 
@@ -1248,6 +1249,7 @@ router.post('/merchant/:merchantId/promotions', async (req: Request, res: Respon
     )
 
     res.status(201).json(mapPromoRow(fila!))
+    void avisarPromoNueva(fila!.id).catch((e) => console.error('[Promos] aviso de promo nueva:', e))
     emitMenuUpdated(req.merchant!.id)
   } catch (err) {
     console.error('[Promos] crear:', err)
@@ -1383,6 +1385,9 @@ router.patch(
       }
       res.json({ isActive: fila.is_active })
       emitMenuUpdated(req.merchant!.id)
+      if (fila.is_active) {
+        void avisarPromoNueva(String(req.params.promoId)).catch((e) => console.error('[Promos] aviso al reactivar:', e))
+      }
     } catch (err) {
       console.error('[Promos] toggle:', err)
       res.status(500).json({ error: 'No pudimos cambiar el estado' })

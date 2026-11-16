@@ -173,9 +173,17 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
     }
 
     const disponibilidad = await comprobarDisponibilidad(m.id)
+    // 2026-11-15: lo que opinan los clientes, para la ficha del local.
+    const resena = await queryOne<{ promedio: number | null; total: number }>(
+      `SELECT round(avg(rating)::numeric, 1)::float8 AS promedio, count(*)::int AS total
+         FROM merchant_reviews WHERE merchant_id = $1`,
+      [m.id],
+    )
 
     res.json({
       id: m.id,
+      ratingAvg: resena?.promedio ?? null,
+      ratingCount: resena?.total ?? 0,
       name: m.name,
       kind: m.kind,
       address: m.address,

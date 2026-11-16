@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import * as Notifications from 'expo-notifications'
 import { notificationService, type PushNotificationData } from '../services/notifications'
+import { iniciarRecordatorioCarrito } from '../services/recordatorioCarrito'
 import { useAuthStore } from '../store/authStore'
 import { useOrderStore } from '../store/orderStore'
 import { useBidStore } from '../store/bidStore'
@@ -33,6 +34,8 @@ export function useNotifications() {
     const foregroundSub = notificationService.getForegroundListener()
     const tokenSub = notificationService.getTokenListener()
 
+    const pararCarrito = iniciarRecordatorioCarrito()
+
     const appStateSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (appState.current.match(/inactive|background/) && nextState === 'active') {
         setup()
@@ -45,6 +48,7 @@ export function useNotifications() {
       foregroundSub.remove()
       tokenSub.remove()
       appStateSub.remove()
+      pararCarrito()
     }
   }, [])
 }
@@ -177,6 +181,76 @@ export function useNotificationNavigator() {
             screen: 'Main',
             params: { screen: 'CourierOrders' },
           })
+          break
+        // ── Plan 99 (2026-11-15) ──
+        // Recordatorios del cliente: al seguimiento del pedido.
+        case 'review_reminder':
+        case 'fee_raise_reminder':
+        case 'merchant_delay':
+          if (role === 'DRIVER' || !data.orderId) break
+          if (data.orderKind === 'MERCHANT') {
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierTracking', params: { orderId: data.orderId } },
+            })
+          } else {
+            navigation.navigate('ClientTabs', { screen: 'Tracking', params: { orderId: data.orderId } })
+          }
+          break
+        case 'courier_destination_reminder':
+          if (data.orderId) {
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierDelivery', params: { orderId: data.orderId } },
+            })
+          }
+          break
+        case 'payment_reminder':
+          if (data.orderId) {
+            navigation.navigate('CourierModule', {
+              screen: 'Main',
+              params: { screen: 'CourierPayment', params: { orderId: data.orderId } },
+            })
+          }
+          break
+        // Promocionales: a la ficha del local, con la promo elegida.
+        case 'promo_new':
+        case 'promo_today':
+        case 'promo_last_use':
+          if (role === 'DRIVER' || !data.merchantId) break
+          navigation.navigate('CourierModule', {
+            screen: 'Main',
+            params: { screen: 'Merchant', params: { id: data.merchantId, promotionId: data.promotionId } },
+          })
+          break
+        // Carrito abandonado (notificación local del teléfono).
+        case 'cart_reminder':
+          navigation.navigate('CourierModule', { screen: 'Main', params: { screen: 'Cart' } })
+          break
+        // Repartidor.
+        case 'driver_offline':
+        case 'bid_expired':
+        case 'fee_changed':
+          if (role === 'DRIVER') navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Home' } })
+          break
+        case 'earnings_summary':
+          if (role === 'DRIVER') navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'Earnings' } })
+          break
+        case 'shift_ending':
+        case 'shift_expired':
+        case 'shift_started':
+          if (role === 'DRIVER') {
+            navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ShiftSubscription' } })
+          }
+          break
+        // Comercio en la app: a su panel.
+        case 'merchant_review':
+        case 'merchant_order_delivered':
+        case 'merchant_ready_unpicked':
+        case 'merchant_payment_disconnected':
+        case 'merchant_promo_sold_out':
+        case 'merchant_promo_ending':
+          if (role === 'MERCHANT') navigation.navigate('MerchantDashboard')
           break
         case 'courier_ready':
           // Al seguimiento del pedido, no a la lista: el aviso dice "busca un

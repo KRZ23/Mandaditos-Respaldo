@@ -293,6 +293,16 @@ class OrderService {
   }
 
   /** Ciclo 34: calificar al repartidor de un pedido confirmado. Una sola vez. */
+  /** 2026-11-15: qué falta calificar en este pedido (repartidor y local). */
+  async reviewsStatus(orderId: string): Promise<{ driverReviewed: boolean; merchantReviewed: boolean | null; merchantName: string | null }> {
+    return this.api.get(`/orders/${orderId}/reviews-status`)
+  }
+
+  /** 2026-11-15: calificar al local de un pedido de comercio. */
+  async submitMerchantReview(orderId: string, data: { rating: number; comment?: string }): Promise<void> {
+    return this.api.post<void>(`/orders/${orderId}/merchant-review`, data)
+  }
+
   async submitReview(orderId: string, data: { rating: number; comment?: string }): Promise<void> {
     return this.api.post<void>(`/orders/${orderId}/review`, data)
   }

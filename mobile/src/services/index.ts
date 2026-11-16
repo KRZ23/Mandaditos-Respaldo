@@ -11,6 +11,7 @@ import { MerchantService } from './merchantService'
 import { ProfilePhotoService } from './profilePhotoService'
 import { PricingService } from './pricingService'
 import { mapsService } from './maps'
+import { NotificationPrefsService } from './notificationPrefsService'
 
 export const apiService = new ApiService({ baseURL: API_BASE_URL })
 export const authService = new AuthService(apiService)
@@ -25,6 +26,7 @@ export const adminService = new AdminService(apiService)
 export const merchantService = new MerchantService(apiService)
 export const profilePhotoService = new ProfilePhotoService(apiService)
 export const pricingService = new PricingService(apiService)
+export const notificationPrefsService = new NotificationPrefsService(apiService)
 export { API_BASE_URL, mapsService }
 export { profilePhotoUrl, archivoLocalDeFoto } from './profilePhotoService'
 export { estadoDeOferta, porKm } from './pricingService'

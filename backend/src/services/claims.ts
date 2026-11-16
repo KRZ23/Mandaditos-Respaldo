@@ -1,4 +1,5 @@
 import { query, queryOne } from '../db'
+import { notifyAdmins } from './notifications'
 
 // ============================================================
 // MANDADITOS SAC - Libro de Reclamaciones Virtual
@@ -126,6 +127,14 @@ export async function crearReclamo(data: ClaimData): Promise<{ code: string; due
       dueAt,
     ],
   )
+
+  // 2026-11-15: el plazo de respuesta corre desde hoy (Indecopi). Si nadie se
+  // entera, se vence sin que nadie lo haya leído.
+  notifyAdmins(
+    data.kind === 'QUEJA' ? 'Nueva queja en el Libro de Reclamaciones' : 'Nuevo reclamo en el Libro de Reclamaciones',
+    `${code}: responde antes del ${dueAt.toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}.`,
+    { type: 'admin_claim_new', code },
+  ).catch(() => {})
 
   return { code, dueAt }
 }
