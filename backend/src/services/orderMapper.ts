@@ -40,6 +40,8 @@ export type OrderRow = DbOrder & {
   food_amount?: string | number | null
   /** Tramo del comercio: PREPARING mientras embolsa. Solo en pedidos MERCHANT. */
   merchant_status?: string | null
+  refund_status?: 'PENDING' | 'DONE' | 'FAILED' | null
+  merchant_chat_unread?: number | null
 }
 
 /**
@@ -179,6 +181,9 @@ export function mapOrder(row: OrderRow, viewer?: { userId: string; role: string 
     ...(row.merchant_logo !== undefined ? { merchantLogo: row.merchant_logo } : {}),
     ...(row.food_amount != null ? { foodAmount: Number(row.food_amount) } : {}),
     merchantStatus: row.merchant_status ?? null,
+    // Plan 100: solo en GET /orders (el cliente dueño).
+    refundStatus: row.refund_status ?? null,
+    merchantChatUnread: row.merchant_chat_unread ?? 0,
     courierDeliveryPending: row.courier_delivery_pending ?? false,
   }
 }

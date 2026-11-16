@@ -1736,6 +1736,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `90_sos.sql` | 2026-11-09: `sos_alertas` — quién llamó a emergencias desde un mandado, dónde y a qué servicio. Sin FK al pedido: el registro no se va si el mandado se borra |
 | `89_aviso_inactividad.sql` | 2026-11-09: `deliveries.stale_warned_at` — el aviso previo a quitar el mandado sale una sola vez |
 | `92_avance_al_recojo.sql` | 2026-11-12: `deliveries.progress_dist_m/progress_at` (avance al recojo), `stale_release_at` (cuándo se le quitará, tal como se avisó) y `arrive_by` (plazo según la distancia) |
+| `100_chat_comercio_y_reembolsos.sql` | Plan 100: `orders.closed_at` y `refunds.completed_at` (por trigger) y `merchant_chat_messages` |
 | `99_notificaciones.sql` | Plan 99: `notification_preferences`, `notification_log`, `push_tokens.channels` y `web_push_subscriptions` |
 | `88_dni_y_fecha_nacimiento.sql` | 2026-11-09: `users.dni` (CHECK 8 dígitos, único entre cuentas vivas: `users_dni_unico`) y `users.birth_date`. Nullable: las cuentas anteriores, las del panel y las de Google no los tienen. La edad no se guarda, se calcula. El borrado de cuenta (ciclo 66) limpia los dos |
 
@@ -1759,6 +1760,17 @@ y `GET /orders/:id/reviews-status` (la ruta vieja bajo `/merchant/...` era inalc
 Web Push del panel: `GET /push/web/public-key`, `POST /push/web/subscribe` / `unsubscribe`, apagado
 hasta poner `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY` y `WEB_PUSH_SUBJECT` en Railway.
 Migración `99_notificaciones.sql`.
+
+### Chat con el local y estado del reembolso (plan 100, 2026-11-15)
+
+Ver [`plan/100-chat-comercio-y-reembolso.md`](plan/100-chat-comercio-y-reembolso.md). El cliente de un
+pedido de comida ve en el seguimiento el estado de su reembolso (monto, medio, en proceso / devuelto,
+comprobante) y puede escribirle al local (`ChatLocalScreen`); el local responde desde la sección
+**Chat** del panel. **No es E2EE** (a diferencia del chat con el repartidor): lo lee el equipo del local
+y soporte si hay un reclamo; la política lo dice. Abierto mientras el pedido vive y, cerrado, mientras
+haya un reembolso sin terminar, más 24 h. La captura que sube el local se publica sola en el chat.
+Migración `100_chat_comercio_y_reembolsos.sql` (`orders.closed_at`, `refunds.completed_at`,
+`merchant_chat_messages`).
 
 ## Frontend — UI (Claymorphism)
 

@@ -56,7 +56,7 @@ export type CategoriaPush = 'pedidos' | 'chat' | 'recordatorios' | 'promociones'
 export const CATEGORIAS_OPCIONALES = ['chat', 'recordatorios', 'promociones'] as const
 export type CategoriaOpcional = (typeof CATEGORIAS_OPCIONALES)[number]
 
-const TIPOS_CHAT = new Set(['chat_message'])
+const TIPOS_CHAT = new Set(['chat_message', 'merchant_chat_message'])
 
 /** Útiles pero no urgentes: se pueden apagar y no interrumpen. */
 const TIPOS_RECORDATORIO = new Set([
@@ -193,6 +193,7 @@ export const WEB_PUSH_PUBLIC_KEY = VAPID_PUBLIC
 /** Tipos que también van al panel web: lo que un comercio tiene que atender. */
 const TIPOS_WEB = new Set([
   'merchant_new_order',
+  'merchant_chat_message',
   'merchant_payment_pending',
   'merchant_refund_pending',
   'merchant_comandas_paused',
