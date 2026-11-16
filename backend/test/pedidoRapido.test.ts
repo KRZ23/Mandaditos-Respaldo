@@ -38,7 +38,7 @@ describe('pedido rápido', { skip: !local && 'Solo base local' }, () => {
     await db.query(
       `INSERT INTO merchants (id, name, kind, address, lat, lng, status, is_open, default_prep_minutes,
                               close_margin_minutes, delivery_radius_km, payment_mode, payment_qr_file_name, immediate_dispatch)
-       VALUES ($1, $2, $3, 'Recojo de prueba', -5.088, -81.114, 'ACTIVE', true, 20, 0, 5, 'QR_MANUAL', 'demo.png', $4)`,
+       VALUES ($1, $2, $3, 'Recojo de prueba', -5.088, -81.114, 'ACTIVE', true, 1, 0, 5, 'QR_MANUAL', 'demo.png', $4)`,
       [id, `Prueba rápido ${kind}`, kind, sinCocina],
     )
     const group = (await db.queryOne<{ group_id: string }>('SELECT group_id FROM merchants WHERE id = $1', [id]))!.group_id

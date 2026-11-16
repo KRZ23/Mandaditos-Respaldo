@@ -12,7 +12,7 @@ describe('descubrimiento de productos Courier', {skip:!local && 'Solo base local
     discovery=(await import('../src/services/courierDiscovery')).courierDiscovery
     await db.query(`INSERT INTO merchants (id,name,kind,address,lat,lng,status,is_open,default_prep_minutes,
       close_margin_minutes,delivery_radius_km,payment_mode,payment_qr_file_name)
-      VALUES ($1,'Prueba discovery','RESTAURANTE','Prueba',-5.088,-81.114,'ACTIVE',true,5,0,2,'QR_MANUAL','demo.png')`,[merchant])
+      VALUES ($1,'Prueba discovery','RESTAURANTE','Prueba',-5.088,-81.114,'ACTIVE',true,1,0,2,'QR_MANUAL','demo.png')`,[merchant])
     group=(await db.queryOne<{group_id:string}>('SELECT group_id FROM merchants WHERE id=$1',[merchant]))!.group_id
     list=(await db.queryOne<{list_id:string}>('SELECT list_id FROM merchant_menu_lists WHERE merchant_id=$1',[merchant]))!.list_id
     await db.query(`INSERT INTO merchant_hours (merchant_id,weekday,opens_at,closes_at)
