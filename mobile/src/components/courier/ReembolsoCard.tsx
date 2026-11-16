@@ -94,7 +94,6 @@ export function ReembolsoCard({ orderId, reembolsos }: { orderId: string; reembo
         {/* Tocar fuera cierra; la hoja va pegada abajo y la imagen cabe en pantalla. */}
         <Pressable accessible={false} style={styles.fondo} onPress={cerrar}>
           <Pressable accessible={false} style={[styles.hoja, { paddingBottom: insets.bottom + spacing.md }]} onPress={() => {}}>
-            <View style={styles.asa} />
             <View style={styles.hojaCabecera}>
               <Text style={styles.titulo}>Comprobante de la devolución</Text>
               <TouchableOpacity
@@ -143,10 +142,9 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     paddingHorizontal: spacing.lg,
-    paddingTop: 10,
+    paddingTop: spacing.md,
     gap: spacing.md,
   },
-  asa: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: Colors.border },
   hojaCabecera: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cerrar: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   foto: { width: '100%', borderRadius: radius.md, backgroundColor: Colors.background },
