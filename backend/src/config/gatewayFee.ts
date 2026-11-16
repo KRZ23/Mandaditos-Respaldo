@@ -45,6 +45,19 @@ export interface CargoConPasarela {
  * llegue `comida`. Con `aplica = false` (QR manual: no hay pasarela) o la
  * tarifa apagada, el total es la comida y la tarifa 0.
  */
+/**
+ * La fórmula que la app necesita para mostrar precios y desglose (2026-11-15):
+ * la carta muestra cada producto con la parte porcentual incluida y el
+ * desglose agrega la parte fija por pedido. `null` = sin pasarela (QR manual o
+ * tarifa apagada): los precios se muestran tal cual. Quien cobra sigue siendo
+ * `cargoConPasarela`, sobre el precio guardado en la base.
+ */
+export function configTarifa(paymentMode: string | null | undefined): { rate: number; fixed: number } | null {
+  return paymentMode === 'QR_MANUAL' || !GATEWAY_FEE_ENABLED
+    ? null
+    : { rate: GATEWAY_FEE_RATE, fixed: GATEWAY_FEE_FIXED }
+}
+
 export function cargoConPasarela(comida: number, aplica = true): CargoConPasarela {
   const neto = redondear(comida)
   if (!aplica || !GATEWAY_FEE_ENABLED || !(neto > 0)) return { total: neto, fee: 0 }

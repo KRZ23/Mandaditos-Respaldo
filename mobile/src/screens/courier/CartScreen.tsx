@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback } from 'react'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
@@ -12,7 +12,9 @@ import { merchantService } from '../../services'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { SingleMerchantNotice } from '../../components/courier/SingleMerchantNotice'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
-import { tarifaDeServicio } from '../../utils'
+import { useCheckoutPreview } from '../../hooks/useCheckoutPreview'
+import { aplicaciones } from '../../utils/promotionNavigation'
+import { ComisionLabel } from '../../components/courier/ComisionInfo'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Cart'>
 
@@ -23,20 +25,15 @@ export const CartScreen = () => {
   const cartItems = useCartStore((s) => s.items)
   const updateQuantity = useCartStore((s) => s.updateQuantity)
   const removeItem = useCartStore((s) => s.removeItem)
-  const subtotal = useCartStore((s) => s.getSubtotal())
   const clearCart = useCartStore((s) => s.clearCart)
   const merchantId = useCartStore((s) => s.merchantId)
+  const menuVersion = useCartStore((s) => s.menuVersion)
   const syncItemPhotos = useCartStore((s) => s.syncItemPhotos)
-  /** Ciclo 92: la comisión de la pasarela se ve desde el carrito, no recién al pagar. */
-  const [serviceFeeCfg, setServiceFeeCfg] = useState<{ rate: number; fixed: number } | null>(null)
-  const cargo = tarifaDeServicio(subtotal, serviceFeeCfg)
+  const { preview: cargo, error: previewError, reload } = useCheckoutPreview(merchantId, menuVersion, cartItems)
 
   useFocusEffect(useCallback(() => {
     if (!merchantId) return
     let cancelled = false
-    merchantService.getMerchant(merchantId).then((m) => {
-      if (!cancelled) setServiceFeeCfg(m.paymentMode === 'QR_MANUAL' ? null : (m.serviceFee ?? null))
-    }).catch(() => {})
     merchantService.getMerchantMenu(merchantId).then(menu => {
       if (cancelled) return
       const products = [...menu.categories.flatMap(c => c.items), ...menu.uncategorized]
@@ -47,11 +44,10 @@ export const CartScreen = () => {
     return () => { cancelled = true }
   }, [merchantId, syncItemPhotos]))
 
-  const renderItem = ({ item }: { item: CartItem }) => {
+  const renderItem = ({ item, index }: { item: CartItem; index: number }) => {
     // La clave —y no el `id`— identifica la línea: el mismo producto con otras
     // opciones es otra línea del carrito, y borrar por `id` se llevaría las dos.
     const key = cartItemKey(item)
-    const unitPrice = item.price + item.options.reduce((d, o) => d + o.priceDelta, 0)
     const optionsLabel = [item.options.map((o) => o.optionName).join(', '), item.note]
       .filter(Boolean)
       .join(' · ')
@@ -64,7 +60,7 @@ export const CartScreen = () => {
           <Text style={styles.itemDescription} numberOfLines={2}>
             {optionsLabel || item.description}
           </Text>
-          <Text style={styles.itemPrice}>S/ {(unitPrice * item.quantity).toFixed(2)}</Text>
+          <Text style={styles.itemPrice}>{cargo ? `S/ ${cargo.lineTotals[index].toFixed(2)}` : '—'}</Text>
         </View>
         <View style={styles.itemActions}>
           <TouchableOpacity accessibilityLabel={`Quitar ${item.name}`} accessibilityRole="button" onPress={() => removeItem(key)} hitSlop={12}>
@@ -121,18 +117,27 @@ export const CartScreen = () => {
       <View style={[styles.summaryCard, clayShadow, { marginBottom: bottomSpace.footer }]}>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Comida</Text>
-          <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
+          <Text style={styles.summaryValue}>{cargo ? `S/ ${cargo.comida.toFixed(2)}` : '—'}</Text>
         </View>
-        {cargo.fee > 0 && (
+        {cargo && cargo.descuento > 0 && (
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Comisión por pasarela</Text>
-            <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
+            <Text style={styles.summaryLabel}>Promociones</Text>
+            <Text style={styles.summaryValue}>− S/ {cargo.descuento.toFixed(2)}</Text>
           </View>
         )}
-        <View style={styles.divider} />
+        {cargo && cargo.comision !== 0 && (
+          <View style={styles.summaryRow}>
+            {cargo.comision > 0 ? <ComisionLabel style={styles.summaryLabel} /> : <Text style={styles.summaryLabel}>Ajuste por redondeo</Text>}
+            <Text style={styles.summaryValue}>S/ {cargo.comision.toFixed(2)}</Text>
+          </View>
+        )}
+        {cargo?.promotionApplications?.map(p=><Text key={p.name} style={styles.summaryLabel}>
+            {p.name}: {aplicaciones(p.uses)}. Por pedido: {p.maxPerOrder ?? 'sin límite'}; por cliente: {p.maxPerCustomer ?? 'sin límite'} durante la promoción.
+          </Text>)}
+          <View style={styles.divider} />
         <View style={styles.summaryRow}>
           <Text style={styles.totalLabel}>Pagas ahora</Text>
-          <Text style={styles.totalValue}>S/ {cargo.total.toFixed(2)}</Text>
+          <Text style={styles.totalValue}>{cargo ? `S/ ${cargo.total.toFixed(2)}` : '—'}</Text>
         </View>
         {/* El pago va partido en dos: la comida se prepaga y el reparto se paga
             en la puerta. El importe lo calcula el servidor por comercio, así que
@@ -143,8 +148,10 @@ export const CartScreen = () => {
           <Text style={styles.summaryValue}>Aparte</Text>
         </View>
 
+        {previewError && <TouchableOpacity onPress={reload} accessibilityRole="button"><Text style={styles.summaryLabel}>{previewError} Toca para reintentar.</Text></TouchableOpacity>}
         <TouchableOpacity accessibilityRole="button"
-          style={[styles.checkoutButton, clayShadow]}
+          disabled={!cargo}
+          style={[styles.checkoutButton, clayShadow, !cargo && { opacity: 0.5 }]}
           onPress={() => navigation.navigate('Checkout')}
         >
           <Text style={styles.checkoutButtonText}>Proceder al pago</Text>

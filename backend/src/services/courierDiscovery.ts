@@ -2,12 +2,13 @@ import { query } from '../db'
 import { SQL_COMERCIO_PEDIBLE } from './merchantAvailability'
 import { aplicarPromo, promosVigentes, vendibleAhora } from './menuPricing'
 import { BUSINESS_TIMEZONE, sqlPrepVisible } from '../config/merchants'
+import { GATEWAY_FEE_ENABLED, GATEWAY_FEE_FIXED, GATEWAY_FEE_RATE } from '../config/gatewayFee'
 
 /** Productos de locales que realmente reparten hasta el punto consultado. */
-export async function courierDiscovery(lat: number, lng: number) {
+export async function courierDiscovery(lat: number, lng: number, customerId?: string) {
   const rows = await query<{
     merchant_id: string; merchant_name: string; kind: string; logo_file_name: string | null
-    distancia_km: string; default_prep_minutes: number; hora: string
+    distancia_km: string; default_prep_minutes: number; hora: string; payment_mode: string
     item_id: string; category_id: string | null; name: string; description: string | null
     photo_url: string | null; price: string; is_available: boolean; stock: number | null
     sale_starts_at: string | null; sale_ends_at: string | null; requires_age_check: boolean
@@ -20,7 +21,7 @@ export async function courierDiscovery(lat: number, lng: number) {
     SELECT * FROM nearby WHERE distancia_km <= delivery_radius_km
     ORDER BY distancia_km,id LIMIT 12
   )
-  SELECT m.id AS merchant_id,m.name AS merchant_name,m.kind,m.logo_file_name,
+  SELECT m.id AS merchant_id,m.name AS merchant_name,m.kind,m.logo_file_name,m.payment_mode,
     m.distancia_km,${sqlPrepVisible('m')} AS default_prep_minutes,to_char(now() AT TIME ZONE $3,'HH24:MI:SS') AS hora,
     i.*
     FROM covered m CROSS JOIN LATERAL (
@@ -30,7 +31,7 @@ export async function courierDiscovery(lat: number, lng: number) {
       ORDER BY sort_order,name,item_id LIMIT 24
     ) i ORDER BY m.distancia_km,m.id,i.name`, [lat,lng,BUSINESS_TIMEZONE])
   const ids = [...new Set(rows.map(r => r.merchant_id))]
-  const promos = ids.length ? await promosVigentes(ids) : []
+  const promos = ids.length ? await promosVigentes(ids, customerId) : []
   const products = rows.filter(r => vendibleAhora(r.is_available,r.stock,r.sale_starts_at,r.sale_ends_at,r.hora)).map(r => {
     const price = aplicarPromo(Number(r.price),r.category_id,r.item_id,promos.filter(p=>p.merchantId===r.merchant_id))
     return {
@@ -38,13 +39,17 @@ export async function courierDiscovery(lat: number, lng: number) {
       logoFileName:r.logo_file_name,distanceKm:Math.round(Number(r.distancia_km)*100)/100,
       prepMinutes:r.default_prep_minutes,name:r.name,description:r.description,photoUrl:r.photo_url,
       listPrice:price.listPrice,price:price.unitPrice,promo:price.promo??null,requiresAgeCheck:r.requires_age_check,
+      // 2026-11-15: con pasarela, la app muestra el precio con la comisión incluida.
+      feeApplies:r.payment_mode!=='QR_MANUAL',
     }
   })
   // Alterna locales para que el más cercano no ocupe todo el carrusel.
   const groups = ids.map(id=>products.filter(p=>p.merchantId===id))
   const mixed = [] as typeof products
   for(let i=0;i<24;i++) for(const group of groups) if(group[i]) mixed.push(group[i])
-  return { products:mixed, orderPromos:promos.filter(p=>p.scope==='PEDIDO').map(p=>({
+  return { products:mixed,
+  serviceFee:GATEWAY_FEE_ENABLED?{rate:GATEWAY_FEE_RATE,fixed:GATEWAY_FEE_FIXED}:null,
+  orderPromos:promos.filter(p=>p.scope==='PEDIDO').map(p=>({
     id:p.id,merchantId:p.merchantId!,merchantName:rows.find(r=>r.merchant_id===p.merchantId)!.merchant_name,
     name:p.name,conditionsText:p.conditionsText,minOrder:p.minOrder,bannerUrl:p.bannerUrl,
   })),
@@ -52,6 +57,6 @@ export async function courierDiscovery(lat: number, lng: number) {
   // para el carrusel del inicio. `orderPromos` queda por las builds anteriores.
   promotions: promos.map(p=>({
     id:p.id,merchantId:p.merchantId!,merchantName:rows.find(r=>r.merchant_id===p.merchantId)!.merchant_name,
-    name:p.name,scope:p.scope,conditionsText:p.conditionsText,minOrder:p.minOrder,bannerUrl:p.bannerUrl,
+    name:p.name,scope:p.scope,targetId:p.targetId,redemptionMode:p.redemptionMode,maxPerOrder:p.maxPerOrder,maxPerCustomer:p.maxPerCustomer,conditionsText:p.conditionsText,minOrder:p.minOrder,bannerUrl:p.bannerUrl,
   })) }
 }

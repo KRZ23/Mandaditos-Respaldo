@@ -1,5 +1,6 @@
 import type { ProductPromotion } from '../services/merchantService'
 import { formatCurrency } from './index'
+import { aplicaciones } from './promotionNavigation'
 
 const days=['domingo','lunes','martes','miércoles','jueves','viernes','sábado']
 function dateAndTime(value: string | null | undefined): string | null {
@@ -22,6 +23,11 @@ export function promotionDetails(promo: ProductPromotion, savings: number) {
   if(starts)rows.push({label:'Desde',value:starts})
   if(ends)rows.push({label:'Hasta',value:ends})
   if(!starts&&!ends)rows.push({label:'Vigencia',value:'Mientras el comercio mantenga activa la promoción'})
-  if(promo.maxRedemptions)rows.push({label:'Cupo',value:`Limitada a ${promo.maxRedemptions} canjes en total`})
+  if(promo.redemptionMode==='APPLICATIONS') {
+    rows.push({label:'Por pedido',value:promo.maxPerOrder==null?'Sin límite':aplicaciones(promo.maxPerOrder)})
+    rows.push({label:'Por cliente',value:promo.maxPerCustomer==null?'Sin límite':`${aplicaciones(promo.maxPerCustomer)} durante toda la promoción`})
+    if(promo.remainingCustomer!=null) rows.push({label:'Te quedan',value:`${aplicaciones(promo.remainingCustomer)} (incluye tus reservas)`})
+  }
+  if(promo.maxRedemptions)rows.push({label:'Cupo',value:`Limitada a ${promo.maxRedemptions} ${promo.redemptionMode==='APPLICATIONS'?'aplicaciones':'pedidos'} en total`})
   return {type,rows,hasDates:!!(starts||ends)}
 }

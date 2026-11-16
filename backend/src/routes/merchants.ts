@@ -1,4 +1,5 @@
-import { GATEWAY_FEE_ENABLED, GATEWAY_FEE_RATE, GATEWAY_FEE_FIXED } from '../config/gatewayFee'
+import { promosVigentes } from '../services/menuPricing'
+import { configTarifa } from '../config/gatewayFee'
 import { Router, Request, Response } from 'express'
 import { z } from 'zod'
 import { query, queryOne } from '../db'
@@ -51,7 +52,7 @@ router.get('/courier/discovery', requireAuth, async (req: Request, res: Response
   const parsed = catalogoQuery.safeParse(req.query)
   if (!parsed.success) { res.status(400).json({ error: 'Faltan las coordenadas de entrega' }); return }
   try {
-    res.json(await courierDiscovery(parsed.data.lat, parsed.data.lng))
+    res.json(await courierDiscovery(parsed.data.lat, parsed.data.lng, req.user!.userId))
   } catch (error) {
     console.error('[Courier] discovery:', error)
     res.status(500).json({ error: 'No pudimos cargar los productos' })
@@ -111,6 +112,7 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
       [lat, lng, kind ?? null, q ?? null, CATALOG_PAGE_SIZE],
     )
 
+    const promociones = filas.length ? await promosVigentes(filas.map(f=>f.id), req.user!.userId) : []
     res.json({
       merchants: filas.map((f) => ({
         id: f.id,
@@ -120,8 +122,8 @@ router.get('/merchants', requireAuth, async (req: Request, res: Response) => {
         address: f.address,
         distanceKm: Number(f.distancia_km),
         prepMinutes: f.default_prep_minutes,
-        promoCount: Number(f.promos),
-        promoBannerUrl: f.promo_banner,
+        promoCount: promociones.filter(p=>p.merchantId===f.id).length,
+        promoBannerUrl: promociones.find(p=>p.merchantId===f.id && p.bannerUrl)?.bannerUrl ?? null,
       })),
     })
   } catch (err) {
@@ -191,10 +193,7 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       // pasarela) que el checkout suma a la comida. `null` en QR manual: no hay
       // pasarela. La app muestra el desglose con esta MISMA fórmula; quien cobra
       // es el servidor, y el monto final de la compra (`foodTotal`) sale de él.
-      serviceFee:
-        m.payment_mode === 'QR_MANUAL' || !GATEWAY_FEE_ENABLED
-          ? null
-          : { rate: GATEWAY_FEE_RATE, fixed: GATEWAY_FEE_FIXED },
+      serviceFee: configTarifa(m.payment_mode),
       deliveryRadiusKm: Number(m.delivery_radius_km),
       // El carrito lo guarda y el checkout lo compara: si cambió y afecta a algo
       // suyo, se responde 409 con el diff en vez de cobrar y avisar después.

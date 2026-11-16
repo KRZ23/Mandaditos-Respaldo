@@ -9,6 +9,7 @@ import { BUSINESS_TIMEZONE } from '../config/merchants'
 import {
   CheckoutRechazado,
   checkoutMerchant,
+  previewCheckout,
   tableroMerchant,
   marcarListo,
   reportarIncidente,
@@ -54,6 +55,7 @@ const checkoutSchema = z.object({
   // puerta, pero eso no pasa por acá.
   // Sin PLIN: Mercado Pago no lo ofrece en Perú (ciclo 81).
   paymentMethod: z.enum(['YAPE', 'TARJETA']),
+  expectedFoodTotal: z.number().finite().min(0).optional(),
   // La versión que vio el carrito. Si la carta cambió, 409 con el diff.
   menuVersion: z.number().int().min(1),
   items: z
@@ -96,6 +98,20 @@ router.post('/orders/:id/courier-delivery', requireAuth, async (req: Request, re
     if(error instanceof CheckoutRechazado) { res.status(409).json({error:error.message,code:error.codigo}); return }
     console.error('[Courier] destination:',error)
     res.status(500).json({error:'No pudimos confirmar el destino.'})
+  }
+})
+
+router.post('/merchants/:id/checkout-preview', requireAuth, async (req: Request, res: Response) => {
+  const parsed = checkoutSchema.safeParse(req.body)
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Carrito inválido' }); return }
+  try {
+    res.json(await previewCheckout({ merchantId: String(req.params.id), ...parsed.data }, req.user!.userId))
+  } catch (err) {
+    if (err instanceof CheckoutRechazado) {
+      res.status(409).json({ error: err.message, code: err.codigo, ...(err.detalle ?? {}) }); return
+    }
+    console.error('[MerchantOrders] preview error:', err)
+    res.status(500).json({ error: 'No pudimos calcular el pedido' })
   }
 })
 

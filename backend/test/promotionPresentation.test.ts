@@ -9,7 +9,7 @@ const ts=createRequire(resolve(mobile,'package.json'))('typescript')
 function load(path:string){
   const code=ts.transpileModule(readFileSync(resolve(mobile,'src',path),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
   const exports={}
-  runInNewContext(code,{exports,Intl,Date,require:(id:string)=>{assert.equal(id,'./index');return{formatCurrency:(n:number)=>`S/ ${n.toFixed(2)}`}}})
+  runInNewContext(code,{exports,Intl,Date,require:(id:string)=>{if(id==='./promotionNavigation')return{aplicaciones:(n:number)=>`${n} ${n===1?'aplicación':'aplicaciones'}`};assert.equal(id,'./index');return{formatCurrency:(n:number)=>`S/ ${n.toFixed(2)}`}}})
   return exports as any
 }
 const {promotionDetails}=load('utils/promotionDetails.ts')

@@ -19,7 +19,9 @@ import { useCartStore } from '../../store/cartStore'
 import { notify } from '../../store/feedbackStore'
 import { merchantService } from '../../services'
 import type { MenuItem, MenuOptionGroup } from '../../services'
+import { cantidadInicialPromocion, unidadesCobradas, aplicacionesDisponibles } from '../../utils/promotionNavigation'
 import { ProductPromotionInfo } from '../../components/courier/ProductPromotionInfo'
+import { precioConComision, precioConOpciones } from '../../utils'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 
@@ -35,6 +37,8 @@ interface ProductData {
   menuVersion: number
   merchantOpen: boolean
   closedReason: string
+  /** 2026-11-15: comisión de la pasarela para mostrar el precio; `null` sin pasarela. */
+  serviceFee: { rate: number; fixed: number } | null
 }
 
 export const ProductScreen = () => {
@@ -42,7 +46,7 @@ export const ProductScreen = () => {
   const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<ProductRouteProp>()
-  const { merchantId, productId } = route.params
+  const { merchantId, productId, promotionId } = route.params
 
   const addItem = useCartStore((s) => s.addItem)
 
@@ -78,12 +82,14 @@ export const ProductScreen = () => {
         return
       }
 
+      setQuantity(cantidadInicialPromocion(item.promo, promotionId))
       setData({
         item,
         groups,
         menuVersion: menu.menuVersion,
         merchantOpen: menu.available.abierto,
         closedReason: menu.available.motivo,
+        serviceFee: menu.serviceFee ?? null,
       })
       // Preselección de los grupos obligatorios de una sola elección: es lo que
       // el comercio marcó como imprescindible y no tiene sentido pedirlo vacío.
@@ -100,7 +106,7 @@ export const ProductScreen = () => {
     } finally {
       setLoading(false)
     }
-  }, [merchantId, productId])
+  }, [merchantId, productId, promotionId])
 
   // El precio y las opciones los cambia el comercio: entrar al producto
   // relee, para no armar el pedido sobre una carta vieja.
@@ -157,8 +163,13 @@ export const ProductScreen = () => {
     )
   }, [data, selection])
 
-  const unitPrice = (data?.item.price ?? 0) + chosenOptions.reduce((sum, o) => sum + o.priceDelta, 0)
-  const lineTotal = unitPrice * quantity
+  // Mostrado con la comisión porcentual, igual que la carta y el carrito.
+  const extras = chosenOptions.map(o=>o.priceDelta)
+  const promo = data?.item.promo
+  const beneficiadas = promo?.redemptionMode === 'APPLICATIONS' && promo.kind !== 'CANTIDAD' ? Math.min(quantity,aplicacionesDisponibles(promo)) : quantity
+  const lineTotal = promo?.redemptionMode === 'APPLICATIONS' && promo.kind !== 'CANTIDAD'
+    ? precioConOpciones(data?.item.price ?? 0, extras, data?.serviceFee)*beneficiadas + precioConOpciones(data?.item.listPrice ?? 0, extras, data?.serviceFee)*(quantity-beneficiadas)
+    : precioConOpciones(data?.item.price ?? 0, extras, data?.serviceFee)*unidadesCobradas(quantity,promo ?? null)
 
   /** El primer grupo que no cumple su mínimo o máximo, o `null` si todo está bien. */
   const invalidGroup = useMemo(() => {
@@ -246,8 +257,8 @@ export const ProductScreen = () => {
           <Text style={styles.productName}>{item.name}</Text>
           {!!item.description && <Text style={styles.productDescription}>{item.description}</Text>}
           <View style={styles.priceRow}>
-            <Text style={styles.productPrice}>S/ {item.price.toFixed(2)}</Text>
-            {hasDiscount && <Text style={styles.listPrice}>S/ {item.listPrice.toFixed(2)}</Text>}
+            <Text style={styles.productPrice}>S/ {precioConComision(item.price, data.serviceFee).toFixed(2)}</Text>
+            {hasDiscount && <Text style={styles.listPrice}>S/ {precioConComision(item.listPrice, data.serviceFee).toFixed(2)}</Text>}
           </View>
 
           {item.requiresAgeCheck && (
@@ -257,7 +268,12 @@ export const ProductScreen = () => {
           )}
         </View>
 
-        <ProductPromotionInfo item={item}/>
+        {promotionId && item.promo?.id !== promotionId && (
+          <View style={[styles.closedBanner, clayShadow]}>
+            <Text style={styles.productDescription}>La promoción seleccionada ya no está disponible para este producto. Revisa el precio y las ofertas vigentes antes de agregarlo.</Text>
+          </View>
+        )}
+        <ProductPromotionInfo item={item} serviceFee={data.serviceFee}/>
 
         {!data.merchantOpen && (
           <View style={[styles.closedBanner, clayShadow]}>
@@ -294,8 +310,8 @@ export const ProductScreen = () => {
                       {selected && <Ionicons name="checkmark" size={16} color={Colors.white} />}
                     </View>
                     <Text style={styles.optionName}>{option.name}</Text>
-                    {option.priceDelta > 0 && (
-                      <Text style={styles.optionPrice}>+ S/ {option.priceDelta.toFixed(2)}</Text>
+                    {option.priceDelta !== 0 && (
+                      <Text style={styles.optionPrice}>{option.priceDelta > 0 ? '+' : '−'} S/ {Math.abs(precioConComision(option.priceDelta, data.serviceFee)).toFixed(2)}</Text>
                     )}
                   </TouchableOpacity>
                 )

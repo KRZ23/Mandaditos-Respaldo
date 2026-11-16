@@ -1,4 +1,5 @@
 import { query } from '../db'
+import type { PoolClient } from 'pg'
 
 // ============================================================
 // MANDADITOS SAC - Qué precio tiene de verdad un producto (ciclo 44)
@@ -28,6 +29,11 @@ export interface PromoVigente {
   minOrder: number | null
   /** Cupo total; `null` = ilimitada. Se re-chequea en el cobro bajo lock. */
   maxRedemptions: number | null
+  redemptionMode?: 'LEGACY' | 'APPLICATIONS'
+  maxPerOrder?: number | null
+  maxPerCustomer?: number | null
+  remainingTotal?: number | null
+  remainingCustomer?: number | null
   conditionsText: string
   startsAt?: string | null
   weekdays?: number[] | null
@@ -46,46 +52,31 @@ export interface PromoVigente {
  * de la transacción y con `pg_advisory_xact_lock` sobre la promoción, o dos
  * checkouts simultáneos se llevan el mismo último.
  */
-export async function promosVigentes(merchantId: string | string[]): Promise<PromoVigente[]> {
-  const filas = await query<any>(
-    `SELECT p.merchant_id, p.id, p.name, p.kind, p.value, p.buy_qty, p.pay_qty, p.scope,
-            p.target_id, p.min_order, p.max_redemptions, p.conditions_text, p.starts_at, p.weekdays, p.ends_at, p.banner_url
-       FROM menu_promotions p
-      WHERE p.merchant_id = ANY($1::uuid[])
-        AND p.is_active = true
-        AND (p.starts_at IS NULL OR p.starts_at <= now())
-        AND (p.ends_at   IS NULL OR p.ends_at   >  now())
-        AND (p.weekdays  IS NULL OR EXTRACT(DOW FROM (now() AT TIME ZONE $2))::smallint = ANY(p.weekdays))
-        AND (
-          p.max_redemptions IS NULL
-          OR p.max_redemptions > (
-            SELECT count(*)
-              FROM promo_redemptions r
-              JOIN orders o ON o.id = r.order_id
-             WHERE r.promotion_id = p.id AND o.status <> 'CANCELLED'
-          )
-        )
-      ORDER BY p.name`,
-    [Array.isArray(merchantId) ? merchantId : [merchantId], process.env.BUSINESS_TIMEZONE ?? 'America/Lima'],
-  )
-
-  return filas.map((f) => ({
-    merchantId: f.merchant_id,
-    id: f.id,
-    name: f.name,
-    kind: f.kind,
-    value: f.value === null ? null : Number(f.value),
-    buyQty: f.buy_qty,
-    payQty: f.pay_qty,
-    scope: f.scope,
-    targetId: f.target_id,
-    minOrder: f.min_order === null ? null : Number(f.min_order),
-    maxRedemptions: f.max_redemptions === null ? null : Number(f.max_redemptions),
-    conditionsText: f.conditions_text,
-    startsAt: f.starts_at,
-    weekdays: f.weekdays,
-    endsAt: f.ends_at,
-    bannerUrl: f.banner_url,
+export async function promosVigentes(merchantId: string | string[], customerId?: string, client?: PoolClient): Promise<PromoVigente[]> {
+  const sql = `SELECT p.*, u.total_used, u.customer_used
+    FROM menu_promotions p
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(sum(uses),0)::int total_used,
+             COALESCE(sum(uses) FILTER (WHERE client_id=$3::uuid),0)::int customer_used
+      FROM promo_usage WHERE promotion_id=p.id
+    ) u ON true
+    WHERE p.merchant_id=ANY($1::uuid[]) AND p.is_active
+      AND (p.starts_at IS NULL OR p.starts_at<=now())
+      AND (p.ends_at IS NULL OR p.ends_at>now())
+      AND (p.weekdays IS NULL OR EXTRACT(DOW FROM now() AT TIME ZONE $2)::smallint=ANY(p.weekdays))
+      AND (p.max_redemptions IS NULL OR p.max_redemptions > CASE WHEN p.redemption_mode='APPLICATIONS'
+        THEN u.total_used ELSE (SELECT count(*) FROM promo_redemptions r JOIN orders o ON o.id=r.order_id WHERE r.promotion_id=p.id AND o.status<>'CANCELLED') END)
+      AND (p.redemption_mode='LEGACY' OR p.max_per_customer IS NULL OR p.max_per_customer>u.customer_used)
+    ORDER BY p.id`
+  const params = [Array.isArray(merchantId) ? merchantId : [merchantId], process.env.BUSINESS_TIMEZONE ?? 'America/Lima', customerId ?? null]
+  const filas = client ? (await client.query(sql, params)).rows : await query<any>(sql, params)
+  return filas.map(f => ({
+    merchantId:f.merchant_id,id:f.id,name:f.name,kind:f.kind,value:f.value===null?null:Number(f.value),
+    buyQty:f.buy_qty,payQty:f.pay_qty,scope:f.scope,targetId:f.target_id,minOrder:f.min_order===null?null:Number(f.min_order),
+    maxRedemptions:f.max_redemptions,redemptionMode:f.redemption_mode,maxPerOrder:f.max_per_order,maxPerCustomer:f.max_per_customer,
+    remainingTotal:f.max_redemptions===null?null:Math.max(0,f.max_redemptions-f.total_used),
+    remainingCustomer:f.max_per_customer===null?null:Math.max(0,f.max_per_customer-f.customer_used),
+    conditionsText:f.conditions_text,startsAt:f.starts_at,weekdays:f.weekdays,endsAt:f.ends_at,bannerUrl:f.banner_url,
   }))
 }
 
@@ -103,6 +94,11 @@ export interface PrecioAplicado {
     startsAt?: string | null
     weekdays?: number[] | null
     maxRedemptions?: number | null
+    redemptionMode?: 'LEGACY' | 'APPLICATIONS'
+    maxPerOrder?: number | null
+    maxPerCustomer?: number | null
+    remainingTotal?: number | null
+    remainingCustomer?: number | null
     conditionsText: string
     endsAt: string | null
     /** Solo en CANTIDAD: "lleva 3, paga 2". El descuento depende de cuántas lleve. */
@@ -182,6 +178,8 @@ export function aplicarPromo(
       startsAt: mejor.startsAt ?? null,
       weekdays: mejor.weekdays ?? null,
       maxRedemptions: mejor.maxRedemptions,
+      redemptionMode: mejor.redemptionMode, maxPerOrder: mejor.maxPerOrder, maxPerCustomer: mejor.maxPerCustomer,
+      remainingTotal: mejor.remainingTotal, remainingCustomer: mejor.remainingCustomer,
       conditionsText: mejor.conditionsText,
       endsAt: mejor.endsAt,
       ...(mejor.kind === 'CANTIDAD'

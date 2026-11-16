@@ -670,6 +670,26 @@ admin; el QR es imagen pública (`merchant-images`). Socket: `merchant:payment:p
 sistema no lo necesita); el de cámara lo dibuja el sistema y, si se niega, la hoja propia ofrece
 "Abrir Ajustes".
 
+### Precios con comisión y límites de promociones (2026-11-15)
+
+- **Precio con comisión (A2).** Con Mercado Pago, la app muestra cada precio como `precio / (1 − 0.0413)` y el
+  desglose suma la parte fija (S/ 1.18 / 0.9587 ≈ S/ 1.23 por pedido) como "Comisión por pasarela ⓘ". La base
+  guarda el precio del local y el cobro sigue siendo `cargoConPasarela` sobre lo que se cobra. QR manual: sin
+  comisión. La comisión se calcula **después** de las promociones: una unidad regalada no paga pasarela.
+- **Vista previa en el servidor.** `POST /merchants/:id/checkout-preview` corre el mismo cálculo que el checkout
+  (`procesarCheckout(..., preview)`) sin crear pedido ni reservar cupos. Devuelve `comida`, `descuento`,
+  `comision`, `total`, `lineTotals` y `promotionApplications`. El checkout acepta `expectedFoodTotal` y responde
+  409 `total_changed` si el total cambió (por ejemplo, otro cliente tomó el último cupo).
+- **Límites (migración 98).** `menu_promotions.redemption_mode` (`LEGACY` | `APPLICATIONS`), `max_per_order`,
+  `max_per_customer`; `promo_redemptions.uses`, `released_at`. Las promos nuevas nacen `APPLICATIONS` con 1 por
+  pedido y 1 por cliente (`null` = sin límite); las anteriores quedan `LEGACY` y siguen contando pedidos. Un uso
+  = un grupo N×M del mismo producto, una unidad descontada (producto/categoría) o un pedido (PEDIDO). El consumo
+  sale de la vista `promo_usage`; lo pagado sigue contando aunque se reembolse. El checkout toma
+  `pg_advisory_xact_lock` por cada promo del comercio, en orden de id, antes de leer saldos. Detalle en
+  [`plan/98-limites-promociones.md`](plan/98-limites-promociones.md); cálculo en `services/promoLimits.ts`.
+- **App.** Tocar una promo abre el producto (ITEM) o la carta filtrada; un N×M abre la ficha con la cantidad de
+  la oferta si al cliente le queda cupo. La carta de Courier no se cachea: las promos son personales.
+
 ### Imagen de la promoción (2026-11-15)
 
 `POST /merchant/:merchantId/promotions/banner` (miembro del comercio, multipart `file`, jpg/png/webp

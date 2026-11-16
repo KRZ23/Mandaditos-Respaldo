@@ -137,7 +137,7 @@ describe('imagen de la promoción', { skip: !BASE_LOCAL && 'DATABASE_URL no es l
     }
     assert.deepEqual(
       carta.promotions.find((p) => p.id === promo.id),
-      { id: promo.id, name: 'Promo con imagen', scope: 'PEDIDO', conditionsText: 'Cinco soles menos en todo el pedido', minOrder: null, endsAt: null, bannerUrl: primera },
+      { id: promo.id, name: 'Promo con imagen', scope: 'PEDIDO', targetId: null, redemptionMode: 'APPLICATIONS', maxPerOrder: 1, maxPerCustomer: 1, remainingTotal: null, remainingCustomer: 1, conditionsText: 'Cinco soles menos en todo el pedido', minOrder: null, endsAt: null, bannerUrl: primera },
     )
 
     // Reemplazarla borra la anterior del disco.
@@ -159,4 +159,22 @@ describe('imagen de la promoción', { skip: !BASE_LOCAL && 'DATABASE_URL no es l
     assert.equal(borrada.status, 200)
     assert.ok(!enDisco(tercera))
   })
+  test('controles de límites: valores seguros, quitar límite y validación', async () => {
+    const created=await json('POST',`/merchant/${merchant}/promotions`,{name:'Límites prueba',kind:'MONTO',value:2,scope:'PEDIDO',conditionsText:'Dos soles menos en el pedido'})
+    assert.equal(created.status,201)
+    const promo=await created.json() as any
+    assert.equal(promo.maxPerOrder,1);assert.equal(promo.maxPerCustomer,1)
+    assert.equal(promo.redemptionMode,'APPLICATIONS')
+    const update=await json('PUT',`/merchant/${merchant}/promotions/${promo.id}`,{maxPerOrder:2,maxPerCustomer:null,maxRedemptions:5})
+    assert.equal(update.status,200)
+    const changed=await update.json() as any
+    assert.equal(changed.maxPerOrder,2);assert.equal(changed.maxPerCustomer,null)
+    assert.equal((await json('PUT',`/merchant/${merchant}/promotions/${promo.id}`,{maxPerCustomer:0})).status,400)
+    const list=await (await json('GET',`/merchant/${merchant}/promotions`)).json() as any
+    const row=list.promotions.find((p:any)=>p.id===promo.id)
+    assert.equal(row.redemptionsReserved,0);assert.equal(row.redemptionsConsumed,0)
+    assert.equal((await json('PUT',`/merchant/${merchant}/promotions/${promo.id}`,{maxRedemptions:null})).status,200)
+    await json('DELETE',`/merchant/${merchant}/promotions/${promo.id}`)
+  })
+
 })

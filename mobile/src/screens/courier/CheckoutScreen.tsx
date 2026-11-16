@@ -23,7 +23,9 @@ import { notify } from '../../store/feedbackStore'
 import { MercadoPagoPayment } from '../../components/MercadoPagoPayment'
 import { PagoQrManual } from '../../components/PagoQrManual'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
-import { tarifaDeServicio } from '../../utils'
+import { useCheckoutPreview } from '../../hooks/useCheckoutPreview'
+import { aplicaciones } from '../../utils/promotionNavigation'
+import { ComisionLabel } from '../../components/courier/ComisionInfo'
 import { pilaDesdeInicio } from '../../navigation/courierNav'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
@@ -88,12 +90,9 @@ export const CheckoutScreen = () => {
   const items = useCartStore((s) => s.items)
   const merchantId = useCartStore((s) => s.merchantId)
   const menuVersion = useCartStore((s) => s.menuVersion)
-  const subtotal = useCartStore((s) => s.getSubtotal())
 
   /** Ciclo 81: con QR_MANUAL solo hay Yape/Plin al QR del local, sin tarjeta. */
   const [cobroManual, setCobroManual] = useState(false)
-  /** Ciclo 92: la comisión de la pasarela que se suma a la comida; `null` en QR manual. */
-  const [serviceFeeCfg, setServiceFeeCfg] = useState<{ rate: number; fixed: number } | null>(null)
   /** Plan 93: comercio sin cocina (farmacia, bodega…). Queda listo al pagarse. */
   const [rapido, setRapido] = useState(false)
 
@@ -105,7 +104,6 @@ export const CheckoutScreen = () => {
       .then((m) => {
         if (!vivo) return
         setCobroManual(m.paymentMode === 'QR_MANUAL')
-        setServiceFeeCfg(m.serviceFee ?? null)
         setRapido(!!m.immediateDispatch)
       })
       .catch(() => {})
@@ -113,7 +111,7 @@ export const CheckoutScreen = () => {
   }, [merchantId])
 
   const clearCart = useCartStore((s) => s.clearCart)
-  const cargo = tarifaDeServicio(subtotal, cobroManual ? null : serviceFeeCfg)
+  const { preview: cargo, error: previewError, reload: reloadPreview } = useCheckoutPreview(merchantId, menuVersion, items)
 
   const [method, setMethod] = useState<MerchantPaymentMethod>('TARJETA')
   // El local que cobra con su QR no acepta tarjeta: se fija Yape.
@@ -177,7 +175,7 @@ export const CheckoutScreen = () => {
   }, [pendingCharge, goToSuccess])
 
   const handlePlaceOrder = useCallback(async () => {
-    if (!merchantId || items.length === 0) {
+    if (!merchantId || items.length === 0 || !cargo) {
       notify.warning('Tu carrito está vacío', 'Agrega productos antes de pagar.')
       return
     }
@@ -190,6 +188,7 @@ export const CheckoutScreen = () => {
       const result = await merchantService.checkout(merchantId, {
         paymentMethod: method,
         menuVersion: version,
+        expectedFoodTotal: cargo.total,
         items: checkoutLines,
       })
 
@@ -213,6 +212,7 @@ export const CheckoutScreen = () => {
       const apiError = err as ApiError | null
       const title = tituloDelRechazo(apiError?.code)
       const detail = apiError?.message ?? 'Intenta de nuevo en un momento.'
+      if (apiError?.code === 'total_changed' || apiError?.code === 'promo_agotada') reloadPreview()
       if (apiError?.status === 409) {
         notify.warning(title, detail)
       } else {
@@ -223,6 +223,8 @@ export const CheckoutScreen = () => {
     }
   }, [
     merchantId,
+    cargo,
+    reloadPreview,
     items.length,
     menuVersion,
     method,
@@ -319,18 +321,28 @@ export const CheckoutScreen = () => {
 
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Comida</Text>
-            <Text style={styles.summaryValue}>S/ {subtotal.toFixed(2)}</Text>
+            <Text style={styles.summaryValue}>{cargo ? `S/ ${cargo.comida.toFixed(2)}` : '—'}</Text>
           </View>
-          {cargo.fee > 0 && (
+          {cargo && cargo.descuento > 0 && (
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Comisión por pasarela</Text>
-              <Text style={styles.summaryValue}>S/ {cargo.fee.toFixed(2)}</Text>
+              <Text style={styles.summaryLabel}>Promociones</Text>
+              <Text style={styles.summaryValue}>− S/ {cargo.descuento.toFixed(2)}</Text>
             </View>
           )}
+          {cargo && cargo.comision !== 0 && (
+            <View style={styles.summaryRow}>
+              {cargo.comision > 0 ? <ComisionLabel style={styles.summaryLabel} /> : <Text style={styles.summaryLabel}>Ajuste por redondeo</Text>}
+              <Text style={styles.summaryValue}>S/ {cargo.comision.toFixed(2)}</Text>
+            </View>
+          )}
+          {previewError && <TouchableOpacity onPress={reloadPreview} accessibilityRole="button"><Text style={styles.summaryFootnote}>{previewError} Toca para reintentar.</Text></TouchableOpacity>}
+          {cargo?.promotionApplications?.map(p=><Text key={p.name} style={styles.summaryLabel}>
+            {p.name}: {aplicaciones(p.uses)}. Por pedido: {p.maxPerOrder ?? 'sin límite'}; por cliente: {p.maxPerCustomer ?? 'sin límite'} durante la promoción.
+          </Text>)}
           <View style={styles.divider} />
           <View style={styles.summaryRow}>
             <Text style={styles.totalLabel}>Pagas ahora</Text>
-            <Text style={styles.totalValue}>S/ {cargo.total.toFixed(2)}</Text>
+            <Text style={styles.totalValue}>{cargo ? `S/ ${cargo.total.toFixed(2)}` : '—'}</Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
@@ -350,9 +362,9 @@ export const CheckoutScreen = () => {
 
       <View style={[styles.bottomBar, clayShadow, { paddingBottom: bottomSpace.footer }]}>
         <TouchableOpacity accessibilityRole="button"
-          style={[styles.payButton, clayShadow, placing && styles.payButtonDisabled]}
+          style={[styles.payButton, clayShadow, (placing || !cargo) && styles.payButtonDisabled]}
           onPress={handlePlaceOrder}
-          disabled={placing}
+          disabled={placing || !cargo}
         >
           {placing ? (
             <ActivityIndicator size="small" color={Colors.white} />
@@ -360,7 +372,7 @@ export const CheckoutScreen = () => {
             <Ionicons name="lock-closed" size={20} color={Colors.white} />
           )}
           <Text style={styles.payButtonText}>
-            {placing ? 'Registrando pedido...' : `Pagar la comida · S/ ${cargo.total.toFixed(2)}`}
+            {placing ? 'Registrando pedido...' : cargo ? `Pagar la comida · S/ ${cargo.total.toFixed(2)}` : 'Calculando total...'}
           </Text>
         </TouchableOpacity>
       </View>

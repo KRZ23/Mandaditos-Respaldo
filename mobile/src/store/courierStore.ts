@@ -70,7 +70,7 @@ export const useCourierStore = create<CourierState>((set, get) => ({
     const ts = state.merchantsCacheTs.get(key) ?? 0
     const fresh = Date.now() - ts < FRESH_MS
 
-    if (cached && fresh) return cached
+    // Las promociones son personales y los cupos cambian con cada pedido.
 
     set({ merchantsLoading: true })
     try {
@@ -131,8 +131,6 @@ export const useCourierStore = create<CourierState>((set, get) => ({
 
   fetchMenu: async (id, forzar = false) => {
     const state = get()
-    const cached = state.menuCache.get(id)
-    if (cached && !forzar) return cached
 
     const data = await merchantService.getMerchantMenu(id)
     const next = new Map(state.menuCache)
