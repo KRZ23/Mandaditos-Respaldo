@@ -5,6 +5,8 @@
 
 // ── Server → Client Events ──
 export interface ServerToClientEvents {
+  /** 2026-11-15: chat cliente ↔ local (plan 100). Al cliente por `user:<id>`; al local por `merchant:<id>`. */
+  'merchant-chat:message': (data: MerchantChatMessageEvent) => void
   'driver:location': (data: DriverLocationEvent) => void
   'order:status': (data: OrderStatusEvent) => void
   'order:fee': (data: OrderFeeEvent) => void
@@ -383,4 +385,18 @@ export interface QueuedSocketEvent {
   event: string
   payload: Record<string, unknown>
   timestamp: number
+}
+
+/** Plan 100: un mensaje del chat con el local. No es E2EE: el texto viaja tal cual. */
+export interface MerchantChatMessageEvent {
+  id: string
+  orderId: string
+  merchantId: string
+  senderSide: 'CLIENT' | 'MERCHANT'
+  senderName: string
+  body: string
+  clientMsgId: string
+  createdAt: string
+  /** La captura de una devolución (se baja con sesión). */
+  refundId?: string | null
 }

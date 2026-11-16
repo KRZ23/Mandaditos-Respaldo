@@ -3,6 +3,7 @@ import { BUSINESS_TIMEZONE } from '../config/merchants'
 import { ORDER_PENDING_TTL_MINUTES } from '../config/orderLifetime'
 import { SQL_COMERCIO_PEDIBLE } from './merchantAvailability'
 import { enHorarioDePromos, horaLima, notifyMerchant, notifyUser, purgarRegistroPush } from './notifications'
+import { purgarChatComercio } from './chatComercio'
 
 // ============================================================
 // Recordatorios y avisos programados (2026-11-15)
@@ -324,7 +325,10 @@ export async function barrerRecordatorios(): Promise<void> {
 export function startRecordatoriosSweep(): NodeJS.Timeout {
   const timer = setInterval(() => void barrerRecordatorios(), 60_000)
   timer.unref()
-  const purga = setInterval(() => void purgarRegistroPush().catch(() => {}), 24 * 3600_000)
+  const purga = setInterval(() => {
+    void purgarRegistroPush().catch(() => {})
+    void purgarChatComercio().catch(() => {})
+  }, 24 * 3600_000)
   purga.unref()
   return timer
 }

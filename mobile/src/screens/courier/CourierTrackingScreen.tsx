@@ -9,7 +9,9 @@ import { useOrderBids } from '../../hooks/useOrderBids'
 import { useSilenciarOfertas } from '../../hooks/useSilenciarOfertas'
 import { Colors } from '../../theme/colors'
 import { typography, clayShadow, radius, spacing } from '../../theme/claymorphism'
-import { orderService } from '../../services'
+import { orderService, merchantChatService } from '../../services'
+import type { ConversacionLocal } from '../../services/merchantChatService'
+import { ReembolsoCard } from '../../components/courier/ReembolsoCard'
 import { getTrackingSocket } from '../../ws/trackingSocket'
 import { DeliveryStepIndicator, PasosHorizontales } from '../../components/DeliveryStepIndicator'
 import { useRutaDelMandado } from '../../hooks/useRutaDelMandado'
@@ -56,6 +58,13 @@ export const CourierTrackingScreen = () => {
   const [calificando, setCalificando] = useState(false)
   // 2026-11-15: el local también se califica (antes la app no tenía cómo).
   const [calificandoLocal, setCalificandoLocal] = useState(false)
+  // Plan 100: el chat con el local y el estado del reembolso.
+  const [chatLocal, setChatLocal] = useState<ConversacionLocal | null>(null)
+  useFocusEffect(useCallback(() => {
+    let vivo = true
+    merchantChatService.obtener(orderId).then((c) => { if (vivo) setChatLocal(c) }).catch(() => {})
+    return () => { vivo = false }
+  }, [orderId]))
   const [pendientes, setPendientes] = useState<{ repartidor: boolean; local: boolean; local_nombre: string | null }>({
     // Hasta que responda el servidor se asume que falta el repartidor: es lo que
     // la pantalla pedía antes, y la celebración puede llegar antes que la consulta.
@@ -197,6 +206,7 @@ export const CourierTrackingScreen = () => {
   const entregado = order.status === 'DELIVERED'
   const completado = order.status === 'COMPLETED_CONFIRMED'
   const cancelado = order.status === 'CANCELLED'
+  const noLeidosLocal = chatLocal?.messages.filter((m) => m.senderSide === 'MERCHANT' && !m.readByClientAt).length ?? 0
   const pago = medioDePago(order)
   const sinReembolso = cancelado && ['CLIENTE_DESISTIO', 'CLIENTE_DESISTIO_CON_ENCARGO'].includes(order.cancelReasonCode ?? '')
   // Qué pasó con la plata de la comida, dicho para el cliente.
@@ -398,6 +408,37 @@ export const CourierTrackingScreen = () => {
             )}
           </View>
         )}
+
+        {/* Plan 100: el reembolso y el chat con el local, a la vista. Cancelado,
+            es lo primero que el cliente quiere saber: si le devuelven y cuándo. */}
+        {chatLocal ? (
+          <View style={styles.localBloque}>
+            <ReembolsoCard orderId={orderId} reembolsos={chatLocal.refunds} />
+            {chatLocal.open || chatLocal.messages.length > 0 ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Chat con ${chatLocal.merchantName}${noLeidosLocal ? `, ${noLeidosLocal} sin leer` : ''}`}
+                style={[styles.chatLocalBoton, clayShadow]}
+                onPress={() => navigation.navigate('ChatLocal', { orderId })}
+              >
+                <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryText} />
+                <View style={styles.chatLocalTextos}>
+                  <Text style={styles.chatLocalTitulo}>
+                    {chatLocal.open ? `Hablar con ${chatLocal.merchantName}` : `Ver el chat con ${chatLocal.merchantName}`}
+                  </Text>
+                  <Text style={styles.chatLocalAyuda}>
+                    {cancelado ? 'Coordina tu reembolso con el local' : 'Pregunta por tu pedido'}
+                  </Text>
+                </View>
+                {noLeidosLocal > 0 ? (
+                  <View style={styles.chatLocalBadge}><Text style={styles.chatLocalBadgeTexto}>{noLeidosLocal}</Text></View>
+                ) : (
+                  <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+                )}
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {/* Progreso: lo del negocio y lo del reparto en una sola tarjeta. */}
         {!cancelado && (
@@ -793,6 +834,22 @@ const styles = StyleSheet.create({
   map: {
     height: 220,
   },
+  localBloque: { marginHorizontal: spacing.margin, marginBottom: spacing.md, gap: spacing.md },
+  chatLocalBoton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: Colors.surface,
+  },
+  chatLocalTextos: { flex: 1 },
+  chatLocalTitulo: { ...typography.bodyBold, color: Colors.textPrimary },
+  chatLocalAyuda: { ...typography.small, color: Colors.textSecondary },
+  chatLocalBadge: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  chatLocalBadgeTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', color: Colors.white },
   card: {
     marginHorizontal: spacing.margin,
     marginBottom: spacing.md,

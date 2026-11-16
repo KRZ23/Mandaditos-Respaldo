@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/api'
+import { MerchantChatService } from './merchantChatService'
 import { ApiService } from './api'
 import { AuthService } from './authService'
 import { OrderService } from './orderService'
@@ -16,6 +17,8 @@ import { NotificationPrefsService } from './notificationPrefsService'
 export const apiService = new ApiService({ baseURL: API_BASE_URL })
 export const authService = new AuthService(apiService)
 export const orderService = new OrderService(apiService)
+// Plan 100: chat con el local y estado del reembolso.
+export const merchantChatService = new MerchantChatService(apiService)
 export const bidService = new BidService(apiService)
 export const gpsService = new GpsService(apiService)
 export const chatService = new ChatService(apiService)

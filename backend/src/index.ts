@@ -35,6 +35,7 @@ import claimsRoutes from './routes/claims'
 import paymentRoutes from './routes/payments'
 import mercadoPagoConnectRoutes from './routes/mercadoPagoConnect'
 import pagoManualRoutes from './routes/pagoManual'
+import chatComercioRoutes from './routes/chatComercio'
 import { startMpTokenSweep } from './services/merchantPaymentAccounts'
 import { startRecordatoriosSweep } from './services/recordatorios'
 import adminShiftRoutes from './routes/adminShifts'
@@ -168,6 +169,8 @@ app.use(paymentRoutes)
 app.use(mercadoPagoConnectRoutes)
 // Y el modo manual: QR de Yape del propio comercio, que confirma él.
 app.use(pagoManualRoutes)
+// Plan 100: chat cliente ↔ local.
+app.use(chatComercioRoutes)
 // Ciclo 60: suscripciones de turnos para repartidores.
 app.use('/admin/driver-shifts', adminShiftRoutes)
 app.use('/driver/shifts', driverShiftRoutes)

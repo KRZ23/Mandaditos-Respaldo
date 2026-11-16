@@ -138,7 +138,14 @@ router.get('/orders', requireAuth, async (req: Request, res: Response) => {
     const user = req.user!
     const rows = await query<OrderRow>(
       `SELECT ${ORDER_COLUMNS}, mo.status as merchant_status,
-              m.logo_file_name as merchant_logo, mc.charged_amount as food_amount
+              m.logo_file_name as merchant_logo, mc.charged_amount as food_amount,
+              -- Plan 100: el reembolso como lo ve el cliente (el peor estado manda).
+              (SELECT CASE WHEN bool_or(r.status = 'FAILED') THEN 'FAILED'
+                           WHEN bool_or(r.status IN ('PENDING','SENT')) THEN 'PENDING'
+                           ELSE 'DONE' END
+                 FROM refunds r WHERE r.order_id = o.id) as refund_status,
+              (SELECT count(*)::int FROM merchant_chat_messages x
+                WHERE x.order_id = o.id AND x.sender_side = 'MERCHANT' AND x.read_by_client_at IS NULL) as merchant_chat_unread
        FROM orders o
        LEFT JOIN deliveries d ON d.order_id = o.id AND d.released_at IS NULL
        LEFT JOIN users u ON u.id = d.driver_id

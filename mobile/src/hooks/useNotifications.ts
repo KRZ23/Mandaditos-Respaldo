@@ -177,10 +177,17 @@ export function useNotificationNavigator() {
         case 'merchant_order_unpaid':
         case 'merchant_order_failed':
         case 'refund':
+          // Plan 100: al seguimiento, donde está el estado del reembolso.
           navigation.navigate('CourierModule', {
             screen: 'Main',
-            params: { screen: 'CourierOrders' },
+            params: data.orderId
+              ? { screen: 'CourierTracking', params: { orderId: data.orderId } }
+              : { screen: 'CourierOrders' },
           })
+          break
+        case 'merchant_chat_message':
+          if (role === 'MERCHANT') navigation.navigate('MerchantDashboard')
+          else if (data.orderId) navigation.navigate('ChatLocal', { orderId: data.orderId })
           break
         // ── Plan 99 (2026-11-15) ──
         // Recordatorios del cliente: al seguimiento del pedido.
