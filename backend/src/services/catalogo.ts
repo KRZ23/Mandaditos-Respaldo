@@ -46,16 +46,17 @@ const COLUMNAS = `item_id, list_id, category_id, name, description, photo_url, b
  */
 export async function cartaDelLocal(
   merchantId: string,
-  opts: { incluirOcultos?: boolean; itemIds?: string[]; client?: PoolClient } = {},
+  opts: { incluirOcultos?: boolean; itemIds?: string[]; client?: PoolClient; listId?: string | null } = {},
 ): Promise<FilaCarta[]> {
-  const params: unknown[] = [merchantId]
+  // Plan 84: con `listId`, solo esa carta (y sin los productos sueltos del local).
+  const params: unknown[] = [merchantId, opts.listId ?? null]
   const filtros: string[] = []
   if (!opts.incluirOcultos) filtros.push('NOT is_hidden')
   if (opts.itemIds) {
     params.push(opts.itemIds)
     filtros.push(`item_id = ANY($${params.length})`)
   }
-  const sql = `SELECT ${COLUMNAS} FROM fn_carta_del_local($1)
+  const sql = `SELECT ${COLUMNAS} FROM fn_carta_del_local($1, $2::uuid)
     ${filtros.length ? 'WHERE ' + filtros.join(' AND ') : ''}
     ORDER BY sort_order, name`
   if (opts.client) return (await opts.client.query<FilaCarta>(sql, params)).rows
@@ -113,4 +114,22 @@ export async function cartaDelPedido(
     [merchantId, itemIds],
   )
   return rows.length === 1 ? rows[0].list_id : null
+}
+
+/**
+ * Plan 84: la carta, si este local la vende y está publicada. `null` si no:
+ * una carta ajena o despublicada no se le muestra ni se le cobra al cliente.
+ */
+export async function cartaPublicadaDelLocal(
+  merchantId: string,
+  listId: string,
+  client?: PoolClient,
+): Promise<{ id: string; name: string; logo_file_name: string | null } | null> {
+  const sql = `SELECT l.id, l.name, l.logo_file_name
+       FROM merchant_menu_lists ml JOIN menu_lists l ON l.id = ml.list_id
+      WHERE ml.merchant_id = $1 AND ml.list_id = $2 AND l.is_published`
+  const filas = client
+    ? (await client.query<{ id: string; name: string; logo_file_name: string | null }>(sql, [merchantId, listId])).rows
+    : await query<{ id: string; name: string; logo_file_name: string | null }>(sql, [merchantId, listId])
+  return filas[0] ?? null
 }

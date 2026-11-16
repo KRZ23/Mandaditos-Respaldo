@@ -16,7 +16,7 @@ import type { PoolClient } from 'pg'
 import type { DbOrder } from '../types/db'
 import { borrarPedidoSiNoTieneDinero } from './orderRemoval'
 import { reembolsarComida } from './reembolsos'
-import { cartaDelLocal, cartaDelPedido } from './catalogo'
+import { cartaDelLocal, cartaDelPedido, cartaPublicadaDelLocal } from './catalogo'
 
 // ============================================================
 // MANDADITOS SAC - El tramo del comercio: checkout y cocina (ciclo 44)
@@ -65,6 +65,8 @@ export interface CheckoutInput {
   paymentMethod: string
   /** La versión que vio el carrito. Si el menú cambió, 409 con el diff. */
   menuVersion: number
+  /** Plan 84: la carta desde la que pidió. */
+  menuListId?: string
   items: LineaCheckoutInput[]
   expectedFoodTotal?: number
 }
@@ -311,6 +313,11 @@ async function procesarCheckout(input: CheckoutInput, clientId: string, preview:
       )
     }
 
+    // Plan 84: la carta tiene que ser de este local y estar publicada.
+    if (input.menuListId && !(await cartaPublicadaDelLocal(m.id, input.menuListId, client))) {
+      throw new CheckoutRechazado('carta_no_disponible', 'Este local ya no ofrece esa carta. Vuelve a abrirla.')
+    }
+
     const pendingDestination = input.deliveryAddress === undefined && input.deliveryLat === undefined && input.deliveryLng === undefined
     if (!pendingDestination && (input.deliveryAddress === undefined || input.deliveryLat === undefined || input.deliveryLng === undefined)) {
       throw new CheckoutRechazado('destino_incompleto', 'Confirma todos los datos de entrega.')
@@ -342,7 +349,19 @@ async function procesarCheckout(input: CheckoutInput, clientId: string, preview:
     const ids = [...new Set(input.items.map((i) => i.itemId))]
     // Ciclo 83: lo que vende el local y a cuánto sale de la misma función que
     // la carta pública. Lo oculto en este local no se vende aunque llegue el id.
-    const items: FilaItem[] = (await cartaDelLocal(m.id, { itemIds: ids, client })).map((i) => ({
+    // Plan 84: con carta, el precio es el de ESA carta (su price_override) y
+    // solo vale lo que ella lleva o lo exclusivo del local. Lo demás no llega a
+    // `porId` y la línea se rechaza con `linea_no_vendible`.
+    let filasCarta = await cartaDelLocal(m.id, { itemIds: ids, client })
+    if (input.menuListId) {
+      const deLaCarta = await cartaDelLocal(m.id, { itemIds: ids, client, listId: input.menuListId })
+      const enCarta = new Set(deLaCarta.map((i) => i.item_id))
+      filasCarta = [
+        ...deLaCarta,
+        ...filasCarta.filter((i) => !enCarta.has(i.item_id) && i.list_id === null && i.owner_merchant_id === m.id),
+      ]
+    }
+    const items: FilaItem[] = filasCarta.map((i) => ({
       id: i.item_id,
       category_id: i.category_id,
       name: i.name,
@@ -610,7 +629,7 @@ async function procesarCheckout(input: CheckoutInput, clientId: string, preview:
         estadoInicial,
         tramo.km,
         tramo.min,
-        await cartaDelPedido(client, m.id, ids),
+        input.menuListId ?? (await cartaDelPedido(client, m.id, ids)),
         pendingDestination,
       ],
     )

@@ -59,6 +59,8 @@ const checkoutSchema = z.object({
   expectedFoodTotal: z.number().finite().min(0).optional(),
   // La versión que vio el carrito. Si la carta cambió, 409 con el diff.
   menuVersion: z.number().int().min(1),
+  // Plan 84: la carta desde la que pidió. Sin ella, se deduce como antes.
+  menuListId: z.string().uuid().optional(),
   items: z
     .array(
       z.object({

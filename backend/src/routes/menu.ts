@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import { query, queryOne, withTransaction } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { requireMerchantMember, puedeEditarBiblioteca } from '../middleware/merchant'
-import { cartaDelLocal, cartasDelLocal, localUnicoDelProducto } from '../services/catalogo'
+import { cartaDelLocal, cartaPublicadaDelLocal, cartasDelLocal, localUnicoDelProducto } from '../services/catalogo'
 import { comprobarDisponibilidad } from '../services/merchantAvailability'
 import { promosVigentes, aplicarPromo, vendibleAhora } from '../services/menuPricing'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
@@ -66,6 +66,16 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
       res.status(404).json({ error: 'Comercio no encontrado' })
       return
     }
+    // Plan 84: la app nueva pide UNA carta del local. Sin `listId`, como siempre.
+    const listIdParam = typeof req.query.listId === 'string' ? req.query.listId : null
+    let carta: { id: string; name: string; logo_file_name: string | null } | null = null
+    if (listIdParam !== null) {
+      carta = /^[0-9a-f-]{36}$/i.test(listIdParam) ? await cartaPublicadaDelLocal(m.id, listIdParam) : null
+      if (!carta) {
+        res.status(404).json({ code: 'carta_no_disponible', error: 'Este local no tiene esa carta' })
+        return
+      }
+    }
 
     const [cartas, categorias, items, promos, disponibilidad, ahora] = await Promise.all([
       cartasDelLocal(m.id),
@@ -76,10 +86,18 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
            JOIN merchant_menu_lists ml ON ml.list_id = c.list_id AND ml.merchant_id = $1
            JOIN menu_lists l ON l.id = c.list_id
           WHERE c.is_visible = true
+            AND ($2::uuid IS NULL OR c.list_id = $2)
           ORDER BY l.sort_order, l.created_at, c.sort_order, c.name`,
-        [m.id],
+        [m.id, carta?.id ?? null],
       ),
-      cartaDelLocal(m.id),
+      // Con carta: la carta más lo exclusivo del local, que no está en ninguna
+      // y el checkout acepta con cualquiera de sus cartas.
+      carta
+        ? Promise.all([cartaDelLocal(m.id, { listId: carta.id }), cartaDelLocal(m.id)]).then(([deLaCarta, todo]) => [
+            ...deLaCarta,
+            ...todo.filter((i) => i.list_id === null && i.owner_merchant_id === m.id),
+          ])
+        : cartaDelLocal(m.id),
       promosVigentes(m.id, req.user!.userId),
       comprobarDisponibilidad(m.id),
       queryOne<{ hora: string }>(
@@ -126,13 +144,14 @@ router.get('/merchants/:id/menu', requireAuth, async (req: Request, res: Respons
     // ya salieron en la primera carta que los lleva: no se manda una cabecera
     // sin nada debajo. Con una sola carta, como siempre.
     const visibles =
-      cartas.length > 1
+      cartas.length > 1 && !carta
         ? categorias.filter((c) => productos.some((p) => p.categoryId === c.id))
         : categorias
 
     res.json({
       merchantId: m.id,
       menuVersion: m.menu_version,
+      ...(carta ? { listId: carta.id, listName: carta.name, listLogoFileName: carta.logo_file_name } : {}),
       available: disponibilidad,
       // 2026-11-15: para mostrar los precios con la comisión incluida.
       serviceFee: configTarifa(m.payment_mode),
