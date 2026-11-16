@@ -10,7 +10,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "migrate": "node dist/migrate.js",
-    "test": "node --env-file=.env.docker --import tsx --test test/*.test.ts",
+    "test": "node --env-file=.env.docker --import tsx --import ./test/setup.ts --test test/*.test.ts",
     "test:ci": "node --import tsx --test test/*.test.ts",
     "crear-repartidor": "node scripts/crear-repartidor.mjs"
   },
