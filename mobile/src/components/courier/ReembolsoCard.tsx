@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native'
+import { View, Text, StyleSheet, TouchableOpacity, Image, Pressable, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import { HojaModal } from '../HojaModal'
 import { merchantChatService } from '../../services'
@@ -41,7 +42,10 @@ const fecha = (iso: string) =>
 export function ReembolsoCard({ orderId, reembolsos }: { orderId: string; reembolsos: EstadoReembolso[] }) {
   const [foto, setFoto] = useState<string | null>(null)
   const [cargando, setCargando] = useState(false)
+  const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
   if (reembolsos.length === 0) return null
+  const cerrar = () => setFoto(null)
 
   const verComprobante = async (r: EstadoReembolso) => {
     setCargando(true)
@@ -86,11 +90,36 @@ export function ReembolsoCard({ orderId, reembolsos }: { orderId: string; reembo
           </View>
         )
       })}
-      <HojaModal visible={!!foto} onRequestClose={() => setFoto(null)}>
-        <View style={styles.hoja}>
-          <Text style={styles.titulo}>Comprobante de la devolución</Text>
-          {foto ? <Image source={{ uri: foto }} style={styles.foto} resizeMode="contain" accessibilityLabel="Captura de la devolución" /> : null}
-        </View>
+      <HojaModal visible={!!foto} onRequestClose={cerrar} statusBarTranslucent>
+        {/* Tocar fuera cierra; la hoja va pegada abajo y la imagen cabe en pantalla. */}
+        <Pressable accessible={false} style={styles.fondo} onPress={cerrar}>
+          <Pressable accessible={false} style={[styles.hoja, { paddingBottom: insets.bottom + spacing.md }]} onPress={() => {}}>
+            <View style={styles.asa} />
+            <View style={styles.hojaCabecera}>
+              <Text style={styles.titulo}>Comprobante de la devolución</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar comprobante"
+                onPress={cerrar}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={styles.cerrar}
+              >
+                <Ionicons name="close" size={22} color={Colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            {foto ? (
+              <Image
+                source={{ uri: foto }}
+                style={[styles.foto, { height: Math.min(520, height * 0.6) }]}
+                resizeMode="contain"
+                accessibilityLabel="Captura de la devolución"
+              />
+            ) : null}
+            <TouchableOpacity accessibilityRole="button" onPress={cerrar} style={styles.botonCerrar}>
+              <Text style={styles.botonCerrarTexto}>Cerrar</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
       </HojaModal>
     </View>
   )
@@ -108,6 +137,19 @@ const styles = StyleSheet.create({
   fecha: { ...typography.small, color: Colors.textSecondary },
   enlace: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   enlaceTexto: { ...typography.bodyBold, color: Colors.primaryText },
-  hoja: { backgroundColor: Colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: spacing.lg, gap: spacing.md },
-  foto: { width: '100%', height: 420, borderRadius: radius.md, backgroundColor: Colors.background },
+  fondo: { flex: 1, justifyContent: 'flex-end' },
+  hoja: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: 10,
+    gap: spacing.md,
+  },
+  asa: { alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: Colors.border },
+  hojaCabecera: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cerrar: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  foto: { width: '100%', borderRadius: radius.md, backgroundColor: Colors.background },
+  botonCerrar: { minHeight: 48, borderRadius: radius.lg, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  botonCerrarTexto: { ...typography.bodyBold, color: Colors.white },
 })
