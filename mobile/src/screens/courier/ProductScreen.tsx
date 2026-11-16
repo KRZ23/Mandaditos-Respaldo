@@ -46,7 +46,7 @@ export const ProductScreen = () => {
   const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const route = useRoute<ProductRouteProp>()
-  const { merchantId, productId, promotionId } = route.params
+  const { merchantId, productId, promotionId, listId } = route.params
 
   const addItem = useCartStore((s) => s.addItem)
 
@@ -68,8 +68,9 @@ export const ProductScreen = () => {
       // La carta trae el producto con su precio ya promocionado; las opciones
       // van aparte porque la carta entera no las carga.
       const [menu, groups] = await Promise.all([
-        merchantService.getMerchantMenu(merchantId),
-        merchantService.getMenuItemOptions(productId),
+        merchantService.getMerchantMenu(merchantId, listId),
+        // Plan 84 (C5): las opciones de ESTE local; lo agotado ahí no sale.
+        merchantService.getMenuItemOptions(productId, merchantId),
       ])
 
       const item =
@@ -216,6 +217,7 @@ export const ProductScreen = () => {
           merchantId,
           note: note.trim() || undefined,
           menuVersion: data.menuVersion,
+          listId: listId ?? null,
         },
         quantity,
       )
