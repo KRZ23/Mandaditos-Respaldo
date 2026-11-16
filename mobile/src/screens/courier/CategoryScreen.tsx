@@ -131,7 +131,7 @@ export const CategoryScreen = () => {
         }
         data={merchants}
         renderItem={renderMerchant}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item.listId ?? item.id}
         contentContainerStyle={[styles.list, { paddingBottom: bottomSpace.scroll }]}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
