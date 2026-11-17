@@ -55,6 +55,16 @@ export const SosBoton = ({ orderId, posicion, style }: SosProps) => {
   )
 }
 
+/** Lo que se muestra mientras llega la región, y si no hay red. */
+const CONTACTOS_NACIONALES: ContactosSos = {
+  region: null,
+  contactos: [
+    { servicio: 'POLICIA', etiqueta: 'Policía', icono: 'shield', telefono: '105', alcance: 'NACIONAL' },
+    { servicio: 'BOMBEROS', etiqueta: 'Bomberos', icono: 'flame', telefono: '116', alcance: 'NACIONAL' },
+    { servicio: 'SAMU', etiqueta: 'Ambulancia (SAMU)', icono: 'medkit', telefono: '106', alcance: 'NACIONAL' },
+  ],
+}
+
 /** La posición que haya: la que se pasó, o la última del teléfono si hay permiso. */
 async function dondeEstoy(conocida?: Coordinates | null): Promise<Coordinates | null> {
   if (conocida) return conocida
@@ -63,8 +73,12 @@ async function dondeEstoy(conocida?: Coordinates | null): Promise<Coordinates | 
     if (!permiso.granted) return null
     const ultima = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60_000 })
     if (ultima) return { latitude: ultima.coords.latitude, longitude: ultima.coords.longitude }
-    const ahora = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-    return { latitude: ahora.coords.latitude, longitude: ahora.coords.longitude }
+    // Un GPS frío puede tardar muchos segundos: no se espera más de 3.
+    const ahora = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+    ])
+    return ahora ? { latitude: ahora.coords.latitude, longitude: ahora.coords.longitude } : null
   } catch {
     return null
   }
@@ -84,6 +98,8 @@ const SosHoja = ({
   useEffect(() => {
     if (!visible) return
     let vivo = true
+    // Los nacionales salen al instante; los de la región los reemplazan al llegar.
+    setDatos((prev) => prev ?? CONTACTOS_NACIONALES)
     setCargando(true)
     ;(async () => {
       const pos = await dondeEstoy(posicion)
@@ -93,17 +109,7 @@ const SosHoja = ({
         const res = await orderService.getContactosSos(pos)
         if (vivo) setDatos(res)
       } catch {
-        // Sin red se ofrecen igual los números nacionales: es lo que importa.
-        if (vivo) {
-          setDatos({
-            region: null,
-            contactos: [
-              { servicio: 'POLICIA', etiqueta: 'Policía', icono: 'shield', telefono: '105', alcance: 'NACIONAL' },
-              { servicio: 'BOMBEROS', etiqueta: 'Bomberos', icono: 'flame', telefono: '116', alcance: 'NACIONAL' },
-              { servicio: 'SAMU', etiqueta: 'Ambulancia (SAMU)', icono: 'medkit', telefono: '106', alcance: 'NACIONAL' },
-            ],
-          })
-        }
+        // Sin red se quedan los números nacionales, que ya están en pantalla.
       } finally {
         if (vivo) setCargando(false)
       }
