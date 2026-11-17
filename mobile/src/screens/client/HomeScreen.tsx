@@ -320,15 +320,22 @@ export const HomeScreen = () => {
 
   // Mapa → texto. Leemos el borrador con getState() para no reaccionar a
   // nuestro propio cambio de dirección.
+  //
+  // 2026-11-17. La dirección se escribe en el punto para el que se PIDIÓ
+  // (`addressFor`), no en el paso en que llega. Nominatim tarda: si la persona
+  // confirmaba o volvía atrás con la respuesta en vuelo, la dirección de un
+  // punto terminaba escrita en el otro.
   useEffect(() => {
     if (!resolvedAddress) return
     const draft = useErrandDraftStore.getState()
-    if (draft.step === 'pickup') {
+    const cerca = (c: Coordinates | null) =>
+      !addressFor || (c != null && haversineMeters(addressFor, c) < MIN_MOVE_METERS)
+    if (draft.step === 'pickup' && cerca(draft.pickupCoords)) {
       setPickup(resolvedAddress, draft.pickupCoords)
-    } else if (draft.step === 'delivery') {
+    } else if (draft.step === 'delivery' && cerca(draft.deliveryCoords)) {
       setDelivery(resolvedAddress, draft.deliveryCoords)
     }
-  }, [resolvedAddress, setPickup, setDelivery])
+  }, [resolvedAddress, addressFor, setPickup, setDelivery])
 
   // 2026-11-15. "Centrar en mi ubicación" (y el arranque) borran la dirección
   // y ponen las coordenadas del GPS. Si son las del punto que ya estaba
@@ -413,6 +420,14 @@ export const HomeScreen = () => {
 
   const handleConfirm = useCallback(() => {
     const draft = useErrandDraftStore.getState()
+    // 2026-11-17. Causa de "Falta el punto de recojo": el botón se habilita con
+    // el último render, pero el handler lee el store, que pudo cambiar en medio
+    // (el GPS fresco mueve el recojo y borra su dirección hasta resolverla). Un
+    // toque en ese instante pasaba a la entrega con el recojo vacío, y fuera de
+    // su paso nadie vuelve a resolverlo: el aviso salía recién al pedir.
+    const actual = draft.step === 'pickup' ? draft.pickupAddress : draft.deliveryAddress
+    const coords = draft.step === 'pickup' ? draft.pickupCoords : draft.deliveryCoords
+    if (!actual.trim() || !coords) return
     if (draft.step === 'pickup') {
       // La cámara no se mueve al cambiar de paso, así que la entrega arranca
       // sobre el mismo punto — y con su misma dirección, que ya resolvimos.
@@ -738,8 +753,12 @@ export const HomeScreen = () => {
       notify.warning('Describe el encargo que hay que recoger', 'Añádelo en Detalles de la solicitud.')
       return
     }
-    if (!draft.pickupAddress.trim()) {
-      notify.warning('Falta el punto de recojo')
+    if (!draft.pickupAddress.trim() || !draft.pickupCoords) {
+      // Respaldo: en vez de un callejón sin salida, se vuelve al paso del
+      // recojo, donde el mapa resuelve la dirección.
+      notify.warning('Falta el punto de recojo', 'Confírmalo en el mapa y sigue.')
+      setStep('pickup')
+      if (draft.pickupCoords) moveCameraTo(draft.pickupCoords)
       return
     }
     if (!draft.deliveryAddress.trim()) {
@@ -794,7 +813,7 @@ export const HomeScreen = () => {
     // pedido y el cobro se acuerda con el repartidor. La pasarela es cosa del
     // módulo Courier, donde lo que se paga es la compra en el comercio.
     draft.startSearching(orderId)
-  }, [createOrder])
+  }, [createOrder, setStep, moveCameraTo])
 
   // Alto real del contenido de la espera. Solo crece: si se encogiera cada vez
   // que aparece o se va el botón de confirmar la tarifa, la hoja saltaría.

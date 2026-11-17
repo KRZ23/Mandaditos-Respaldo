@@ -89,7 +89,7 @@ export function CourierDeliveryScreen() {
   const offerEdited = useRef(false)
   const actionPending = useRef(false)
 
-  const { location, isReal } = useDeviceLocation()
+  const { location, isReal, refresh } = useDeviceLocation()
   const { address: resolved, isResolving } = useReverseGeocode(stage === 'pick' ? point : null)
 
   const fetchOrder = useCallback(async () => {
@@ -156,6 +156,25 @@ export function CourierDeliveryScreen() {
     setPoint(p)
     setTyped(false)
   }, [])
+
+  // 2026-11-17. "Mi ubicación", como en Mandados: lleva el pin B a donde está
+  // la persona. La dirección la pone la geocodificación inversa del punto.
+  const [locating, setLocating] = useState(false)
+  const locateMe = useCallback(async () => {
+    if (locating) return
+    setLocating(true)
+    try {
+      const aqui = await refresh()
+      userMovedPin.current = true
+      setPoint(aqui)
+      setTyped(false)
+      moveCameraTo(aqui)
+    } catch {
+      notify.warning('No pudimos obtener tu ubicación', 'Revisa el permiso de ubicación o mueve el mapa.')
+    } finally {
+      setLocating(false)
+    }
+  }, [locating, refresh, moveCameraTo])
 
   // La ruta solo existe con el destino confirmado: mientras se elige el punto
   // el mapa es del pin, como en Mandados.
@@ -418,6 +437,27 @@ export function CourierDeliveryScreen() {
           ) : null}
         </Animated.View>
 
+        {picking && (
+          <Animated.View
+            style={[styles.locateWrapper, { bottom: panelHeight + 12, opacity: fade }]}
+            pointerEvents={hidden ? 'none' : 'box-none'}
+          >
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Usar mi ubicación actual"
+              style={[styles.locateButton, clayShadow]}
+              onPress={() => void locateMe()}
+              disabled={locating}
+            >
+              {locating ? (
+                <ActivityIndicator size="small" color={Colors.primary} />
+              ) : (
+                <Ionicons name="locate" size={20} color={Colors.primary} />
+              )}
+            </TouchableOpacity>
+          </Animated.View>
+        )}
+
         {selecting ? (
           <>
         {/* Solo el panel esquiva el teclado: si lo hiciera la pantalla entera,
@@ -594,6 +634,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   top: { position: 'absolute', top: 0, left: 16, right: 16, gap: 8 },
   topRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  locateWrapper: { position: 'absolute', right: 16 },
+  locateButton: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
   back: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
   heading: { flex: 1, padding: 14, gap: 5, borderRadius: radius.lg, backgroundColor: Colors.surface },
   routePill: {
