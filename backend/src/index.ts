@@ -86,11 +86,14 @@ app.use(helmet())
  * credenciales se abren solo si `CORS_ORIGINS` está puesto (separado por comas):
  * en producción tiene que incluir el dominio del panel.
  */
+// El panel web vive en otro origen: sin exponerlas, el navegador esconde estas
+// cabeceras y no puede decirle al usuario cuánto falta tras un 429.
+const CABECERAS_DE_LIMITE = ['Retry-After', 'RateLimit-Reset', 'RateLimit-Remaining', 'RateLimit-Limit']
 const corsOrigins = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean)
 app.use(
   corsOrigins?.length
-    ? cors({ origin: corsOrigins, credentials: true })
-    : cors({ origin: '*' }),
+    ? cors({ origin: corsOrigins, credentials: true, exposedHeaders: CABECERAS_DE_LIMITE })
+    : cors({ origin: '*', exposedHeaders: CABECERAS_DE_LIMITE }),
 )
 
 // Tope al cuerpo de la petición. Sin límite, `express.json()` acepta el
