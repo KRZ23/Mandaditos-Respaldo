@@ -1,6 +1,7 @@
 import { destinoPromocion } from '../../utils/promotionNavigation'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Animated,
   View,
   Text,
   StyleSheet,
@@ -69,6 +70,19 @@ export const CourierHomeScreen = () => {
   const [query, setQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState<FilterId>('all')
   const insets = useSafeAreaInsets()
+
+  // 2026-11-17. La cabecera (menú, carrito, buscador) se esconde al bajar y
+  // vuelve apenas se sube un poco, como en las apps de delivery: ocupaba casi
+  // un cuarto de la pantalla todo el tiempo.
+  const [headerHeight, setHeaderHeight] = useState(140)
+  const scrollY = useRef(new Animated.Value(0)).current
+  const recorrido = Math.max(1, headerHeight - insets.top)
+  const headerShift = useMemo(
+    () =>
+      Animated.diffClamp(scrollY.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp' }), 0, recorrido)
+        .interpolate({ inputRange: [0, recorrido], outputRange: [0, -recorrido] }),
+    [scrollY, recorrido],
+  )
 
   const { location } = useDeviceLocation()
   const fetchMerchants = useCourierStore((s) => s.fetchMerchants)
@@ -183,7 +197,10 @@ export const CourierHomeScreen = () => {
   return (
     <View style={styles.container}>
       {/* Header Contextual */}
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+      <Animated.View
+        style={[styles.header, { paddingTop: insets.top + 8, transform: [{ translateY: headerShift }] }]}
+        onLayout={(e) => setHeaderHeight(Math.round(e.nativeEvent.layout.height))}
+      >
         <View style={styles.headerTop}>
           <View style={styles.headerLeftGroup}>
             <TouchableOpacity
@@ -245,8 +262,9 @@ export const CourierHomeScreen = () => {
           </View>
         </View>
 
+
         {/* Buscador Integrado */}
-        <View style={[styles.searchBar, clayShadow]}>
+        <View style={styles.searchBar}>
           <Ionicons name="search-outline" size={18} color={Colors.primary} />
           <TextInput
             style={styles.searchInput}
@@ -268,17 +286,21 @@ export const CourierHomeScreen = () => {
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </Animated.View>
 
-      <ScrollView
+      <Animated.ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingTop: headerHeight }}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
             colors={[Colors.primary]}
             tintColor={Colors.primary}
+            progressViewOffset={headerHeight}
           />
         }
       >
@@ -332,46 +354,20 @@ export const CourierHomeScreen = () => {
           </View>
         ) : (
           <>
-            {/* Banner Recíproco para volver a Mandados */}
-            <View style={styles.bannerWrapper}>
-              <TouchableOpacity
-                style={[styles.mandadosBanner, clayShadow]}
-                onPress={() => navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel="Ir a Mandados y traslados"
-              >
-                <View style={styles.mandadosBannerLeft}>
-                  <View style={styles.mandadosBannerIcon}>
-                    <Ionicons name="bicycle" size={18} color={Colors.success} />
-                  </View>
-                  <View style={styles.mandadosBannerTextWrap}>
-                    <Text style={styles.mandadosBannerTitle}>¿Necesitas enviar un paquete?</Text>
-                    <Text style={styles.mandadosBannerSubtitle}>
-                      Pide un repartidor por mandado o encargo
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.mandadosBannerBtn}>
-                  <Text style={styles.mandadosBannerBtnText}>Mandados</Text>
-                  <Ionicons name="arrow-forward" size={12} color={Colors.successText} />
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            {/* Categorías: Tira horizontal compacta (sin IA-slop de bloques gigantes) */}
+            {/* Categorías: cada tipo con su tono; la tarjeta entera es tocable. */}
             <View style={styles.categoriesWrapper}>
+              <Text style={styles.blockTitle}>¿Qué buscas hoy?</Text>
               <View style={styles.categoriesRow}>
                 {CATEGORIES.map((cat) => (
                   <TouchableOpacity
                     accessibilityRole="button"
                     key={cat.id}
-                    style={[styles.categoryTile, clayShadow]}
+                    style={[styles.categoryTile, { backgroundColor: cat.bg }]}
                     onPress={() => navigation.navigate('Category', { type: cat.id })}
-                    activeOpacity={0.75}
+                    activeOpacity={0.8}
                   >
-                    <View style={[styles.categoryTileIcon, { backgroundColor: cat.bg }]}>
-                      <Ionicons name={cat.icon} size={22} color={cat.color} />
+                    <View style={[styles.categoryTileIcon, clayShadow]}>
+                      <Ionicons name={cat.icon} size={24} color={cat.color} />
                     </View>
                     <Text style={styles.categoryTileName} numberOfLines={1}>
                       {cat.name}
@@ -379,6 +375,30 @@ export const CourierHomeScreen = () => {
                   </TouchableOpacity>
                 ))}
               </View>
+            </View>
+
+            {/* Volver a Mandados: una fila discreta, no compite con la comida. */}
+            <View style={styles.bannerWrapper}>
+              <TouchableOpacity
+                style={[styles.mandadosBanner, clayShadow]}
+                onPress={() => navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Ir a Mandados: envía un paquete o pide un encargo"
+              >
+                <View style={styles.mandadosBannerIcon}>
+                  <Ionicons name="cube-outline" size={22} color={Colors.success} />
+                </View>
+                <View style={styles.mandadosBannerTextWrap}>
+                  <Text style={styles.mandadosBannerTitle}>¿Necesitas enviar un paquete?</Text>
+                  <Text style={styles.mandadosBannerSubtitle} numberOfLines={1}>
+                    Un repartidor lo recoge y lo lleva
+                  </Text>
+                </View>
+                <View style={styles.mandadosBannerBtn}>
+                  <Ionicons name="arrow-forward" size={16} color={Colors.white} />
+                </View>
+              </TouchableOpacity>
             </View>
 
             <View style={styles.cartRule}><SingleMerchantNotice /></View>
@@ -446,6 +466,11 @@ export const CourierHomeScreen = () => {
               }}/>
 
             {/* Lista Principal de Comercios */}
+            {!loading && merchants.length > 0 && filteredNearby.length === 0 && (
+              <Text style={styles.filterEmpty}>
+                {activeFilter === 'promo' ? 'Ningún local cercano tiene promociones ahora.' : 'No hay locales para este filtro.'}
+              </Text>
+            )}
             {filteredNearby.length > 0 && (
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
@@ -525,19 +550,31 @@ export const CourierHomeScreen = () => {
         )}
 
         <View style={{ height: bottomSpace.scroll }} />
-      </ScrollView>
+      </Animated.ScrollView>
+
+      {/* La franja de la barra de estado no se va: sin ella el contenido
+          pasaría por debajo de la hora y la batería al esconder la cabecera. */}
+      <View style={[styles.statusStrip, { height: insets.top }]} pointerEvents="none" />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   cartRule:{marginHorizontal:20,marginTop:16},
+  blockTitle: { ...typography.bodyBold, fontSize: 17, color: Colors.textPrimary, marginBottom: 10 },
+  statusStrip: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 11, backgroundColor: Colors.surface },
+  filterEmpty: { ...typography.caption, color: Colors.textSecondary, marginHorizontal: 20, marginTop: 12 },
   discoveryRetry: {padding:16,marginHorizontal:20,borderRadius:16,backgroundColor:Colors.chipBg},
   container: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   header: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
     paddingHorizontal: spacing.margin,
     paddingBottom: spacing.md,
     backgroundColor: Colors.surface,
@@ -570,7 +607,7 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: Colors.chipBg,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: radius.full,
   },
   locationCity: {
@@ -621,12 +658,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     borderRadius: radius.lg,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
+    paddingVertical: spacing.sm + 3,
     gap: spacing.sm,
   },
   searchInput: {
     ...typography.body,
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.textPrimary,
     flex: 1,
     paddingVertical: 0,
@@ -635,91 +672,74 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   bannerWrapper: {
-    paddingHorizontal: spacing.margin,
+    marginHorizontal: spacing.margin,
     marginTop: spacing.md,
   },
   mandadosBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.surface,
+    gap: 12,
+    padding: 12,
     borderRadius: radius.lg,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: Colors.successBorder,
-  },
-  mandadosBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-    marginRight: 8,
+    backgroundColor: Colors.surface,
   },
   mandadosBannerIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.successBg,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: Colors.successBg,
   },
   mandadosBannerTextWrap: {
     flex: 1,
+    gap: 1,
   },
   mandadosBannerTitle: {
     ...typography.bodyBold,
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.textPrimary,
   },
   mandadosBannerSubtitle: {
-    ...typography.caption,
-    fontSize: 11,
+    ...typography.small,
     color: Colors.textSecondary,
   },
   mandadosBannerBtn: {
-    flexDirection: 'row',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.successBg,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-  },
-  mandadosBannerBtnText: {
-    ...typography.small,
-    fontFamily: 'NunitoSans_700Bold',
-    fontSize: 11,
-    color: Colors.successText,
+    justifyContent: 'center',
+    backgroundColor: Colors.success,
   },
   categoriesWrapper: {
-    paddingHorizontal: spacing.margin,
-    marginTop: spacing.md,
+    marginHorizontal: spacing.margin,
+    marginTop: spacing.md + 4,
   },
   categoriesRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
   },
   categoryTile: {
     flex: 1,
-    backgroundColor: Colors.surface,
     borderRadius: radius.lg,
-    paddingVertical: 10,
+    paddingTop: 14,
+    paddingBottom: 12,
     paddingHorizontal: 4,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   categoryTileIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   categoryTileName: {
     ...typography.small,
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: 'NunitoSans_700Bold',
     color: Colors.textPrimary,
     textAlign: 'center',
@@ -931,20 +951,18 @@ const styles = StyleSheet.create({
   nearbyCard: {
     backgroundColor: Colors.surface,
     borderRadius: radius.xl,
-    padding: spacing.md,
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
   },
   nearbyImage: {
-    width: 60,
-    height: 60,
-    borderRadius: radius.lg,
-    backgroundColor: Colors.background,
+    width: 76,
+    height: 76,
+    borderRadius: radius.md,
+    backgroundColor: Colors.chipBg,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
+    marginRight: 14,
   },
   nearbyInfo: {
     flex: 1,
@@ -958,7 +976,7 @@ const styles = StyleSheet.create({
   },
   nearbyName: {
     ...typography.bodyBold,
-    fontSize: 14,
+    fontSize: 16,
     color: Colors.textPrimary,
     flex: 1,
   },
