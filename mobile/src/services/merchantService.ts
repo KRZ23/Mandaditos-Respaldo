@@ -8,6 +8,8 @@ export interface Merchant {
   latitude: number
   longitude: number
   logoFileName: string | null
+  /** 2026-11-17: portada ancha que el dueño sube en el panel. Ausente en backends anteriores. */
+  bannerFileName?: string | null
   prepMinutes: number
   /**
    * El pedido sale a la flota al confirmarse, sin esperar a que el comercio lo

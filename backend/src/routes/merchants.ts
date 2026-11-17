@@ -189,6 +189,7 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       lat: string
       lng: string
       logo_file_name: string | null
+      banner_file_name: string | null
       default_prep_minutes: number
       delivery_radius_km: string
       menu_version: number
@@ -196,7 +197,7 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       immediate_dispatch: boolean
       payment_mode: string
     }>(
-      `SELECT id, name, kind, address, lat, lng, logo_file_name,
+      `SELECT id, name, kind, address, lat, lng, logo_file_name, banner_file_name,
               ${sqlPrepVisible('merchants')} AS default_prep_minutes, delivery_radius_km, menu_version, status,
               immediate_dispatch, payment_mode
          FROM merchants WHERE id = $1`,
@@ -230,6 +231,8 @@ router.get('/merchants/:id', requireAuth, async (req: Request, res: Response) =>
       latitude: Number(m.lat),
       longitude: Number(m.lng),
       logoFileName: m.logo_file_name,
+      // 2026-11-17: portada ancha de la ficha del local (migración 101).
+      bannerFileName: m.banner_file_name,
       prepMinutes: m.default_prep_minutes,
       // Ciclo 63: el checkout lo usa para decir qué va a pasar. Prometer una
       // preparación que no ocurre es peor que no decir nada.
@@ -426,7 +429,7 @@ router.get('/my-merchants', requireAuth, async (req: Request, res: Response) => 
 router.get('/merchant/:merchantId', async (req: Request, res: Response) => {
   try {
     const m = await queryOne<Record<string, any>>(
-      `SELECT id, name, kind, ruc, phone, address, lat, lng, logo_file_name, status,
+      `SELECT id, name, kind, ruc, phone, address, lat, lng, logo_file_name, banner_file_name, status,
               is_open, paused_until, default_prep_minutes, close_margin_minutes,
               delivery_radius_km, commission_rate, menu_version, yape_phone
          FROM merchants WHERE id = $1`,
@@ -449,6 +452,7 @@ router.get('/merchant/:merchantId', async (req: Request, res: Response) => {
       latitude: Number(m.lat),
       longitude: Number(m.lng),
       logoFileName: m.logo_file_name,
+      bannerFileName: m.banner_file_name,
       status: m.status,
       isOpen: m.is_open,
       pausedUntil: m.paused_until,

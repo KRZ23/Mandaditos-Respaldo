@@ -202,6 +202,61 @@ router.post(
   },
 )
 
+/**
+ * 2026-11-17. El banner es la portada de la ficha del local en la app: una
+ * imagen ancha que el logo cuadrado no cubre. Como el logo, es identidad del
+ * negocio y solo la cambia el dueño. Nadie más apunta a este archivo, así que
+ * el anterior se borra sin más.
+ */
+router.post(
+  '/merchant/:merchantId/banner',
+  requireAuth,
+  requireMerchantMember,
+  requireMerchantOwner,
+  upload.single('file'),
+  async (req: Request, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: 'Falta la imagen (JPG, PNG o WebP, hasta 3 MB)' })
+      return
+    }
+    try {
+      const previo = await queryOne<{ banner_file_name: string | null }>(
+        'SELECT banner_file_name FROM merchants WHERE id = $1',
+        [req.merchant!.id],
+      )
+      const { filename, url } = await guardar(req, req.file.buffer, req.file.mimetype)
+      await query('UPDATE merchants SET banner_file_name = $2 WHERE id = $1', [req.merchant!.id, filename])
+      // Después del UPDATE, por lo mismo que el logo.
+      await borrarSiEsNuestra(previo?.banner_file_name ?? null)
+      res.status(201).json({ bannerFileName: filename, url })
+    } catch (err) {
+      console.error('[MerchantImages] banner:', err)
+      res.status(500).json({ error: 'No pudimos guardar el banner' })
+    }
+  },
+)
+
+/** Quitar el banner: la app vuelve a usar una foto de la carta como portada. */
+router.delete(
+  '/merchant/:merchantId/banner',
+  requireAuth,
+  requireMerchantMember,
+  requireMerchantOwner,
+  async (req: Request, res: Response) => {
+    try {
+      const previo = await queryOne<{ banner_file_name: string | null }>(
+        'UPDATE merchants m SET banner_file_name = NULL FROM merchants p WHERE m.id = p.id AND m.id = $1 RETURNING p.banner_file_name',
+        [req.merchant!.id],
+      )
+      await borrarSiEsNuestra(previo?.banner_file_name ?? null)
+      res.json({ ok: true })
+    } catch (err) {
+      console.error('[MerchantImages] quitar banner:', err)
+      res.status(500).json({ error: 'No pudimos quitar el banner' })
+    }
+  },
+)
+
 /** La foto de un plato la cambia cualquiera que atienda: es trabajo de carta. */
 router.post(
   '/merchant/:merchantId/items/:itemId/photo',
