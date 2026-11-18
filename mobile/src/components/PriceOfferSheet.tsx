@@ -83,16 +83,39 @@ export const PriceOfferSheet = ({
   }, [fee])
   const [showMethods, setShowMethods] = useState(false)
 
+  /** Lo escrito, en soles con céntimos; `null` si todavía no es un número. */
+  const leer = (texto: string): number | null => {
+    const n = Number.parseFloat(texto.replace(',', '.'))
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null
+  }
+
+  // 2026-11-17. El precio escrito se guarda MIENTRAS se escribe. Antes solo al
+  // perder el foco o al tocar "Listo": el teclado decimal de iOS no tiene esa
+  // tecla, y cerrar la hoja con la X la desmontaba sin pasar por el blur, así
+  // que lo escrito se perdía y solo valían los botones de +S/.
+  const escribir = (texto: string) => {
+    setFeeInput(texto)
+    const n = leer(texto)
+    // Por debajo del mínimo puede ser un paso intermedio ("1" camino a "12"):
+    // se guarda recién al salir del campo, ya acotado.
+    if (n == null || n < MIN_FEE) return
+    // Que el efecto de arriba no reescriba el campo con "12.00" a media escritura.
+    ultimoFee.current = n
+    setFee(n)
+  }
+
   const commitFee = () => {
-    const parsed = Number.parseFloat(feeInput.replace(',', '.'))
-    if (!Number.isFinite(parsed) || parsed < MIN_FEE) {
-      setFeeInput(MIN_FEE.toFixed(2))
-      setFee(MIN_FEE)
-      return
-    }
-    const next = Math.round(parsed * 2) / 2
+    const n = leer(feeInput)
+    const next = n == null || n < MIN_FEE ? MIN_FEE : n
+    ultimoFee.current = next
     setFeeInput(next.toFixed(2))
     setFee(next)
+  }
+
+  /** Cerrar la hoja también confirma lo escrito. */
+  const cerrar = () => {
+    commitFee()
+    onDone()
   }
 
   const activeMethod = PAYMENT_METHODS.find((m) => m.value === paymentMethod) || PAYMENT_METHODS[0]
@@ -101,7 +124,7 @@ export const PriceOfferSheet = ({
     <View style={styles.content}>
       <View style={styles.header}>
         <Text style={styles.title}>Ofrece tu precio</Text>
-        <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={onDone}>
+        <TouchableOpacity hitSlop={8} accessibilityLabel="Cerrar" accessibilityRole="button" style={styles.closeButton} onPress={cerrar}>
           <Ionicons name="close" size={20} color={Colors.textSecondary} />
         </TouchableOpacity>
       </View>
@@ -111,7 +134,7 @@ export const PriceOfferSheet = ({
         <InputComponent
           style={styles.priceInput}
           value={feeInput}
-          onChangeText={setFeeInput}
+          onChangeText={escribir}
           onFocus={onInputFocus}
           onBlur={commitFee}
           onSubmitEditing={commitFee}
@@ -209,7 +232,7 @@ export const PriceOfferSheet = ({
         />
       </View>
 
-      <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={onDone}>
+      <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={cerrar}>
         <Text style={styles.buttonText}>Terminado</Text>
       </TouchableOpacity>
     </View>

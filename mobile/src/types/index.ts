@@ -142,6 +142,12 @@ export interface Order {
   foodPaymentProvider?: string | null
   /** Distingue el desistimiento sin reembolso de un incidente del comercio. */
   cancelReasonCode?: string | null
+  /**
+   * Plan 100: el reembolso de la comida tal como lo ve el cliente (el peor
+   * estado manda). `null` sin reembolso. `FAILED` se reintenta: para el
+   * cliente sigue en proceso.
+   */
+  refundStatus?: 'PENDING' | 'DONE' | 'FAILED' | null
   // ── Relevo (ciclo 38) ──
   /**
    * El encargo YA fue recogido y está en manos del repartidor anterior.

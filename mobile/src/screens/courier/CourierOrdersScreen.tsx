@@ -44,6 +44,11 @@ function faltaPagar(order: Order): boolean {
   )
 }
 
+/** Plan 100: hay plata del cliente que todavía no volvió (un FAILED se reintenta). */
+function reembolsoEnProceso(order: Order): boolean {
+  return order.refundStatus === 'PENDING' || order.refundStatus === 'FAILED'
+}
+
 const TONOS = {
   naranja: { fondo: Colors.chipBg, texto: Colors.primaryText, color: Colors.primary },
   verde: { fondo: Colors.successBg, texto: Colors.successText, color: Colors.success },
@@ -302,6 +307,11 @@ export const CourierOrdersScreen = () => {
                   {order.foodAmount != null ? `Comida ${formatCurrency(order.foodAmount)} · ` : ''}Reparto {formatCurrency(Number(order.deliveryFee) || 0)}
                 </Text>
               </>
+            ) : reembolsoEnProceso(order) ? (
+              <View style={styles.reembolso} accessibilityLabel="Reembolso en proceso">
+                <Ionicons name="time-outline" size={13} color={Colors.warning} />
+                <Text style={styles.reembolsoTexto}>Reembolso en proceso</Text>
+              </View>
             ) : (
               <Text style={styles.totalDetalle}>No se completó</Text>
             )}
@@ -506,6 +516,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     alignSelf: 'flex-start',
   },
+  reembolso: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: Colors.warningBg,
+  },
+  reembolsoTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold', color: Colors.warningText },
   chipTexto: { ...typography.small, fontFamily: 'NunitoSans_700Bold' },
   pie: {
     flexDirection: 'row',

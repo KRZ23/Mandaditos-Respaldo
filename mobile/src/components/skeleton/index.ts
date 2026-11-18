@@ -9,6 +9,7 @@ export {
   CourierOrderCardBones,
   CourierOrderListSkeleton,
   MerchantListSkeleton,
+  MerchantCoverListSkeleton,
   RowListSkeleton,
   CourierHomeSkeleton,
   MerchantGridSkeleton,

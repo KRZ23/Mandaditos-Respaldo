@@ -30,3 +30,6 @@ __pycache__/
 backend/clave-backups.txt
 clave-backups*.txt
 *.age-key
+
+# Scripts locales para grabar demos (repartidor, comercio y flota simulados)
+backend/scripts/demo-*.mjs

@@ -11,6 +11,7 @@ import { useBidStore } from '../store/bidStore'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import type { BidAcceptedEvent, DeliveryAssignedEvent } from '../ws/types'
 import type { RootStackParamList } from '../types/navigation'
+import { enviarSaludoAutomatico } from '../services/saludoAutomatico'
 
 export function useNotifications() {
   const appState = useRef(AppState.currentState)
@@ -285,7 +286,9 @@ export function useNotificationNavigator() {
       if (useAuthStore.getState().user?.role !== 'DRIVER') return
       useBidStore.getState().clear(data.orderId)
       useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
-        if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
+        if (!ok) return
+        void enviarSaludoAutomatico(data.orderId)
+        navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
       })
     }
     // Plan 93: el admin se lo asignó, o aceptó una sugerencia. Mismo camino:
@@ -294,7 +297,9 @@ export function useNotificationNavigator() {
       if (useAuthStore.getState().user?.role !== 'DRIVER') return
       useBidStore.getState().clear(data.orderId)
       useOrderStore.getState().adoptWonOrder(data.orderId).then((ok) => {
-        if (ok) navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
+        if (!ok) return
+        void enviarSaludoAutomatico(data.orderId)
+        navigation.navigate('DriverTabs', { screen: 'Main', params: { screen: 'ActiveDelivery' } })
       })
     }
     socket.on('bid:accepted', handleBidAccepted)

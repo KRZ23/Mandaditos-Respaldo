@@ -207,7 +207,7 @@ export const CourierHomeSkeleton = () => (
       <SectionHeaderBones />
       <View style={{ gap: spacing.sm + 4 }}>
         {repeat(3).map((i) => (
-          <MerchantRowBones key={i} />
+          <MerchantRowBones key={i} image={76} />
         ))}
       </View>
     </View>
@@ -239,30 +239,60 @@ export const MerchantGridSkeleton = ({ count = 9 }: { count?: number }) => (
 /** Ficha de un comercio: cabecera con foto y la carta en filas. */
 export const MerchantDetailSkeleton = () => (
   <Skeleton label="Cargando la carta" style={styles.screen}>
-    <View style={[styles.card, styles.merchantHeader]}>
-      <Bone width={80} height={80} radius={radius.lg} style={styles.mr16} />
-      <View style={styles.flex}>
-        <Bone width="70%" height={20} />
-        <Bone width="50%" height={12} style={styles.mt10} />
-        <View style={[styles.row, styles.mt12, { gap: 6 }]}>
-          <BonePill width={70} />
-          <BonePill width={60} />
+    {/* Portada (240) y tarjeta del local montada encima (-64), como MerchantScreen. */}
+    <Bone height={240} radius={0} />
+    <View style={{ paddingHorizontal: spacing.margin, marginTop: -64 }}>
+      <View style={[styles.card, { padding: spacing.md, borderRadius: radius.xl }]}>
+        <View style={styles.row}>
+          <Bone width={64} height={64} radius={radius.md} style={{ marginRight: 12 }} />
+          <View style={styles.flex}>
+            <Bone width="70%" height={20} />
+            <Bone width="55%" height={12} style={styles.mt10} />
+          </View>
+        </View>
+        <View style={[styles.row, styles.mt12, { gap: 8 }]}>
+          <BonePill width={78} height={28} />
+          <BonePill width={70} height={28} />
+          <BonePill width={64} height={28} />
         </View>
       </View>
     </View>
-    <View style={{ paddingHorizontal: spacing.margin }}>
-      <Bone width={120} height={16} style={{ marginBottom: spacing.md }} />
-      {repeat(5).map((i) => (
-        <View key={i} style={[styles.card, styles.productRow]}>
+    <View style={[styles.row, { gap: 8, paddingHorizontal: spacing.margin, paddingVertical: 10 }]}>
+      <BonePill width={90} height={36} />
+      <BonePill width={80} height={36} />
+      <BonePill width={70} height={36} />
+    </View>
+    <View style={{ paddingHorizontal: spacing.margin, paddingTop: spacing.md }}>
+      <Bone width={120} height={18} style={{ marginBottom: 12 }} />
+      {repeat(4).map((i) => (
+        <View key={i} style={[styles.card, styles.productRow, { padding: 12 }]}>
           <View style={styles.flex}>
             <Bone width="65%" height={14} />
             <Bone width="90%" height={10} style={styles.mt8} />
-            <Bone width={48} height={14} style={styles.mt10} />
+            <Bone width="70%" height={10} style={styles.mt8} />
+            <Bone width={56} height={16} style={styles.mt10} />
           </View>
-          <Bone width={56} height={56} radius={radius.md} style={{ marginLeft: spacing.md }} />
+          <Bone width={104} height={104} radius={radius.md} style={{ marginLeft: 12 }} />
         </View>
       ))}
     </View>
+  </Skeleton>
+)
+
+/** Filas de una categoría de Courier (`CategoryScreen`, debajo de la portada): foto de 84. */
+export const MerchantCoverListSkeleton = ({ count = 4, style }: { count?: number; style?: StyleProp<ViewStyle> }) => (
+  <Skeleton label="Cargando comercios" style={style}>
+    <Bone width={130} height={11} style={{ marginTop: spacing.md, marginBottom: 8 }} />
+    {repeat(count).map((i) => (
+      <View key={i} style={[styles.card, styles.row, { padding: 10, marginBottom: 10 }]}>
+        <Bone width={84} height={84} radius={radius.md} style={{ marginRight: 12 }} />
+        <View style={styles.flex}>
+          <Bone width="60%" height={15} />
+          <Bone width="80%" height={10} style={styles.mt8} />
+          <Bone width="55%" height={10} style={styles.mt10} />
+        </View>
+      </View>
+    ))}
   </Skeleton>
 )
 
