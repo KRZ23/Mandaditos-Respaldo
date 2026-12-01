@@ -34,6 +34,8 @@ import { courierPriority, inCourierFocus } from '../../utils/courierFocus'
 import { SingleMerchantNotice } from '../../components/courier/SingleMerchantNotice'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { etiquetaPreparacion } from '../../utils'
+import { EmptyState } from '../../components/EmptyState'
+import { useFuncionesStore } from '../../store/funcionesStore'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList>
 
@@ -61,7 +63,42 @@ function formatearDistancia(km: number): string {
   return km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`
 }
 
+/**
+ * 2026-11-30: con Courier apagado desde Ajustes del admin, la portada no carga
+ * el catálogo (el servidor lo rechaza con 409) sino un aviso claro. Se llega acá
+ * solo por una notificación vieja o un pedido en curso; esos siguen en el menú,
+ * en "Mis pedidos".
+ */
 export const CourierHomeScreen = () => {
+  const courierEnabled = useFuncionesStore((s) => s.courierEnabled)
+  return courierEnabled ? <CourierHomeContent /> : <CourierPausado />
+}
+
+const CourierPausado = () => {
+  const navigation = useNavigation<NavigationProp>()
+  const insets = useSafeAreaInsets()
+  return (
+    <View style={[styles.container, { paddingTop: insets.top + 8 }]}>
+      <TouchableOpacity
+        style={[styles.menuButton, { marginLeft: 20 }]}
+        onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+        accessibilityRole="button"
+        accessibilityLabel="Abrir menú"
+      >
+        <Ionicons name="menu" size={22} color={Colors.textPrimary} />
+      </TouchableOpacity>
+      <EmptyState
+        icon="storefront-outline"
+        title="Restaurantes y tiendas no están disponibles por ahora"
+        subtitle="Por ahora solo hacemos mandados. Si tienes un pedido en curso, sigue en «Mis pedidos» del menú."
+        buttonLabel="Pedir un mandado"
+        onButtonPress={() => navigation.dispatch(CommonActions.navigate({ name: 'ClientTabs' }))}
+      />
+    </View>
+  )
+}
+
+const CourierHomeContent = () => {
   const bottomSpace = useBottomSpace()
   const navigation = useNavigation<NavigationProp>()
   const user = useAuthStore((s) => s.user)

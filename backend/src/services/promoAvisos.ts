@@ -1,5 +1,6 @@
 import { query, queryOne } from '../db'
 import { notifyMerchant, notifyUsers } from './notifications'
+import { courierHabilitado } from './ajustes'
 
 // ============================================================
 // Avisos de promociones (2026-11-15) — ver plan/99-notificaciones.md
@@ -11,6 +12,9 @@ import { notifyMerchant, notifyUsers } from './notifications'
  * promocional: respeta preferencias, horario y tope diario.
  */
 export async function avisarPromoNueva(promoId: string): Promise<void> {
+  // Con Courier apagado (Ajustes del admin) no se invita a pedir comida: la
+  // notificación llevaría a un catálogo que el servidor rechaza.
+  if (!(await courierHabilitado())) return
   const p = await queryOne<{ id: string; merchant_id: string; name: string; conditions_text: string; merchant: string; reactivada: boolean }>(
     `SELECT p.id, p.merchant_id, p.name, p.conditions_text, m.name AS merchant,
             EXISTS (SELECT 1 FROM promo_redemptions r WHERE r.promotion_id = p.id) AS reactivada
