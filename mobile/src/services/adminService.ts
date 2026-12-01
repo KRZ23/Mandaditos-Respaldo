@@ -332,6 +332,16 @@ export class AdminService {
     return this.api.post(`/admin/refunds/${id}/retry`, { reason })
   }
 
+  // ── Ajustes de la plataforma (2026-11-30) ──
+
+  async settings(): Promise<{ courierEnabled: boolean; updatedAt: string | null }> {
+    return this.api.get('/admin/settings')
+  }
+
+  async setCourierEnabled(enabled: boolean, reason: string): Promise<{ courierEnabled: boolean; updatedAt: string | null }> {
+    return this.api.put('/admin/settings/courier', { enabled, reason })
+  }
+
   // ── Finanzas (ciclo 86) ──
   // Solo lectura. Sin período, el servidor toma los últimos 30 días.
 

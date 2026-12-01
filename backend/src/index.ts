@@ -18,6 +18,8 @@ import accountDeletionRoutes from './routes/accountDeletion'
 import marcaRoutes from './routes/marca'
 import pricingRoutes from './routes/pricing'
 import appVersionRoutes from './routes/appVersion'
+import ajustesRoutes from './routes/ajustes'
+import { bloquearCourierApagado } from './services/ajustes'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import chatSafetyRoutes from './routes/chatSafety'
@@ -149,6 +151,8 @@ app.use(marcaRoutes)
 app.use(pricingRoutes)
 // 2026-11-13: sin sesión. La app pregunta si hay una versión nueva antes de entrar.
 app.use(appVersionRoutes)
+// 2026-11-30: el interruptor de Courier del panel admin.
+app.use(ajustesRoutes)
 app.use(attachmentRoutes)
 app.use(messageRoutes)
 app.use(chatSafetyRoutes)
@@ -158,6 +162,8 @@ app.use(sugerenciaRoutes)
 app.use(sosRoutes)
 // Courier (ciclo 44). Va al final: sus rutas viven bajo /merchants y
 // /merchant/:merchantId, que no compiten con ningún literal de las anteriores.
+// Con Courier apagado, nadie empieza un pedido nuevo (catálogo, carta, checkout).
+app.use(bloquearCourierApagado)
 app.use(merchantRoutes)
 app.use(merchantGroupRoutes)
 app.use(comandasRoutes)

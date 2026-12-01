@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useSplashStore } from '../../store/splashStore'
+import { useFuncionesStore } from '../../store/funcionesStore'
 import { formatDistance, formatDuration } from '../../utils'
 import {
   View,
@@ -203,6 +204,8 @@ export const HomeScreen = () => {
     },
     [navigation],
   )
+  // 2026-11-30: el aviso de Courier solo sale si el admin lo tiene abierto.
+  const courierEnabled = useFuncionesStore((st) => st.courierEnabled)
   const handleGoToCourier = useCallback(() => {
     navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' }))
   }, [navigation])
@@ -995,7 +998,7 @@ export const HomeScreen = () => {
 
   const pickingContent = (
     <>
-      {step === 'pickup' && (
+      {step === 'pickup' && courierEnabled && (
         <TouchableOpacity
           style={styles.courierBanner}
           onPress={handleGoToCourier}

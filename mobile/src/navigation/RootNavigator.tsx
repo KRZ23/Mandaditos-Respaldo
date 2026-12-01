@@ -23,6 +23,7 @@ import { useNotifications, useNotificationNavigator } from '../hooks/useNotifica
 import { useChatSocket } from '../hooks/useChatSocket'
 import { useAppNotifications } from '../hooks/useAppNotifications'
 import { useSeguirMisPedidos } from '../hooks/useSeguirMisPedidos'
+import { useCargarFunciones } from '../store/funcionesStore'
 import { useOfertasEntrantes } from '../hooks/useOfertasEntrantes'
 import { OfertaEntranteSheet } from '../components/OfertaEntranteSheet'
 import { SugerenciaSheet } from '../components/SugerenciaSheet'
@@ -63,6 +64,8 @@ const chatScreenOptions = {
 export const RootNavigator = () => {
   const { user, isLoading, restoreSession } = useAuthStore()
   const postAuthPending = usePostAuthStore((s) => s.pending)
+  // 2026-11-30: si Courier está abierto (lo decide el admin en Ajustes).
+  useCargarFunciones()
 
   useEffect(() => {
     restoreSession()
