@@ -1,6 +1,7 @@
 import * as Location from 'expo-location'
 import * as TaskManager from 'expo-task-manager'
 import * as Notifications from 'expo-notifications'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { API_BASE_URL } from '../config/api'
 import { apiService } from '../services'
 import { getTokens } from '../lib/tokenStorage'
@@ -149,26 +150,32 @@ export async function pedirPermisoNotificaciones(): Promise<boolean> {
 }
 
 /**
- * Arranca el rastreo en segundo plano. Idempotente: si ya estaba corriendo, no
- * hace nada.
+ * Versión de las opciones con que se arranca la tarea. Una tarea ya corriendo
+ * conserva las opciones con que nació —sobrevive a una actualización por aire—,
+ * así que al cambiarlas hay que subir este número para que se reinicie.
  *
- * @returns `true` si quedó activo.
+ * 2 (2026-12-01): `distanceInterval` 50 → 0. Con 50 m el sistema solo entregaba
+ * posiciones si el teléfono se movía, y un repartidor esperando estacionado con
+ * la pantalla apagada dejaba de reportar: a los cinco minutos el barrido de
+ * presencia lo sacaba de línea.
  */
-export async function iniciarUbicacionSegundoPlano(): Promise<boolean> {
-  if (await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK)) return true
-  if (!(await pedirPermisoSegundoPlano())) return false
+const VERSION_OPCIONES = 2
+const VERSION_OPCIONES_KEY = 'mandaditos_ubicacion_segundo_plano_version'
 
+async function arrancarTarea(): Promise<void> {
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy: Location.Accuracy.Balanced,
     // Más espaciado que en primer plano: acá no se dibuja el recorrido, solo se
     // mantiene viva la presencia y la posición aproximada.
     timeInterval: 30_000,
-    distanceInterval: 50,
+    // 0 a propósito: el reporte es también el "sigo aquí" del repartidor, y
+    // tiene que llegar aunque esté quieto esperando un mandado.
+    distanceInterval: 0,
     // El sistema agrupa lo que pueda antes de despertar la app. Con dos minutos
     // se sigue reportando muy por debajo de los cinco que tarda el barrido en
     // apagar a alguien.
     deferredUpdatesInterval: 120_000,
-    deferredUpdatesDistance: 100,
+    deferredUpdatesDistance: 0,
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: true,
     foregroundService: {
@@ -177,6 +184,53 @@ export async function iniciarUbicacionSegundoPlano(): Promise<boolean> {
       notificationColor: Colors.primary,
     },
   })
+  await AsyncStorage.setItem(VERSION_OPCIONES_KEY, String(VERSION_OPCIONES)).catch(() => {})
+}
+
+/**
+ * Si la tarea corre con opciones viejas, la reinicia con las actuales.
+ * @returns `true` si quedó corriendo con las opciones vigentes.
+ */
+async function asegurarOpcionesVigentes(): Promise<boolean> {
+  if (!(await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK))) return false
+  const version = await AsyncStorage.getItem(VERSION_OPCIONES_KEY).catch(() => null)
+  if (version !== String(VERSION_OPCIONES)) {
+    await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK)
+    await arrancarTarea()
+  }
+  return true
+}
+
+/**
+ * Arranca el rastreo en segundo plano. Idempotente: si ya estaba corriendo con
+ * las opciones vigentes, no hace nada. Pide los permisos que falten.
+ *
+ * @returns `true` si quedó activo.
+ */
+export async function iniciarUbicacionSegundoPlano(): Promise<boolean> {
+  if (await asegurarOpcionesVigentes()) return true
+  if (!(await pedirPermisoSegundoPlano())) return false
+  await arrancarTarea()
+  return true
+}
+
+/**
+ * Vuelve a poner el rastreo en marcha si el servidor tiene al repartidor en
+ * línea y la tarea no está corriendo: Android pudo haber matado el servicio, o
+ * la app se reinstaló, y el interruptor diría "En línea" sin que nada reporte
+ * en segundo plano. A diferencia de `iniciarUbicacionSegundoPlano`, **no pide
+ * permisos**: corre cada vez que la app vuelve a primer plano, y un diálogo ahí
+ * sería un acoso.
+ *
+ * @returns `true` si quedó activo.
+ */
+export async function reanudarUbicacionSegundoPlano(): Promise<boolean> {
+  if (await asegurarOpcionesVigentes()) return true
+  const primerPlano = await Location.getForegroundPermissionsAsync()
+  if (primerPlano.status !== 'granted') return false
+  const segundoPlano = await Location.getBackgroundPermissionsAsync()
+  if (segundoPlano.status !== 'granted') return false
+  await arrancarTarea()
   return true
 }
 
