@@ -731,8 +731,14 @@ de `/merchants/:id/menu`) y como foto de la tarjeta en la pantalla Promociones (
 | GET | /gps/drivers | JWT (PLATFORM_ADMIN) | Conductores online con nombre y coordenada exacta |
 | GET | /gps/track/:driverId | JWT | Última posición — solo el propio repartidor o su cliente |
 
-Un repartidor que lleva más de `DRIVER_STALE_MINUTES` (5) sin reportar posición pasa a offline
-solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `driver:offline`.
+**En línea = en turno y con el interruptor encendido (2026-12-01).** Dejar de reportar posición (app
+cerrada, pantalla apagada) **ya no** saca de línea: la push de mandado nuevo le llega igual y al abrir
+la app reporta. El barrido de `services/presence.ts` (cada minuto) lo saca solo cuando su turno deja de
+cubrir la hora actual —salvo con entrega en curso o custodia—, con `driver:offline` (`shift_ended`) y
+push. `DRIVER_STALE_MINUTES` (10, variable de entorno) es ahora solo cuán reciente tiene que ser la
+posición para **usarla**: puntos cercanos, sugerencias de traspaso, candidatos del admin y ofertar (la
+app manda la posición actual y reintenta si estaba vieja). En segundo plano la app reporta cada 60 s
+libre y cada 30 s con entrega, aunque esté quieta.
 
 ### Offline
 | Método | Ruta | Auth | Descripción |

@@ -5,7 +5,6 @@ import { requireAuth, requireRole } from '../middleware/auth'
 import { withdrawBidsOfOfflineDrivers } from '../services/bidSweep'
 import { getCurrentShift, shiftCoversCurrent } from '../utils/shifts'
 import type { ShiftType } from '../config/shifts'
-import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import type { DbGpsTrack } from '../types/db'
 
 const router = Router()
@@ -110,11 +109,13 @@ router.get('/gps/me', requireAuth, requireRole('DRIVER'), async (req: Request, r
     // `updated_at` es `timestamp` sin zona y se escribe con `now()` de una base en
     // UTC: sin el AT TIME ZONE, un proceso en America/Lima lo leía cinco horas
     // corrido y la app mostraba "En vivo -17913s". Mismo fallo que el ciclo 69.
+    //
+    // 2026-12-01: sin filtro de frescura. "En línea" es "en turno y no apagó el
+    // interruptor"; una posición vieja no lo saca (ver `services/presence.ts`).
     const track = await queryOne<DbGpsTrack>(
-      `SELECT (is_online AND updated_at > now() - ($2 || ' minutes')::interval) AS is_online,
-              updated_at AT TIME ZONE 'UTC' AS updated_at
+      `SELECT is_online, updated_at AT TIME ZONE 'UTC' AS updated_at
          FROM driver_gps_track WHERE driver_id = $1`,
-      [req.user!.userId, String(DRIVER_STALE_MINUTES)]
+      [req.user!.userId]
     )
     // Sin fila es un repartidor que nunca se conectó: offline, no un error.
     res.json({ isOnline: track?.is_online ?? false, updatedAt: track?.updated_at ?? null })
