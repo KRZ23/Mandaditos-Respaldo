@@ -4,6 +4,7 @@ import { ORDER_PENDING_TTL_MINUTES } from '../config/orderLifetime'
 import { SQL_COMERCIO_PEDIBLE } from './merchantAvailability'
 import { enHorarioDePromos, horaLima, notifyMerchant, notifyUser, purgarRegistroPush } from './notifications'
 import { purgarChatComercio } from './chatComercio'
+import { courierHabilitado } from './ajustes'
 
 // ============================================================
 // Recordatorios y avisos programados (2026-11-15)
@@ -220,6 +221,9 @@ export async function avisarPromosPorTerminar(): Promise<number> {
        FROM menu_promotions p JOIN merchants m ON m.id = p.merchant_id
       WHERE p.is_active AND p.ends_at BETWEEN now() AND now() + interval '3 hours'`,
   )
+  // El aviso al comercio sigue; el de "te queda 1 uso" al cliente, solo con
+  // Courier abierto (2026-11-30).
+  const courierAbierto = promos.length > 0 && (await courierHabilitado())
   for (const p of promos) {
     await notifyMerchant(
       p.merchant_id,
@@ -228,7 +232,7 @@ export async function avisarPromosPorTerminar(): Promise<number> {
       { type: 'merchant_promo_ending', promoId: p.id },
       { clave: `promo_ending:${p.id}` },
     )
-    if (!p.max_per_customer || p.max_per_customer < 2) continue
+    if (!courierAbierto || !p.max_per_customer || p.max_per_customer < 2) continue
     const clientes = await query<{ client_id: string; usados: number }>(
       `SELECT client_id, sum(uses)::int AS usados FROM promo_usage
         WHERE promotion_id = $1 GROUP BY client_id HAVING sum(uses) < $2`,
@@ -255,6 +259,8 @@ export async function avisarPromosPorTerminar(): Promise<number> {
  */
 export async function promoDelDia(): Promise<number> {
   if (!enHorarioDePromos() || horaLima() < PROMO_DIA_HORA) return 0
+  // Con Courier apagado no hay comida que ofrecer.
+  if (!(await courierHabilitado())) return 0
   const dia = hoyLima()
   const filas = await query<{
     client_id: string

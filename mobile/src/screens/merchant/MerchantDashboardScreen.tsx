@@ -18,6 +18,7 @@ import { typography, clayShadow, radius, spacing } from '../../theme/claymorphis
 import { apiService } from '../../services'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { formatCurrency } from '../../utils'
+import { useFuncionesStore } from '../../store/funcionesStore'
 
 interface MerchantInfo {
   id: string
@@ -78,6 +79,9 @@ interface ComandasData {
 type TabSeccion = 'pedidos' | 'reportes'
 
 export const MerchantDashboardScreen = () => {
+  // 2026-11-30: con Courier apagado desde Ajustes del admin no llegan pedidos
+  // nuevos; sin este aviso el local creería que algo se rompió.
+  const courierEnabled = useFuncionesStore((s) => s.courierEnabled)
   const bottomSpace = useBottomSpace()
   const { elegirOrigen } = useProfilePhoto()
   const [activeSection, setActiveSection] = useState<TabSeccion>('pedidos')
@@ -178,6 +182,19 @@ export const MerchantDashboardScreen = () => {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
         showsVerticalScrollIndicator={false}
       >
+        {!courierEnabled && (
+          <View style={styles.pausa} accessibilityRole="alert">
+            <Ionicons name="pause-circle-outline" size={22} color={Colors.warningText} />
+            <View style={styles.pausaTextos}>
+              <Text style={styles.pausaTitulo}>Los pedidos por la app están pausados</Text>
+              <Text style={styles.pausaDetalle}>
+                Por ahora Mandaditos solo ofrece mandados, así que no te llegarán pedidos nuevos. Los que ya
+                tienes en curso siguen con normalidad.
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Card Estado del Comercio */}
         {merchant && (
           <View style={[styles.headerCard, clayShadow]}>
@@ -511,6 +528,19 @@ export const MerchantDashboardScreen = () => {
 }
 
 const styles = StyleSheet.create({
+  pausa: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 14,
+    marginBottom: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    backgroundColor: Colors.warningBg,
+  },
+  pausaTextos: { flex: 1, gap: 4 },
+  pausaTitulo: { ...typography.bodyBold, color: Colors.warningText },
+  pausaDetalle: { ...typography.small, color: Colors.textPrimary },
   pantalla: {
     flex: 1,
     backgroundColor: Colors.background,

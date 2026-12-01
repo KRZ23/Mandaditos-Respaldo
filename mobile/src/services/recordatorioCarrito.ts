@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
 import { useCartStore } from '../store/cartStore'
 import { preferenciasLocales } from './notificationPrefsService'
+import { useFuncionesStore } from '../store/funcionesStore'
 
 // ============================================================
 // Carrito abandonado (2026-11-15, plan 99)
@@ -11,6 +12,7 @@ import { preferenciasLocales } from './notificationPrefsService'
 // recordatorio es una notificación LOCAL que se reprograma cada vez que el
 // carrito cambia y se cancela al vaciarlo (también al pagar, que lo vacía).
 // Es promocional: respeta el interruptor "Promociones y ofertas".
+// Con Courier apagado desde Ajustes del admin no se recuerda nada (2026-11-30).
 
 const CLAVE_ID = 'mandaditos:recordatorio-carrito'
 /** Cuánto esperar sin tocar el carrito antes de recordar. */
@@ -29,6 +31,7 @@ async function cancelarAnterior(): Promise<void> {
 async function reprogramar(cantidad: number): Promise<void> {
   await cancelarAnterior()
   if (cantidad === 0 || Platform.OS === 'web') return
+  if (!useFuncionesStore.getState().courierEnabled) return
   const prefs = await preferenciasLocales()
   if (!prefs.promociones) return
   const { status } = await Notifications.getPermissionsAsync()
@@ -70,9 +73,15 @@ export function iniciarRecordatorioCarrito(): () => void {
     const cantidad = estado.items.reduce((s, i) => s + i.quantity, 0)
     temporizador = setTimeout(() => void reprogramar(cantidad), 1500)
   })
+  // Si el admin apaga Courier, el recordatorio que ya estaba programado se cancela.
+  const desuscribirFunciones = useFuncionesStore.subscribe((estado, previo) => {
+    if (previo.courierEnabled && !estado.courierEnabled) void cancelarAnterior()
+  })
+  if (!useFuncionesStore.getState().courierEnabled) void cancelarAnterior()
   return () => {
     iniciado = false
     clearTimeout(temporizador)
     desuscribir()
+    desuscribirFunciones()
   }
 }

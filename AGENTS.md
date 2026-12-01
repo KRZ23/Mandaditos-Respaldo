@@ -1928,6 +1928,13 @@ panel en la app (`AjustesScreen`): el interruptor abre la hoja del motivo y reci
   destino, pago, ofertas, cocina del panel— sigue funcionando. Caché de 10 s por instancia.
 - Es solo JavaScript: llega por aire. Las builds viejas sin este cambio siguen mostrando Courier, pero
   el servidor les rechaza el catálogo.
+- **Avisos (2026-11-30):** apagado, el backend no manda promociones a clientes (`promo_new`,
+  `promo_today`, `promo_last_use`; el aviso al local de que su promo termina sí sale). La app no programa
+  el recordatorio de carrito y cancela el que había, y tocar una de esas notificaciones no abre Courier.
+- **Si igual se llega a Courier** (notificación vieja), la portada muestra "Restaurantes y tiendas no
+  están disponibles por ahora" con un botón a Mandados, en vez del error genérico del catálogo.
+- **Comercio:** el tablero del modo comercio de la app avisa que los pedidos están pausados. El panel
+  web (`Restaurante-mandaditos`) todavía no lo hace.
 
 ### Aviso de versión nueva (2026-11-13)
 
