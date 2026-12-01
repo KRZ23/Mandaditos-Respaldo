@@ -1755,6 +1755,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `92_avance_al_recojo.sql` | 2026-11-12: `deliveries.progress_dist_m/progress_at` (avance al recojo), `stale_release_at` (cuándo se le quitará, tal como se avisó) y `arrive_by` (plazo según la distancia) |
 | `100_chat_comercio_y_reembolsos.sql` | Plan 100: `orders.closed_at` y `refunds.completed_at` (por trigger) y `merchant_chat_messages` |
 | `99_notificaciones.sql` | Plan 99: `notification_preferences`, `notification_log`, `push_tokens.channels` y `web_push_subscriptions` |
+| `102_ajustes_plataforma.sql` | 2026-11-30: `platform_settings` (clave → JSONB) con `courier_enabled = false`, y `SETTING` en el CHECK de `admin_audit.target_type` |
 | `88_dni_y_fecha_nacimiento.sql` | 2026-11-09: `users.dni` (CHECK 8 dígitos, único entre cuentas vivas: `users_dni_unico`) y `users.birth_date`. Nullable: las cuentas anteriores, las del panel y las de Google no los tienen. La edad no se guarda, se calcula. El borrado de cuenta (ciclo 66) limpia los dos |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
@@ -1908,6 +1909,25 @@ no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al bac
   rompe. No se usa `fingerprint` porque `app.config.js` cambia `usesCleartextTraffic` según el perfil
   y la huella no coincidiría entre la build y la actualización.
 - La app busca la actualización al abrir y la aplica en el siguiente arranque.
+
+### Courier se apaga desde Ajustes del admin (2026-11-30)
+
+Por ahora solo se ofrece Mandaditos. `platform_settings` (migración `102_ajustes_plataforma.sql`)
+guarda `courier_enabled`, que **nace en `false`**. El admin lo cambia en la pestaña **Ajustes** de su
+panel en la app (`AjustesScreen`): el interruptor abre la hoja del motivo y recién al confirmar llama a
+`PUT /admin/settings/courier { enabled, reason }`, que deja `SETTING_UPDATED` en `admin_audit`
+(target `SETTING`, con el antes y el después).
+
+- **App:** `GET /app/features` (sin sesión) → `{ courierEnabled }`, al abrir y al volver a primer plano
+  (`store/funcionesStore.ts`, montado en el `RootNavigator`). Apagado, no salen el selector
+  Mandados | Courier del menú ni el aviso "¿Buscas restaurantes o tiendas?" del mapa. Mientras no
+  sabe, lo esconde.
+- **Servidor:** `bloquearCourierApagado` (`services/ajustes.ts`) responde 409 `courier_deshabilitado`
+  a lo que sirve para empezar un pedido: `GET /courier/discovery`, `GET /merchants`, `GET /catalog*`,
+  `GET /merchants/:id/menu` y el checkout (y su vista previa). Lo que ya está en curso —seguimiento,
+  destino, pago, ofertas, cocina del panel— sigue funcionando. Caché de 10 s por instancia.
+- Es solo JavaScript: llega por aire. Las builds viejas sin este cambio siguen mostrando Courier, pero
+  el servidor les rechaza el catálogo.
 
 ### Aviso de versión nueva (2026-11-13)
 

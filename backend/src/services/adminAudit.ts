@@ -42,8 +42,10 @@ export type AdminAction =
   | 'USER_BADGE_GRANTED'
   | 'USER_BADGE_REVOKED'
   | 'BADGE_CREATED'
+  // 2026-11-30: interruptores de la plataforma (Courier abierto o no).
+  | 'SETTING_UPDATED'
 
-export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT' | 'BADGE'
+export type AdminTarget = 'ORDER' | 'USER' | 'DOCUMENT' | 'MERCHANT' | 'BADGE' | 'SETTING'
 
 /**
  * Deja constancia.

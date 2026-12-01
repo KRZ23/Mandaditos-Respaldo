@@ -137,4 +137,6 @@ export type AdminScreensParamList = {
   Reportes: undefined
   /** Ciclo 81: reembolsos de comida; los fallidos se reintentan acá. */
   Reembolsos: undefined
+  /** 2026-11-30: interruptores de la plataforma (Courier abierto o no). */
+  Ajustes: undefined
 }

@@ -30,6 +30,7 @@ export const AdminTabs = () => {
       { route: 'Comercios', label: 'Comercios', icon: 'storefront-outline' },
       { route: 'Reportes', label: 'Reportes', icon: 'flag-outline' },
       { route: 'Reembolsos', label: 'Reembolsos', icon: 'return-down-back-outline' },
+      { route: 'Ajustes', label: 'Ajustes', icon: 'settings-outline', dividerBefore: true },
     ],
     [],
   )
