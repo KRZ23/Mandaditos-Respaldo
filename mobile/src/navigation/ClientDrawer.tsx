@@ -7,6 +7,7 @@ import { AppDrawerContent, type DrawerItem } from './AppDrawerContent'
 import { TrackingScreen } from '../screens/client/TrackingScreen'
 import { useOrderStore } from '../store/orderStore'
 import { useAuthStore } from '../store/authStore'
+import { useFuncionesStore } from '../store/funcionesStore'
 import { puedePasarA, useCambiarModo } from '../components/CambiarModoButton'
 import { Colors } from '../theme/colors'
 import { typography } from '../theme/claymorphism'
@@ -24,6 +25,8 @@ export const ClientDrawer = () => {
   const fetchOrders = useOrderStore((s) => s.fetchOrders)
   const logout = useAuthStore((s) => s.logout)
   const user = useAuthStore((s) => s.user)
+  // Con Courier apagado desde Ajustes del admin, el menú no ofrece el selector.
+  const courierEnabled = useFuncionesStore((s) => s.courierEnabled)
   const { cambiar: pasarARepartidor, texto: textoRepartidor } = useCambiarModo('DRIVER')
   const { cambiar: pasarAComercio, texto: textoComercio } = useCambiarModo('MERCHANT')
 
@@ -70,11 +73,15 @@ export const ClientDrawer = () => {
             items={[...items, ...itemsOtrosModos]}
             onLogout={logout}
             // 2026-11-09: Mandados y Courier como selector arriba, no como ítem.
-            modulo={{
-              actual: 'mandados',
-              irAMandados: () => {},
-              irACourier: () => props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' })),
-            }}
+            modulo={
+              courierEnabled
+                ? {
+                    actual: 'mandados',
+                    irAMandados: () => {},
+                    irACourier: () => props.navigation.dispatch(CommonActions.navigate({ name: 'CourierModule' })),
+                  }
+                : undefined
+            }
           />
         )}
         screenOptions={{

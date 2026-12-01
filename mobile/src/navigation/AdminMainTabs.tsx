@@ -10,6 +10,7 @@ import { DriverShiftsScreen } from '../screens/admin/DriverShiftsScreen'
 import { MerchantsScreen } from '../screens/admin/MerchantsScreen'
 import { ReportesScreen } from '../screens/admin/ReportesScreen'
 import { ReembolsosScreen } from '../screens/admin/ReembolsosScreen'
+import { AjustesScreen } from '../screens/admin/AjustesScreen'
 import { hiddenTabBar, pagerStyles } from './pagerConfig'
 import type { AdminScreensParamList } from '../types/navigation'
 
@@ -31,6 +32,7 @@ export const AdminMainTabs = () => (
       <Tab.Screen name="Comercios" component={MerchantsScreen} />
       <Tab.Screen name="Reportes" component={ReportesScreen} />
       <Tab.Screen name="Reembolsos" component={ReembolsosScreen} />
+      <Tab.Screen name="Ajustes" component={AjustesScreen} />
     </Tab.Navigator>
   </View>
 )

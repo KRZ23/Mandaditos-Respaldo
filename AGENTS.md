@@ -1184,12 +1184,16 @@ en `ASSIGNED_STALE_MINUTES` (12) o dejaba de reportar GPS, sin avisar a nadie. A
 
 ### Splash animado y escenas de iOS 27 (2026-11-03)
 
-**Splash.** `mobile/src/components/splash/` traduce `docs/splash/splash_mandaditos.html` (la
-referencia exacta): moto por la avenida, zoom de cámara en la recta final y logo. Se monta en
-`App.tsx` **encima** de la app, que arranca debajo en paralelo; se va con un fundido cuando terminaron
-la animación y `restoreSession` (o 3 s después, si la sesión se cuelga). Corre en el hilo de UI con
-Reanimated; las transformaciones del SVG se animan por la prop nativa `matrix` de react-native-svg,
-porque `transform` solo se traduce en el render de JS. El splash nativo es blanco para empalmar.
+**Splash.** Desde la 1.0.2 (2026-11-30) es un **video**: `mobile/assets/splash/splash.mp4`
+(720×1560, 60 fps, 5,2 s, ~470 KB), grabado cuadro por cuadro desde `docs/splash/splash_mandaditos.html`
+(la referencia exacta: moto por la avenida, zoom en la recta final y logo) con
+`docs/splash/render-video.mjs`. Si cambia el diseño se edita el HTML y se vuelve a grabar. Antes era
+la escena en react-native-svg + Reanimated, que en Android redibujaba todo en cada cuadro del zoom.
+`AnimatedSplash.tsx` lo reproduce con `expo-video` (sin audio, `mixWithOthers`, `textureView` en
+Android para que el fundido se vea), **encima** de la app, que arranca debajo en paralelo; se va con
+un fundido cuando terminaron el video y `restoreSession`. El splash nativo es blanco y se suelta con
+el primer cuadro (también blanco). Sin primer cuadro en 2,5 s, con error o con "reducir movimiento":
+logo y frase quietos. Al terminar, el video se cambia por su último cuadro (`splash_final.png`) y se funde esa imagen: el `textureView` se fundía a negro.
 
 **Escenas.** iOS 27 aborta al arrancar a toda app sin ciclo de vida por escenas
 (`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`), y la plantilla de Expo SDK 56 no
@@ -1751,6 +1755,7 @@ recalculaba con una fórmula propia que ni siquiera cuadraba.
 | `92_avance_al_recojo.sql` | 2026-11-12: `deliveries.progress_dist_m/progress_at` (avance al recojo), `stale_release_at` (cuándo se le quitará, tal como se avisó) y `arrive_by` (plazo según la distancia) |
 | `100_chat_comercio_y_reembolsos.sql` | Plan 100: `orders.closed_at` y `refunds.completed_at` (por trigger) y `merchant_chat_messages` |
 | `99_notificaciones.sql` | Plan 99: `notification_preferences`, `notification_log`, `push_tokens.channels` y `web_push_subscriptions` |
+| `102_ajustes_plataforma.sql` | 2026-11-30: `platform_settings` (clave → JSONB) con `courier_enabled = false`, y `SETTING` en el CHECK de `admin_audit.target_type` |
 | `88_dni_y_fecha_nacimiento.sql` | 2026-11-09: `users.dni` (CHECK 8 dígitos, único entre cuentas vivas: `users_dni_unico`) y `users.birth_date`. Nullable: las cuentas anteriores, las del panel y las de Google no los tienen. La edad no se guarda, se calcula. El borrado de cuenta (ciclo 66) limpia los dos |
 
 > **No hay `63_`.** El número se saltó al crear el archivo del despacho inmediato; la numeración
@@ -1904,6 +1909,25 @@ no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al bac
   rompe. No se usa `fingerprint` porque `app.config.js` cambia `usesCleartextTraffic` según el perfil
   y la huella no coincidiría entre la build y la actualización.
 - La app busca la actualización al abrir y la aplica en el siguiente arranque.
+
+### Courier se apaga desde Ajustes del admin (2026-11-30)
+
+Por ahora solo se ofrece Mandaditos. `platform_settings` (migración `102_ajustes_plataforma.sql`)
+guarda `courier_enabled`, que **nace en `false`**. El admin lo cambia en la pestaña **Ajustes** de su
+panel en la app (`AjustesScreen`): el interruptor abre la hoja del motivo y recién al confirmar llama a
+`PUT /admin/settings/courier { enabled, reason }`, que deja `SETTING_UPDATED` en `admin_audit`
+(target `SETTING`, con el antes y el después).
+
+- **App:** `GET /app/features` (sin sesión) → `{ courierEnabled }`, al abrir y al volver a primer plano
+  (`store/funcionesStore.ts`, montado en el `RootNavigator`). Apagado, no salen el selector
+  Mandados | Courier del menú ni el aviso "¿Buscas restaurantes o tiendas?" del mapa. Mientras no
+  sabe, lo esconde.
+- **Servidor:** `bloquearCourierApagado` (`services/ajustes.ts`) responde 409 `courier_deshabilitado`
+  a lo que sirve para empezar un pedido: `GET /courier/discovery`, `GET /merchants`, `GET /catalog*`,
+  `GET /merchants/:id/menu` y el checkout (y su vista previa). Lo que ya está en curso —seguimiento,
+  destino, pago, ofertas, cocina del panel— sigue funcionando. Caché de 10 s por instancia.
+- Es solo JavaScript: llega por aire. Las builds viejas sin este cambio siguen mostrando Courier, pero
+  el servidor les rechaza el catálogo.
 
 ### Aviso de versión nueva (2026-11-13)
 
