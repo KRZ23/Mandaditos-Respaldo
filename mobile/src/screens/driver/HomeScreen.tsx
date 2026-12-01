@@ -12,9 +12,11 @@ import { useShiftStore } from '../../store/shiftStore'
 import { notify } from '../../store/feedbackStore'
 import {
   iniciarUbicacionSegundoPlano,
+  reanudarUbicacionSegundoPlano,
   pedirPermisoNotificaciones,
   detenerUbicacionSegundoPlano,
 } from '../../tasks/backgroundLocation'
+import { avisarOptimizacionBateria } from '../../utils/optimizacionBateria'
 import { notifyError } from '../../utils/errorMessage'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
@@ -176,7 +178,14 @@ export const HomeScreen = () => {
     const revision = availabilityRevision.current
     try {
       const status = await gpsService.getMyStatus()
-      if (revision === availabilityRevision.current) setIsOnline(status.isOnline)
+      if (revision !== availabilityRevision.current) return
+      setIsOnline(status.isOnline)
+      // El rastreo en segundo plano sigue a lo que dice el servidor, no solo al
+      // interruptor: Android pudo haber matado el servicio mientras la app no
+      // estaba (y el repartidor vería "En línea" sin que nada reporte), o el
+      // barrido ya lo sacó de línea y seguir rastreando no sirve de nada.
+      if (status.isOnline) void reanudarUbicacionSegundoPlano().catch(() => {})
+      else void detenerUbicacionSegundoPlano().catch(() => {})
     } catch {
       // La red no confirma un cambio de disponibilidad.
     }
@@ -353,6 +362,8 @@ export const HomeScreen = () => {
             'Solo te ubicamos con la app abierta',
             'Sin permiso de ubicación en segundo plano vas a aparecer desconectado al salir de la app.',
           )
+        } else {
+          await avisarOptimizacionBateria()
         }
       } else {
         await detenerUbicacionSegundoPlano()

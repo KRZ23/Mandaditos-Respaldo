@@ -2,6 +2,7 @@ import { before, after, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import http from 'node:http'
+import { DRIVER_STALE_MINUTES } from '../src/config/nearby'
 
 process.env.JWT_SECRET ||= 'solo-pruebas-locales-disponibilidad-0123456789'
 const local = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(process.env.DATABASE_URL ?? '')
@@ -33,7 +34,7 @@ describe('disponibilidad que ve el repartidor', { skip: !local && 'Solo base loc
     await db.pool.end()
   })
   test('una presencia vieja deja de aparecer disponible antes del barrido', async () => {
-    for (const [online, minutes, expected] of [[true, 0, true], [true, 6, false], [false, 0, false]] as const) {
+    for (const [online, minutes, expected] of [[true, 0, true], [true, DRIVER_STALE_MINUTES - 1, true], [true, DRIVER_STALE_MINUTES + 1, false], [false, 0, false]] as const) {
       await db.query(`INSERT INTO driver_gps_track (driver_id,is_online,updated_at)
         VALUES ($1,$2,now()-($3 || ' minutes')::interval) ON CONFLICT (driver_id)
         DO UPDATE SET is_online=EXCLUDED.is_online,updated_at=EXCLUDED.updated_at`, [id, online, String(minutes)])
