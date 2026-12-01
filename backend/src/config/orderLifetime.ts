@@ -74,8 +74,10 @@ export const ASSIGNED_OFFLINE_WARN_MINUTES = Number(process.env.ASSIGNED_OFFLINE
 /**
  * Lo mismo, pero cuando el repartidor dejó de reportar posición.
  *
- * Coincide con `DRIVER_STALE_MINUTES` a propósito: si el sistema ya lo da por
- * desconectado, su mandado no puede seguir reservado a su nombre.
+ * Antes coincidía con `DRIVER_STALE_MINUTES`; desde el 2026-12-01 ese corte
+ * es más largo (10) para no sacar de línea a quien espera quieto, pero este se
+ * queda en 5: con un mandado asignado la app está en la entrega y reporta
+ * seguido, y un cliente esperando no puede quedar reservado a alguien mudo.
  */
 export const ASSIGNED_OFFLINE_GRACE_MINUTES = Number(
   process.env.ASSIGNED_OFFLINE_GRACE_MINUTES ?? 5,

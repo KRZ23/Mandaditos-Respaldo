@@ -8,7 +8,7 @@ import { confirmar } from '../store/dialogoStore'
  * En muchos Android (Xiaomi, Huawei, Samsung, Oppo…) el ahorro de batería mata
  * el servicio de ubicación al apagar la pantalla un rato o al cerrar la app
  * desde recientes, aunque sea un servicio en primer plano. Sin reportes, a los
- * cinco minutos el barrido de presencia lo saca de línea.
+ * `DRIVER_STALE_MINUTES` el barrido de presencia lo saca de línea.
  *
  * Saber si la app ya está exenta exige un módulo nativo, así que el aviso sale
  * **una sola vez** por teléfono, al ponerse en línea. Se abren los ajustes de
@@ -27,7 +27,7 @@ export async function avisarOptimizacionBateria(): Promise<void> {
   const abrir = await confirmar({
     titulo: 'Que no te saque de línea',
     mensaje:
-      'Algunos teléfonos cortan la ubicación para ahorrar batería cuando apagas la pantalla o cierras la app, y quedas fuera de línea.\n\nEn Ajustes, busca Mandaditos y elige "No optimizar" o "Sin restricciones".',
+      'Algunos teléfonos cortan la ubicación para ahorrar batería cuando apagas la pantalla o cierras la app, y quedas fuera de línea.\n\nEn Ajustes, busca Mandaditos y elige "No optimizar" o "Sin restricciones".\n\nEn Xiaomi, Redmi o POCO activa también "Inicio automático" (Ajustes → Apps → Mandaditos).',
     aceptar: 'Abrir Ajustes',
     cancelar: 'Ahora no',
   })

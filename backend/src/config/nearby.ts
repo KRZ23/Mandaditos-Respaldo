@@ -17,8 +17,14 @@ export const NEARBY_MAX_POINTS = 12
  * `is_online` se queda pegado en `true` si la app del repartidor muere sin
  * avisar. Sin este corte se pintan fantasmas: puntos de gente que cerró la app
  * hace horas.
+ *
+ * 2026-12-01: de 5 a 10 y configurable. Con la pantalla apagada, Android
+ * (Doze, ahorro de batería del fabricante) puede retrasar los reportes de la
+ * app varios minutos aunque el repartidor siga trabajando, y con 5 se lo
+ * sacaba de línea por un hueco corto. Subirlo tarda más en notar a quien de
+ * verdad se fue; bajarlo vuelve a sacar a quien solo está quieto.
  */
-export const DRIVER_STALE_MINUTES = 5
+export const DRIVER_STALE_MINUTES = Number(process.env.DRIVER_STALE_MINUTES ?? 10)
 
 /**
  * Desplazamiento máximo del difuminado, en grados (~275 m).

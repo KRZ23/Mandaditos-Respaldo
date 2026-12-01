@@ -172,7 +172,7 @@ async function arrancarTarea(): Promise<void> {
     // tiene que llegar aunque esté quieto esperando un mandado.
     distanceInterval: 0,
     // El sistema agrupa lo que pueda antes de despertar la app. Con dos minutos
-    // se sigue reportando muy por debajo de los cinco que tarda el barrido en
+    // se sigue reportando muy por debajo de los diez que tarda el barrido en
     // apagar a alguien.
     deferredUpdatesInterval: 120_000,
     deferredUpdatesDistance: 0,
