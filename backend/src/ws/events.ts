@@ -277,12 +277,13 @@ export interface BidRejectedEvent {
 /**
  * El servidor dio de baja la disponibilidad del repartidor.
  *
- * Hoy solo lo manda el barrido de presencia, cuando lleva demasiado tiempo sin
- * reportar posición. La app tiene que reflejarlo en el interruptor: si no, sigue
- * mostrando "En línea" mientras el servidor ya no lo cuenta para nada.
+ * `shift_ended` (2026-12-01): el barrido de presencia, al terminar su turno.
+ * `stale`: el barrido de documentos, cuando se le venció un papel. La app tiene
+ * que reflejarlo en el interruptor: si no, sigue mostrando "En línea" mientras
+ * el servidor ya no lo cuenta para nada.
  */
 export interface DriverOfflineEvent {
-  reason: 'stale'
+  reason: 'stale' | 'shift_ended'
   timestamp: string
 }
 

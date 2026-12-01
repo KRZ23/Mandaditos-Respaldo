@@ -17,9 +17,9 @@ import { Colors } from '../theme/colors'
  * Rastreo de ubicación mientras la app no está en pantalla.
  *
  * `watchPositionAsync` solo corre en primer plano: el repartidor abría Google
- * Maps para navegar —o se le apagaba la pantalla— y dejaba de reportar. A los
- * cinco minutos sin noticias el barrido de presencia lo marcaba desconectado,
- * justo mientras hacía la entrega.
+ * Maps para navegar —o se le apagaba la pantalla— y dejaba de reportar, y con
+ * una entrega en curso el cliente lo veía quieto. (Desde el 2026-12-01 la falta
+ * de reportes ya no lo saca de línea: eso lo decide su turno.)
  *
  * La tarea vive fuera de React: cuando se dispara, el store puede estar recién
  * creado y el socket caído. Por eso lee el token del almacenamiento seguro y
@@ -150,30 +150,34 @@ export async function pedirPermisoNotificaciones(): Promise<boolean> {
 }
 
 /**
+ * Cada cuánto reporta en segundo plano. Libre, una posición por minuto basta:
+ * ya no lo saca de línea quedarse sin reportar (eso lo decide su turno), y la
+ * posición solo sirve para los puntos cercanos y las sugerencias de traspaso.
+ * Con una entrega en curso, el cliente lo sigue en el mapa: cada 30 s.
+ */
+export type RitmoUbicacion = 'libre' | 'entrega'
+const INTERVALO_MS: Record<RitmoUbicacion, number> = { libre: 60_000, entrega: 30_000 }
+
+/**
  * Versión de las opciones con que se arranca la tarea. Una tarea ya corriendo
  * conserva las opciones con que nació —sobrevive a una actualización por aire—,
  * así que al cambiarlas hay que subir este número para que se reinicie.
  *
  * 2 (2026-12-01): `distanceInterval` 50 → 0. Con 50 m el sistema solo entregaba
- * posiciones si el teléfono se movía, y un repartidor esperando estacionado con
- * la pantalla apagada dejaba de reportar: a los cinco minutos el barrido de
- * presencia lo sacaba de línea.
+ * posiciones si el teléfono se movía.
+ * 3 (2026-12-01): ritmo según haya entrega en curso o no.
  */
-const VERSION_OPCIONES = 2
+const VERSION_OPCIONES = 3
 const VERSION_OPCIONES_KEY = 'mandaditos_ubicacion_segundo_plano_version'
+const firma = (ritmo: RitmoUbicacion) => `${VERSION_OPCIONES}:${ritmo}`
 
-async function arrancarTarea(): Promise<void> {
+async function arrancarTarea(ritmo: RitmoUbicacion): Promise<void> {
   await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
     accuracy: Location.Accuracy.Balanced,
-    // Más espaciado que en primer plano: acá no se dibuja el recorrido, solo se
-    // mantiene viva la presencia y la posición aproximada.
-    timeInterval: 30_000,
-    // 0 a propósito: el reporte es también el "sigo aquí" del repartidor, y
-    // tiene que llegar aunque esté quieto esperando un mandado.
+    timeInterval: INTERVALO_MS[ritmo],
+    // 0 a propósito: tiene que llegar aunque esté quieto esperando un mandado.
     distanceInterval: 0,
-    // El sistema agrupa lo que pueda antes de despertar la app. Con dos minutos
-    // se sigue reportando muy por debajo de los diez que tarda el barrido en
-    // apagar a alguien.
+    // El sistema agrupa lo que pueda antes de despertar la app.
     deferredUpdatesInterval: 120_000,
     deferredUpdatesDistance: 0,
     pausesUpdatesAutomatically: false,
@@ -184,53 +188,52 @@ async function arrancarTarea(): Promise<void> {
       notificationColor: Colors.primary,
     },
   })
-  await AsyncStorage.setItem(VERSION_OPCIONES_KEY, String(VERSION_OPCIONES)).catch(() => {})
+  await AsyncStorage.setItem(VERSION_OPCIONES_KEY, firma(ritmo)).catch(() => {})
 }
 
 /**
- * Si la tarea corre con opciones viejas, la reinicia con las actuales.
- * @returns `true` si quedó corriendo con las opciones vigentes.
+ * Si la tarea corre con otras opciones, la reinicia con las pedidas.
+ * @returns `true` si quedó corriendo con ellas.
  */
-async function asegurarOpcionesVigentes(): Promise<boolean> {
+async function asegurarOpciones(ritmo: RitmoUbicacion): Promise<boolean> {
   if (!(await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK))) return false
-  const version = await AsyncStorage.getItem(VERSION_OPCIONES_KEY).catch(() => null)
-  if (version !== String(VERSION_OPCIONES)) {
+  const actual = await AsyncStorage.getItem(VERSION_OPCIONES_KEY).catch(() => null)
+  if (actual !== firma(ritmo)) {
     await Location.stopLocationUpdatesAsync(BACKGROUND_LOCATION_TASK)
-    await arrancarTarea()
+    await arrancarTarea(ritmo)
   }
   return true
 }
 
 /**
  * Arranca el rastreo en segundo plano. Idempotente: si ya estaba corriendo con
- * las opciones vigentes, no hace nada. Pide los permisos que falten.
+ * esas opciones, no hace nada. Pide los permisos que falten.
  *
  * @returns `true` si quedó activo.
  */
-export async function iniciarUbicacionSegundoPlano(): Promise<boolean> {
-  if (await asegurarOpcionesVigentes()) return true
+export async function iniciarUbicacionSegundoPlano(ritmo: RitmoUbicacion = 'libre'): Promise<boolean> {
+  if (await asegurarOpciones(ritmo)) return true
   if (!(await pedirPermisoSegundoPlano())) return false
-  await arrancarTarea()
+  await arrancarTarea(ritmo)
   return true
 }
 
 /**
- * Vuelve a poner el rastreo en marcha si el servidor tiene al repartidor en
- * línea y la tarea no está corriendo: Android pudo haber matado el servicio, o
- * la app se reinstaló, y el interruptor diría "En línea" sin que nada reporte
- * en segundo plano. A diferencia de `iniciarUbicacionSegundoPlano`, **no pide
- * permisos**: corre cada vez que la app vuelve a primer plano, y un diálogo ahí
- * sería un acoso.
+ * Vuelve a poner el rastreo en marcha —o le cambia el ritmo— si el servidor
+ * tiene al repartidor en línea: Android pudo haber matado el servicio, o
+ * empezó o terminó una entrega. A diferencia de `iniciarUbicacionSegundoPlano`,
+ * **no pide permisos**: corre cada vez que la app vuelve a primer plano, y un
+ * diálogo ahí sería un acoso.
  *
  * @returns `true` si quedó activo.
  */
-export async function reanudarUbicacionSegundoPlano(): Promise<boolean> {
-  if (await asegurarOpcionesVigentes()) return true
+export async function reanudarUbicacionSegundoPlano(ritmo: RitmoUbicacion = 'libre'): Promise<boolean> {
+  if (await asegurarOpciones(ritmo)) return true
   const primerPlano = await Location.getForegroundPermissionsAsync()
   if (primerPlano.status !== 'granted') return false
   const segundoPlano = await Location.getBackgroundPermissionsAsync()
   if (segundoPlano.status !== 'granted') return false
-  await arrancarTarea()
+  await arrancarTarea(ritmo)
   return true
 }
 

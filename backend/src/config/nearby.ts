@@ -14,15 +14,14 @@ export const NEARBY_RADIUS_KM = Number(process.env.NEARBY_RADIUS_KM ?? 5)
 export const NEARBY_MAX_POINTS = 12
 
 /**
- * `is_online` se queda pegado en `true` si la app del repartidor muere sin
- * avisar. Sin este corte se pintan fantasmas: puntos de gente que cerró la app
- * hace horas.
+ * Cuán reciente tiene que ser la posición de un repartidor para usarla: puntos
+ * que ve el cliente, sugerencias de traspaso, candidatos del admin y ofertar
+ * (que necesita distancia y ETA). Sin este corte se pintan fantasmas: puntos de
+ * gente que cerró la app hace horas.
  *
- * 2026-12-01: de 5 a 10 y configurable. Con la pantalla apagada, Android
- * (Doze, ahorro de batería del fabricante) puede retrasar los reportes de la
- * app varios minutos aunque el repartidor siga trabajando, y con 5 se lo
- * sacaba de línea por un hueco corto. Subirlo tarda más en notar a quien de
- * verdad se fue; bajarlo vuelve a sacar a quien solo está quieto.
+ * 2026-12-01: ya **no** decide si está en línea. Eso es el turno y el
+ * interruptor (`services/presence.ts`): con la app cerrada sigue en línea y le
+ * llegan las push de mandados, pero no se le usa la posición vieja.
  */
 export const DRIVER_STALE_MINUTES = Number(process.env.DRIVER_STALE_MINUTES ?? 10)
 
