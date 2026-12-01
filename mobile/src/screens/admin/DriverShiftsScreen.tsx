@@ -152,6 +152,10 @@ export const DriverShiftsScreen = () => {
     setSelectedDriverId('')
     setAssignError('')
     setAssignModalVisible(true)
+    // 2026-12-01: la lista se cargaba una sola vez, al entrar a Turnos, y el
+    // panel no se desmonta: un repartidor dado de alta después no aparecía
+    // hasta cerrar la app. Se refresca al abrir; mientras, se ve la anterior.
+    fetchDrivers()
   }
 
   const handleAssign = async () => {
