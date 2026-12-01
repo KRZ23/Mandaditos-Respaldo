@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mandaditos",
     "slug": "mandaditos",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "scheme": "mandaditos",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -110,6 +110,13 @@
       "expo-dev-client",
       "expo-secure-store",
       "react-native-nitro-google-signin",
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ],
       "./plugins/ios-scene-lifecycle"
     ],
     "notification": {

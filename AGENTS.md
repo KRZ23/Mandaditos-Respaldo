@@ -1184,12 +1184,16 @@ en `ASSIGNED_STALE_MINUTES` (12) o dejaba de reportar GPS, sin avisar a nadie. A
 
 ### Splash animado y escenas de iOS 27 (2026-11-03)
 
-**Splash.** `mobile/src/components/splash/` traduce `docs/splash/splash_mandaditos.html` (la
-referencia exacta): moto por la avenida, zoom de cámara en la recta final y logo. Se monta en
-`App.tsx` **encima** de la app, que arranca debajo en paralelo; se va con un fundido cuando terminaron
-la animación y `restoreSession` (o 3 s después, si la sesión se cuelga). Corre en el hilo de UI con
-Reanimated; las transformaciones del SVG se animan por la prop nativa `matrix` de react-native-svg,
-porque `transform` solo se traduce en el render de JS. El splash nativo es blanco para empalmar.
+**Splash.** Desde la 1.0.2 (2026-11-30) es un **video**: `mobile/assets/splash/splash.mp4`
+(720×1560, 60 fps, 5,2 s, ~470 KB), grabado cuadro por cuadro desde `docs/splash/splash_mandaditos.html`
+(la referencia exacta: moto por la avenida, zoom en la recta final y logo) con
+`docs/splash/render-video.mjs`. Si cambia el diseño se edita el HTML y se vuelve a grabar. Antes era
+la escena en react-native-svg + Reanimated, que en Android redibujaba todo en cada cuadro del zoom.
+`AnimatedSplash.tsx` lo reproduce con `expo-video` (sin audio, `mixWithOthers`, `textureView` en
+Android para que el fundido se vea), **encima** de la app, que arranca debajo en paralelo; se va con
+un fundido cuando terminaron el video y `restoreSession`. El splash nativo es blanco y se suelta con
+el primer cuadro (también blanco). Sin primer cuadro en 2,5 s, con error o con "reducir movimiento":
+logo y frase quietos. Al terminar, el video se cambia por su último cuadro (`splash_final.png`) y se funde esa imagen: el `textureView` se fundía a negro.
 
 **Escenas.** iOS 27 aborta al arrancar a toda app sin ciclo de vida por escenas
 (`_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`), y la plantilla de Expo SDK 56 no
