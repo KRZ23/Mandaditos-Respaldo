@@ -21,6 +21,7 @@ import {
   type ClaimFault,
 } from '../../types/admin'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { formatCurrency } from '../../utils'
 
 /**
  * La bandeja de reportes del admin: lo que se reporta desde el chat (ciclo 79)
@@ -224,7 +225,7 @@ export const ReportesScreen = () => {
 
         <Text style={styles.meta}>
           {item.serviceDetail}
-          {item.amount !== null ? ` · S/ ${item.amount.toFixed(2)}` : ''}
+          {item.amount !== null ? ` · ${formatCurrency(item.amount)}` : ''}
         </Text>
 
         <Text style={styles.detalle}>{item.detail}</Text>

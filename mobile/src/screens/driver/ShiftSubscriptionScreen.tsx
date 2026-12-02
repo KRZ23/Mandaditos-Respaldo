@@ -17,6 +17,7 @@ import { AppHeader } from '../../components/AppHeader'
 import { Skeleton, Bone, BoneCircle } from '../../components/skeleton'
 import { Colors, tint, legible } from '../../theme/colors'
 import { typography, spacing, radius, clayShadow } from '../../theme/claymorphism'
+import { formatCurrency } from '../../utils'
 
 type Icono = keyof typeof Ionicons.glyphMap
 
@@ -171,7 +172,7 @@ export const ShiftSubscriptionScreen = () => {
                     </View>
                     <Text style={styles.sub}>{cfg.horas}</Text>
                   </View>
-                  <Text style={styles.precio}>S/ {precio(t)}</Text>
+                  <Text style={styles.precio}>{formatCurrency(precio(t), { compacto: true })}</Text>
                 </View>
               </View>
             )

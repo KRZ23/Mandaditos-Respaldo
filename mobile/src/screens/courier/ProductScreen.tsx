@@ -24,6 +24,7 @@ import { ProductPromotionInfo } from '../../components/courier/ProductPromotionI
 import { precioConComision, precioConOpciones } from '../../utils'
 import { MerchantPhoto } from '../../components/MerchantPhoto'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { formatCurrency } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Product'>
 type ProductRouteProp = RouteProp<CourierStackParamList, 'Product'>
@@ -259,8 +260,8 @@ export const ProductScreen = () => {
           <Text style={styles.productName}>{item.name}</Text>
           {!!item.description && <Text style={styles.productDescription}>{item.description}</Text>}
           <View style={styles.priceRow}>
-            <Text style={styles.productPrice}>S/ {precioConComision(item.price, data.serviceFee).toFixed(2)}</Text>
-            {hasDiscount && <Text style={styles.listPrice}>S/ {precioConComision(item.listPrice, data.serviceFee).toFixed(2)}</Text>}
+            <Text style={styles.productPrice}>{formatCurrency(precioConComision(item.price, data.serviceFee))}</Text>
+            {hasDiscount && <Text style={styles.listPrice}>{formatCurrency(precioConComision(item.listPrice, data.serviceFee))}</Text>}
           </View>
 
           {item.requiresAgeCheck && (
@@ -313,7 +314,7 @@ export const ProductScreen = () => {
                     </View>
                     <Text style={styles.optionName}>{option.name}</Text>
                     {option.priceDelta !== 0 && (
-                      <Text style={styles.optionPrice}>{option.priceDelta > 0 ? '+' : '−'} S/ {Math.abs(precioConComision(option.priceDelta, data.serviceFee)).toFixed(2)}</Text>
+                      <Text style={styles.optionPrice}>{option.priceDelta > 0 ? '+' : '−'} {formatCurrency(Math.abs(precioConComision(option.priceDelta, data.serviceFee)))}</Text>
                     )}
                   </TouchableOpacity>
                 )
@@ -358,7 +359,7 @@ export const ProductScreen = () => {
           onPress={handleAddToCart}
           disabled={!data.merchantOpen || adding}
         >
-          <Text style={styles.addButtonText}>Agregar S/ {lineTotal.toFixed(2)}</Text>
+          <Text style={styles.addButtonText}>Agregar {formatCurrency(lineTotal)}</Text>
         </TouchableOpacity>
       </View>
     </View>

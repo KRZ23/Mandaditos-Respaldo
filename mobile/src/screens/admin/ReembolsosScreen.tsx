@@ -13,6 +13,7 @@ import { Colors } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import { REFUND_STATUS_LABELS, type AdminRefund } from '../../types/admin'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { formatCurrency } from '../../utils'
 
 /**
  * Reembolsos de comida (ciclo 81).
@@ -76,7 +77,7 @@ export const ReembolsosScreen = () => {
   const render = ({ item }: { item: AdminRefund }) => (
     <View style={styles.tarjeta}>
       <View style={styles.cabecera}>
-        <Text style={styles.monto}>S/ {item.amount.toFixed(2)}</Text>
+        <Text style={styles.monto}>{formatCurrency(item.amount)}</Text>
         <Text style={[styles.estado, item.status === 'FAILED' && styles.estadoFallo]}>
           {REFUND_STATUS_LABELS[item.status]}
         </Text>
@@ -148,7 +149,7 @@ export const ReembolsosScreen = () => {
       <ReasonSheet
         visible={reintentando !== null}
         title="Reintentar el reembolso"
-        description={`Se vuelve a pedir a Mercado Pago que devuelva S/ ${reintentando?.amount.toFixed(2) ?? ''} desde la cuenta del comercio. Si falló porque desconectó su cuenta, pídele que la reconecte antes. Queda registrado con tu nombre.`}
+        description={`Se vuelve a pedir a Mercado Pago que devuelva ${reintentando ? formatCurrency(reintentando.amount) : ''} desde la cuenta del comercio. Si falló porque desconectó su cuenta, pídele que la reconecte antes. Queda registrado con tu nombre.`}
         confirmLabel="Reintentar"
         busy={enviando}
         error={error}
