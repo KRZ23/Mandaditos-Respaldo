@@ -904,7 +904,7 @@ mandados nuevos (socket y push). Tablas en `72_reportes_y_bloqueos_chat.sql`.
 | `order:stale-warning` / `delivery:stale-warning` | `{ orderId, releaseAt, reason: 'sin_avanzar' \| 'offline' }` | Room `order:{id}` / `user:{driverId}` — **2026-11-09:** está por perder el mandado |
 | `delivery:released` | `{ orderId, reason }` | `user:{driverId}` — el barrido se lo quitó |
 | `order:released` | `{ orderId, reason, isHandoff, releasedCount }` | Room `order:{id}` — **ciclo 38:** volvió a la bolsa; `isHandoff` cambia el mensaje por completo |
-| `order:cancelled` | `{ orderId, reason }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted` |
+| `order:cancelled` | `{ orderId, reason, motivo? }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted`. **2026-12-01:** también a `user:{driverId}` de quien tenía una oferta viva; `motivo` es el que eligió el cliente (nunca 'Problema con el repartidor', 'Otro' ni su texto libre). El repartidor ve 'El cliente canceló el mandado' en vez de que desaparezca |
 | `order:handoff-moved` | `{ orderId, latitude, longitude, address }` | `user:{driverId}` que aceptó el relevo (el punto se corrigió) |
 | `error` | `{ message }` | Emisor |
 
