@@ -13,10 +13,12 @@ import { useOrderStore } from '../store/orderStore'
 import { notify } from '../store/feedbackStore'
 import { formatCurrency } from '../utils'
 import { useOfertasStore } from '../store/ofertasStore'
+import { useBidStore } from '../store/bidStore'
 import type {
   BidAcceptedEvent,
   BidNewEvent,
   BidRejectedEvent,
+  OrderCancelledEvent,
   OrderDeletedEvent,
   OrderReleasedEvent,
   OrderStatusEvent,
@@ -93,14 +95,40 @@ export function useAppNotifications() {
       notify.info('Tu oferta no fue elegida', BID_REJECTED_REASON[data.reason])
     }
 
+    // 2026-12-01: el repartidor tiene que saber que la cancelación fue del
+    // cliente, y por qué si lo eligió. Antes el mandado se le iba de la lista
+    // (o de la entrega) y parecía que la app lo había cancelado sola. Llega por
+    // la room del pedido y por la suya: se avisa una vez.
+    const canceladosAvisados = new Set<string>()
+    const handleOrderCancelled = (data: OrderCancelledEvent) => {
+      if (useAuthStore.getState().user?.role !== 'DRIVER') return
+      if (canceladosAvisados.has(data.orderId)) return
+      const esMiEntrega = useOrderStore.getState().activeOrder?.id === data.orderId
+      const teniaOferta = !!useBidStore.getState().byOrderId[data.orderId]
+      if (!esMiEntrega && !teniaOferta) return
+      canceladosAvisados.add(data.orderId)
+      if (teniaOferta) useBidStore.getState().clear(data.orderId)
+      // Con el encargo encima, `ActiveDeliveryScreen` ya abre su diálogo.
+      if (data.reason === 'CLIENTE_DESISTIO_CON_ENCARGO') return
+      const porCliente = data.reason.startsWith('CLIENTE_DESISTIO')
+      const motivo = data.motivo ? ` Motivo: ${data.motivo}.` : ''
+      notify.warning(
+        porCliente ? 'El cliente canceló el mandado' : 'Mandado cancelado',
+        esMiEntrega
+          ? `Ya no tienes que hacer esta entrega.${motivo}`
+          : `Tu oferta ya no corre.${motivo}`,
+      )
+    }
+
     const handleOrderDeleted = (data: OrderDeletedEvent) => {
       const role = useAuthStore.getState().user?.role
       if (role === 'DRIVER') {
         // La room `drivers` recibe la cancelación de TODOS los mandados, también
         // los que el repartidor solo vio en la lista. Avisar de cada uno sería
-        // ruido: solo importa el que está en curso.
+        // ruido: solo importa el que está en curso. Si ya llegó el
+        // `order:cancelled`, ese aviso (con el motivo) basta.
         const activeOrderId = useOrderStore.getState().activeOrder?.id
-        if (data.orderId !== activeOrderId) return
+        if (data.orderId !== activeOrderId || canceladosAvisados.has(data.orderId)) return
         notify.warning('Mandado cancelado', 'El cliente canceló el mandado en curso')
       } else if (role === 'CLIENT') {
         notify.warning('Mandado cancelado', 'Tu mandado fue cancelado')
@@ -171,6 +199,7 @@ export function useAppNotifications() {
     socket.on('bid:new', handleBidNew)
     socket.on('bid:accepted', handleBidAccepted)
     socket.on('bid:rejected', handleBidRejected)
+    socket.on('order:cancelled', handleOrderCancelled)
     socket.on('order:deleted', handleOrderDeleted)
     socket.on('order:promo-expired', handlePromoExpired)
 
@@ -184,6 +213,7 @@ export function useAppNotifications() {
       socket.off('bid:new', handleBidNew)
       socket.off('bid:accepted', handleBidAccepted)
       socket.off('bid:rejected', handleBidRejected)
+      socket.off('order:cancelled', handleOrderCancelled)
       socket.off('order:deleted', handleOrderDeleted)
       socket.off('order:promo-expired', handlePromoExpired)
     }

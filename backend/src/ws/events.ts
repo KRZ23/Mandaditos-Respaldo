@@ -133,6 +133,8 @@ export interface OrderReleasedEvent {
 export interface OrderCancelledEvent {
   orderId: string
   reason: string
+  /** 2026-12-01: el motivo que eligió el cliente, si se le puede contar al repartidor. */
+  motivo?: string
 }
 
 /**
