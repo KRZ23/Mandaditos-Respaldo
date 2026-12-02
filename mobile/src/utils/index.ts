@@ -4,8 +4,10 @@
  * parte después de "S/" y la segunda queda escondida —se veía "S/" sin monto—.
  * Sin punto de corte, "S/" y el número van siempre juntos.
  */
-export function formatCurrency(amount: number): string {
-  return `S/\u00A0${amount.toFixed(2)}`
+export function formatCurrency(amount: number, opts?: { compacto?: boolean }): string {
+  // `compacto`: sin céntimos cuando es entero ("+S/ 2" en los botones de pasos).
+  const texto = opts?.compacto && Number.isInteger(amount) ? amount.toFixed(0) : amount.toFixed(2)
+  return `S/\u00A0${texto}`
 }
 
 export function formatDate(dateString: string): string {

@@ -141,7 +141,7 @@ export function useAppNotifications() {
       if (useAuthStore.getState().user?.role !== 'CLIENT') return
       notify.warning(
         'La promoción venció',
-        `Tu pedido ahora cuesta S/\u00A0${data.amount.toFixed(2)}. Págalo para que el local lo prepare.`,
+        `Tu pedido ahora cuesta ${formatCurrency(data.amount)}. Págalo para que el local lo prepare.`,
       )
     }
 

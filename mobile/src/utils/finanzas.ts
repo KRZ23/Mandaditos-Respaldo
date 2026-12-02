@@ -1,3 +1,4 @@
+import { formatCurrency } from './index'
 import type { PeriodoFinanzas, FilaRepartidor, FilaComercio, FilaGrupo } from '../types/adminFinance'
 
 /**
@@ -54,7 +55,7 @@ export function periodoDe(preset: PresetPeriodo, ahora = new Date()): PeriodoFin
 
 export const esFecha = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
 
-export const soles = (n: number) => `S/\u00A0${n.toFixed(2)}`
+export const soles = (n: number) => formatCurrency(n)
 
 /** "S/ 1.2k" para las tarjetas, donde no cabe el importe entero. */
 export function solesCorto(n: number): string {

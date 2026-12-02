@@ -27,6 +27,7 @@ import { useCheckoutPreview } from '../../hooks/useCheckoutPreview'
 import { aplicaciones } from '../../utils/promotionNavigation'
 import { ComisionLabel } from '../../components/courier/ComisionInfo'
 import { pilaDesdeInicio } from '../../navigation/courierNav'
+import { formatCurrency } from '../../utils'
 
 type NavigationProp = NativeStackNavigationProp<CourierStackParamList, 'Checkout'>
 
@@ -323,18 +324,18 @@ export const CheckoutScreen = () => {
 
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Comida</Text>
-            <Text style={styles.summaryValue}>{cargo ? `S/\u00A0${cargo.comida.toFixed(2)}` : '—'}</Text>
+            <Text style={styles.summaryValue}>{cargo ? `${formatCurrency(cargo.comida)}` : '—'}</Text>
           </View>
           {cargo && cargo.descuento > 0 && (
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Promociones</Text>
-              <Text style={styles.summaryValue}>− S/&nbsp;{cargo.descuento.toFixed(2)}</Text>
+              <Text style={styles.summaryValue}>− {formatCurrency(cargo.descuento)}</Text>
             </View>
           )}
           {cargo && cargo.comision !== 0 && (
             <View style={styles.summaryRow}>
               {cargo.comision > 0 ? <ComisionLabel style={styles.summaryLabel} /> : <Text style={styles.summaryLabel}>Ajuste por redondeo</Text>}
-              <Text style={styles.summaryValue}>S/&nbsp;{cargo.comision.toFixed(2)}</Text>
+              <Text style={styles.summaryValue}>{formatCurrency(cargo.comision)}</Text>
             </View>
           )}
           {previewError && <TouchableOpacity onPress={reloadPreview} accessibilityRole="button"><Text style={styles.summaryFootnote}>{previewError} Toca para reintentar.</Text></TouchableOpacity>}
@@ -344,7 +345,7 @@ export const CheckoutScreen = () => {
           <View style={styles.divider} />
           <View style={styles.summaryRow}>
             <Text style={styles.totalLabel}>Pagas ahora</Text>
-            <Text style={styles.totalValue}>{cargo ? `S/\u00A0${cargo.total.toFixed(2)}` : '—'}</Text>
+            <Text style={styles.totalValue}>{cargo ? `${formatCurrency(cargo.total)}` : '—'}</Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
@@ -374,7 +375,7 @@ export const CheckoutScreen = () => {
             <Ionicons name="lock-closed" size={20} color={Colors.white} />
           )}
           <Text style={styles.payButtonText}>
-            {placing ? 'Registrando pedido...' : cargo ? `Pagar la comida · S/\u00A0${cargo.total.toFixed(2)}` : 'Calculando total...'}
+            {placing ? 'Registrando pedido...' : cargo ? `Pagar la comida · ${formatCurrency(cargo.total)}` : 'Calculando total...'}
           </Text>
         </TouchableOpacity>
       </View>

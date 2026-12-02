@@ -15,6 +15,7 @@ import {
 } from '../config/errandDetails'
 import { Colors } from '../theme/colors'
 import { typography, radius } from '../theme/claymorphism'
+import { formatCurrency } from '../utils'
 
 interface ErrandExtrasSheetProps {
   onDone: () => void
@@ -305,7 +306,7 @@ export const ErrandExtrasSheet = ({
       <View style={styles.footer}>
         <View>
           <Text style={styles.footerEtiqueta}>Tu oferta</Text>
-          <Text style={styles.footerPrice}>S/&nbsp;{fee.toFixed(2)}</Text>
+          <Text style={styles.footerPrice}>{formatCurrency(fee)}</Text>
         </View>
         <TouchableOpacity accessibilityRole="button" style={styles.saveButton} onPress={onDone}>
           <Text style={styles.saveButtonText}>Guardar</Text>

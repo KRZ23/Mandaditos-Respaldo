@@ -16,6 +16,7 @@ import { usePromoPlazo } from '../hooks/usePromoPlazo'
 import { PromoPlazoBanner } from './PromoPlazoBanner'
 import { notify } from '../store/feedbackStore'
 import type { MetodoDePago } from '../hooks/useMercadoPago'
+import { formatCurrency } from '../utils'
 
 type Estado = 'idle' | 'processing' | 'checking' | 'success' | 'failed'
 
@@ -103,7 +104,7 @@ export function MercadoPagoPayment({ orderId, method, amount: montoInicial, onSu
       if (nuevo === null) return false
       promo.sincronizar(null, nuevo)
       setEstado('idle')
-      notify.warning('La promoción venció', `Tu pedido ahora cuesta S/\u00A0${nuevo.toFixed(2)}. Revisa y vuelve a pagar.`)
+      notify.warning('La promoción venció', `Tu pedido ahora cuesta ${formatCurrency(nuevo)}. Revisa y vuelve a pagar.`)
       return true
     },
     [promo],
@@ -155,7 +156,7 @@ export function MercadoPagoPayment({ orderId, method, amount: montoInicial, onSu
       <View style={styles.center}>
         <Ionicons name="checkmark-circle" size={64} color={Colors.success} />
         <Text style={styles.title}>¡Pago exitoso!</Text>
-        {amount !== undefined && <Text style={styles.text}>Pagaste S/&nbsp;{amount.toFixed(2)}.</Text>}
+        {amount !== undefined && <Text style={styles.text}>Pagaste {formatCurrency(amount)}.</Text>}
       </View>
     )
   }
@@ -200,7 +201,7 @@ export function MercadoPagoPayment({ orderId, method, amount: montoInicial, onSu
       {amount !== undefined && (
         <View style={[styles.amountCard, clayShadow]}>
           <Text style={styles.amountLabel}>Pagas ahora</Text>
-          <Text style={styles.amountValue}>S/&nbsp;{amount.toFixed(2)}</Text>
+          <Text style={styles.amountValue}>{formatCurrency(amount)}</Text>
           <Text style={styles.amountHint}>Va directo al comercio, por Mercado Pago</Text>
         </View>
       )}

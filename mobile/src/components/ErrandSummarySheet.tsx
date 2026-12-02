@@ -14,6 +14,7 @@ import { TermsModal } from './TermsModal'
 import { Colors } from '../theme/colors'
 import { clay, typography, radius, clayShadow, spacing } from '../theme/claymorphism'
 import { CATEGORY_LABELS, DELIVERY_MODE_LABELS } from '../config/errandDetails'
+import { formatCurrency } from '../utils'
 
 interface ErrandSummarySheetProps {
   pickupAddress: string
@@ -140,7 +141,7 @@ export const ErrandSummarySheet = ({
             <Text style={styles.actionSubtext}>Tu tarifa propuesta</Text>
           </View>
           <View style={styles.pricePill}>
-            <Text style={styles.pricePillText}>S/&nbsp;{fee.toFixed(2)}</Text>
+            <Text style={styles.pricePillText}>{formatCurrency(fee)}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
         </TouchableOpacity>
