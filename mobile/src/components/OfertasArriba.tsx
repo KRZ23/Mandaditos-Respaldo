@@ -7,6 +7,7 @@ import { secondsLeft, formatCountdown, BID_TTL_SECONDS } from '../config/bids'
 import { formatCurrency, formatDistance } from '../utils'
 import { Colors } from '../theme/colors'
 import { clayShadow, radius, typography } from '../theme/claymorphism'
+import { useToqueArmado } from '../hooks/useToqueArmado'
 import type { Bid } from '../services'
 
 interface OfertasArribaProps {
@@ -71,6 +72,7 @@ const OfertaCard = ({
   busy: boolean
 }) => {
   const [restan, setRestan] = useState(() => secondsLeft(bid.expiresAt))
+  const armado = useToqueArmado()
   useEffect(() => {
     setRestan(secondsLeft(bid.expiresAt))
     const id = setInterval(() => setRestan(secondsLeft(bid.expiresAt)), 1000)
@@ -86,7 +88,7 @@ const OfertaCard = ({
     bid.completedErrands === 0
       ? 'Nuevo'
       : `${bid.completedErrands} ${bid.completedErrands === 1 ? 'mandado' : 'mandados'}`
-  const deshabilitado = busy || restan <= 0
+  const deshabilitado = busy || restan <= 0 || !armado
 
   return (
     <View style={[styles.card, porVencer && styles.cardPorVencer]}>
@@ -140,9 +142,9 @@ const OfertaCard = ({
         <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel={`Rechazar a ${bid.driverName}`}
-          style={[styles.rechazar, deshabilitado && styles.apagado]}
+          style={[styles.rechazar, (busy || !armado) && styles.apagado]}
           onPress={() => onReject(bid.id)}
-          disabled={busy}
+          disabled={busy || !armado}
         >
           <Text style={styles.rechazarTexto}>Rechazar</Text>
         </TouchableOpacity>
