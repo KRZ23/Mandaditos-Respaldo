@@ -1,5 +1,5 @@
 import { ApiService } from './api'
-import type {
+import type { CanceladoAdmin,
   AdminOrder,
   AdminCandidate,
   AdminUser,
@@ -52,6 +52,11 @@ export class AdminService {
 
   async demandaPerdida(): Promise<DemandaPerdida[]> {
     return this.api.get('/admin/reports/demanda-perdida')
+  }
+
+  /** Los cancelados de un día (`fecha_completa` del resumen), uno por uno. */
+  async cancelados(fecha: string): Promise<CanceladoAdmin[]> {
+    return this.api.get(`/admin/reports/cancelados?fecha=${encodeURIComponent(fecha)}`)
   }
 
   // ── Mandados ──

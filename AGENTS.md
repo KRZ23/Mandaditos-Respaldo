@@ -758,6 +758,7 @@ archivo, no ruta por ruta: una ruta nueva nace protegida en vez de nacer abierta
 | GET | /admin/reports/financiero | `v_flujo_financiero`, 90 días |
 | GET | /admin/reports/hora-pico | `v_hora_pico` |
 | GET | /admin/reports/demanda-perdida | **`v_demanda_perdida`** — cuándo ampliar la flota (ciclo 38) |
+| GET | /admin/reports/cancelados?fecha=AAAA-MM-DD | **2026-12-02:** los cancelados de un día del Resumen, uno por uno (`services/cancelados.ts`): qué pidió, cuánto esperó, ofertas, si eligió repartidor, la nota, la cuenta del cliente (nueva, completados, cancelados) y una `lectura` (`ANTES_DE_PUBLICAR`, `CON_OFERTAS`, `TRAS_ASIGNAR`, `SIN_RESPUESTA`, `SISTEMA`). Mismo día que la tarjeta (`dim_tiempo`, en UTC: empieza a las 19:00 de Lima). En la app, tocar "cancelados" en Resumen abre `CanceladosDelDia` |
 | GET | /admin/reports/ofertas | `v_ofertas_resumen` |
 | GET | /admin/reports/categorias | `v_categorias_populares` |
 | GET | /admin/reports/destinatarios | `v_destinatario_resumen` |
