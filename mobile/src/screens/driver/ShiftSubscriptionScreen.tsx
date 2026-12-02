@@ -171,7 +171,7 @@ export const ShiftSubscriptionScreen = () => {
                     </View>
                     <Text style={styles.sub}>{cfg.horas}</Text>
                   </View>
-                  <Text style={styles.precio}>S/ {precio(t)}</Text>
+                  <Text style={styles.precio}>S/&nbsp;{precio(t)}</Text>
                 </View>
               </View>
             )

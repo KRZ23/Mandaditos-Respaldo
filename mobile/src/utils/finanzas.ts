@@ -54,11 +54,11 @@ export function periodoDe(preset: PresetPeriodo, ahora = new Date()): PeriodoFin
 
 export const esFecha = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
 
-export const soles = (n: number) => `S/ ${n.toFixed(2)}`
+export const soles = (n: number) => `S/\u00A0${n.toFixed(2)}`
 
 /** "S/ 1.2k" para las tarjetas, donde no cabe el importe entero. */
 export function solesCorto(n: number): string {
-  if (Math.abs(n) >= 10000) return `S/ ${(n / 1000).toFixed(1)}k`
+  if (Math.abs(n) >= 10000) return `S/\u00A0${(n / 1000).toFixed(1)}k`
   return soles(n)
 }
 

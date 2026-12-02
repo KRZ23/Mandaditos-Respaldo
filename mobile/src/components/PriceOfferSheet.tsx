@@ -49,7 +49,7 @@ const BadgePorKm = ({ fee, banda }: { fee: number; banda: BandaDeTarifa | null }
     <View style={styles.badgeRow}>
       <Text style={styles.badgeKm}>
         {banda ? <Text style={styles.badgeRecargo}>{banda.km.toFixed(1)} km · </Text> : null}
-        S/ {km.toFixed(2)} por km
+        S/&nbsp;{km.toFixed(2)} por km
         {recargo ? <Text style={styles.badgeRecargo}> · {recargo}</Text> : null}
       </Text>
       <Text style={[styles.badgeEstado, { color: legible(estado.color) }]}>{estado.texto}</Text>
@@ -174,7 +174,7 @@ export const PriceOfferSheet = ({
             }}
           >
             <Ionicons name="add" size={14} color={Colors.primary} />
-            <Text style={styles.quickStepTextPlus}>S/ {delta}</Text>
+            <Text style={styles.quickStepTextPlus}>S/&nbsp;{delta}</Text>
           </TouchableOpacity>
         ))}
       </View>

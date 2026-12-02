@@ -76,7 +76,7 @@ export const ReembolsosScreen = () => {
   const render = ({ item }: { item: AdminRefund }) => (
     <View style={styles.tarjeta}>
       <View style={styles.cabecera}>
-        <Text style={styles.monto}>S/ {item.amount.toFixed(2)}</Text>
+        <Text style={styles.monto}>S/&nbsp;{item.amount.toFixed(2)}</Text>
         <Text style={[styles.estado, item.status === 'FAILED' && styles.estadoFallo]}>
           {REFUND_STATUS_LABELS[item.status]}
         </Text>
@@ -148,7 +148,7 @@ export const ReembolsosScreen = () => {
       <ReasonSheet
         visible={reintentando !== null}
         title="Reintentar el reembolso"
-        description={`Se vuelve a pedir a Mercado Pago que devuelva S/ ${reintentando?.amount.toFixed(2) ?? ''} desde la cuenta del comercio. Si falló porque desconectó su cuenta, pídele que la reconecte antes. Queda registrado con tu nombre.`}
+        description={`Se vuelve a pedir a Mercado Pago que devuelva S/\u00A0${reintentando?.amount.toFixed(2) ?? ''} desde la cuenta del comercio. Si falló porque desconectó su cuenta, pídele que la reconecte antes. Queda registrado con tu nombre.`}
         confirmLabel="Reintentar"
         busy={enviando}
         error={error}

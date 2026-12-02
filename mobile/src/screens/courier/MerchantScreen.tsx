@@ -202,14 +202,14 @@ export const MerchantScreen = () => {
             {tarifa && (
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel={`Comisión por pasarela: S/ ${comisionPorPedido(tarifa).toFixed(2)} por pedido. Ver qué es`}
+                accessibilityLabel={`Comisión por pasarela: S/\u00A0${comisionPorPedido(tarifa).toFixed(2)} por pedido. Ver qué es`}
                 onPress={explicarComision}
                 style={styles.comisionRow}
                 hitSlop={8}
               >
                 <Ionicons name="card-outline" size={14} color={Colors.textSecondary} />
                 <Text style={styles.comisionText}>
-                  + Comisión por pasarela: aprox. S/ {comisionPorPedido(tarifa).toFixed(2)} por pedido
+                  + Comisión por pasarela: aprox. S/&nbsp;{comisionPorPedido(tarifa).toFixed(2)} por pedido
                 </Text>
                 <Ionicons name="information-circle-outline" size={15} color={Colors.textSecondary} />
               </TouchableOpacity>
@@ -280,7 +280,7 @@ export const MerchantScreen = () => {
               </View>
               <Text style={styles.promoConditions}>{seleccion?.conditionsText ?? 'Esta promoción ya no está vigente.'}</Text>
               {seleccion && !!textoLimites(seleccion) && <Text style={styles.promoConditions}>{textoLimites(seleccion)}</Text>}
-              {seleccion?.minOrder != null && <Text style={styles.promoConditions}>Pedido mínimo: S/ {seleccion.minOrder.toFixed(2)} en productos.</Text>}
+              {seleccion?.minOrder != null && <Text style={styles.promoConditions}>Pedido mínimo: S/&nbsp;{seleccion.minOrder.toFixed(2)} en productos.</Text>}
               {seleccion?.scope === 'PEDIDO' && <Text style={styles.promoConditions}>Elige tus productos. El descuento se aplica automáticamente al cumplir las condiciones.</Text>}
               {seleccion && seleccion.scope !== 'PEDIDO' && secciones.length === 0 && <Text style={styles.promoConditions}>No hay productos disponibles con esta promoción en este momento.</Text>}
               <TouchableOpacity onPress={() => setSeleccionId(undefined)} accessibilityRole="button" style={styles.verCarta}>
@@ -306,7 +306,7 @@ export const MerchantScreen = () => {
                   <TouchableOpacity
                     key={product.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`${product.name}, S/ ${precioConComision(product.price, tarifa).toFixed(2)}`}
+                    accessibilityLabel={`${product.name}, S/\u00A0${precioConComision(product.price, tarifa).toFixed(2)}`}
                     style={[styles.productCard, clayShadow]}
                     onPress={() => abrirProducto(product.id)}
                     activeOpacity={0.8}
@@ -317,9 +317,9 @@ export const MerchantScreen = () => {
                         <Text style={styles.productDescription} numberOfLines={2}>{product.description}</Text>
                       ) : null}
                       <View style={styles.priceRow}>
-                        <Text style={styles.productPrice}>S/ {precioConComision(product.price, tarifa).toFixed(2)}</Text>
+                        <Text style={styles.productPrice}>S/&nbsp;{precioConComision(product.price, tarifa).toFixed(2)}</Text>
                         {descuento && (
-                          <Text style={styles.originalPrice}>S/ {precioConComision(product.listPrice, tarifa).toFixed(2)}</Text>
+                          <Text style={styles.originalPrice}>S/&nbsp;{precioConComision(product.listPrice, tarifa).toFixed(2)}</Text>
                         )}
                       </View>
                     </View>

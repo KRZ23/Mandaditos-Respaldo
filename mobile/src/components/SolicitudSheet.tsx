@@ -273,7 +273,9 @@ export const SolicitudSheet = ({
                   {busy ? (
                     <ActivityIndicator color={Colors.white} />
                   ) : (
-                    <Text style={styles.aceptarTexto}>Aceptar por {formatCurrency(fee)}</Text>
+                    <Text style={styles.aceptarTexto} textBreakStrategy="simple">
+                      Aceptar por {formatCurrency(fee)}
+                    </Text>
                   )}
                 </TouchableOpacity>
 

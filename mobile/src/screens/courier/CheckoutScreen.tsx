@@ -323,18 +323,18 @@ export const CheckoutScreen = () => {
 
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Comida</Text>
-            <Text style={styles.summaryValue}>{cargo ? `S/ ${cargo.comida.toFixed(2)}` : '—'}</Text>
+            <Text style={styles.summaryValue}>{cargo ? `S/\u00A0${cargo.comida.toFixed(2)}` : '—'}</Text>
           </View>
           {cargo && cargo.descuento > 0 && (
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Promociones</Text>
-              <Text style={styles.summaryValue}>− S/ {cargo.descuento.toFixed(2)}</Text>
+              <Text style={styles.summaryValue}>− S/&nbsp;{cargo.descuento.toFixed(2)}</Text>
             </View>
           )}
           {cargo && cargo.comision !== 0 && (
             <View style={styles.summaryRow}>
               {cargo.comision > 0 ? <ComisionLabel style={styles.summaryLabel} /> : <Text style={styles.summaryLabel}>Ajuste por redondeo</Text>}
-              <Text style={styles.summaryValue}>S/ {cargo.comision.toFixed(2)}</Text>
+              <Text style={styles.summaryValue}>S/&nbsp;{cargo.comision.toFixed(2)}</Text>
             </View>
           )}
           {previewError && <TouchableOpacity onPress={reloadPreview} accessibilityRole="button"><Text style={styles.summaryFootnote}>{previewError} Toca para reintentar.</Text></TouchableOpacity>}
@@ -344,7 +344,7 @@ export const CheckoutScreen = () => {
           <View style={styles.divider} />
           <View style={styles.summaryRow}>
             <Text style={styles.totalLabel}>Pagas ahora</Text>
-            <Text style={styles.totalValue}>{cargo ? `S/ ${cargo.total.toFixed(2)}` : '—'}</Text>
+            <Text style={styles.totalValue}>{cargo ? `S/\u00A0${cargo.total.toFixed(2)}` : '—'}</Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Reparto, al recibir</Text>
@@ -374,7 +374,7 @@ export const CheckoutScreen = () => {
             <Ionicons name="lock-closed" size={20} color={Colors.white} />
           )}
           <Text style={styles.payButtonText}>
-            {placing ? 'Registrando pedido...' : cargo ? `Pagar la comida · S/ ${cargo.total.toFixed(2)}` : 'Calculando total...'}
+            {placing ? 'Registrando pedido...' : cargo ? `Pagar la comida · S/\u00A0${cargo.total.toFixed(2)}` : 'Calculando total...'}
           </Text>
         </TouchableOpacity>
       </View>

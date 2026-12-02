@@ -549,7 +549,7 @@ export function CourierDeliveryScreen() {
                   onConfirm={(fee) => { offerEdited.current = true; setOffer(fee) }}
                 />
                 <Text style={styles.small}>
-                  {quote ? `Sugerido para esta ruta: S/ ${quote.toFixed(2)}. ` : ''}El reparto se paga al recibir.
+                  {quote ? `Sugerido para esta ruta: S/\u00A0${quote.toFixed(2)}. ` : ''}El reparto se paga al recibir.
                 </Text>
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -606,7 +606,7 @@ export function CourierDeliveryScreen() {
               </View>
             ) : null}
             <Text style={styles.small}>
-              Oferta publicada: S/ {Number(order.deliveryFee).toFixed(2)}. El precio que aceptes se paga al recibir.
+              Oferta publicada: S/&nbsp;{Number(order.deliveryFee).toFixed(2)}. El precio que aceptes se paga al recibir.
             </Text>
             <RutaPuntos
               iconoRecojo="storefront"

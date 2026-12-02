@@ -224,7 +224,7 @@ export const ReportesScreen = () => {
 
         <Text style={styles.meta}>
           {item.serviceDetail}
-          {item.amount !== null ? ` · S/ ${item.amount.toFixed(2)}` : ''}
+          {item.amount !== null ? ` · S/\u00A0${item.amount.toFixed(2)}` : ''}
         </Text>
 
         <Text style={styles.detalle}>{item.detail}</Text>

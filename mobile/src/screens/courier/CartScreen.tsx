@@ -87,7 +87,7 @@ export const CartScreen = () => {
             <Text style={styles.itemDescription} numberOfLines={2}>{optionsLabel || item.description}</Text>
           ) : null}
           <View style={styles.itemBottom}>
-            <Text style={styles.itemPrice}>{cargo ? `S/ ${cargo.lineTotals[index].toFixed(2)}` : '—'}</Text>
+            <Text style={styles.itemPrice}>{cargo ? `S/\u00A0${cargo.lineTotals[index].toFixed(2)}` : '—'}</Text>
             <View style={styles.stepper}>
               <TouchableOpacity
                 accessibilityLabel={`Una menos de ${item.name}`}
@@ -172,18 +172,18 @@ export const CartScreen = () => {
       <View style={[styles.summaryCard, clayShadow, { paddingBottom: spacing.md + bottomSpace.footer }]}>
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Comida</Text>
-          <Text style={styles.summaryValue}>{cargo ? `S/ ${cargo.comida.toFixed(2)}` : '—'}</Text>
+          <Text style={styles.summaryValue}>{cargo ? `S/\u00A0${cargo.comida.toFixed(2)}` : '—'}</Text>
         </View>
         {cargo && cargo.descuento > 0 && (
           <View style={styles.summaryRow}>
             <Text style={[styles.summaryLabel, styles.ahorro]}>Promociones</Text>
-            <Text style={[styles.summaryValue, styles.ahorro]}>− S/ {cargo.descuento.toFixed(2)}</Text>
+            <Text style={[styles.summaryValue, styles.ahorro]}>− S/&nbsp;{cargo.descuento.toFixed(2)}</Text>
           </View>
         )}
         {cargo && cargo.comision !== 0 && (
           <View style={styles.summaryRow}>
             {cargo.comision > 0 ? <ComisionLabel style={styles.summaryLabel} /> : <Text style={styles.summaryLabel}>Ajuste por redondeo</Text>}
-            <Text style={styles.summaryValue}>S/ {cargo.comision.toFixed(2)}</Text>
+            <Text style={styles.summaryValue}>S/&nbsp;{cargo.comision.toFixed(2)}</Text>
           </View>
         )}
         {cargo?.promotionApplications?.map(p => (
@@ -207,14 +207,14 @@ export const CartScreen = () => {
         )}
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={cargo ? `Ir a pagar S/ ${cargo.total.toFixed(2)}` : 'Ir a pagar'}
+          accessibilityLabel={cargo ? `Ir a pagar S/\u00A0${cargo.total.toFixed(2)}` : 'Ir a pagar'}
           disabled={!cargo}
           style={[styles.checkoutButton, clayShadow, !cargo && { opacity: 0.5 }]}
           onPress={() => navigation.navigate('Checkout')}
         >
           <View>
             <Text style={styles.checkoutCaption}>Pagas ahora</Text>
-            <Text style={styles.checkoutTotal}>{cargo ? `S/ ${cargo.total.toFixed(2)}` : '—'}</Text>
+            <Text style={styles.checkoutTotal}>{cargo ? `S/\u00A0${cargo.total.toFixed(2)}` : '—'}</Text>
           </View>
           <View style={styles.checkoutRight}>
             <Text style={styles.checkoutButtonText}>Ir a pagar</Text>

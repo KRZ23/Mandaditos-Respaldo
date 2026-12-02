@@ -1,5 +1,11 @@
+/**
+ * Monto en soles. El espacio es de no separación (U+00A0): en algunos Android
+ * el texto se mide unos píxeles más angosto de lo que se dibuja, la línea se
+ * parte después de "S/" y la segunda queda escondida —se veía "S/" sin monto—.
+ * Sin punto de corte, "S/" y el número van siempre juntos.
+ */
 export function formatCurrency(amount: number): string {
-  return `S/ ${amount.toFixed(2)}`
+  return `S/\u00A0${amount.toFixed(2)}`
 }
 
 export function formatDate(dateString: string): string {

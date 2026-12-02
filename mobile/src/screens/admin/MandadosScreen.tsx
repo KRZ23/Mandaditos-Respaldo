@@ -200,7 +200,7 @@ export const MandadosScreen = () => {
         </View>
 
         <View style={styles.chips}>
-          <Chip texto={`S/ ${Number(item.delivery_fee).toFixed(2)}`} />
+          <Chip texto={`S/\u00A0${Number(item.delivery_fee).toFixed(2)}`} />
           {item.ofertas > 0 && <Chip texto={`${item.ofertas} ${item.ofertas === 1 ? 'oferta' : 'ofertas'}`} />}
           {item.released_count > 0 && (
             <Chip aviso texto={`${item.released_count} ${item.released_count === 1 ? 'reasignación' : 'reasignaciones'}`} />
@@ -306,7 +306,7 @@ export const MandadosScreen = () => {
           accion?.tipo === 'cancel'
             ? 'Se cancela y se borra. Avisamos al cliente y al repartidor, y queda registrado con tu nombre.'
             : accion?.tipo === 'assign'
-              ? `Asígnalo solo después de hablar con el repartidor. Se le asigna por S/ ${Number(accion.order.delivery_fee).toFixed(2)}, la tarifa publicada, y le llega al instante.`
+              ? `Asígnalo solo después de hablar con el repartidor. Se le asigna por S/\u00A0${Number(accion.order.delivery_fee).toFixed(2)}, la tarifa publicada, y le llega al instante.`
               : 'El mandado vuelve a la bolsa para que lo tome otro. El cliente lo conserva.'
         }
         // Plan 93: los candidatos llegan del más cercano al más lejano.

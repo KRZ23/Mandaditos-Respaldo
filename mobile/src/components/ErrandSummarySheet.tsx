@@ -140,7 +140,7 @@ export const ErrandSummarySheet = ({
             <Text style={styles.actionSubtext}>Tu tarifa propuesta</Text>
           </View>
           <View style={styles.pricePill}>
-            <Text style={styles.pricePillText}>S/ {fee.toFixed(2)}</Text>
+            <Text style={styles.pricePillText}>S/&nbsp;{fee.toFixed(2)}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={Colors.textDisabled} />
         </TouchableOpacity>

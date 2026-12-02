@@ -259,8 +259,8 @@ export const ProductScreen = () => {
           <Text style={styles.productName}>{item.name}</Text>
           {!!item.description && <Text style={styles.productDescription}>{item.description}</Text>}
           <View style={styles.priceRow}>
-            <Text style={styles.productPrice}>S/ {precioConComision(item.price, data.serviceFee).toFixed(2)}</Text>
-            {hasDiscount && <Text style={styles.listPrice}>S/ {precioConComision(item.listPrice, data.serviceFee).toFixed(2)}</Text>}
+            <Text style={styles.productPrice}>S/&nbsp;{precioConComision(item.price, data.serviceFee).toFixed(2)}</Text>
+            {hasDiscount && <Text style={styles.listPrice}>S/&nbsp;{precioConComision(item.listPrice, data.serviceFee).toFixed(2)}</Text>}
           </View>
 
           {item.requiresAgeCheck && (
@@ -313,7 +313,7 @@ export const ProductScreen = () => {
                     </View>
                     <Text style={styles.optionName}>{option.name}</Text>
                     {option.priceDelta !== 0 && (
-                      <Text style={styles.optionPrice}>{option.priceDelta > 0 ? '+' : '−'} S/ {Math.abs(precioConComision(option.priceDelta, data.serviceFee)).toFixed(2)}</Text>
+                      <Text style={styles.optionPrice}>{option.priceDelta > 0 ? '+' : '−'} S/&nbsp;{Math.abs(precioConComision(option.priceDelta, data.serviceFee)).toFixed(2)}</Text>
                     )}
                   </TouchableOpacity>
                 )
@@ -358,7 +358,7 @@ export const ProductScreen = () => {
           onPress={handleAddToCart}
           disabled={!data.merchantOpen || adding}
         >
-          <Text style={styles.addButtonText}>Agregar S/ {lineTotal.toFixed(2)}</Text>
+          <Text style={styles.addButtonText}>Agregar S/&nbsp;{lineTotal.toFixed(2)}</Text>
         </TouchableOpacity>
       </View>
     </View>
