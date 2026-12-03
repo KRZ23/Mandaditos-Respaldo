@@ -1916,6 +1916,18 @@ no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al bac
   y la huella no coincidiría entre la build y la actualización.
 - La app busca la actualización al abrir y la aplica en el siguiente arranque.
 
+### Monitoreo con Prometheus y Grafana (2026-12-03, APF3 O-02)
+
+`GET /metrics` (`services/metricas.ts`, `prom-client`) en formato Prometheus: duración y código de cada
+petición **por patrón de ruta** (nunca la URL: con ids cada pedido sería una serie nueva), métricas del
+proceso, y del negocio leídas de la base con caché de 15 s (repartidores en línea, pedidos vivos por
+estado, urgentes, cancelados de la última hora por motivo, completados). `notifyAdmins` cuenta cada
+alerta por tipo y la copia de archivos registra su último éxito. **Sin `METRICS_TOKEN` el endpoint
+responde 404**; con un token equivocado, 401. Prometheus y Grafana viven en `infra/monitoring` (mismas
+imágenes en local con `docker compose` y en Railway como servicios privados); el tablero
+**Mandaditos · Operación** y 10 alertas vienen provisionados. Pasos en `infra/monitoring/README.md`.
+`LISTEN_HOST=::` hace que la API escuche también por IPv6 (red privada de Railway en proyectos viejos).
+
 ### Courier se apaga desde Ajustes del admin (2026-11-30)
 
 Por ahora solo se ofrece Mandaditos. `platform_settings` (migración `102_ajustes_plataforma.sql`)
