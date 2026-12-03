@@ -1,6 +1,7 @@
 import webpush from 'web-push'
 import { query } from '../db'
 import { BUSINESS_TIMEZONE } from '../config/merchants'
+import { contarAlertaAdmin } from './metricas'
 
 // ============================================================
 // Notificaciones push (Expo para la app, Web Push para el panel)
@@ -351,6 +352,8 @@ export async function notifyAdmins(
   data?: Record<string, unknown>,
   opciones?: OpcionesPush,
 ): Promise<void> {
+  // Se cuenta aunque no haya admins: la alerta existió y Grafana debe verla.
+  contarAlertaAdmin(data?.type)
   const admins = await query<{ id: string }>(
     `SELECT id FROM users WHERE role = 'PLATFORM_ADMIN' AND account_status = 'ACTIVE'`,
   )

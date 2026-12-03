@@ -1,0 +1,10 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    # local: http://prometheus:9090 · Railway: http://prometheus.railway.internal:9090
+    url: ${PROMETHEUS_URL}
+    isDefault: true
+    editable: false

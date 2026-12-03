@@ -8,6 +8,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3'
 import { UPLOADS_DIR } from '../config/uploads'
+import { registrarCopiaArchivos } from './metricas'
 
 // ============================================================
 // MANDADITOS SAC - Copia cifrada de los archivos subidos (plan de backups, APF3)
@@ -231,10 +232,12 @@ export async function respaldarUploads(): Promise<ResultadoCopia | null> {
         (r.frenado ? ', FRENADO' : ''),
     )
     await avisar(r.errores > 0 || r.frenado ? '/1' : '/0')
+    registrarCopiaArchivos(r.errores === 0 && !r.frenado)
     return r
   } catch (err) {
     console.error('[Uploads] la copia falló:', err instanceof Error ? err.message : err)
     await avisar('/1')
+    registrarCopiaArchivos(false)
     return null
   }
 }
