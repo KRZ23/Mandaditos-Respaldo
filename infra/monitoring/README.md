@@ -67,9 +67,10 @@ volumen montado en `/prometheus`:
 
 | Variable | Valor |
 |---|---|
-| `METRICS_TARGET` | `backend.railway.internal:${{backend.PORT}}` |
+| `METRICS_TARGET` | `backend.railway.internal:8080` (el backend escucha en el `PORT` que pone Railway: 8080) |
 | `METRICS_TOKEN` | `${{backend.METRICS_TOKEN}}` |
 | `RETENTION` | `15d` |
+| `RAILWAY_RUN_UID` | `0` (el volumen se monta como root; sin esto Prometheus no arranca) |
 
 **3. Servicio `grafana`** — Root Directory `infra/monitoring/grafana`, volumen en
 `/var/lib/grafana`, dominio público al puerto 3000 (por ejemplo `grafana.mandaditos.codigma.pe`):
@@ -77,6 +78,7 @@ volumen montado en `/prometheus`:
 | Variable | Valor |
 |---|---|
 | `PROMETHEUS_URL` | `http://prometheus.railway.internal:9090` |
+| `RAILWAY_RUN_UID` | `0` (igual que Prometheus: sin esto Grafana no puede escribir en su volumen) |
 | `GF_SECURITY_ADMIN_PASSWORD` | Una clave fuerte, en el gestor de contraseñas |
 | `GF_SERVER_ROOT_URL` | `https://grafana.mandaditos.codigma.pe` |
 | `ALERT_EMAIL` | Correo del equipo |
@@ -85,6 +87,11 @@ volumen montado en `/prometheus`:
 | `GF_SMTP_USER` | `resend` |
 | `GF_SMTP_PASSWORD` | Una clave de Resend con acceso de envío |
 | `GF_SMTP_FROM_ADDRESS` | Un remitente del dominio verificado en Resend |
+
+**Desplegado el 2026-12-03:** servicios `prometheus` y `grafana` creados con `railway up <carpeta> --path-as-root`
+(sin despliegue automático desde GitHub: tras cambiar algo de `infra/monitoring`, repetir ese comando).
+Grafana en `https://grafana-production-89381b94.up.railway.app`; la clave de `admin` está en la variable
+`GF_SECURITY_ADMIN_PASSWORD` del servicio. La red privada respondió por IPv4: no hizo falta `LISTEN_HOST`.
 
 **4. Comprobar:** en Grafana → Connections → Data sources → Prometheus → *Test*; el tablero debe
 mostrar "API arriba = 1". Forzar una alerta de prueba desde Alerting → Contact points → *Test*.
