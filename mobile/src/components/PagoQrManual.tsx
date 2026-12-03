@@ -13,6 +13,7 @@ import { mensajeDeErrorDePago } from '../hooks/useMercadoPago'
 import { usePromoPlazo } from '../hooks/usePromoPlazo'
 import { getTrackingSocket } from '../ws/trackingSocket'
 import { PromoPlazoBanner } from './PromoPlazoBanner'
+import { formatCurrency } from '../utils'
 
 /**
  * Pago al QR de Yape del propio comercio (ciclo 81).
@@ -273,7 +274,7 @@ export function PagoQrManual({ orderId, onSuccess, onCancel, onPuedeCancelar }: 
       {estado === 'pagar' && promo.hasta !== null && <PromoPlazoBanner segundos={promo.segundos} />}
       {cfg && (
         <View style={[styles.card, clayShadow]}>
-          <Text style={styles.monto}>S/ {monto.toFixed(2)}</Text>
+          <Text style={styles.monto}>{formatCurrency(monto)}</Text>
           <Text style={styles.texto}>Paga este monto exacto desde Yape o Plin al QR del local</Text>
           <Image source={{ uri: cfg.qrUrl }} style={styles.qr} resizeMode="contain" />
           {cfg.holder && <Text style={styles.titular}>{cfg.holder}</Text>}

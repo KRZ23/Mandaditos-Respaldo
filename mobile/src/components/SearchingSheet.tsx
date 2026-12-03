@@ -210,7 +210,7 @@ export const FeeNegotiator = ({
               disabled={busy}
             >
               <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
-              +S/ {step}
+              +{formatCurrency(step, { compacto: true })}
             </Text>
             </TouchableOpacity>
           )

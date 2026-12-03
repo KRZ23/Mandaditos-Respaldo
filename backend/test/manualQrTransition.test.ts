@@ -20,7 +20,7 @@ function render() {
   '@expo/vector-icons':{},'../store/elegirImagenStore':{},'expo-clipboard':{},'expo-file-system':{},'../theme/colors':{Colors:values},
   '../theme/claymorphism':{typography:{},spacing:values,radius:values},'../config/api':{API_BASE_URL:'http://local'},'../store/feedbackStore':{},
   '../hooks/useMercadoPago':{mensajeDeErrorDePago:()=> 'Error'},'../hooks/usePromoPlazo':{usePromoPlazo:()=>({monto:null,sincronizar:()=>{}})},
-  './PromoPlazoBanner':{},'../ws/trackingSocket':{getTrackingSocket:()=>socket},
+  './PromoPlazoBanner':{},'../utils':{formatCurrency:(n:number)=>`S/ ${n.toFixed(2)}`},'../ws/trackingSocket':{getTrackingSocket:()=>socket},
   '../services':{apiService:{get:async(path:string)=>{if(path.endsWith('/status')){reads++;return await status}configs++;throw Error('El QR ya no admite abrirse')}}},
  }
  const exports:any={}

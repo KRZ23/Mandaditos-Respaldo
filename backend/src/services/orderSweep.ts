@@ -2,7 +2,6 @@ import { escalarSugerencias } from './sugerencias'
 import { query } from '../db'
 import { getIo, DRIVERS_ROOM } from '../ws/io'
 import { notifyUser, notifyUsers } from '../services/notifications'
-import { DRIVER_STALE_MINUTES } from '../config/nearby'
 import { completarEntrega, entregasPorCerrar } from './cierreEntrega'
 import {
   ORDER_PENDING_TTL_MINUTES,
@@ -81,13 +80,10 @@ export async function publicarPendientes(): Promise<number> {
   if (listos.length === 0) return 0
 
   const enLinea = await query<{ driver_id: string }>(
-    // El filtro por frescura va además de `is_online` porque el barrido de
-    // presencia tarda hasta un minuto en apagar a quien dejó de reportar, y la
-    // push le llegaría a un teléfono apagado hace rato.
-    `SELECT driver_id FROM driver_gps_track
-      WHERE is_online = true
-        AND updated_at > now() - ($1 || ' minutes')::interval`,
-    [String(DRIVER_STALE_MINUTES)],
+    // 2026-12-01: sin filtro de frescura. La push es justo lo que despierta al
+    // repartidor en turno con la app cerrada o la pantalla apagada; exigirle
+    // posición reciente le quitaba los mandados a quien seguía trabajando.
+    `SELECT driver_id FROM driver_gps_track WHERE is_online = true`,
   )
   const destinatarios = enLinea.map((d) => d.driver_id)
 

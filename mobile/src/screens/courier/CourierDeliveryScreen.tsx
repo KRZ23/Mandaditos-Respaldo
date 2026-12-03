@@ -46,6 +46,7 @@ import type { Coordinates, Order } from '../../types'
 import type { CourierStackParamList } from '../../types/navigation'
 import { volverAlSeguimiento } from '../../navigation/courierNav'
 import { CancelarCourierButton } from '../../components/courier/CancelarCourierButton'
+import { formatCurrency } from '../../utils'
 
 const NO_ROUTE: Coordinates[] = []
 /** La espera: mínimo (título a la vista, deja ver las ofertas) y contenido. */
@@ -549,7 +550,7 @@ export function CourierDeliveryScreen() {
                   onConfirm={(fee) => { offerEdited.current = true; setOffer(fee) }}
                 />
                 <Text style={styles.small}>
-                  {quote ? `Sugerido para esta ruta: S/ ${quote.toFixed(2)}. ` : ''}El reparto se paga al recibir.
+                  {quote ? `Sugerido para esta ruta: ${formatCurrency(quote)}. ` : ''}El reparto se paga al recibir.
                 </Text>
                 <TouchableOpacity
                   accessibilityRole="button"
@@ -606,7 +607,7 @@ export function CourierDeliveryScreen() {
               </View>
             ) : null}
             <Text style={styles.small}>
-              Oferta publicada: S/ {Number(order.deliveryFee).toFixed(2)}. El precio que aceptes se paga al recibir.
+              Oferta publicada: {formatCurrency(Number(order.deliveryFee))}. El precio que aceptes se paga al recibir.
             </Text>
             <RutaPuntos
               iconoRecojo="storefront"

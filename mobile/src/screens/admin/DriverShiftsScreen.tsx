@@ -30,6 +30,7 @@ import { Colors, tint, legible } from '../../theme/colors'
 import { clay, typography, radius, clayShadow, spacing } from '../../theme/claymorphism'
 import { confirmar } from '../../store/dialogoStore'
 import { notifyError } from '../../utils/errorMessage'
+import { formatCurrency } from '../../utils'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
 import { HojaModal } from '../../components/HojaModal'
 
@@ -152,6 +153,10 @@ export const DriverShiftsScreen = () => {
     setSelectedDriverId('')
     setAssignError('')
     setAssignModalVisible(true)
+    // 2026-12-01: la lista se cargaba una sola vez, al entrar a Turnos, y el
+    // panel no se desmonta: un repartidor dado de alta después no aparecía
+    // hasta cerrar la app. Se refresca al abrir; mientras, se ve la anterior.
+    fetchDrivers()
   }
 
   const handleAssign = async () => {
@@ -219,7 +224,9 @@ export const DriverShiftsScreen = () => {
             <Ionicons name={shift.icon as any} size={16} color={shift.color} />
             <Text style={[styles.shiftLabel, { color: legible(shift.color) }]}>{shift.label}</Text>
           </View>
-          <Text style={styles.amount}>S/{item.paidAmount.toFixed(2)}</Text>
+          <Text style={styles.amount} textBreakStrategy="simple">
+            {formatCurrency(item.paidAmount)}
+          </Text>
         </View>
         <View style={styles.cardFooter}>
           <Text style={styles.dates}>
@@ -389,7 +396,7 @@ const styles = StyleSheet.create({
   cardBody: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   shiftInfo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   shiftLabel: { ...typography.bodyBold },
-  amount: { ...typography.bodyBold, color: Colors.primaryText },
+  amount: { ...typography.bodyBold, color: Colors.primaryText, flexShrink: 0, marginLeft: 12 },
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   dates: { ...typography.caption, flex: 1 },
   cancelBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },

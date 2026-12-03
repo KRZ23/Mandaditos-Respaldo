@@ -12,9 +12,11 @@ import { useShiftStore } from '../../store/shiftStore'
 import { notify } from '../../store/feedbackStore'
 import {
   iniciarUbicacionSegundoPlano,
+  reanudarUbicacionSegundoPlano,
   pedirPermisoNotificaciones,
   detenerUbicacionSegundoPlano,
 } from '../../tasks/backgroundLocation'
+import { avisarOptimizacionBateria } from '../../utils/optimizacionBateria'
 import { notifyError } from '../../utils/errorMessage'
 import { OnlineToggle } from '../../components/OnlineToggle'
 import { OrderCard } from '../../components/OrderCard'
@@ -171,12 +173,24 @@ export const HomeScreen = () => {
   const [isTogglingOnline, setIsTogglingOnline] = React.useState(false)
   const availabilityRevision = React.useRef(0)
   const availabilityChanging = React.useRef(false)
+  // Para el ritmo del rastreo en segundo plano; `syncAvailability` se declara
+  // antes de saber si hay entrega en curso.
+  const enEntregaRef = React.useRef(false)
   const syncAvailability = React.useCallback(async () => {
     if (availabilityChanging.current) return
     const revision = availabilityRevision.current
     try {
       const status = await gpsService.getMyStatus()
-      if (revision === availabilityRevision.current) setIsOnline(status.isOnline)
+      if (revision !== availabilityRevision.current) return
+      setIsOnline(status.isOnline)
+      // El rastreo en segundo plano sigue a lo que dice el servidor, no solo al
+      // interruptor: Android pudo haber matado el servicio mientras la app no
+      // estaba (y el repartidor vería "En línea" sin que nada reporte), o el
+      // barrido ya lo sacó de línea y seguir rastreando no sirve de nada.
+      if (status.isOnline) {
+        void reanudarUbicacionSegundoPlano(enEntregaRef.current ? 'entrega' : 'libre').catch(() => {})
+      }
+      else void detenerUbicacionSegundoPlano().catch(() => {})
     } catch {
       // La red no confirma un cambio de disponibilidad.
     }
@@ -259,13 +273,15 @@ export const HomeScreen = () => {
     // interruptor tiene que bajar: si se queda arriba, el repartidor cree estar
     // disponible mientras no le llega ni un mandado y no hay forma de que
     // entienda por qué.
-    const handleForcedOffline = (_data: DriverOfflineEvent) => {
+    const handleForcedOffline = (data: DriverOfflineEvent) => {
       availabilityRevision.current += 1
       setIsOnline(false)
-      notify.warning(
-        'Te desconectamos',
-        'Dejamos de recibir tu ubicación. Vuelve a activarte cuando tengas GPS',
-      )
+      void detenerUbicacionSegundoPlano().catch(() => {})
+      if (data.reason === 'shift_ended') {
+        notify.info('Terminó tu turno', 'Cuando empiece el próximo, vuelve a activarte.')
+      } else {
+        notify.warning('Te desconectamos', 'Revisa tus documentos en tu perfil para volver a activarte.')
+      }
     }
 
     socket.on('order:fee', handleFee)
@@ -297,6 +313,14 @@ export const HomeScreen = () => {
     activeOrder.status !== 'COMPLETED_CONFIRMED' &&
     activeOrder.status !== 'CANCELLED' &&
     activeOrder.status !== 'PENDING_ASSIGNMENT'
+  enEntregaRef.current = hasActiveDelivery
+
+  // El rastreo en segundo plano reporta más seguido con una entrega en curso
+  // (el cliente lo sigue en el mapa) y más espaciado estando libre.
+  React.useEffect(() => {
+    if (!isOnline) return
+    void reanudarUbicacionSegundoPlano(hasActiveDelivery ? 'entrega' : 'libre').catch(() => {})
+  }, [isOnline, hasActiveDelivery])
 
   const { reportLocation } = useTrackingSocket({ enabled: isOnline && !hasActiveDelivery })
 
@@ -347,12 +371,14 @@ export const HomeScreen = () => {
             'Sin ellas no verás el aviso de que compartes tu ubicación ni los mandados nuevos.',
           )
         }
-        const activo = await iniciarUbicacionSegundoPlano()
+        const activo = await iniciarUbicacionSegundoPlano(enEntregaRef.current ? 'entrega' : 'libre')
         if (!activo) {
           notify.warning(
             'Solo te ubicamos con la app abierta',
             'Sin permiso de ubicación en segundo plano vas a aparecer desconectado al salir de la app.',
           )
+        } else {
+          await avisarOptimizacionBateria()
         }
       } else {
         await detenerUbicacionSegundoPlano()
@@ -390,7 +416,18 @@ export const HomeScreen = () => {
     async (orderId: string, amount: number) => {
       // Si la oferta anterior se había caído, el aviso deja de tener sentido.
       if (useBidStore.getState().outcomes[orderId]) clearOutcome(orderId)
-      const result = await useBidStore.getState().place(orderId, amount)
+      let result = await useBidStore.getState().place(orderId, amount)
+      // 2026-12-01: con la app cerrada sigue en línea, pero su última posición
+      // puede ser vieja y ofertar exige una reciente. Se manda la actual y se
+      // reintenta una vez, sin que el repartidor tenga que hacer nada.
+      if (!result.ok && result.code === 'driver_offline' && isOnline) {
+        try {
+          await gpsService.setOnlineStatus(true, await getCurrentCoords())
+          result = await useBidStore.getState().place(orderId, amount)
+        } catch {
+          // Sigue con el motivo original.
+        }
+      }
       if (result.ok) {
         // La solicitud queda abierta: ahora muestra "Ofertaste … esperando".
         setBidOrder(null)
@@ -398,10 +435,8 @@ export const HomeScreen = () => {
         return
       }
       // Con una hoja abierta el motivo va dentro, que es donde está mirando.
-      if (result.code === 'driver_offline') {
-        availabilityRevision.current += 1
-        setIsOnline(false)
-      }
+      // Que el interruptor diga lo que dice el servidor, no lo que suponemos.
+      if (result.code === 'driver_offline') void syncAvailability()
       const esRegla = REGLAS_DE_OFERTA.has(result.code ?? '')
       if (bidOrder || solicitud) {
         setBidError(result.message)
@@ -409,7 +444,7 @@ export const HomeScreen = () => {
       } else if (esRegla) notify.warning(result.message)
       else notify.error(result.message)
     },
-    [bidOrder, solicitud, clearOutcome],
+    [bidOrder, solicitud, clearOutcome, isOnline, syncAvailability],
   )
 
   /**

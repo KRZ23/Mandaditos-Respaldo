@@ -7,6 +7,7 @@ import { secondsLeft, formatCountdown, BID_TTL_SECONDS } from '../config/bids'
 import { formatCurrency, formatDistance } from '../utils'
 import type { Bid } from '../services'
 import { UserAvatar } from './UserAvatar'
+import { useToqueArmado } from '../hooks/useToqueArmado'
 
 /** Bajo estos segundos la fila se apaga: elegirla terminaría en rechazo. */
 const POR_VENCER_S = 10
@@ -34,6 +35,7 @@ interface BidRowProps {
  */
 export const BidRow = ({ bid, onChoose, busy = false }: BidRowProps) => {
   const [restan, setRestan] = React.useState(() => secondsLeft(bid.expiresAt))
+  const armado = useToqueArmado()
 
   React.useEffect(() => {
     setRestan(secondsLeft(bid.expiresAt))
@@ -114,9 +116,9 @@ export const BidRow = ({ bid, onChoose, busy = false }: BidRowProps) => {
       </View>
 
       <TouchableOpacity
-        style={[styles.elegir, (busy || restan <= 0) && styles.deshabilitado]}
+        style={[styles.elegir, (busy || restan <= 0 || !armado) && styles.deshabilitado]}
         onPress={() => onChoose(bid.id)}
-        disabled={busy || restan <= 0}
+        disabled={busy || restan <= 0 || !armado}
         accessibilityRole="button"
         accessibilityLabel={`Elegir a ${bid.driverName} por ${formatCurrency(bid.amount)}`}
       >

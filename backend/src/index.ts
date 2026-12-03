@@ -20,6 +20,7 @@ import pricingRoutes from './routes/pricing'
 import appVersionRoutes from './routes/appVersion'
 import ajustesRoutes from './routes/ajustes'
 import { bloquearCourierApagado } from './services/ajustes'
+import { medirPeticiones, servirMetricas } from './services/metricas'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import chatSafetyRoutes from './routes/chatSafety'
@@ -77,6 +78,13 @@ else if (trustProxy && /^\d+$/.test(trustProxy)) app.set('trust proxy', Number(t
 // Cabeceras de seguridad: CSP, HSTS, X-Content-Type-Options, sin X-Powered-By.
 // Con los valores por defecto: ya no hay estáticos que servir a otro origen.
 app.use(helmet())
+
+// Métricas para Grafana (APF3, O-02): se mide todo lo que entra, incluido lo que
+// rebota en un límite. `/metrics` responde 404 sin `METRICS_TOKEN`.
+app.use(medirPeticiones)
+app.get('/metrics', (req, res, next) => {
+  servirMetricas(req, res).catch(next)
+})
 
 /**
  * Orígenes permitidos.
@@ -216,6 +224,9 @@ startMpTokenSweep()
 // 2026-11-15: recordatorios de una sola vez y promocionales (plan 99).
 startRecordatoriosSweep()
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Mandaditos API] running on http://0.0.0.0:${PORT} + WS`)
+// `LISTEN_HOST=::` escucha también por IPv6: la red privada de Railway lo es en
+// los proyectos viejos, y sin eso Prometheus no llega a `/metrics` (APF3, O-02).
+const LISTEN_HOST = process.env.LISTEN_HOST || '0.0.0.0'
+server.listen(PORT, LISTEN_HOST, () => {
+  console.log(`[Mandaditos API] running on ${LISTEN_HOST}:${PORT} + WS`)
 })

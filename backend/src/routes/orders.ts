@@ -119,6 +119,16 @@ const CANCEL_MOTIVO_TEXTO: Record<(typeof CANCEL_MOTIVOS_CLIENTE)[number], strin
   PROBLEMA_CON_REPARTIDOR: 'Problema con el repartidor',
   OTRO: 'Otro motivo',
 }
+/**
+ * 2026-12-01: el motivo que se le cuenta al repartidor cuando el cliente cancela.
+ * Solo los que no hablan de él: "Problema con el repartidor" se queda para el
+ * admin (decírselo al repartidor invita a la discusión) y el texto libre nunca
+ * sale, porque lo escribió el cliente sin saber que el otro lo leería.
+ */
+function motivoParaRepartidor(motivo: (typeof CANCEL_MOTIVOS_CLIENTE)[number] | undefined): string | undefined {
+  if (!motivo || motivo === 'PROBLEMA_CON_REPARTIDOR' || motivo === 'OTRO') return undefined
+  return CANCEL_MOTIVO_TEXTO[motivo]
+}
 // La cancelación voluntaria de Courier usa decisiones personales del cliente.
 const CANCEL_MOTIVOS_COURIER: readonly (typeof CANCEL_MOTIVOS_CLIENTE)[number][] = [
   'YA_NO_LO_NECESITO', 'ERROR_EN_DATOS', 'LO_RESOLVI_DE_OTRA_FORMA', 'OTRO',
@@ -1337,6 +1347,7 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // aviso (lo canceló el repartidor o el admin) sí.
       const cancelledByDriver = order.driver_id != null && req.user!.userId === order.driver_id
       const cancelledByClient = req.user!.userId === order.client_id
+      const motivo = cancelledByClient ? motivoParaRepartidor(cancelMotivo) : undefined
       if (order.driver_id && !cancelledByDriver) {
         // Con el encargo ya en su moto, el aviso no es "se canceló" a secas: es
         // que puede disponer de lo que lleva (D12). Se le dice explícitamente,
@@ -1347,9 +1358,9 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
           conEncargoEnMano ? 'El cliente canceló — el encargo es tuyo' : 'Mandado cancelado',
           conEncargoEnMano
             ? 'Canceló con el encargo ya recogido, así que puedes disponer de él. No tienes que devolverlo.'
-            : order.item_description
-              ? `"${order.item_description.slice(0, 60)}" fue cancelado.`
-              : 'El mandado que tenías asignado fue cancelado.',
+            : `${cancelledByClient ? 'El cliente canceló' : 'Se canceló'} ${
+                order.item_description ? `"${order.item_description.slice(0, 60)}"` : 'el mandado que tenías asignado'
+              }.${motivo ? ` Motivo: ${motivo}.` : ''}`,
           { type: 'order_cancelled', orderId: req.params.id, orderKind: order.order_kind ?? 'ERRAND' }
         ).catch(() => {})
       }
@@ -1368,10 +1379,23 @@ router.put('/orders/:id/status', requireAuth, async (req: Request, res: Response
       // aceptado (esos no están en la room del pedido).
       // Primero el motivo, después el borrado: el repartidor que ya tiene el
       // encargo necesita saber que puede disponer de él (D12).
-      getIo().to(`order:${req.params.id}`).emit('order:cancelled', { orderId: String(req.params.id), reason: cancelReason })
+      const cancelado = { orderId: String(req.params.id), reason: cancelReason, ...(motivo ? { motivo } : {}) }
+      getIo().to(`order:${req.params.id}`).emit('order:cancelled', cancelado)
       // Al repartidor también por su room: puede no estar mirando la entrega.
       if (order.driver_id && !cancelledByDriver) {
-        getIo().to(`user:${order.driver_id}`).emit('order:cancelled', { orderId: String(req.params.id), reason: cancelReason })
+        getIo().to(`user:${order.driver_id}`).emit('order:cancelled', cancelado)
+      }
+      // 2026-12-01: y a quien tenía una oferta viva. No está en la room del
+      // pedido, y con solo el `order:deleted` el mandado le desaparecía de la
+      // lista sin decirle que fue el cliente quien lo canceló. Las ofertas caen
+      // con el pedido (CASCADE), así que se leen antes de borrarlo.
+      const ofertantes = await query<{ driver_id: string }>(
+        `SELECT DISTINCT driver_id FROM order_bids WHERE order_id = $1 AND status = 'PENDING'`,
+        [req.params.id],
+      ).catch(() => [] as { driver_id: string }[])
+      for (const { driver_id } of ofertantes) {
+        if (driver_id === order.driver_id) continue
+        getIo().to(`user:${driver_id}`).emit('order:cancelled', cancelado)
       }
       getIo().to(`order:${req.params.id}`).emit('order:deleted', { orderId: String(req.params.id) })
       getIo().to(DRIVERS_ROOM).emit('order:deleted', { orderId: String(req.params.id) })

@@ -168,6 +168,8 @@ export interface OrderReleasedEvent {
 export interface OrderCancelledEvent {
   orderId: string
   reason: string
+  /** 2026-12-01: el motivo que eligió el cliente, si se le puede contar al repartidor. */
+  motivo?: string
 }
 
 /**
@@ -312,7 +314,8 @@ export interface BidRejectedEvent {
  * seguir mostrando "En línea" es mentirle sobre por qué no le llegan mandados.
  */
 export interface DriverOfflineEvent {
-  reason: 'stale'
+  /** `shift_ended`: terminó su turno (2026-12-01). `stale`: se le venció un documento. */
+  reason: 'stale' | 'shift_ended'
   timestamp: string
 }
 

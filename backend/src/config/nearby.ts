@@ -14,11 +14,16 @@ export const NEARBY_RADIUS_KM = Number(process.env.NEARBY_RADIUS_KM ?? 5)
 export const NEARBY_MAX_POINTS = 12
 
 /**
- * `is_online` se queda pegado en `true` si la app del repartidor muere sin
- * avisar. Sin este corte se pintan fantasmas: puntos de gente que cerró la app
- * hace horas.
+ * Cuán reciente tiene que ser la posición de un repartidor para usarla: puntos
+ * que ve el cliente, sugerencias de traspaso, candidatos del admin y ofertar
+ * (que necesita distancia y ETA). Sin este corte se pintan fantasmas: puntos de
+ * gente que cerró la app hace horas.
+ *
+ * 2026-12-01: ya **no** decide si está en línea. Eso es el turno y el
+ * interruptor (`services/presence.ts`): con la app cerrada sigue en línea y le
+ * llegan las push de mandados, pero no se le usa la posición vieja.
  */
-export const DRIVER_STALE_MINUTES = 5
+export const DRIVER_STALE_MINUTES = Number(process.env.DRIVER_STALE_MINUTES ?? 10)
 
 /**
  * Desplazamiento máximo del difuminado, en grados (~275 m).

@@ -5,6 +5,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import * as Notifications from 'expo-notifications'
 import { notificationService, type PushNotificationData } from '../services/notifications'
 import { iniciarRecordatorioCarrito } from '../services/recordatorioCarrito'
+import { useFuncionesStore } from '../store/funcionesStore'
 import { useAuthStore } from '../store/authStore'
 import { useOrderStore } from '../store/orderStore'
 import { useBidStore } from '../store/bidStore'
@@ -226,6 +227,8 @@ export function useNotificationNavigator() {
         case 'promo_today':
         case 'promo_last_use':
           if (role === 'DRIVER' || !data.merchantId) break
+          // Con Courier apagado, una notificación vieja no lleva a un catálogo cerrado.
+          if (!useFuncionesStore.getState().courierEnabled) break
           navigation.navigate('CourierModule', {
             screen: 'Main',
             params: { screen: 'Merchant', params: { id: data.merchantId, promotionId: data.promotionId } },
@@ -233,6 +236,7 @@ export function useNotificationNavigator() {
           break
         // Carrito abandonado (notificación local del teléfono).
         case 'cart_reminder':
+          if (!useFuncionesStore.getState().courierEnabled) break
           navigation.navigate('CourierModule', { screen: 'Main', params: { screen: 'Cart' } })
           break
         // Repartidor.

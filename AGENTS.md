@@ -731,8 +731,14 @@ de `/merchants/:id/menu`) y como foto de la tarjeta en la pantalla Promociones (
 | GET | /gps/drivers | JWT (PLATFORM_ADMIN) | Conductores online con nombre y coordenada exacta |
 | GET | /gps/track/:driverId | JWT | Última posición — solo el propio repartidor o su cliente |
 
-Un repartidor que lleva más de `DRIVER_STALE_MINUTES` (5) sin reportar posición pasa a offline
-solo: lo hace el barrido de `services/presence.ts` cada minuto, y le avisa por `driver:offline`.
+**En línea = en turno y con el interruptor encendido (2026-12-01).** Dejar de reportar posición (app
+cerrada, pantalla apagada) **ya no** saca de línea: la push de mandado nuevo le llega igual y al abrir
+la app reporta. El barrido de `services/presence.ts` (cada minuto) lo saca solo cuando su turno deja de
+cubrir la hora actual —salvo con entrega en curso o custodia—, con `driver:offline` (`shift_ended`) y
+push. `DRIVER_STALE_MINUTES` (10, variable de entorno) es ahora solo cuán reciente tiene que ser la
+posición para **usarla**: puntos cercanos, sugerencias de traspaso, candidatos del admin y ofertar (la
+app manda la posición actual y reintenta si estaba vieja). En segundo plano la app reporta cada 60 s
+libre y cada 30 s con entrega, aunque esté quieta.
 
 ### Offline
 | Método | Ruta | Auth | Descripción |
@@ -898,7 +904,7 @@ mandados nuevos (socket y push). Tablas en `72_reportes_y_bloqueos_chat.sql`.
 | `order:stale-warning` / `delivery:stale-warning` | `{ orderId, releaseAt, reason: 'sin_avanzar' \| 'offline' }` | Room `order:{id}` / `user:{driverId}` — **2026-11-09:** está por perder el mandado |
 | `delivery:released` | `{ orderId, reason }` | `user:{driverId}` — el barrido se lo quitó |
 | `order:released` | `{ orderId, reason, isHandoff, releasedCount }` | Room `order:{id}` — **ciclo 38:** volvió a la bolsa; `isHandoff` cambia el mensaje por completo |
-| `order:cancelled` | `{ orderId, reason }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted` |
+| `order:cancelled` | `{ orderId, reason, motivo? }` | Room `order:{id}` — se acabó, **con el motivo**. Va justo antes de `order:deleted`. **2026-12-01:** también a `user:{driverId}` de quien tenía una oferta viva; `motivo` es el que eligió el cliente (nunca 'Problema con el repartidor', 'Otro' ni su texto libre). El repartidor ve 'El cliente canceló el mandado' en vez de que desaparezca |
 | `order:handoff-moved` | `{ orderId, latitude, longitude, address }` | `user:{driverId}` que aceptó el relevo (el punto se corrigió) |
 | `error` | `{ message }` | Emisor |
 
@@ -1910,6 +1916,18 @@ no lee las `env` de `eas.json`, y sin ellas el paquete saldría apuntando al bac
   y la huella no coincidiría entre la build y la actualización.
 - La app busca la actualización al abrir y la aplica en el siguiente arranque.
 
+### Monitoreo con Prometheus y Grafana (2026-12-03, APF3 O-02)
+
+`GET /metrics` (`services/metricas.ts`, `prom-client`) en formato Prometheus: duración y código de cada
+petición **por patrón de ruta** (nunca la URL: con ids cada pedido sería una serie nueva), métricas del
+proceso, y del negocio leídas de la base con caché de 15 s (repartidores en línea, pedidos vivos por
+estado, urgentes, cancelados de la última hora por motivo, completados). `notifyAdmins` cuenta cada
+alerta por tipo y la copia de archivos registra su último éxito. **Sin `METRICS_TOKEN` el endpoint
+responde 404**; con un token equivocado, 401. Prometheus y Grafana viven en `infra/monitoring` (mismas
+imágenes en local con `docker compose` y en Railway como servicios privados); el tablero
+**Mandaditos · Operación** y 10 alertas vienen provisionados. Pasos en `infra/monitoring/README.md`.
+`LISTEN_HOST=::` hace que la API escuche también por IPv6 (red privada de Railway en proyectos viejos).
+
 ### Courier se apaga desde Ajustes del admin (2026-11-30)
 
 Por ahora solo se ofrece Mandaditos. `platform_settings` (migración `102_ajustes_plataforma.sql`)
@@ -1928,6 +1946,13 @@ panel en la app (`AjustesScreen`): el interruptor abre la hoja del motivo y reci
   destino, pago, ofertas, cocina del panel— sigue funcionando. Caché de 10 s por instancia.
 - Es solo JavaScript: llega por aire. Las builds viejas sin este cambio siguen mostrando Courier, pero
   el servidor les rechaza el catálogo.
+- **Avisos (2026-11-30):** apagado, el backend no manda promociones a clientes (`promo_new`,
+  `promo_today`, `promo_last_use`; el aviso al local de que su promo termina sí sale). La app no programa
+  el recordatorio de carrito y cancela el que había, y tocar una de esas notificaciones no abre Courier.
+- **Si igual se llega a Courier** (notificación vieja), la portada muestra "Restaurantes y tiendas no
+  están disponibles por ahora" con un botón a Mandados, en vez del error genérico del catálogo.
+- **Comercio:** el tablero del modo comercio de la app avisa que los pedidos están pausados. El panel
+  web (`Restaurante-mandaditos`) todavía no lo hace.
 
 ### Aviso de versión nueva (2026-11-13)
 
