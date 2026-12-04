@@ -64,7 +64,7 @@ describe('cartas y locales en la app', { skip: !local && 'Solo base local' }, ()
       [A, B, C, L1, L2],
     )
     for (const id of [A, B, C]) {
-      await db.query(`INSERT INTO merchant_hours (merchant_id,weekday,opens_at,closes_at) SELECT $1,d,'00:00','23:59:59' FROM generate_series(0,6) d`, [id])
+      await db.query(`INSERT INTO merchant_hours (merchant_id,weekday,opens_at,closes_at) SELECT $1,d,'00:00','23:59:59.999999' FROM generate_series(0,6) d`, [id])
     }
     await db.query(
       `INSERT INTO menu_items (id,merchant_id,group_id,name,price,owner_merchant_id) VALUES

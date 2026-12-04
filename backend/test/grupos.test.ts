@@ -238,8 +238,11 @@ describe('grupos, cartas y locales', { skip: !BASE_LOCAL && 'DATABASE_URL no es 
   test('un feriado cerrado saca al local de la app ese día', async () => {
     const { comprobarDisponibilidad } = await import('../src/services/merchantAvailability')
     await db.query(
+      // Hasta el último microsegundo del día y no 23:59: si no, el CI que corría
+      // en el último minuto (hora de Lima) veía el local fuera de horario. No
+      // '24:00': Postgres lo vuelve 00:00 al restarle minutos para el corte.
       `INSERT INTO merchant_hours (merchant_id, weekday, opens_at, closes_at)
-       SELECT $1, d, '00:00', '23:59' FROM generate_series(0, 6) d`,
+       SELECT $1, d, '00:00', '23:59:59.999999' FROM generate_series(0, 6) d`,
       [localA],
     )
     const hoy = (await db.queryOne<{ d: string }>(`SELECT (now() AT TIME ZONE 'America/Lima')::date::text AS d`))!.d

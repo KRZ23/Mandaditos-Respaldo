@@ -17,6 +17,7 @@ import { createServer } from 'node:http'
 
 const local = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(process.env.DATABASE_URL ?? '')
 
+
 describe('pedido rápido', { skip: !local && 'Solo base local' }, () => {
   let db: typeof import('../src/db')
   let kitchen: typeof import('../src/services/merchantOrders')
@@ -46,8 +47,12 @@ describe('pedido rápido', { skip: !local && 'Solo base local' }, () => {
     groups.push(group)
     lists.push(list)
     await db.query(
+      // Abierto hasta el último microsegundo del día ('24:00' no sirve: Postgres
+      // lo vuelve 00:00 al restarle el tiempo de preparación). Con 1 min de
+      // preparación, el mínimo que acepta la base, el corte queda a las 23:59:
+      // ese último minuto lo cubre la espera de `test/setup.ts`.
       `INSERT INTO merchant_hours (merchant_id, weekday, opens_at, closes_at)
-       SELECT $1, d, '00:00', '23:59:59' FROM generate_series(0, 6) d`,
+       SELECT $1, d, '00:00', '23:59:59.999999' FROM generate_series(0, 6) d`,
       [id],
     )
     await db.query(`INSERT INTO menu_categories (id, merchant_id, list_id, name) VALUES ($1, $2, $3, 'Productos')`, [category, id, list])

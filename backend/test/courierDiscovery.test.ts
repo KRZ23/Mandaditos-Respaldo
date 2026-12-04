@@ -16,7 +16,7 @@ describe('descubrimiento de productos Courier', {skip:!local && 'Solo base local
     group=(await db.queryOne<{group_id:string}>('SELECT group_id FROM merchants WHERE id=$1',[merchant]))!.group_id
     list=(await db.queryOne<{list_id:string}>('SELECT list_id FROM merchant_menu_lists WHERE merchant_id=$1',[merchant]))!.list_id
     await db.query(`INSERT INTO merchant_hours (merchant_id,weekday,opens_at,closes_at)
-      SELECT $1,d,'00:00','23:59:59' FROM generate_series(0,6) d`,[merchant])
+      SELECT $1,d,'00:00','23:59:59.999999' FROM generate_series(0,6) d`,[merchant])
     await db.query(`INSERT INTO menu_categories(id,merchant_id,list_id,name) VALUES ($1,$2,$3,'Platos')`,[cat,merchant,list])
     await db.query(`INSERT INTO menu_items(id,merchant_id,group_id,name,price) VALUES ($1,$2,$3,'Plato de prueba',20)`,[item,merchant,group])
     await db.query('INSERT INTO menu_list_items(list_id,item_id,category_id) VALUES ($1,$2,$3)',[list,item,cat])
