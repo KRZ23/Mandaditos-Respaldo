@@ -98,3 +98,25 @@ mostrar "API arriba = 1". Forzar una alerta de prueba desde Alerting → Contact
 
 Costo esperado en Hobby: Prometheus y Grafana usan unos 150-300 MB de RAM entre los dos, más el disco
 de 15 días de métricas (pocos MB con este volumen de series).
+
+## Pruebas de carga en vivo (solo local)
+
+Tablero **Mandaditos · Pruebas de carga**: arriba lo que genera k6 (usuarios virtuales, peticiones por
+segundo, fallas, comprobaciones, latencia vista por k6) y abajo lo que sufre el backend de pruebas
+(latencia p50/p95 con los umbrales de 800 ms y 1,5 s, códigos de respuesta, CPU, event loop, memoria,
+conexiones a Postgres y rutas más lentas).
+
+```bash
+export PATH="/opt/homebrew/opt/libpq/bin:$PATH"   # psql, para preparar la base
+bash backend/perf/preparar_base.sh                  # base aislada mandaditos_k6
+bash backend/perf/levantar_backend.sh &             # backend de pruebas en :3100
+bash infra/monitoring/demo-carga.sh 04_picos        # abre el tablero y corre el escenario
+```
+
+En local, Prometheus lee los dos backends (3000 y 3100) cada 5 s y acepta las métricas de k6
+(`REMOTE_WRITE=1`). En Railway nada de eso está activo. En la base de pruebas Courier nace apagado,
+como en producción: para que los escenarios que usan comercios no reciban 409, encenderlo ahí con
+`update platform_settings set value='true' where key='courier_enabled'`.
+
+Corrida del 2026-12-03 (04_picos, de 10 a 300 usuarios en 10 s): 36.012 peticiones, 197 por segundo,
+0 % de fallas, 100 % de comprobaciones, API p95 22 ms y login p95 5,3 s (bcrypt limitado por CPU).

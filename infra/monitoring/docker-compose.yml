@@ -9,7 +9,10 @@ services:
   prometheus:
     build: ./prometheus
     environment:
-      METRICS_TARGET: host.docker.internal:3000
+      # 3000: backend de desarrollo · 3100: backend de pruebas de carga (backend/perf)
+      METRICS_TARGET: host.docker.internal:3000,host.docker.internal:3100
+      REMOTE_WRITE: "1"
+      SCRAPE_INTERVAL: 5s
       METRICS_TOKEN: ${METRICS_TOKEN:?pon METRICS_TOKEN, el mismo del backend}
       RETENTION: 7d
     extra_hosts:
