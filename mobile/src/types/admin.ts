@@ -390,3 +390,43 @@ export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
   DONE: 'Devuelto',
   FAILED: 'Falló',
 }
+
+/**
+ * Un cancelado del desglose de `GET /admin/reports/cancelados` (2026-12-02).
+ * Las fechas vienen en ISO (UTC); la app las muestra en la hora del teléfono.
+ */
+export type TipoLecturaCancelado =
+  | 'ANTES_DE_PUBLICAR'
+  | 'TRAS_ASIGNAR'
+  | 'CON_OFERTAS'
+  | 'SIN_RESPUESTA'
+  | 'SISTEMA'
+
+export interface CanceladoAdmin {
+  id: string
+  creadoEn: string
+  canceladoEn: string | null
+  segundosEspera: number | null
+  descripcion: string | null
+  recojo: string | null
+  entrega: string | null
+  km: number | null
+  tarifa: number
+  tipoPedido: string
+  anunciado: boolean
+  ofertas: number
+  segundosPrimeraOferta: number | null
+  repartidor: string | null
+  motivo: { codigo: string | null; nombre: string | null; responsable: string | null }
+  canceladoPor: string | null
+  notas: string | null
+  cliente: {
+    id: string | null
+    nombre: string | null
+    registradoEn: string | null
+    cuentaNueva: boolean
+    completados: number
+    cancelados: number
+  }
+  lectura: { tipo: TipoLecturaCancelado; texto: string }
+}
