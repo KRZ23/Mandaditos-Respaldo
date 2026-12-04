@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { query, queryOne } from '../db'
 import { requireAuth, requireRole } from '../middleware/auth'
+import { canceladosDelDia } from '../services/cancelados'
 
 const router = Router()
 
@@ -12,6 +13,25 @@ router.get('/admin/reports/resumen-diario', async (_req: Request, res: Response)
     res.json(rows)
   } catch (err) {
     console.error('[Admin] resumen-diario error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Los cancelados de un día, uno por uno, con lo que hace falta para saber si
+ * fueron pruebas, errores del cliente o mandados que nadie atendió (2026-12-02).
+ * `fecha` es la misma de `resumen-diario` (`fecha_completa`).
+ */
+router.get('/admin/reports/cancelados', async (req: Request, res: Response) => {
+  const fecha = String(req.query.fecha ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha))) {
+    res.status(400).json({ error: 'fecha debe ser AAAA-MM-DD' })
+    return
+  }
+  try {
+    res.json(await canceladosDelDia(fecha))
+  } catch (err) {
+    console.error('[Admin] cancelados error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

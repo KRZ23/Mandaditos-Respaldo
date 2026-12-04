@@ -1,5 +1,5 @@
 import React from 'react'
-import { View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native'
+import { View, Text, ScrollView, RefreshControl, StyleSheet, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFocusEffect } from '@react-navigation/native'
 import { adminService } from '../../services'
@@ -10,6 +10,7 @@ import { Colors, legible } from '../../theme/colors'
 import { typography, radius, clayShadow } from '../../theme/claymorphism'
 import type { ResumenDiario, DemandaPerdida } from '../../types/admin'
 import { useBottomSpace } from '../../hooks/useBottomSpace'
+import { CanceladosDelDia } from '../../components/admin/CanceladosDelDia'
 
 /**
  * Cómo va el negocio (ciclo 39).
@@ -24,24 +25,45 @@ const Tarjeta = ({
   valor,
   etiqueta,
   color = Colors.textPrimary,
+  onPress,
 }: {
   icono: keyof typeof Ionicons.glyphMap
   valor: string
   etiqueta: string
   color?: string
-}) => (
-  <View style={styles.tarjeta}>
-    <Ionicons name={icono} size={20} color={color} />
-    <Text style={[styles.tarjetaValor, { color: legible(color) }]}>{valor}</Text>
-    <Text style={styles.tarjetaEtiqueta}>{etiqueta}</Text>
-  </View>
-)
+  /** Con `onPress` la tarjeta abre su desglose y lo indica con una flecha. */
+  onPress?: () => void
+}) => {
+  const contenido = (
+    <>
+      <View style={styles.tarjetaArriba}>
+        <Ionicons name={icono} size={20} color={color} />
+        {onPress ? <Ionicons name="chevron-forward" size={16} color={Colors.textSecondary} /> : null}
+      </View>
+      <Text style={[styles.tarjetaValor, { color: legible(color) }]}>{valor}</Text>
+      <Text style={styles.tarjetaEtiqueta}>{etiqueta}</Text>
+    </>
+  )
+  return onPress ? (
+    <TouchableOpacity
+      style={styles.tarjeta}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${valor} ${etiqueta}. Ver el detalle`}
+    >
+      {contenido}
+    </TouchableOpacity>
+  ) : (
+    <View style={styles.tarjeta}>{contenido}</View>
+  )
+}
 
 export const ResumenScreen = () => {
   const bottomSpace = useBottomSpace()
   const [dias, setDias] = React.useState<ResumenDiario[]>([])
   const [perdida, setPerdida] = React.useState<DemandaPerdida[]>([])
   const [cargando, setCargando] = React.useState(false)
+  const [diaCancelados, setDiaCancelados] = React.useState<string | null>(null)
 
   const cargar = React.useCallback(async () => {
     setCargando(true)
@@ -112,6 +134,7 @@ export const ResumenScreen = () => {
               valor={String(hoy.pedidos_cancelados)}
               etiqueta="cancelados"
               color={Colors.error}
+              onPress={hoy.pedidos_cancelados > 0 ? () => setDiaCancelados(String(hoy.fecha_completa).slice(0, 10)) : undefined}
             />
           </View>
           {hoy.tasa_exito_porcentaje != null && (
@@ -180,6 +203,11 @@ export const ResumenScreen = () => {
         </>
       )}
     </ScrollView>
+    <CanceladosDelDia
+      fecha={diaCancelados}
+      titulo={hoy ? `${hoy.nombre_dia}, ${String(hoy.fecha_completa).slice(0, 10)}` : ''}
+      onClose={() => setDiaCancelados(null)}
+    />
     </View>
   )
 }
@@ -198,6 +226,7 @@ const styles = StyleSheet.create({
     gap: 4,
     ...clayShadow,
   },
+  tarjetaArriba: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tarjetaValor: { ...typography.headline, color: Colors.textPrimary },
   tarjetaEtiqueta: { ...typography.small, color: Colors.textSecondary },
   bloque: {
