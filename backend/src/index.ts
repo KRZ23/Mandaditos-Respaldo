@@ -20,7 +20,7 @@ import pricingRoutes from './routes/pricing'
 import appVersionRoutes from './routes/appVersion'
 import ajustesRoutes from './routes/ajustes'
 import { bloquearCourierApagado } from './services/ajustes'
-import { medirPeticiones, servirMetricas } from './services/metricas'
+import { medirPeticiones, servirMetricas, startRespaldoMetricas } from './services/metricas'
 import attachmentRoutes from './routes/attachments'
 import messageRoutes from './routes/messages'
 import chatSafetyRoutes from './routes/chatSafety'
@@ -212,6 +212,8 @@ startDocumentSweep()
 startAttachmentSweep()
 // Copia cifrada de los archivos subidos hacia R2 (plan de backups, APF3).
 startUploadsBackupSweep()
+// RPO medido: la hora del último dump de la base en R2, para Grafana.
+startRespaldoMetricas()
 // Levanta las suspensiones cumplidas y avisa al equipo de lo que lleva días
 // esperando en la bandeja (ciclo 43).
 startSanctionSweep()

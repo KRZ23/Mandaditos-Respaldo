@@ -1,0 +1,26 @@
+name: Incidente
+description: Algo en producción no funciona. La hora de este issue es la hora del registro (MTTA).
+title: "INC: "
+labels: ["incidente"]
+body:
+  - type: dropdown
+    id: prioridad
+    attributes:
+      label: Prioridad (impacto × urgencia)
+      description: "P1 todos o pagos o datos, sin salida · P2 un rol o una función · P3 un dato o aviso · P4 visual"
+      options: [P1, P2, P3, P4]
+    validations: { required: true }
+  - type: input
+    id: reportado
+    attributes:
+      label: Hora del reporte (si llegó antes de abrir este issue)
+      placeholder: "2026-12-03 15:20 Lima, por WhatsApp del repartidor X"
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué pasa y a quién afecta
+    validations: { required: true }
+  - type: textarea
+    id: contencion
+    attributes:
+      label: Contención aplicada (si hubo)
