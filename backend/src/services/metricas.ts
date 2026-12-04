@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { NextFunction, Request, Response } from 'express'
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from 'prom-client'
+import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3'
 import { pool, query } from '../db'
 
 /**
@@ -215,4 +216,76 @@ export async function servirMetricas(req: Request, res: Response): Promise<void>
   await refrescar()
   res.set('Content-Type', registro.contentType)
   res.send(await registro.metrics())
+}
+
+// ── Respaldo de la base (RPO medido) ──
+//
+// El dump nocturno lo hace otro servicio (`backup-db`), así que el backend no se
+// entera solo de cuándo corrió. Cada 10 min mira el bucket: el `LastModified`
+// del dump más nuevo de `diario/` es, restado a la hora actual, cuántos datos se
+// perderían si la base se rompiera ahora. Ese es el RPO real, contra el
+// objetivo de 24 h.
+
+const ultimoDump = new Gauge({
+  name: 'mandaditos_db_backup_last_timestamp_seconds',
+  help: 'Cuándo se subió el dump más reciente de la base a R2 (epoch)',
+  registers: [registro],
+})
+const tamanoDump = new Gauge({
+  name: 'mandaditos_db_backup_last_size_bytes',
+  help: 'Tamaño del dump más reciente de la base en R2',
+  registers: [registro],
+})
+const dumpsDiarios = new Gauge({
+  name: 'mandaditos_db_backup_daily_count',
+  help: 'Dumps de la base en el prefijo diario/ (retención de 7 días)',
+  registers: [registro],
+})
+const revisionRespaldoOk = new Gauge({
+  name: 'mandaditos_db_backup_check_up',
+  help: '1 si la última revisión del bucket de respaldos salió bien',
+  registers: [registro],
+})
+
+export async function revisarRespaldoBase(): Promise<void> {
+  const { R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env
+  if (!R2_ENDPOINT || !R2_BUCKET || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) return
+  const s3 = new S3Client({
+    region: 'auto',
+    endpoint: R2_ENDPOINT,
+    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+  })
+  try {
+    let token: string | undefined
+    let ultimo: { fecha: Date; tamano: number } | null = null
+    let cuantos = 0
+    do {
+      const r = await s3.send(new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: 'diario/', ContinuationToken: token }))
+      for (const o of r.Contents ?? []) {
+        if (!o.Key?.endsWith('.dump.age') || !o.LastModified) continue
+        cuantos++
+        if (!ultimo || o.LastModified > ultimo.fecha) ultimo = { fecha: o.LastModified, tamano: o.Size ?? 0 }
+      }
+      token = r.IsTruncated ? r.NextContinuationToken : undefined
+    } while (token)
+    dumpsDiarios.set(cuantos)
+    if (ultimo) {
+      ultimoDump.set(ultimo.fecha.getTime() / 1000)
+      tamanoDump.set(ultimo.tamano)
+    }
+    revisionRespaldoOk.set(1)
+  } catch (err) {
+    revisionRespaldoOk.set(0)
+    console.error('[Metricas] no se pudo revisar el bucket de respaldos:', err instanceof Error ? err.message : err)
+  } finally {
+    s3.destroy()
+  }
+}
+
+export function startRespaldoMetricas(): NodeJS.Timeout | null {
+  if (!process.env.R2_ENDPOINT || !process.env.R2_BUCKET) return null
+  void revisarRespaldoBase()
+  const timer = setInterval(() => void revisarRespaldoBase(), 10 * 60 * 1000)
+  timer.unref()
+  return timer
 }

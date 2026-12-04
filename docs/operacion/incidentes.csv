@@ -1,0 +1,4 @@
+id,prioridad,titulo,reportado_utc,diagnostico_utc,resuelto_utc,fuente,evidencia,notas
+INC-01,P2,"Los repartidores quedaban fuera de línea al apagar la pantalla o cerrar la app",2026-12-01T20:18:50Z,2026-12-01T20:19:24Z,2026-12-01T22:02:19Z,Reporte del equipo,PR #72 y #73,Causa: un repartidor quieto dejaba de mandar su posición y el barrido lo sacaba de línea
+INC-02,P3,"Repartidores reportaban que la app cancelaba sola los mandados",2026-12-02T01:44:06Z,2026-12-02T01:45:46Z,2026-12-02T02:37:10Z,Reporte de repartidores,PR #74 y actualización por aire,No era un fallo: cancelaba el cliente. Se corrigió que la app no lo explicaba
+INC-03,P3,"Algunos Android mostraban S/ sin el monto (Turnos y Aceptar por)",2026-12-01T23:45:27Z,2026-12-01T23:47:11Z,2026-12-02T15:55:02Z,Reporte del equipo,PR #76 y actualización por aire,El primer diagnóstico lo descartó; se reabrió el 02-dic 15:34 UTC con una captura y se corrigió en 20 min
