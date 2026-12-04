@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  # Tablas que vienen dentro del tablero (registro de incidentes): Grafana no
+  # tiene otra fuente para datos que no son métricas.
+  - name: Registro (TestData)
+    uid: testdata
+    type: grafana-testdata-datasource
+    access: proxy
+    editable: false
