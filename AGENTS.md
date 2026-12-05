@@ -1145,6 +1145,13 @@ en `ASSIGNED_STALE_MINUTES` (12) o dejaba de reportar GPS, sin avisar a nadie. A
   migración 89), `ASSIGNED_NO_PROGRESS_WARN_MINUTES` (2) antes de liberarlo, o a los
   `ASSIGNED_OFFLINE_WARN_MINUTES` (2) sin GPS: socket `delivery:stale-warning` al repartidor y `order:stale-warning` al cliente, y push a
   los dos.
+- **Sin GPS, 5 min de cuenta regresiva (2026-12-05, migración 103).** Tras el aviso corren
+  `ASSIGNED_OFFLINE_COUNTDOWN_MINUTES` (5): se libera a los 7 min del último GPS, y el plazo de llegada
+  ya no lo acorta (antes, con el plazo vencido, se lo quitaban en el mismo momento del aviso).
+  `recordarAsignadosLentos` le manda al repartidor "te quedan 3 min" y "te queda 1 min" (push y socket,
+  uno por umbral, `deliveries.stale_reminded_min`), también en el caso "no avanzas". Si el GPS vuelve,
+  `retirarAvisosDeGps` borra el aviso de ubicación (`stale_reason = 'offline'`) y emite `stale-cleared`.
+  `ASSIGNED_OFFLINE_GRACE_MINUTES` ya no se lee del entorno.
 - Al quitárselo: push al repartidor y socket `delivery:released` a su room. **No usar `order:taken`
   para eso**: también le llega al repartidor que acaba de ganar el mandado.
 - En pantalla: `AvisoPlazoRepartidor` (cuenta regresiva; roja si no hay GPS, se acaba el tiempo o lleva

@@ -353,7 +353,7 @@ export const MerchantScreen = () => {
               </View>
               <Text style={styles.merchantAddress}>{merchant.address}</Text>
               <View style={styles.pickupMap}>
-                <DeliveryMap storeCoords={{ latitude: merchant.latitude, longitude: merchant.longitude }} deliveryCoords={null} currentLocation={null} fitAll />
+                <DeliveryMap storeCoords={{ latitude: merchant.latitude, longitude: merchant.longitude }} deliveryCoords={null} currentLocation={null} fitAll interactive={false} />
               </View>
               <Text style={styles.pickupHint}>El repartidor recogerá tu pedido en este punto.</Text>
             </View>

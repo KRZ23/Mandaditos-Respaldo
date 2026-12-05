@@ -94,6 +94,9 @@ export const HistoryDetailScreen = () => {
             tripRoute={ruta}
             markerStyle="errand"
             fitAll
+            // Vive dentro del scroll: con gestos, arrastrar el mapa y
+            // desplazar la pantalla se pelean.
+            interactive={false}
           />
         </View>
 

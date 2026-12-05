@@ -72,16 +72,25 @@ export const ASSIGNED_PICKUP_RADIUS_METERS = 150
 export const ASSIGNED_OFFLINE_WARN_MINUTES = Number(process.env.ASSIGNED_OFFLINE_WARN_MINUTES ?? 2)
 
 /**
- * Lo mismo, pero cuando el repartidor dejó de reportar posición.
- *
- * Antes coincidía con `DRIVER_STALE_MINUTES`; desde el 2026-12-01 ese corte
- * es más largo (10) para no sacar de línea a quien espera quieto, pero este se
- * queda en 5: con un mandado asignado la app está en la entrega y reporta
- * seguido, y un cliente esperando no puede quedar reservado a alguien mudo.
+ * 2026-12-05. Cuenta regresiva desde el aviso de "no recibimos tu ubicación":
+ * el repartidor tiene este rato para volver a reportar antes de perder el
+ * mandado. Antes el corte era a los 5 min del último GPS en total —3 después del
+ * aviso— y, con el plazo de llegada vencido, en el mismo momento del aviso.
+ * Ahora no lo acorta el plazo de llegada: perder señal no es abandonar.
  */
-export const ASSIGNED_OFFLINE_GRACE_MINUTES = Number(
-  process.env.ASSIGNED_OFFLINE_GRACE_MINUTES ?? 5,
-)
+export const ASSIGNED_OFFLINE_COUNTDOWN_MINUTES = Number(process.env.ASSIGNED_OFFLINE_COUNTDOWN_MINUTES ?? 5)
+
+/**
+ * Minutos sin GPS hasta quitar el mandado: el aviso más la cuenta regresiva
+ * (2 + 5 = 7). No se lee del entorno para que no se desacople de los dos.
+ */
+export const ASSIGNED_OFFLINE_GRACE_MINUTES = ASSIGNED_OFFLINE_WARN_MINUTES + ASSIGNED_OFFLINE_COUNTDOWN_MINUTES
+
+/**
+ * 2026-12-05. Ya avisado, se le recuerda cuando le quedan estos minutos (push y
+ * socket), de mayor a menor. Una sola vez cada uno por racha.
+ */
+export const ASSIGNED_STALE_REMINDER_MINUTES = [3, 1] as const
 
 /**
  * Cuántas veces puede volver un mandado a la bolsa antes de darlo por perdido.
