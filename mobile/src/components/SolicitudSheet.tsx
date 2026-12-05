@@ -74,6 +74,9 @@ export const SolicitudSheet = ({
   // El pedido se recuerda mientras la hoja se cierra, para que no se vacíe a
   // mitad de la animación.
   const [shown, setShown] = useState<Order | null>(order)
+  // 2026-12-05. El mapa de la hoja es de solo mirar; para moverlo se amplía.
+  const [mapaAmpliado, setMapaAmpliado] = useState(false)
+  useEffect(() => { setMapaAmpliado(false) }, [order?.id])
   useEffect(() => {
     if (order) setShown(order)
   }, [order])
@@ -100,6 +103,26 @@ export const SolicitudSheet = ({
   const esCourier = o.orderKind === 'MERCHANT'
   const bloqueado = busy || !isOnline
 
+  // Distancia hasta el recojo y largo del recorrido: en el mapa chico y en el ampliado.
+  const chipsDelMapa = (
+    <>
+      {toPickup !== undefined && (
+        <View style={styles.mapaChip}>
+          <Ionicons name="navigate" size={13} color={Colors.textPrimary} />
+          <Text style={styles.mapaChipTexto}>a {formatDistance(toPickup)} de ti</Text>
+        </View>
+      )}
+      {info && (
+        <View style={[styles.mapaChip, styles.mapaChipRuta]}>
+          <Ionicons name="flag" size={13} color={Colors.white} />
+          <Text style={[styles.mapaChipTexto, styles.mapaChipTextoRuta]}>
+            {formatDuration(info.durationSeconds)} · {formatDistance(info.distanceMeters)}
+          </Text>
+        </View>
+      )}
+    </>
+  )
+
   return (
     <HojaModal visible={order !== null} onRequestClose={onClose} statusBarTranslucent>
       <View style={[styles.fondo, { paddingTop: insets.top + spacing.sm }]}>
@@ -113,33 +136,34 @@ export const SolicitudSheet = ({
             contentContainerStyle={{ paddingBottom: insets.bottom + spacing.md }}
             showsVerticalScrollIndicator={false}
           >
-            {/* El mapa: tú, A (recojo) y B (entrega), con la ruta. */}
-            <View style={styles.mapa}>
-              <DeliveryMap
-                storeCoords={pickup}
-                deliveryCoords={delivery}
-                currentLocation={myCoords}
-                tripRoute={route}
-                markerStyle="errand"
-                fitAll
-              />
-              <View style={styles.mapaChips} pointerEvents="none">
-                {toPickup !== undefined && (
-                  <View style={styles.mapaChip}>
-                    <Ionicons name="navigate" size={13} color={Colors.textPrimary} />
-                    <Text style={styles.mapaChipTexto}>a {formatDistance(toPickup)} de ti</Text>
-                  </View>
-                )}
-                {info && (
-                  <View style={[styles.mapaChip, styles.mapaChipRuta]}>
-                    <Ionicons name="flag" size={13} color={Colors.white} />
-                    <Text style={[styles.mapaChipTexto, styles.mapaChipTextoRuta]}>
-                      {formatDuration(info.durationSeconds)} · {formatDistance(info.distanceMeters)}
-                    </Text>
-                  </View>
-                )}
+            {/* El mapa: tú, A (recojo) y B (entrega), con la ruta. Sin gestos
+                dentro de la hoja (se peleaban con el desplazamiento); tocarlo
+                lo amplía, y ahí sí se arrastra y se hace zoom. */}
+            <Pressable
+              style={styles.mapa}
+              onPress={() => setMapaAmpliado(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Ampliar el mapa de la ruta"
+            >
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <DeliveryMap
+                  storeCoords={pickup}
+                  deliveryCoords={delivery}
+                  currentLocation={myCoords}
+                  tripRoute={route}
+                  markerStyle="errand"
+                  fitAll
+                  interactive={false}
+                />
               </View>
-            </View>
+              <View style={styles.mapaChips} pointerEvents="none">
+                {chipsDelMapa}
+              </View>
+              <View style={styles.ampliar} pointerEvents="none">
+                <Ionicons name="expand" size={14} color={Colors.textPrimary} />
+                <Text style={styles.mapaChipTexto}>Ampliar</Text>
+              </View>
+            </Pressable>
 
             {/* Precio y qué es */}
             <View style={styles.precioFila}>
@@ -311,6 +335,31 @@ export const SolicitudSheet = ({
               <Text style={styles.omitirTexto}>{myBid ? 'Cerrar' : 'Omitir'}</Text>
             </Pressable>
           </ScrollView>
+
+          {mapaAmpliado && (
+            <View style={styles.mapaGrande}>
+              <DeliveryMap
+                storeCoords={pickup}
+                deliveryCoords={delivery}
+                currentLocation={myCoords}
+                tripRoute={route}
+                markerStyle="errand"
+                fitAll
+              />
+              <TouchableOpacity
+                style={styles.cerrarMapa}
+                onPress={() => setMapaAmpliado(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar el mapa"
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color={Colors.textPrimary} />
+              </TouchableOpacity>
+              <View style={[styles.mapaChips, styles.mapaChipsGrande]} pointerEvents="none">
+                {chipsDelMapa}
+              </View>
+            </View>
+          )}
         </View>
       </View>
     </HojaModal>
@@ -363,6 +412,37 @@ const styles = StyleSheet.create({
     boxShadow: `0 2px 8px ${Colors.textPrimary}26`,
   },
   mapaChipRuta: { backgroundColor: Colors.textPrimary },
+  ampliar: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: Colors.surface,
+    boxShadow: `0 2px 8px ${Colors.textPrimary}26`,
+  },
+  // Ocupa la hoja entera, por encima del contenido que se desplaza.
+  mapaGrande: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: Colors.background,
+  },
+  mapaChipsGrande: { top: 16, right: 72 },
+  cerrarMapa: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    boxShadow: `0 2px 8px ${Colors.textPrimary}26`,
+  },
   mapaChipTexto: {
     ...typography.small,
     fontFamily: 'NunitoSans_800ExtraBold',

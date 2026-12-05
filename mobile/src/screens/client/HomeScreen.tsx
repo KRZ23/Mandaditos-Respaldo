@@ -169,6 +169,14 @@ export const HomeScreen = () => {
   const seededRef = useRef(false)
   /** Dónde se sembró el recojo, para moverlo cuando llegue el GPS si nadie lo tocó. */
   const seededAtRef = useRef<Coordinates | null>(null)
+  /**
+   * 2026-12-05. La persona está escribiendo la dirección a mano. Mientras sea
+   * así, el texto es suyo: ni la geocodificación inversa ni el "devolver la
+   * dirección conocida" lo pisan. Antes, al borrar el campo entero, volvía la
+   * dirección del pin y no había forma de escribir otra. Vuelve a `false`
+   * cuando el punto cambia por otra vía (mapa, sugerencia, mi ubicación).
+   */
+  const escribiendoRef = useRef(false)
   const [sheetHeight, setSheetHeight] = useState(260)
   // Alto de la cabecera flotante: el encuadre del recorrido la descuenta.
   const [topOverlayHeight, setTopOverlayHeight] = useState(0)
@@ -299,6 +307,7 @@ export const HomeScreen = () => {
     seededRef.current = true
     if (useErrandDraftStore.getState().pickupCoords) return
     seededAtRef.current = location
+    escribiendoRef.current = false
     setPickup('', location)
     moveCameraTo(location)
   }, [location, setPickup, moveCameraTo])
@@ -316,6 +325,7 @@ export const HomeScreen = () => {
       return
     }
     if (haversineMeters(location, sembrado) < MIN_MOVE_METERS) return
+    if (escribiendoRef.current) return
     seededAtRef.current = location
     setPickup('', location)
     moveCameraTo(location)
@@ -329,7 +339,7 @@ export const HomeScreen = () => {
   // confirmaba o volvía atrás con la respuesta en vuelo, la dirección de un
   // punto terminaba escrita en el otro.
   useEffect(() => {
-    if (!resolvedAddress) return
+    if (!resolvedAddress || escribiendoRef.current) return
     const draft = useErrandDraftStore.getState()
     const cerca = (c: Coordinates | null) =>
       !addressFor || (c != null && haversineMeters(addressFor, c) < MIN_MOVE_METERS)
@@ -347,6 +357,8 @@ export const HomeScreen = () => {
   // con el pin sobre la calle. Se devuelve la dirección que ya se conocía.
   useEffect(() => {
     if (!isPicking || activeAddress || !resolvedAddress || !addressFor || !activeCoords) return
+    // Lo vació la persona para escribir otra dirección: no se lo devolvemos.
+    if (escribiendoRef.current) return
     if (haversineMeters(addressFor, activeCoords) >= MIN_MOVE_METERS) return
     if (step === 'delivery') setDelivery(resolvedAddress, activeCoords)
     else setPickup(resolvedAddress, activeCoords)
@@ -354,6 +366,12 @@ export const HomeScreen = () => {
 
   const handleCenterSettled = useCallback((coords: Coordinates) => {
     const draft = useErrandDraftStore.getState()
+    // Arrastrar el mapa es elegir otro punto: el texto vuelve a ser el del pin.
+    // Un reacomodo de la cámara (la hoja que sube con el teclado) no cuenta.
+    const actual = draft.step === 'delivery' ? draft.deliveryCoords : draft.pickupCoords
+    if (!actual || haversineMeters(actual, coords) >= MIN_MOVE_METERS) {
+      escribiendoRef.current = false
+    }
     if (draft.step === 'pickup') {
       setPickup(draft.pickupAddress, coords)
     } else if (draft.step === 'delivery') {
@@ -364,6 +382,7 @@ export const HomeScreen = () => {
   // Texto → mapa. El autocompletado ya trae coordenadas, así que no hay que
   // geocodificar de nuevo.
   const handleSelectSuggestion = useCallback((address: string, coords: Coordinates) => {
+    escribiendoRef.current = false
     const draft = useErrandDraftStore.getState()
     if (draft.step === 'pickup') {
       setPickup(address, coords)
@@ -374,6 +393,7 @@ export const HomeScreen = () => {
   }, [setPickup, setDelivery, moveCameraTo])
 
   const handleChangeText = useCallback((text: string) => {
+    escribiendoRef.current = true
     const draft = useErrandDraftStore.getState()
     if (draft.step === 'pickup') {
       setPickup(text, draft.pickupCoords)
@@ -409,6 +429,7 @@ export const HomeScreen = () => {
     setIsLocating(true)
     try {
       const coords = await refresh()
+      escribiendoRef.current = false
       const draft = useErrandDraftStore.getState()
       if (draft.step === 'pickup') {
         setPickup('', coords)
@@ -422,6 +443,8 @@ export const HomeScreen = () => {
   }, [refresh, isLocating, setPickup, setDelivery, moveCameraTo])
 
   const handleConfirm = useCallback(() => {
+    // Cambia de paso: el campo pasa a ser del otro punto.
+    escribiendoRef.current = false
     const draft = useErrandDraftStore.getState()
     // 2026-11-17. Causa de "Falta el punto de recojo": el botón se habilita con
     // el último render, pero el handler lee el store, que pudo cambiar en medio
@@ -451,6 +474,8 @@ export const HomeScreen = () => {
   // Al retroceder hay que devolver la cámara al punto de ese paso: si no, el
   // pin aparecería sobre un lugar distinto al que dice el campo.
   const handleBack = useCallback(() => {
+    // Cambia de paso: el campo pasa a ser del otro punto.
+    escribiendoRef.current = false
     const draft = useErrandDraftStore.getState()
     if (draft.step === 'extras') {
       // La cámara no se movió al abrir los extras: no hay que devolverla. El
@@ -512,6 +537,7 @@ export const HomeScreen = () => {
     // punto ni dirección y "Confirmar" apagado hasta arrastrar el mapa: el
     // sembrado de arriba corre una sola vez por sesión.
     const aqui = locationRef.current
+    escribiendoRef.current = false
     if (aqui) {
       setPickup('', aqui)
       moveCameraTo(aqui)

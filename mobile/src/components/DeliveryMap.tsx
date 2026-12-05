@@ -51,6 +51,12 @@ interface DeliveryMapProps {
    * repartidor. Para mirar un mandado antes de aceptarlo.
    */
   fitAll?: boolean
+  /**
+   * 2026-12-05. `false`: mapa de solo mirar, sin arrastre ni zoom. Para
+   * cuando vive dentro de algo que se desplaza (la hoja de una solicitud): si
+   * no, arrastrar el mapa y desplazar la hoja se pelean el mismo dedo.
+   */
+  interactive?: boolean
   style?: any
 }
 
@@ -65,6 +71,7 @@ export const DeliveryMap = ({
   tripRoute = [],
   markerStyle = 'pins',
   fitAll = false,
+  interactive = true,
   style,
 }: DeliveryMapProps) => {
   const errand = markerStyle === 'errand'
@@ -156,13 +163,27 @@ export const DeliveryMap = ({
   return (
     <View
       style={[styles.map, style]}
+      // Sin gestos, que el toque ni le llegue a la vista nativa: si no, en
+      // Android el mapa igual se queda con el arrastre y el scroll de afuera no
+      // se mueve.
+      pointerEvents={interactive ? 'auto' : 'none'}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout
         tamRef.current = { w: width, h: height }
         setTam((t) => (Math.abs(t.w - width) < 1 && Math.abs(t.h - height) < 1 ? t : { w: width, h: height }))
       }}
     >
-    <MapView style={styles.fill} mapStyle={MAP_STYLE_URL} onDidFinishLoadingStyle={() => setListo(true)}>
+    <MapView
+      style={styles.fill}
+      mapStyle={MAP_STYLE_URL}
+      onDidFinishLoadingStyle={() => setListo(true)}
+      dragPan={interactive}
+      touchZoom={interactive}
+      doubleTapZoom={interactive}
+      doubleTapHoldZoom={interactive}
+      touchRotate={interactive}
+      touchPitch={interactive}
+    >
       <Camera
         ref={cameraRef}
         initialViewState={{ center: toLngLat(storeCoords ?? PIURA_CENTER), zoom: 14 }}
